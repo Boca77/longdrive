@@ -13,7 +13,7 @@ import { Surface } from '../world/surfaces';
 import type { GroundSample, World } from '../world/world';
 
 export type LaneKind =
-  'motorway' | 'highway' | 'country' | 'pass' | 'ramp' | 'avenue' | 'block' | 'street' | 'turn';
+  'motorway' | 'highway' | 'country' | 'pass' | 'ramp' | 'trail' | 'avenue' | 'block' | 'street' | 'turn';
 
 export interface Exit {
   /** Metres along this lane where it leaves, and where it arrives on the next. */
@@ -38,6 +38,7 @@ export const PACE: Record<LaneKind, number> = {
   country: 15.5,
   pass: 11.5,
   ramp: 13,
+  trail: 6.5,
   avenue: 10.5,
   block: 9.5,
   street: 7.5,
@@ -153,12 +154,17 @@ const LATS: Record<Road['kind'], readonly { lat: number; pass: number }[]> = {
   country: [{ lat: 1.95, pass: -3.5 }],
   pass: [{ lat: 1.9, pass: -3.3 }],
   ramp: [{ lat: 0, pass: 0 }],
+  trail: [{ lat: 0, pass: 0 }],
 };
 
 interface End {
   lane: Lane;
   s: number;
 }
+
+/** Whether a side road may join this one: trails are only ever the end of other trails. */
+const carries = (host: Road, side: Road): boolean =>
+  host.kind !== 'ramp' && (host.kind !== 'trail' || side.kind === 'trail');
 
 export function buildLanes(world: World): Lane[] {
   const lanes: Lane[] = [];
@@ -248,7 +254,7 @@ export function buildLanes(world: World): Lane[] {
     if (road.kind === 'ramp') return 30;
     if (road.gates[end]) return road.half > 5 ? 10 : 9;
     const t = end ? road.n - 1 : 0;
-    const host = world.roads.nearest(road.x[t]!, road.z[t]!, (r) => r !== road && r.kind !== 'ramp')!.road;
+    const host = world.roads.nearest(road.x[t]!, road.z[t]!, (r) => r !== road && carries(r, road))!.road;
     return host.half + (road.half > 9 ? 17 : 11);
   };
   for (const road of world.roads.roads) {
@@ -305,7 +311,7 @@ export function buildLanes(world: World): Lane[] {
     for (const end of [0, 1] as const) {
       if (road.gates[end]) continue;
       const t = end ? road.n - 1 : 0;
-      const hit = world.roads.nearest(road.x[t]!, road.z[t]!, (r) => r !== road && r.kind !== 'ramp')!;
+      const hit = world.roads.nearest(road.x[t]!, road.z[t]!, (r) => r !== road && carries(r, road))!;
       const back = road.at(end ? t - 30 / road.step : 30 / road.step);
       const h = hit.road.at(hit.t);
       const side = (back.x - h.x) * -h.tz + (back.z - h.z) * h.tx > 0 ? 1 : -1;
@@ -320,6 +326,8 @@ export function buildLanes(world: World): Lane[] {
         turns.push(merge);
       }
       for (const k of of(road, end ? -1 : 1)) {
+        // Nothing but the player has any business up a trail.
+        if (road.kind === 'trail') continue;
         turn({ lane: near.lane, s: Math.max(0, s - room) }, { lane: k.lane, s: 0 }, 0.2, true);
       }
       crossing(turns);

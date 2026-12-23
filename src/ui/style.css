@@ -1188,7 +1188,7 @@ kbd {
   }
 
   .cars span {
-    padding-inline: 13px;
+    padding-inline: 10px;
   }
 
   /* The paints go next to the button, which leaves the right to the card and the middle to the car. */
@@ -1235,6 +1235,14 @@ kbd {
   }
 }
 
+/* Room for seven names beside the card. */
+@container stage (max-height: 480px) and (max-width: 720px) {
+  .cars span {
+    padding-inline: 8px;
+    font-size: 18px;
+  }
+}
+
 /* No room beside the map: the races go below it. */
 @container stage (max-width: 640px) and (min-height: 481px) {
   #races {
@@ -1271,7 +1279,7 @@ kbd {
   }
 }
 
-/* Six cars do not fit side by side on a phone held upright. */
+/* Seven cars do not fit side by side on a phone held upright. */
 @container stage (max-width: 520px) {
   .cars {
     flex-wrap: wrap;

@@ -1,6 +1,15 @@
 /** The big things worth driving to: windmills, ruins, chapels, a filling station, a campsite. */
 import { hash2, lerp, noise2, TAU } from '../../core/math';
-import { AQUEDUCT, CAMP, CASTLE, CHAPEL, STATION, toWorld } from '../../world/landmarks';
+import {
+  AQUEDUCT,
+  BELVEDERE,
+  CAMP,
+  CASTLE,
+  CHAPEL,
+  railPosts,
+  STATION,
+  toWorld,
+} from '../../world/landmarks';
 import type { Place } from '../../world/sites';
 import type { World } from '../../world/world';
 import { bar, ellipsoid, lathe, lens, roundBox, sheet, steps, torus, unit3 } from '../curves';
@@ -44,6 +53,7 @@ export function landmarks(world: World, solid: ChunkedBuilder, fine: ChunkedBuil
     else if (p.kind === 'aqueduct') aqueduct(g, ground, p);
     else if (p.kind === 'station') station(g, f);
     else if (p.kind === 'camp') camp(g, f, ground);
+    else if (p.kind === 'belvedere') belvedere(g, f, ground);
     g.reset();
     f.reset();
   }
@@ -994,5 +1004,293 @@ function camp(g: GeoBuilder, f: GeoBuilder, ground: (x: number, z: number) => nu
     const [x, y, z] = line(i / 12);
     ellipsoid(f, [x, y - 0.12, z], [0.09, 0.11, 0.09], rgb([0xffd97a, 0xff9d6e, 0x9fd3c0][i % 3]!), 9, 6);
   }
+  g.at = f.at = keep;
+}
+
+/** The car park at the top of the mountain: a stone hut, a timber railing, and all that air beyond it. */
+function belvedere(g: GeoBuilder, f: GeoBuilder, ground: (x: number, z: number) => number): void {
+  const keep = g.at;
+  const place = (x: number, z: number, angle = 0, up = ground(x, z)): void => {
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
+    g.at = f.at = {
+      x: keep.x + x * keep.cos - z * keep.sin,
+      y: keep.y + up,
+      z: keep.z + x * keep.sin + z * keep.cos,
+      cos: keep.cos * c - keep.sin * s,
+      sin: keep.sin * c + keep.cos * s,
+    };
+  };
+  const { hut, bays, stop, scope, board, cross } = BELVEDERE;
+
+  // Railing: round posts with two rails, following the ground.
+  const posts = railPosts();
+  const top = (i: number, y: number): P3 => {
+    const p = posts[i]!;
+    return [p.x, ground(p.x, p.z) + y, p.z];
+  };
+  posts.forEach((_, i) => {
+    bar(g, [top(i, -0.6), top(i, 1.16)], 0.1, WOOD_DARK, 8);
+    ellipsoid(f, top(i, 1.17), [0.115, 0.06, 0.115], WOOD, 8, 4);
+    if (!i) return;
+    for (const y of [0.52, 0.98]) bar(g, [top(i - 1, y), top(i, y)], 0.065, y > 0.6 ? WOOD : WOOD_DARK, 7);
+  });
+
+  // A log to stop the wheels at every bay, and a line of stones between one and the next.
+  for (const x of bays) {
+    const y = ground(x, stop + 2.5) + 0.17;
+    bar(
+      g,
+      [
+        [x - 1.2, y, stop + 2.5],
+        [x + 1.2, y, stop + 2.5],
+      ],
+      0.19,
+      WOOD,
+      10,
+    );
+    for (const s of [-1, 1]) lens(g, [x + s * 1.2, y, stop + 2.5], [s, 0, 0], 0.19, 0.01, TILE_PALE, 10, 1);
+  }
+  for (const x of [...bays.map((b) => b - 1.6), bays.at(-1)! + 1.6]) {
+    for (let k = 0; k < 6; k++) {
+      const z = stop + 1.6 - k * 0.92;
+      ellipsoid(f, [x, ground(x, z) + 0.03, z], [0.13, 0.1, 0.17], shade(WHITE, 0.86 + 0.1 * (k % 2)), 7, 4);
+    }
+  }
+
+  // The hut: rubble walls, a deep shingled roof with stones on it, shutters and geraniums.
+  place(hut.x, hut.z, hut.angle);
+  const [w, d] = [hut.width / 2, hut.depth / 2];
+  const block = (a: number, b: number, seed: number): Rgb => masonry(a * 1.7, b * 2.6, seed);
+  for (const side of [
+    { at: (u: number, y: number): P3 => [u * w, y, d], n: [0, 0, 1] as P3, span: w },
+    { at: (u: number, y: number): P3 => [-u * w, y, -d], n: [0, 0, -1] as P3, span: w },
+    { at: (u: number, y: number): P3 => [w, y, -u * d], n: [1, 0, 0] as P3, span: d },
+    { at: (u: number, y: number): P3 => [-w, y, u * d], n: [-1, 0, 0] as P3, span: d },
+  ]) {
+    const cols = Math.round(side.span * 3.4);
+    for (let j = 0; j < 9; j++) {
+      const y0 = j === 0 ? -1.4 : (j - 1) * 0.35;
+      const y1 = j * 0.35;
+      for (let i = 0; i < cols; i++) {
+        const lay = (k: number): number => Math.max(-1, Math.min(1, ((k + (j % 2) * 0.5) / cols) * 2 - 1));
+        const [a, b] = [lay(i), i === cols - 1 ? 1 : lay(i + 1)];
+        const from = i === 0 ? -1 : a;
+        g.quad(
+          side.at(from, y0),
+          side.at(b, y0),
+          side.at(b, y1),
+          side.at(from, y1),
+          block(i + side.n[0] * 40, j + side.n[2] * 40, 515),
+        );
+      }
+    }
+  }
+  const eaves = 2.72;
+  const ridge = 4.7;
+  for (const s of [-1, 1]) {
+    // Gable ends, boarded.
+    g.tri([s * w, eaves, s * d], [s * w, eaves, -s * d], [s * w, ridge - 0.1, 0], WOOD, WOOD_DARK);
+    // Shingles in overlapping courses.
+    const rows = 9;
+    for (let r = 0; r < rows; r++) {
+      const v0 = r / rows;
+      const v1 = (r + 1.12) / rows;
+      const at = (x: number, v: number, lift: number): P3 => [
+        x,
+        lerp(ridge, eaves - 0.45, v) + lift,
+        s * lerp(0, d + 0.62, v),
+      ];
+      const count = 15;
+      for (let i = 0; i < count; i++) {
+        const x0 = lerp(-w - 0.55, w + 0.55, i / count);
+        const x1 = lerp(-w - 0.55, w + 0.55, (i + 1) / count);
+        const c = shade(blend(WOOD_DARK, STONE_DARK, hash2(i, r, 77) * 0.8), 0.82 + 0.3 * hash2(r, i, 78));
+        const [a, b, e, k] = [at(x0, v1, 0.07), at(x1, v1, 0.07), at(x1, v0, 0.0), at(x0, v0, 0.0)];
+        if (s > 0) g.quad(a, b, e, k, c);
+        else g.quad(b, a, k, e, c);
+      }
+    }
+    // The underside, seen from close to.
+    const low = (x: number, v: number): P3 => [
+      x,
+      lerp(ridge, eaves - 0.45, v) - 0.06,
+      s * lerp(0, d + 0.62, v),
+    ];
+    const [a, b] = [low(-w - 0.55, 1), low(w + 0.55, 1)];
+    const [e, k] = [low(w + 0.55, 0), low(-w - 0.55, 0)];
+    if (s > 0) g.quad(b, a, k, e, WOOD_DARK);
+    else g.quad(a, b, e, k, WOOD_DARK);
+    for (let i = 0; i < 4; i++) {
+      const x = -2.9 + i * 1.9 + s * 0.3;
+      ellipsoid(
+        f,
+        [x, lerp(ridge, eaves - 0.45, 0.6) + 0.16, s * (d + 0.62) * 0.6],
+        [0.22, 0.13, 0.18],
+        STONE,
+        8,
+        5,
+      );
+    }
+  }
+  roundBox(g, -w - 0.6, ridge - 0.08, -0.16, w + 0.6, ridge + 0.1, 0.16, 0.07, WOOD_DARK, 2);
+  // Chimney.
+  roundBox(g, 1.7, 3.4, -1.5, 2.5, 5.5, -0.8, 0.06, STONE_DARK, 2);
+  roundBox(g, 1.58, 5.45, -1.62, 2.62, 5.62, -0.68, 0.05, STONE, 2);
+  // Door and windows look out over the lot.
+  roundBox(g, -0.62, -0.1, d - 0.03, 0.62, 2.12, d + 0.09, 0.03, WOOD_DARK, 2);
+  for (let i = 0; i < 4; i++)
+    roundBox(f, -0.5 + i * 0.26, 0.02, d + 0.07, -0.27 + i * 0.26, 2.0, d + 0.13, 0.02, BLUE, 1);
+  ellipsoid(f, [0.36, 1.05, d + 0.17], [0.04, 0.04, 0.04], IRON, 7, 5);
+  for (const x of [-2.35, 2.35]) {
+    roundBox(g, x - 0.52, 0.92, d - 0.03, x + 0.52, 2.02, d + 0.06, 0.03, WHITE, 2);
+    for (const [px, py] of [
+      [-0.23, 0.26],
+      [0.23, 0.26],
+      [-0.23, -0.26],
+      [0.23, -0.26],
+    ] as const)
+      roundBox(
+        f,
+        x + px - 0.2,
+        1.47 + py - 0.22,
+        d + 0.04,
+        x + px + 0.2,
+        1.47 + py + 0.22,
+        d + 0.08,
+        0.02,
+        GLASS,
+        1,
+      );
+    for (const s of [-1, 1])
+      roundBox(g, x + s * 0.78 - 0.24, 0.9, d + 0.01, x + s * 0.78 + 0.24, 2.04, d + 0.09, 0.02, BLUE, 1);
+    roundBox(f, x - 0.55, 0.68, d + 0.05, x + 0.55, 0.88, d + 0.32, 0.04, WOOD, 2);
+    for (let i = 0; i < 8; i++) {
+      const c = i % 3 === 2 ? rgb(0xf6a5a0) : rgb(0xd8402b);
+      ellipsoid(f, [x - 0.48 + i * 0.137, 0.97 + 0.05 * (i % 2), d + 0.2], [0.085, 0.09, 0.09], c, 6, 4);
+    }
+  }
+  // Firewood under the eaves at one end.
+  for (let r = 0; r < 4; r++)
+    for (let i = 0; i < 11 - r; i++)
+      lathe(
+        f,
+        [w + 0.05, 0.12 + r * 0.21, -1.25 + (i + r * 0.5) * 0.23],
+        [1, 0, 0],
+        [
+          [0.11, 0],
+          [0.11, 0.42],
+          [0, 0.43],
+        ],
+        7,
+        [WOOD_DARK, TILE_PALE, WHITE],
+      );
+
+  // A coin telescope on its stand.
+  place(scope.x, scope.z);
+  lathe(
+    g,
+    [0, 0, 0],
+    UP,
+    [
+      [0.24, -0.2],
+      [0.24, 0.06],
+      [0.09, 0.12],
+      [0.075, 1.12],
+      [0.12, 1.16],
+      [0.12, 1.24],
+      [0, 1.26],
+    ],
+    14,
+    BLUE,
+  );
+  const aim = unit3([0.12, -0.08, 1]);
+  lathe(
+    g,
+    [-aim[0] * 0.42, 1.42 - aim[1] * 0.42, -aim[2] * 0.42],
+    aim,
+    [
+      [0, 0],
+      [0.07, 0.0],
+      [0.08, 0.12],
+      [0.13, 0.2],
+      [0.15, 0.78],
+      [0.17, 0.8],
+      [0.17, 0.88],
+      [0.12, 0.86],
+      [0, 0.84],
+    ],
+    16,
+    [IRON, IRON, IRON, WHITE, WHITE, IRON, IRON, GLASS, GLASS],
+  );
+
+  // A panorama board on two legs, with the skyline drawn on it.
+  place(board.x, board.z, board.angle + Math.PI);
+  for (const x of [-0.8, 0.8])
+    bar(
+      g,
+      [
+        [x, -0.5, 0],
+        [x, 1.95, 0],
+      ],
+      0.065,
+      WOOD_DARK,
+      8,
+    );
+  roundBox(g, -0.98, 0.86, -0.05, 0.98, 1.8, 0.05, 0.03, WOOD, 2);
+  f.quad(
+    [-0.86, 0.94, 0.056],
+    [0.86, 0.94, 0.056],
+    [0.86, 1.72, 0.056],
+    [-0.86, 1.72, 0.056],
+    rgb(0xbfe0e2),
+    rgb(0xfff0cf),
+  );
+  for (const [y, k, c] of [
+    [1.36, 5.1, 0x9db4c4],
+    [1.24, 3.7, 0x7f9f8a],
+    [1.1, 2.3, 0x93a548],
+  ] as const) {
+    const line = (i: number): number => y + 0.13 * noise2(i * 0.31 * k, k, 45);
+    for (let i = 0; i < 12; i++) {
+      const [x0, x1] = [-0.86 + i * (1.72 / 12), -0.86 + (i + 1) * (1.72 / 12)];
+      const z = 0.06 + (5.2 - k) * 0.003;
+      f.quad([x0, 0.94, z], [x1, 0.94, z], [x1, line(i + 1), z], [x0, line(i), z], rgb(c));
+    }
+  }
+  sheet(
+    g,
+    2,
+    2,
+    (r, j) => ({ p: [lerp(-1.15, 1.15, j), 2.02 - r * 0.16, r * 0.5 - 0.1], n: [0, 1, 0.3] }),
+    WOOD_DARK,
+  );
+  sheet(
+    g,
+    2,
+    2,
+    (r, j) => ({ p: [lerp(1.15, -1.15, j), 2.0 - r * 0.16, r * 0.5 - 0.1], n: [0, -1, 0] }),
+    WOOD_DARK,
+  );
+
+  // The summit cross in its cairn.
+  place(cross.x, cross.z, -0.6);
+  for (let i = 0; i < 26; i++) {
+    const layer = i < 13 ? 0 : i < 21 ? 1 : 2;
+    const a = i * 2.4;
+    const r = 0.92 - layer * 0.3;
+    const k = 0.8 + 0.4 * hash2(i, 3, 91);
+    ellipsoid(
+      g,
+      [Math.cos(a) * r, 0.12 + layer * 0.3, Math.sin(a) * r],
+      [0.36 * k, 0.22 * k, 0.3 * k],
+      masonry(i, layer, 92),
+      8,
+      5,
+    );
+  }
+  roundBox(g, -0.12, 0, -0.12, 0.12, 4.7, 0.12, 0.03, WOOD, 2);
+  roundBox(g, -1.05, 3.4, -0.1, 1.05, 3.64, 0.1, 0.03, WOOD, 2);
+  for (const x of [-0.13, 0.13]) ellipsoid(f, [x * 0.5, 3.52, 0.12], [0.03, 0.03, 0.02], IRON, 6, 4);
   g.at = f.at = keep;
 }

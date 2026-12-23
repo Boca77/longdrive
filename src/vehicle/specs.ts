@@ -94,7 +94,7 @@ const COUPE: CarSpec = {
   collisionOffsets: [1.28, 0, -1.28],
 };
 
-export const CAR_IDS = ['rondine', 'cicala', 'toro', 'saetta', 'mulo', 'nonna'] as const;
+export const CAR_IDS = ['rondine', 'cicala', 'toro', 'saetta', 'mulo', 'colosso', 'nonna'] as const;
 export type CarId = (typeof CAR_IDS)[number];
 
 export interface CarEntry {
@@ -246,6 +246,41 @@ export const CARS: Record<CarId, CarEntry> = {
     },
     figures: { top: 156, sprint: 8.5, corner: 0.99, stop: 40, field: 0.9 },
     voice: { pitch: 0.72, mix: [0.46, 0.28, 0.22, 0.1, 0.3], bright: 0.7 },
+  },
+  colosso: {
+    name: 'Colosso',
+    kind: 'Monster truck, king of the mountain',
+    spec: {
+      ...COUPE,
+      mass: 2700,
+      yawInertia: 4700,
+      front: 1.42,
+      rear: 1.42,
+      halfTrack: 1.16,
+      wheelRadius: 0.68,
+      ride: 0.68,
+      cgHeight: 0.8,
+      springRate: 52000,
+      damping: 7200,
+      travel: 0.38,
+      pitchInertia: 4600,
+      rollInertia: 2300,
+      power: 300_000,
+      maxDriveForce: 21_000,
+      driveFront: 0.5,
+      brakeForce: 25_000,
+      dragArea: 1.5,
+      topSpeed: 43,
+      gripFront: 1.02,
+      gripRear: 1.08,
+      offroad: 1,
+      steering: 1,
+      stability: 1.2,
+      collisionRadius: 1.1,
+      collisionOffsets: [1.3, 0, -1.3],
+    },
+    figures: { top: 149, sprint: 5.1, corner: 0.94, stop: 40, field: 0.96 },
+    voice: { pitch: 0.5, mix: [0.58, 0.3, 0.3, 0.06, 0.5], bright: 0.72 },
   },
   nonna: {
     name: 'Nonna',

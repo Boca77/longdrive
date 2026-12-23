@@ -13,7 +13,7 @@ export const PAINTS = [
 ] as const;
 export type PaintId = (typeof PAINTS)[number]['id'];
 
-export const SPAWNS = ['city', 'town', 'coast', 'fields', 'mountain', 'motorway'] as const;
+export const SPAWNS = ['city', 'town', 'coast', 'fields', 'mountain', 'forest', 'motorway'] as const;
 
 export const TRAFFIC = ['off', 'light', 'normal'] as const;
 

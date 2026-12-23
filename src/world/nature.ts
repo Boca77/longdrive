@@ -1,8 +1,9 @@
 /** Untouched landscape: the height the land would have if nobody had built on it. */
 import { clamp01, fbm, lerp, noise2, smoothstep, swirl2 } from '../core/math';
+import { carveVale } from './vale';
 
 /** The playable map, in metres. Both sides are whole numbers of 128 m squares. */
-export const MAP = { x0: -3712, x1: 1408, z0: -1408, z1: 1408 } as const;
+export const MAP = { x0: -3712, x1: 1664, z0: -1408, z1: 1408 } as const;
 export const MAP_W = MAP.x1 - MAP.x0;
 export const MAP_D = MAP.z1 - MAP.z0;
 export const SEA_LEVEL = 0;
@@ -82,6 +83,7 @@ export function naturalHeight(x: number, z: number, gorge = true): number {
     h += m * (16 + 128 * main * main + (18 + 52 * main) * spur * spur + (6 + 20 * main * spur) * rib);
     h += m * m * 6 * swirl2(x * 0.035, z * 0.035, 46);
   }
+  h = carveVale(x, z, h);
 
   // River gorge.
   const g = (x - gorgeX(z)) / 40;

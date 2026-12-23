@@ -8,7 +8,7 @@
 import { angleDelta, clamp, damp, hash2, lerp, Rng, TAU } from '../core/math';
 import { CENTRE, OBELISK, SUBURBS } from '../world/city';
 import type { District } from '../world/district';
-import { CAMP, CASTLE, STATION, toWorld } from '../world/landmarks';
+import { BELVEDERE, CAMP, CASTLE, STATION, toWorld } from '../world/landmarks';
 import { Surface } from '../world/surfaces';
 import { BLOCKS, OLD_TOWN, planFrame, planToWorld } from '../world/town';
 import type { GroundSample, World } from '../world/world';
@@ -602,6 +602,17 @@ export class People {
           break;
         case 'watchtower':
           put(p, 4.4, 2.6, out, 'stand');
+          break;
+        case 'belvedere':
+          // Leaning on the railing, at the telescope, and coming out of the hut.
+          for (const [x, z] of [
+            [-6.2, 20.4],
+            [-5.4, 20.6],
+            [7.2, 20.1],
+          ] as const)
+            put(p, x, z, out, 'stand');
+          put(p, BELVEDERE.scope.x, BELVEDERE.scope.z - 0.8, out, 'stand');
+          put(p, -12, -4.6, out, 'stand', dressUp(rng), { roam: 3 });
           break;
         case 'flock':
           put(p, p.r * 0.7, p.r * 0.5, 2.6, 'stand', dressUp(rng, 'field'), { roam: 5 });

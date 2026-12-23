@@ -5,6 +5,7 @@ import { inMap, Land, landAt, type LandInfo } from './land';
 import { shoreDistance } from './nature';
 import type { Road, RoadNetwork } from './roads';
 import type { Terrain } from './terrain';
+import { SUMMIT } from './vale';
 import { type PlanPoint } from './town';
 
 export type PlaceKind =
@@ -20,7 +21,8 @@ export type PlaceKind =
   | 'tractor'
   | 'hives'
   | 'scarecrow'
-  | 'haystacks';
+  | 'haystacks'
+  | 'belvedere';
 
 export interface Place {
   kind: PlaceKind;
@@ -42,6 +44,9 @@ export interface Track {
   x1: number;
   z1: number;
 }
+
+/** Which way the belvedere lies, so that its front looks south-west. */
+const BELVEDERE_ANGLE = 1.12;
 
 /** Hand-picked spots, nudged to the most level ground nearby. */
 const FIXED: readonly {
@@ -84,6 +89,7 @@ export class Sites {
     this.placeStation();
     this.placeAqueduct();
     this.placeFarmLife();
+    this.placeBelvedere();
   }
 
   add(kind: PlaceKind, x: number, z: number, angle: number, r: number): void {
@@ -156,8 +162,8 @@ export class Sites {
   private closest(x: number, z: number): { road: Road; i: number; x: number; z: number; d: number } {
     let best = { road: this.roads.roads[0]!, i: 0, x: 0, z: 0, d: Infinity };
     for (const road of this.roads.roads) {
-      // Tracks turn off ordinary roads, not slip roads or the motorway.
-      if (road.kind === 'ramp' || road.kind === 'motorway') continue;
+      // Tracks turn off ordinary roads, not slip roads, trails or the motorway.
+      if (road.kind === 'ramp' || road.kind === 'motorway' || road.kind === 'trail') continue;
       for (let i = 4; i < road.n - 4; i++) {
         const d = Math.hypot(road.x[i]! - x, road.z[i]! - z);
         if (d < best.d) best = { road, i, x: road.x[i]!, z: road.z[i]!, d };
@@ -262,6 +268,23 @@ export class Sites {
     this.add('aqueduct', p.x, p.z, Math.atan2(p.tz, p.tx) + Math.PI / 2, 0);
   }
 
+  /** The car park on the mountain top, facing out over the farmland to the sea. */
+  private placeBelvedere(): void {
+    const { x, z, r } = SUMMIT;
+    this.add('belvedere', x, z, BELVEDERE_ANGLE, r);
+    const hit = this.roads.nearest(x + r, z, (q) => q.kind === 'trail')!;
+    const from = hit.road.at(hit.t);
+    const to = { x: lerp(x, from.x, 0.4), z: lerp(z, from.z, 0.4) };
+    this.tracks.push({
+      points: [from, to],
+      half: 4.5,
+      x0: Math.min(from.x, to.x),
+      x1: Math.max(from.x, to.x),
+      z0: Math.min(from.z, to.z),
+      z1: Math.max(from.z, to.z),
+    });
+  }
+
   /** Animals and machinery in fields you can see from the road. */
   private placeFarmLife(): void {
     const rng = new Rng(7788);
@@ -276,7 +299,7 @@ export class Sites {
     for (const [kind, lands, count, r] of want) {
       let left = count;
       for (let attempt = 0; attempt < 2500 && left > 0; attempt++) {
-        const road = rng.pick(this.roads.roads.filter((r) => r.kind !== 'ramp'));
+        const road = rng.pick(this.roads.roads.filter((r) => r.kind !== 'ramp' && r.kind !== 'trail'));
         const i = rng.range(10, road.n - 10);
         const p = road.offset(i, (rng.chance(0.5) ? 1 : -1) * (road.half + r + rng.range(7, 48)));
         if (!inMap(p.x, p.z) || townDistance(p.x, p.z, this.plan) < 24 + r) continue;

@@ -39,6 +39,7 @@ const LIFT: Record<Road['kind'], number> = {
   country: 0.014,
   pass: 0.007,
   ramp: 0,
+  trail: -0.02,
 };
 
 /** Every road and its works, with markings and railings left out of the distance. */
@@ -49,8 +50,14 @@ export function createRoads(world: World): DetailGroup {
   const solid = new ChunkedBuilder(180);
   // Road and markings underground take the light of the lamps instead of the sun.
   const lamplit = new ChunkedBuilder(180);
-  for (const road of world.roads.roads) roadSurface(road, world, deck, solid, lamplit);
-  for (const road of world.roads.roads) roadLines(road, world, lines, lamplit);
+  for (const road of world.roads.roads) {
+    if (road.kind === 'trail') {
+      trailSurface(road, world, deck);
+      continue;
+    }
+    roadSurface(road, world, deck, solid, lamplit);
+    roadLines(road, world, lines, lamplit);
+  }
   railings(world, solid);
   motorwayWorks(world, solid, lamplit);
   piers(world, solid);
@@ -89,6 +96,7 @@ function roadSurface(
     country: [-h * 0.5, h * 0.5],
     pass: [-h * 0.5, h * 0.5],
     ramp: [0],
+    trail: [0],
   }[road.kind];
   const cuts = new Set<number>([-h, h, 0]);
   for (const l of lanes) for (const o of [-1.25, -0.8, -0.4, 0.4, 0.8, 1.25]) cuts.add(l + o);
@@ -159,6 +167,63 @@ function roadSurface(
         if (side > 0) g.quad(d, c, b, a, dirt);
         else g.quad(a, b, c, d, dirt);
       }
+    }
+  }
+}
+
+const EARTH = rgb(0xb4906a);
+const EARTH_WORN = rgb(0xd3b284);
+const EARTH_DARK = rgb(0x8d7152);
+const TURF = rgb(0x8f9150);
+
+/** Two ruts in the earth with grass between them, crumbling away into the ground either side. */
+function trailSurface(road: Road, world: World, deck: ChunkedBuilder): void {
+  const h = road.half;
+  /** Across the trail: how far off the middle, how high, and what it is made of. */
+  const section: readonly (readonly [number, number, Rgb])[] = [
+    [-h - 1.3, -0.3, EARTH_DARK],
+    [-h, 0.02, EARTH],
+    [-1.35, -0.015, EARTH],
+    [-0.85, -0.05, EARTH_WORN],
+    [-0.4, 0.015, EARTH],
+    [0, 0.04, TURF],
+    [0.4, 0.015, EARTH],
+    [0.85, -0.05, EARTH_WORN],
+    [1.35, -0.015, EARTH],
+    [h, 0.02, EARTH],
+    [h + 1.3, -0.3, EARTH_DARK],
+  ];
+  const lift = LIFT.trail;
+  const point = (i: number, k: number): { p: P3; c: Rgb } => {
+    const [lat, up, c] = section[k]!;
+    const outer = k === 0 || k === section.length - 1;
+    // The edges wander, and every stretch is a little lighter or darker.
+    const stray = outer
+      ? 0
+      : (hash2(i, k, road.n) - 0.5) * (k === 1 || k === section.length - 2 ? 0.7 : 0.16);
+    const q = road.offset(i, lat + stray);
+    // Another road underfoot has the better surface.
+    const other = world.roads.beside(road, q.x, q.y, q.z);
+    const under = other && other.dist < other.road.half + 0.2 && other.road.kind !== 'trail' ? 0.25 : 0;
+    const tone = 0.9 + 0.2 * hash2(i, k, 611);
+    const tuft = k === 5 ? hash2(i, 5, 612) : 1;
+    return {
+      p: [q.x, q.y + up + lift - under, q.z],
+      c: shade(tuft < 0.4 ? EARTH : c, tone),
+    };
+  };
+  for (let i = 0; i < road.n - 1; i++) {
+    const g = deck.for(road.x[i]!, road.z[i]!);
+    const n0 = upAt(road, i);
+    const n1 = upAt(road, i + 1);
+    for (let k = 0; k < section.length - 1; k++) {
+      const [a, b, c, d] = [point(i, k), point(i, k + 1), point(i + 1, k + 1), point(i + 1, k)];
+      const v = g.vertex(a.p, n0, a.c);
+      g.vertex(b.p, n0, b.c);
+      g.vertex(c.p, n1, c.c);
+      g.vertex(d.p, n1, d.c);
+      g.face(v, v + 1, v + 2);
+      g.face(v, v + 2, v + 3);
     }
   }
 }

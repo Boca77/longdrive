@@ -9,11 +9,12 @@ import { landmarkColliders } from './landmarks';
 import { MAP } from './nature';
 import { GroundPaint, PAINT_H } from './paint';
 import { River } from './river';
-import { buildRoads, type Road, type RoadHit, type RoadNetwork } from './roads';
+import type { Road, RoadHit, RoadNetwork } from './roads';
 import { CHURCH, FOUNTAIN, generateScatter, type Scatter } from './scatter';
 import { Sites } from './sites';
 import { Surface } from './surfaces';
 import { GRID_H, Terrain } from './terrain';
+import { buildWays } from './trails';
 import {
   type Building,
   generateBuildings,
@@ -54,7 +55,7 @@ export interface Rail {
   bridge: boolean;
 }
 
-export type SpawnId = 'city' | 'town' | 'coast' | 'fields' | 'motorway' | 'mountain';
+export type SpawnId = 'city' | 'town' | 'coast' | 'fields' | 'motorway' | 'mountain' | 'forest';
 
 /** How high above the lower ground a bridge deck starts to count as "above you". */
 const DECK_CLEARANCE = 2.2;
@@ -79,7 +80,7 @@ export const laneOf = (road: Road): number =>
     ? 6.65
     : road.kind === 'highway'
       ? 3.4
-      : road.kind === 'ramp'
+      : road.kind === 'ramp' || road.kind === 'trail'
         ? 0
         : road.half * 0.48;
 
@@ -144,7 +145,7 @@ export class World implements DrivingWorld {
 
   /** Generates the world in slices, yielding progress in [0, 1] between them. */
   static *generate(): Generator<number, World> {
-    const roads = buildRoads();
+    const roads = buildWays();
     yield 0.05;
     const terrain = new Terrain(roads);
     for (let row = 0; row < GRID_H; row += 32) {
@@ -190,7 +191,7 @@ export class World implements DrivingWorld {
       const tunnel = hit.road.isTunnel(hit.t);
       if (edge < 0.25 || tunnel || hit.road.isBridge(hit.t)) {
         out.y = hit.y;
-        out.surface = Surface.Asphalt;
+        out.surface = hit.road.kind === 'trail' ? Surface.Dirt : Surface.Asphalt;
         return out;
       }
       // Dirt shoulder easing down to the verge.
@@ -269,6 +270,11 @@ export class World implements DrivingWorld {
       const [x, z] = id === 'motorway' ? [388, 196] : [-90, -1112];
       return this.poseOn(road, this.roads.nearest(x, z, (r) => r === road)!.t, 1);
     }
+    if (id === 'forest') {
+      // In among the trees, with the climb to the belvedere ahead.
+      const road = this.road('bosco');
+      return this.poseOn(road, this.roads.nearest(880, -884, (r) => r === road)!.t, 1);
+    }
     const road = this.road('cypress');
     return this.poseOn(road, 12, -1);
   }
@@ -341,6 +347,7 @@ export class World implements DrivingWorld {
   private planRails(): Rail[] {
     const rails: Rail[] = [];
     for (const road of this.roads.roads) {
+      if (road.kind === 'trail') continue;
       for (const side of [1, -1] as const) {
         let from = -1;
         let bridge = false;

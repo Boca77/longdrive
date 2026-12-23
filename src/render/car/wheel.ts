@@ -12,7 +12,7 @@ const R = CARS.rondine.spec.wheelRadius;
 
 /** Tyre and alloy or steel rim. Axle along z, outer face at +z. */
 export function wheelGeometry(radius: number, style: WheelStyle): BufferGeometry {
-  const { color, spokes, thick, wide, cap, knobbly } = style;
+  const { color, spokes, thick, wide, cap, knobbly, lugs = 0 } = style;
   const g = new GeoBuilder();
   const O: P3 = [0, 0, 0];
   const Z: P3 = [0, 0, 1];
@@ -160,6 +160,29 @@ export function wheelGeometry(radius: number, style: WheelStyle): BufferGeometry
       );
     }
   }
+  // Bars in a herringbone, from the middle of the tread out over the shoulders.
+  for (let i = 0; i < lugs * 2; i++) {
+    const side = i % 2 ? 1 : -1;
+    const a = (i / (lugs * 2)) * TAU;
+    const at = (turn: number, r: number, z: number): P3 => [
+      Math.cos(a + turn) * r,
+      Math.sin(a + turn) * r,
+      z * side,
+    ];
+    bar(
+      g,
+      [
+        at(0.13, R + 0.004, -0.004),
+        at(0.07, R + 0.006, 0.03),
+        at(0, R + 0.004, 0.066),
+        at(-0.03, R - 0.014, 0.09),
+        at(-0.03, R - 0.045, 0.1),
+      ],
+      0.0145,
+      shade(RUBBER, 1.18),
+      5,
+    );
+  }
   lathe(
     g,
     O,
@@ -215,6 +238,8 @@ export function kerbWheel(g: GeoBuilder, x: number, side: 1 | -1, detail: number
   const n = Math.max(8, Math.round(24 * detail));
   const { wheelRadius, halfTrack } = CARS[D.id].spec;
   const k = wheelRadius / R;
+  // Only the very widest tyres are any wider here.
+  const w = Math.max(1, D.wheels.wide / 1.3);
   const at: P3 = [x, wheelRadius, side * halfTrack];
   const dir: P3 = [0, 0, side];
   lathe(
@@ -222,13 +247,13 @@ export function kerbWheel(g: GeoBuilder, x: number, side: 1 | -1, detail: number
     at,
     dir,
     [
-      [0.21 * k, -0.08],
-      [0.29 * k, -0.09],
-      [R * k, -0.05],
-      [R * k, 0.05],
-      [0.3 * k, 0.085],
-      [0.262 * k, 0.1],
-      [0.215 * k, 0.09],
+      [0.21 * k, -0.08 * w],
+      [0.29 * k, -0.09 * w],
+      [R * k, -0.05 * w],
+      [R * k, 0.05 * w],
+      [0.3 * k, 0.085 * w],
+      [0.262 * k, 0.1 * w],
+      [0.215 * k, 0.09 * w],
     ],
     n,
     RUBBER,

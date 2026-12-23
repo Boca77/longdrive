@@ -11,6 +11,7 @@ export const SHEET = PAINT_W / MAP_W;
 export const INK = '#2a1f33';
 export const PAPER = '#fff3df';
 const OUTLINE = '#4a3b55';
+const DIRT = '#9a5f38';
 const POPPY = '#d8402b';
 const SUN = '#f0b140';
 const WAY = '#2b59c3';
@@ -37,6 +38,8 @@ interface Stretch {
   line: Path2D;
   width: number;
   under: boolean;
+  /** Unpaved, and drawn as a thin brown line. */
+  dirt?: boolean;
 }
 
 const edge = (d: District, u0: number, v0: number, u1: number, v1: number): Vec2[] =>
@@ -66,7 +69,7 @@ export class Chart {
           i++;
           line.lineTo(r.x[i]!, r.z[i]!);
         }
-        this.roads.push({ line, width: r.half * 2, under });
+        this.roads.push({ line, width: r.half * 2, under, dirt: r.kind === 'trail' });
       }
     }
     for (const d of DISTRICTS) {
@@ -166,14 +169,29 @@ export class Chart {
     c.lineJoin = c.lineCap = 'round';
     const grow = Math.min(7, Math.max(least * 1.4, 3));
     const rim = least ? grow : 7;
+    // Trails go under everything else.
+    for (const [color, wide] of [
+      [PAPER, true],
+      [DIRT, false],
+    ] as const) {
+      c.strokeStyle = color;
+      c.setLineDash(wide ? [] : [Math.max(14, least * 2.4), Math.max(9, least * 1.8)]);
+      for (const r of this.roads) {
+        if (!r.dirt) continue;
+        c.lineWidth = Math.max(r.width, least * 0.62) + (wide ? grow * 0.8 : 0);
+        c.stroke(r.line);
+      }
+    }
+    c.setLineDash([]);
     c.strokeStyle = OUTLINE;
     for (const r of this.roads) {
-      if (r.under) continue;
+      if (r.under || r.dirt) continue;
       c.lineWidth = Math.max(r.width, least) + rim;
       c.stroke(r.line);
     }
     c.strokeStyle = PAPER;
     for (const r of this.roads) {
+      if (r.dirt) continue;
       // Dashed where it runs underground.
       c.setLineDash(r.under ? [2, 26] : []);
       c.lineWidth = Math.max(r.width, least);

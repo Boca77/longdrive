@@ -28,6 +28,8 @@ const LABELS: readonly (Vec2 & { text: string; big: boolean })[] = [
     big: d.id === 'town' || d.id === 'centre',
   })),
   { x: -840, z: -1130, text: 'Mountain Pass', big: true },
+  { x: 1000, z: -670, text: 'Forest Valley', big: true },
+  { x: 937, z: -540, text: 'Belvedere', big: false },
   { x: -150, z: 520, text: 'Coast Road', big: false },
   { x: 560, z: -60, text: 'River', big: false },
 ];

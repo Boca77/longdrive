@@ -1437,7 +1437,7 @@ export function buildInterior(g: GeoBuilder): void {
       );
   }
   // Driver: a round helmet or a hat, shoulders, arms on the wheel.
-  const racing = rally || D.id === 'saetta';
+  const racing = rally || D.id === 'saetta' || D.id === 'colosso';
   const suit = rgb(
     {
       rondine: 0xe9e0cf,
@@ -1445,6 +1445,7 @@ export function buildInterior(g: GeoBuilder): void {
       cicala: 0xe6b34a,
       toro: 0x4d6a8f,
       mulo: 0x7f8f5a,
+      colosso: 0x4b5a78,
       nonna: 0xd98a6a,
     }[D.id],
   );

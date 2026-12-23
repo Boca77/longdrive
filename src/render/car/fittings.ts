@@ -521,12 +521,263 @@ function nonna(c: CarParts, n: Count): void {
   ellipsoid(trim, [-1.42, top(-1.42) + 0.12, -0.26], [0.22, 0.12, 0.2], rgb(0xd8b98a), n(14, 8), n(9, 5));
 }
 
+/** Flames down the sides, a hoop of lamps over the load bed, stacks, and all that holds up the body. */
+function colosso(c: CarParts, n: Count): void {
+  const { trim } = c;
+  const dark = shade(BLACK, 1.25);
+  const steel = rgb(0x8f8a92);
+  const coil = rgb(0xf0b030);
+  const { axleF, axleR, archY: hub } = D;
+
+  // Frame rails under the body, with outriggers up to it.
+  for (const s of SIDES) {
+    bar(
+      trim,
+      [
+        [-2.1, 1.05, s * 0.42],
+        [-0.9, 0.98, s * 0.42],
+        [0.9, 0.98, s * 0.42],
+        [2.1, 1.05, s * 0.42],
+      ],
+      0.055,
+      dark,
+      n(9, 5),
+    );
+    for (const x of [-0.62, 0.62])
+      bar(
+        trim,
+        [
+          [x, 0.98, s * 0.42],
+          [x, 1.12, s * 0.72],
+        ],
+        0.035,
+        dark,
+        6,
+      );
+  }
+  for (const x of [-2.0, -0.7, 0.7, 2.0])
+    bar(
+      trim,
+      [
+        [x, 1.0, -0.42],
+        [x, 1.0, 0.42],
+      ],
+      0.04,
+      dark,
+      6,
+    );
+  roundBox(trim, -0.42, 0.78, -0.26, 0.4, 1.08, 0.26, 0.08, shade(dark, 0.9), 2);
+
+  for (const a of [axleF, axleR]) {
+    const d = Math.sign(a);
+    // Axle with its differential, and links back to the middle of the frame.
+    bar(
+      trim,
+      [
+        [a, hub, -0.98],
+        [a, hub, 0.98],
+      ],
+      0.075,
+      steel,
+      n(10, 6),
+    );
+    ellipsoid(trim, [a, hub, 0.1], [0.2, 0.19, 0.17], steel, n(16, 8), n(10, 6));
+    lens(trim, [a + d * 0.19, hub, 0.1], [d, 0, 0], 0.11, 0.02, coil, n(16, 8), 2);
+    bar(
+      trim,
+      [
+        [a - d * 0.1, hub, 0.1],
+        [d * 0.36, 0.92, 0],
+      ],
+      0.04,
+      CHROME,
+      n(8, 5),
+    );
+    for (const s of SIDES) {
+      bar(
+        trim,
+        [
+          [a, hub - 0.06, s * 0.66],
+          [d * 0.4, 0.93, s * 0.42],
+        ],
+        0.032,
+        CHROME,
+        n(8, 5),
+      );
+      // Coil over damper, leaning in at the top.
+      const foot: P3 = [a - d * 0.1, hub + 0.02, s * 0.76];
+      const head: P3 = [a - d * 0.2, 1.42, s * 0.56];
+      bar(trim, [foot, head], 0.03, CHROME, n(8, 5));
+      const along = (t: number): P3 => [
+        lerp(foot[0], head[0], t),
+        lerp(foot[1], head[1], t),
+        lerp(foot[2], head[2], t),
+      ];
+      const turns = 7;
+      bar(
+        trim,
+        steps(0, 1, n(turns * 10, turns * 5)).map((t) => {
+          const p = along(0.12 + t * 0.8);
+          const w = t * turns * Math.PI * 2;
+          return [p[0] + Math.cos(w) * 0.078, p[1], p[2] + Math.sin(w) * 0.078];
+        }),
+        0.017,
+        coil,
+        n(6, 4),
+      );
+      // A second damper on the far side of the axle.
+      bar(
+        trim,
+        [
+          [a + d * 0.1, hub + 0.02, s * 0.7],
+          [a + d * 0.24, 1.36, s * 0.58],
+        ],
+        0.036,
+        rgb(0xd9543f),
+        n(8, 5),
+      );
+    }
+  }
+
+  // Flames, licking back from the front wheels.
+  const hot = rgb(0xffd45e);
+  const warm = rgb(0xf0702c);
+  const tongues = [
+    // Root and tip along the car, height at each, thickness at the root.
+    [2.12, 0.98, 1.6, 1.61, 0.075],
+    [2.08, 0.36, 1.53, 1.53, 0.085],
+    [0.95, -0.28, 1.45, 1.42, 0.08],
+    [0.88, -0.02, 1.35, 1.3, 0.075],
+    [0.82, 0.12, 1.25, 1.19, 0.065],
+  ] as const;
+  for (const s of SIDES)
+    for (const [i, [x0, x1, y0, y1, thick]] of tongues.entries())
+      for (const [k, tint, out] of [
+        [1, warm, 0.004],
+        [0.52, hot, 0.0065],
+      ] as const) {
+        const cols = n(26, 8);
+        sheet(
+          trim,
+          3,
+          cols + 1,
+          (r, j) => {
+            const t = j / cols;
+            const x = lerp(x0, lerp(x0, x1, 0.55 + 0.45 * k), t);
+            const mid = lerp(y0, y1, t) + 0.035 * Math.sin(t * 6.5 + i * 1.3) * t;
+            const w = thick * k * (1 - t) ** 0.75 * (0.75 + 0.45 * Math.sin(Math.min(1, t * 2.2) * Math.PI));
+            return flank(x, mid + (r - 1) * w, s, out);
+          },
+          tint,
+        );
+      }
+
+  // Scoop through the bonnet, with the throats of the carburettors in it.
+  roundBox(trim, 1.12, 1.76, -0.25, 1.78, 1.98, 0.25, 0.07, CHROME, 3);
+  roundBox(trim, 1.74, 1.8, -0.21, 1.8, 1.95, 0.21, 0.025, shade(BLACK, 0.6), 2);
+  for (const z of [-0.1, 0.1])
+    lathe(
+      trim,
+      [1.4, 1.96, z],
+      [0, 1, 0],
+      [
+        [0.06, 0],
+        [0.06, 0.06],
+        [0.085, 0.1],
+        [0.075, 0.1],
+        [0.03, 0.03],
+      ],
+      n(14, 8),
+      coil,
+    );
+
+  // Load bed under a black cover, with rails along it.
+  sheet(
+    trim,
+    n(10, 4) + 1,
+    9,
+    (i, j) => deck(lerp(-2.24, -0.86, i / n(10, 4)), lerp(-0.7, 0.7, j / 8), 0.012),
+    dark,
+  );
+  for (const x of steps(-2.05, -1.05, 5))
+    bar(
+      trim,
+      steps(-0.68, 0.68, 6).map((z) => deck(x, z, 0.016).p),
+      0.012,
+      shade(BLACK, 1.7),
+      5,
+    );
+
+  // Hoop behind the cab with a row of lamps along the top, and stays down to the bed.
+  const hoop = -0.98;
+  for (const x of [hoop, hoop - 0.16])
+    bar(
+      trim,
+      [
+        [x, 1.7, -0.74],
+        [x, 2.2, -0.7],
+        [x, 2.42, -0.58],
+        [x, 2.47, -0.4],
+        [x, 2.48, 0],
+        [x, 2.47, 0.4],
+        [x, 2.42, 0.58],
+        [x, 2.2, 0.7],
+        [x, 1.7, 0.74],
+      ],
+      0.035,
+      CHROME,
+      n(9, 6),
+    );
+  for (const s of SIDES) {
+    bar(
+      trim,
+      [
+        [hoop - 0.16, 2.36, s * 0.62],
+        [-1.98, 1.74, s * 0.66],
+      ],
+      0.03,
+      CHROME,
+      n(8, 5),
+    );
+    // Exhaust stacks up behind the cab, cut on the slant.
+    bar(
+      trim,
+      [
+        [-1.3, 1.7, s * 0.6],
+        [-1.3, 2.5, s * 0.6],
+        [-1.34, 2.64, s * 0.61],
+        [-1.44, 2.74, s * 0.62],
+      ],
+      0.055,
+      CHROME,
+      n(12, 6),
+    );
+    lens(trim, [-1.44, 2.741, s * 0.62], unit3([-0.7, 0.7, 0]), 0.047, 0.001, shade(BLACK, 0.5), n(12, 6), 1);
+    roundBox(trim, -1.38, 1.86, s * 0.6 - 0.08, -1.22, 2.34, s * 0.6 + 0.08, 0.05, shade(CHROME, 0.8), 2);
+    // Steps below the doors.
+    bar(
+      trim,
+      [
+        [-0.5, 1.1, s * 0.86],
+        [-0.46, 0.94, s * 1.0],
+        [0.46, 0.94, s * 1.0],
+        [0.5, 1.1, s * 0.86],
+      ],
+      0.03,
+      CHROME,
+      n(8, 5),
+    );
+  }
+  for (const z of [-0.48, -0.16, 0.16, 0.48]) spot(c, [hoop + 0.04, 2.6, z], 0.1, n);
+}
+
 const FITTINGS: Record<CarId, ((c: CarParts, n: Count) => void) | null> = {
   rondine: null,
   cicala,
   toro,
   saetta,
   mulo,
+  colosso,
   nonna,
 };
 

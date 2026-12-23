@@ -320,9 +320,17 @@ function dressCountry(out: Dressing, terrain: Terrain, roads: RoadNetwork, s: Sc
       if (!inMap(x, z)) continue;
       const { land } = landAt(x, z, info);
       const wild =
-        land === Land.Mountain ? 0.2 : land === Land.Shore ? 0.16 : land === Land.Scrub ? 0.17 : 0.01;
+        land === Land.Mountain || (land === Land.Forest && terrain.height(x, z) > 150)
+          ? 0.2
+          : land === Land.Shore
+            ? 0.16
+            : land === Land.Scrub
+              ? 0.17
+              : 0.01;
       // Fallen wood, stumps and toadstools under the trees.
-      const shade = land === Land.Wood || (land === Land.Mountain && terrain.height(x, z) < 110);
+      const shade =
+        land === Land.Wood ||
+        ((land === Land.Forest || land === Land.Mountain) && terrain.height(x, z) < 110);
       const near = roads.nearest(x, z);
       if (near && near.dist < near.road.half + 5) continue;
       if (

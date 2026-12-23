@@ -117,11 +117,12 @@ export class Animals {
     this.settle('horse', [Land.Meadow, Land.Poppies, Land.Fallow], 6, 4, [16, 44], 8);
     this.settle('deer', [Land.Wood], 9, 3, [9, 26], 5);
     this.settle('goat', [Land.Mountain, Land.Scrub], 7, 5, [6, 18], 5);
+    this.settle('deer', [Land.Forest], 8, 3, [7, 22], 5, true);
   }
 
   private open(x: number, z: number, r: number): boolean {
-    const y = this.world.ground(x, 1e4, z, this.sample).y;
-    return !this.world.colliders.blocks(x, y + 0.4, z, r);
+    const { y, surface } = this.world.ground(x, 1e4, z, this.sample);
+    return surface !== Surface.Water && y > 1 && !this.world.colliders.blocks(x, y + 0.4, z, r);
   }
 
   private add(species: Species, x: number, z: number, scale = 1, owner: Person | null = null): void {
@@ -154,11 +155,14 @@ export class Animals {
     size: number,
     off: readonly [number, number],
     spread: number,
+    trails = false,
   ): void {
     const { rng, world } = this;
     const info: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
     const taken: { x: number; z: number }[] = [];
-    const roads = world.roads.roads.filter((r) => r.kind !== 'ramp');
+    const roads = world.roads.roads.filter((r) =>
+      trails ? r.kind === 'trail' : r.kind !== 'ramp' && r.kind !== 'trail',
+    );
     const plan = { u: 0, v: 0 };
     for (let tries = 0; tries < 3000 && taken.length < groups; tries++) {
       const road = rng.pick(roads);

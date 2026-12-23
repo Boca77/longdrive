@@ -57,7 +57,11 @@ const ACROSS = 36;
 const key = (x: number, z: number): number =>
   (Math.floor(x / CELL) + 512) * 1024 + Math.floor(z / CELL) + 512;
 const isOpen = (l: Lane): boolean =>
-  l.kind === 'motorway' || l.kind === 'highway' || l.kind === 'country' || l.kind === 'pass';
+  l.kind === 'motorway' ||
+  l.kind === 'highway' ||
+  l.kind === 'country' ||
+  l.kind === 'pass' ||
+  l.kind === 'trail';
 
 /** Smallest first. */
 class Queue {

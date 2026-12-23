@@ -3,7 +3,9 @@ import { generateHomes, type Homes, townDistance } from './city';
 import { furnishCity, signCity } from './streetscape';
 import { hash2, lerp, noise2, Rng, smoothstep, TAU } from '../core/math';
 import { FIELD_ANGLE, inMap, Land, landAt, type LandInfo } from './land';
+import { BELVEDERE, toWorld } from './landmarks';
 import { MAP, shoreDistance } from './nature';
+import { SUMMIT, VALE_BOX } from './vale';
 import type { River } from './river';
 import { CITY_ROADS, type Road, SAMPLE_STEP, type RoadNetwork } from './roads';
 import type { Sites } from './sites';
@@ -187,6 +189,7 @@ export function generateScatter(terrain: Terrain, roads: RoadNetwork, sites: Sit
   placeTown(s);
   furnishCity(s, terrain, roads);
   placeSigns(s, roads);
+  furnishBelvedere(s, terrain, sites);
   s.trees = s.trees.filter((t) => s.signs.every((g) => Math.hypot(g.x - t.x, g.z - t.z) > 3));
   return s;
 }
@@ -331,7 +334,9 @@ function placeCountryTrees(
   const put = (kind: TreeKind, x: number, z: number, scale: number, rot: number, tint: number) => {
     if (!inMap(x, z)) return;
     const road = roads.open(x, z);
-    const pad = kind === 'vine' || kind === 'bush' || kind === 'oleander' ? 4 : kind === 'oak' ? 7 : 5.5;
+    const low = kind === 'vine' || kind === 'bush' || kind === 'oleander';
+    // The woods close in on a trail.
+    const pad = road?.road.kind === 'trail' ? (low ? 1.3 : 2.3) : low ? 4 : kind === 'oak' ? 7 : 5.5;
     if (road && road.dist < road.road.half + pad) return;
     if (sites.taken(x, z, kind === 'vine' || kind === 'bush' ? 0.8 : 1.6)) return;
     if (townDistance(x, z, plan) < 6) return;
@@ -340,6 +345,42 @@ function placeCountryTrees(
     if (y < 2.4 || y < river.over(x, z) + 0.5) return;
     s.trees.push({ kind, x, y, z, scale, rot, tint });
   };
+
+  /** The forest valley: trees crown to crown, giving way to a few firs along the tops. */
+  function plantForest(): void {
+    const gap = 6.2;
+    const { x0, x1, z0, z1 } = VALE_BOX;
+    for (let gx = Math.ceil(x0 / gap); gx <= x1 / gap; gx++) {
+      for (let gz = Math.ceil(z0 / gap); gz <= z1 / gap; gz++) {
+        const h = (k: number): number => hash2(gx, gz, 740 + k);
+        const x = (gx + h(0) * 0.8) * gap;
+        const z = (gz + h(1) * 0.8) * gap;
+        if (!inMap(x, z) || landAt(x, z, info).land !== Land.Forest) continue;
+        const up = terrain.height(x, z) + 14 * noise2(x * 0.016, z * 0.016, 79);
+        const thick = lerp(0.97, 0.1, smoothstep(142, 204, up)) * smoothstep(1.35, 0.95, terrain.slope(x, z));
+        if (h(2) > thick) continue;
+        // Nothing stands in the way of the view.
+        const from = { x: x - SUMMIT.x, z: z - SUMMIT.z };
+        if (from.x < 20 && from.z > -34 && Math.hypot(from.x, from.z) < 105) continue;
+        // Broadleaves on the floor of the valley, firs all the way up its sides.
+        const fir = smoothstep(72, 122, up + 24 * noise2(x * 0.011, z * 0.011, 80));
+        const pick = h(3);
+        const kind: TreeKind =
+          h(7) < 0.3 + 0.62 * fir
+            ? pick < 0.86
+              ? 'fir'
+              : 'pine'
+            : pick < 0.42
+              ? 'round'
+              : pick < 0.68
+                ? 'oak'
+                : pick < 0.84
+                  ? 'pine'
+                  : 'bush';
+        put(kind, x, z, (0.85 + h(4) * 0.6) * lerp(1.12, 0.8, smoothstep(140, 200, up)), h(5) * TAU, h(6));
+      }
+    }
+  }
 
   // Jittered scatter for wild land, hedgerows and lone trees.
   const step = 9;
@@ -366,6 +407,8 @@ function placeCountryTrees(
               rot,
               tint,
             );
+          break;
+        case Land.Forest:
           break;
         case Land.Mountain:
           {
@@ -456,6 +499,8 @@ function placeCountryTrees(
     }
   }
 
+  plantForest();
+
   // Planted rows, aligned with the field grid.
   const plant = (want: Land, kind: TreeKind | null, du: number, dv: number, margin: number): void => {
     const span = 1300;
@@ -529,7 +574,7 @@ function placeRoadside(s: Scatter, terrain: Terrain, roads: RoadNetwork, sites: 
   };
 
   for (const road of roads.roads) {
-    if (road.kind === 'ramp') continue;
+    if (road.kind === 'ramp' || road.kind === 'trail') continue;
     // Painted marker posts, as on old mountain roads.
     const gap = road.kind === 'highway' ? 7 : road.kind === 'motorway' ? 9 : 5;
     for (let i = 6; i < road.n - 6; i += gap) {
@@ -876,4 +921,56 @@ function placeSigns(s: Scatter, roads: RoadNetwork): void {
   link(hills, pass.x[0]!, pass.z[0]!, 'Passo', 'blue');
   link(hills, pass.x[last(pass)]!, pass.z[last(pass)]!, 'Passo', 'blue');
   signCity(roads, add);
+
+  // Every trail is signed from the roads it leaves, and the way to the top all along.
+  const NAMES: Record<string, readonly [string, string]> = {
+    bosco: ['Belvedere', 'Belvedere'],
+    levanto: ['', 'Belvedere'],
+    poggio: ['Belvedere', ''],
+    vigne: ['Vigne', 'Vigne'],
+    bassa: ['Bosco', 'Bosco'],
+    dorsale: ['Cresta', 'Cresta'],
+    pineta: ['Pineta', 'Pineta'],
+  };
+  for (const trail of roads.roads) {
+    const names = NAMES[trail.id];
+    if (!names) continue;
+    for (const end of [0, 1] as const) {
+      const text = names[end]!;
+      const t = end ? trail.n - 1 : 0;
+      const hit = roads.nearest(trail.x[t]!, trail.z[t]!, (q) => q !== trail && q.kind !== 'ramp');
+      if (!text || !hit) continue;
+      const h = hit.road.at(hit.t);
+      const p = trail.at(end ? t - m(24) : m(24));
+      const right = (p.x - h.x) * -h.tz + (p.z - h.z) * h.tx > 0;
+      add(hit.road, hit.t - m(30), 1, text, right ? 'right' : 'left', 'white');
+      add(hit.road, hit.t + m(30), -1, text, right ? 'left' : 'right', 'white');
+    }
+  }
+}
+
+/** Cars, benches and a table or two at the top of the mountain. */
+function furnishBelvedere(s: Scatter, terrain: Terrain, sites: Sites): void {
+  for (const p of sites.of('belvedere')) {
+    const rng = new Rng(p.seed);
+    const on = (x: number, z: number): { x: number; y: number; z: number } => {
+      const w = toWorld(p, x, z);
+      return { ...w, y: terrain.height(w.x, w.z) };
+    };
+    for (const i of BELVEDERE.taken) {
+      const w = on(BELVEDERE.bays[i]!, BELVEDERE.stop + rng.range(-0.5, 0));
+      s.cars.push({
+        ...w,
+        yaw: p.angle + Math.PI / 2 + rng.range(-0.03, 0.03),
+        pitch: 0,
+        color: rng.pick(PARKED_COLORS),
+      });
+    }
+    for (const x of BELVEDERE.benches) s.benches.push({ ...on(x, 18.4), angle: p.angle });
+    for (const [x, z] of [
+      [-10, -14.5],
+      [-6.5, -11.5],
+    ] as const)
+      s.parasols.push({ ...on(x, z), tint: rng.chance(0.5) ? 0 : 1 });
+  }
 }

@@ -54,6 +54,30 @@ export const CAMP = {
   fire: { x: 2, z: 1 },
 } as const;
 
+/** The car park on the summit: bays along the front, a railing round the edge, a hut at the back. */
+export const BELVEDERE = {
+  hut: { x: -15, z: -9, width: 7.6, depth: 5.4, angle: 0.5 },
+  /** Middles of the bays, across the front, and where the wheels stop. */
+  bays: [-11.2, -8, -4.8, -1.6, 1.6, 4.8, 8, 11.2],
+  stop: 13.6,
+  /** Which bays are taken when you get there. */
+  taken: [0, 2, 6],
+  rail: { r: 22.6, from: 0.1, to: Math.PI - 0.1, posts: 17 },
+  benches: [-9.6, -3.2, 9.6],
+  scope: { x: 3.4, z: 19.6 },
+  board: { x: -14.6, z: 14.4, angle: 0.75 },
+  cross: { x: 17.6, z: -9.5 },
+} as const;
+
+/** Posts of the railing, from one end to the other. */
+export const railPosts = (): { x: number; z: number }[] => {
+  const { r, from, to, posts } = BELVEDERE.rail;
+  return Array.from({ length: posts }, (_, i) => {
+    const a = from + ((to - from) * i) / (posts - 1);
+    return { x: Math.cos(a) * r, z: Math.sin(a) * r };
+  });
+};
+
 export const hiveSpots = (): { x: number; z: number; color: number }[] =>
   Array.from({ length: 7 }, (_, i) => ({ x: (i - 3) * 1.15, z: i % 2 ? 0.25 : -0.15, color: i }));
 
@@ -148,6 +172,21 @@ export function landmarkColliders(sites: Sites, terrain: Terrain): Collider[] {
       case 'herd':
         for (const c of cowSpots(p)) round(c.x, c.z, 0.62, 1.4);
         break;
+      case 'belvedere': {
+        const { hut, bays, stop, scope, board, cross } = BELVEDERE;
+        box(hut.x, hut.z, hut.width / 2, hut.depth / 2, hut.angle, 4.4);
+        const posts = railPosts();
+        for (let i = 1; i < posts.length; i++) {
+          const [a, b] = [posts[i - 1]!, posts[i]!];
+          const half = Math.hypot(b.x - a.x, b.z - a.z) / 2;
+          box((a.x + b.x) / 2, (a.z + b.z) / 2, half, 0.12, Math.atan2(b.z - a.z, b.x - a.x), 1.1, false);
+        }
+        box((bays[0]! + bays.at(-1)!) / 2, stop + 2.5, 12.4, 0.16, 0, 0.42, false);
+        round(scope.x, scope.z, 0.2, 1.5);
+        box(board.x, board.z, 0.9, 0.12, board.angle, 1.9);
+        round(cross.x, cross.z, 0.9, 5);
+        break;
+      }
       case 'flock':
         break;
     }

@@ -12,6 +12,7 @@ import { Sun } from '../render/sun';
 import { Foliage } from '../render/foliage';
 import { GroundCover } from '../render/groundCover';
 import { Atmosphere } from '../render/atmosphere';
+import { createBackdrop } from '../render/backdrop';
 import { HORIZON } from '../render/lod';
 import { Lamplight } from '../render/lamplight';
 import { AIR, LIGHT } from '../render/light';
@@ -75,6 +76,7 @@ const TITLE_SHOTS = {
   town: { yaw: 0.62, pitch: 0.1, distance: 7.4, fov: 38 },
   coast: { yaw: -0.75, pitch: 0.11, distance: 8.2, fov: 38 },
   fields: { yaw: 0.7, pitch: 0.07, distance: 7.6, fov: 36 },
+  forest: { yaw: 2.5, pitch: 0.1, distance: 8.4, fov: 44 },
   mountain: { yaw: 2.5, pitch: 0.16, distance: 8.6, fov: 42 },
   motorway: { yaw: 2.7, pitch: 0.2, distance: 9.4, fov: 44 },
 } as const;
@@ -329,7 +331,10 @@ export class Game {
     let life!: Life;
     let racing!: Racing;
     parts.push(
-      ['Rolling out the hills', () => scene.add((terrain = new TerrainMesh(world.terrain, textures)).group)],
+      [
+        'Rolling out the hills',
+        () => scene.add((terrain = new TerrainMesh(world.terrain, textures)).group, createBackdrop()),
+      ],
       ['Laying tarmac', () => scene.add((roads = createRoads(world)).group, createMotorway(world))],
       ['Building the old town', () => scene.add((buildings = new Buildings(world)).group)],
       [
@@ -1513,7 +1518,7 @@ export class Game {
       around.homes = Math.max(...SUBURBS.map(from));
       around.church = near(Math.hypot(car.x - this.church.x, car.z - this.church.z), 20, 420);
       const plot = landAt(car.x, car.z, this.plot);
-      around.woods = plot.land === Land.Wood ? 1 : 0.35 * around.country;
+      around.woods = plot.land === Land.Wood || plot.land === Land.Forest ? 1 : 0.35 * around.country;
       around.country *= 1 - Math.max(around.city, 0.6 * around.homes);
       around.herd = 0;
       for (const p of world.sites.places) {

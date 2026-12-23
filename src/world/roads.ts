@@ -4,7 +4,7 @@ import { CENTRE, SUBURBS } from './city';
 import type { District, Street, Vec2 } from './district';
 import { AVENUE, OLD_TOWN, STREETS } from './town';
 
-export type RoadKind = 'motorway' | 'highway' | 'country' | 'pass' | 'ramp';
+export type RoadKind = 'motorway' | 'highway' | 'country' | 'pass' | 'ramp' | 'trail';
 
 export interface RoadHit {
   road: Road;
@@ -23,7 +23,7 @@ const CELL = 40;
 const LEVEL = 3;
 
 /** Centripetal-ish Catmull-Rom through control points, resampled to an even spacing. */
-function resample(points: readonly Vec2[], step: number): Vec2[] {
+export function resample(points: readonly Vec2[], step: number): Vec2[] {
   const dense: Vec2[] = [];
   const at = (i: number): Vec2 => points[clamp(i, 0, points.length - 1)]!;
   for (let i = 0; i < points.length - 1; i++) {
@@ -155,6 +155,7 @@ const BUILD: Record<RoadKind, Build> = {
   country: { radius: 9, ease: 130, camber: 4, cap: Infinity, grade: 0.09 },
   pass: { radius: 13, ease: 130, camber: 2.2, cap: Infinity, grade: 0.118 },
   ramp: { radius: 4, ease: 0, camber: 2, cap: Infinity, grade: 1 },
+  trail: { radius: 5, ease: 130, camber: 1.2, cap: Infinity, grade: 0.18 },
 };
 
 /** Cover needed over the carriageway before tunnelling beats a cutting. */
@@ -332,6 +333,19 @@ export class Road {
       }
       if (k > 0.5) profile = smoothArray(limitSlope(profile, build.grade * this.step), 5, 2);
     }
+    if (this.kind === 'trail') {
+      // Too steep for easing alone: never further from either end than it can climb by there.
+      const from = Math.min(this.n - 1, Math.ceil(start.reach / this.step));
+      const to = Math.max(0, this.n - 1 - Math.ceil(end.reach / this.step));
+      const rise = build.grade * this.step;
+      const [a, b] = [profile[from]!, profile[to]!];
+      profile = limitSlope(profile, rise);
+      for (let i = from; i <= to; i++) {
+        const lo = Math.max(a - (i - from) * rise, b - (to - i) * rise);
+        const hi = Math.min(a + (i - from) * rise, b + (to - i) * rise);
+        profile[i] = clamp(profile[i]!, Math.min(lo, hi), Math.max(lo, hi));
+      }
+    }
     return profile;
   }
 
@@ -343,6 +357,8 @@ export class Road {
     reachS: number,
     reachE: number,
   ): void {
+    // Trails keep to the ground, whatever it does.
+    if (this.kind === 'trail') return;
     const { n } = this;
     const bridge = new Uint8Array(n);
     const ramp = this.kind === 'ramp';
@@ -714,7 +730,7 @@ const along = (g: Exit, d: number): Vec2 => ({
 });
 
 /** Point on a road nearest to a target, used to attach side roads. */
-function attach(road: Road, x: number, z: number): { at: Vec2; pin: RoadPin; side: Vec2 } {
+export function attach(road: Road, x: number, z: number): { at: Vec2; pin: RoadPin; side: Vec2 } {
   const net = new RoadNetwork([road]);
   const hit = net.nearest(x, z);
   if (!hit) throw new Error(`No junction target near ${x},${z}`);

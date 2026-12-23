@@ -1,6 +1,9 @@
 import { MAP } from '../world/nature';
 import { type Chart, drawCar, drawGate, drawLines, drawRival, drawSpot, type Overlay, SHEET } from './chart';
 
+/** Roughly where the land ends in the south. */
+const SHORE = 492;
+
 /** Round, north-up map centred on the car. The world is painted once and then only panned. */
 export class Minimap {
   private readonly ctx: CanvasRenderingContext2D;
@@ -21,9 +24,12 @@ export class Minimap {
     c.setTransform(1, 0, 0, 1, 0, 0);
     c.fillStyle = '#2c6a8a';
     c.fillRect(0, 0, w, h);
-    // The mountains go on beyond the top of the sheet.
+    // The mountains go on beyond the top and the sides of the sheet, down to the shore.
     c.fillStyle = '#c2a384';
     c.fillRect(0, 0, w, h / 2 - (z - MAP.z0) * k + 1);
+    const shore = h / 2 - (z - SHORE) * k;
+    c.fillRect(0, 0, w / 2 - (x - MAP.x0) * k + 1, shore);
+    c.fillRect(w / 2 - (x - MAP.x1) * k - 1, 0, w, shore);
     c.setTransform(k / SHEET, 0, 0, k / SHEET, w / 2 - (x - MAP.x0) * k, h / 2 - (z - MAP.z0) * k);
     c.drawImage(this.chart.sheet, 0, 0);
     c.setTransform(k, 0, 0, k, w / 2 - x * k, h / 2 - z * k);

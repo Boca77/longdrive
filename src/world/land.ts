@@ -1,6 +1,7 @@
 /** Land use: which crop, meadow, wood or shore covers each patch of countryside. */
 import { hash2, noise2, smoothstep } from '../core/math';
 import { gorgeX, MAP, mountain, shoreDistance } from './nature';
+import { inVale } from './vale';
 
 export const Land = {
   Wheat: 0,
@@ -16,6 +17,8 @@ export const Land = {
   Mountain: 10,
   Sunflowers: 11,
   Orchard: 12,
+  /** The dense woods of the valley in the north-east, and up the mountains round it. */
+  Forest: 13,
 } as const;
 export type Land = (typeof Land)[keyof typeof Land];
 
@@ -75,6 +78,10 @@ export function landAt(x: number, z: number, out: LandInfo): LandInfo {
   out.edge = 99;
   out.id = 0;
 
+  if (inVale(x, z) > 0.12 + 0.06 * noise2(x * 0.02, z * 0.02, 60)) {
+    out.land = Land.Forest;
+    return out;
+  }
   if (mountain(x, z) > 0.13 + 0.07 * noise2(x * 0.012, z * 0.012, 53)) {
     out.land = Land.Mountain;
     return out;

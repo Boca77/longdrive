@@ -177,7 +177,7 @@ describe('the line-up', () => {
       all.reduce((a, b) => (b.r[k] > a.r[k] ? b : a)).id;
     expect(best('speed')).toBe('saetta');
     expect(best('handling')).toBe('saetta');
-    expect(best('offroad')).toBe('mulo');
+    expect(best('offroad')).toBe('colosso');
     for (const { r } of all)
       for (const v of Object.values(r)) {
         expect(v).toBeGreaterThan(0);

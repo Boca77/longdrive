@@ -45,6 +45,7 @@ function roomOf(l: Lane): [number, number] {
     case 'pass':
       return [3.4, 0.4];
     case 'ramp':
+    case 'trail':
       return [0.8, 0.8];
     case 'avenue':
       return [3.4, 0];

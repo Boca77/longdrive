@@ -29,6 +29,8 @@ export interface WheelStyle {
   cap: number;
   /** Blocks on the tread. */
   knobbly: boolean;
+  /** Deep bars across the tread instead, this many a side. */
+  lugs?: number;
 }
 
 export interface Design {
@@ -592,6 +594,85 @@ const MULO: Design = {
   chase: 1.12,
 };
 
+/** A pick-up truck set on top of wheels as high as its doors ought to be. */
+const COLOSSO: Design = {
+  ...RONDINE,
+  ...axles('colosso', 0.08),
+  nose: 2.4,
+  tail: -2.4,
+  front: 2.18,
+  rear: -2.26,
+  squareF: 4.6,
+  squareR: 6,
+  belt: curve([
+    [-2.4, 1.72],
+    [-1, 1.72],
+    [0, 1.72],
+    [0.8, 1.73],
+    [1.6, 1.71],
+    [2.4, 1.64],
+  ]),
+  waist: 0.9,
+  waistY: 1.42,
+  under: 0.12,
+  tumble: 0.3,
+  haunch: [0.02, 0.03],
+  flare: [0.09, 0.22],
+  sill: [1.08, 0.04, 0.05],
+  shoulderIn: [0.075, 0.1],
+  shoulderUp: [0.07, 0.085],
+  leanF: [1.36, -0.2, -0.3],
+  leanR: [1.34, 0.08, 0.2],
+  crown: 0.024,
+  crest: 0,
+  bulge: 0.075,
+  cabin: {
+    front: [0.92, 0.5],
+    rear: [-0.72, -0.62],
+    z: [0.82, 0.71],
+    y: [1.72, 2.26],
+    cornerF: 0.24,
+    cornerR: 0.16,
+    square: 3,
+    bow: [0.015, 0.01, 0.015],
+    rake: 0,
+    roof: { y: 2.335, mid: -0.06, half: 0.6, drop: 0.025, side: 0.68 },
+    windows: [[-0.54, -0.48, 0.68, 0.33]],
+    screens: [0.9, 0.82],
+    divided: false,
+  },
+  bright: CHROME,
+  door: { front: 0.72, rear: -0.58, low: 1.16, handle: [-0.42, 1.56], second: null },
+  repeater: null,
+  vents: false,
+  flaps: false,
+  mirror: [0.72, 1.9, 1.04],
+  moulding: null,
+  grille: { half: 0.47, low: 1.3, high: 1.56, bars: 11, upright: true },
+  headLamps: [[0.65, 1.43, 0.105]],
+  indicator: { z: [0.56, 0.74], y: 1.27 },
+  ducts: null,
+  bumpers: {
+    front: { y: 1.15, reach: 2.24, size: 1.7, posts: null },
+    rear: { y: 1.15, reach: -2.3, size: 1.5, posts: null },
+  },
+  chin: null,
+  panel: null,
+  tailLamps: [],
+  tailBlocks: [{ z: [0.69, 0.83], y: [1.32, 1.58] }],
+  reverse: null,
+  pipes: [],
+  lip: 0,
+  plates: { front: [1.15, 0.135], rear: [1.15, 0.125] },
+  crestY: 1.62,
+  core: [-2.1, 2.1, 1.55],
+  cockpit: { at: [-0.08, 0.9, 0], scale: [0.9, 1.04, 1.12] },
+  wheels: { color: CREAM, spokes: 8, thick: 1.5, wide: 2.3, cap: 0.05, knobbly: false, lugs: 22 },
+  glow: { front: 2.32, back: 2.34, low: 1.41, high: 1.48, side: 0.66 },
+  eye: [0.78, 2.14, 0],
+  chase: 1.42,
+};
+
 /** One round-shouldered box, cream on top, with room for the surfboards. */
 const NONNA: Design = {
   ...RONDINE,
@@ -680,5 +761,6 @@ export const DESIGNS: Record<CarId, Design> = {
   toro: TORO,
   saetta: SAETTA,
   mulo: MULO,
+  colosso: COLOSSO,
   nonna: NONNA,
 };

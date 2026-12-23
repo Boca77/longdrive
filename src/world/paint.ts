@@ -184,6 +184,19 @@ export class GroundPaint {
         flower = clamp01(n2 - 0.1) * 0.3;
         hue = 240;
         break;
+      case Land.Forest:
+        // Needles and leaf mould under the trees, moss in the hollows, then stone and old snow.
+        set(PALETTE.wood);
+        mix(PALETTE.floor, clamp01(n2 * 0.7 + 0.55));
+        mix(PALETTE.scrub, clamp01(n1 * 0.6) * 0.4);
+        mix(PALETTE.alpine, smoothstep(140, 180, h + n1 * 14));
+        mix(PALETTE.limestone, smoothstep(172, 212, h + n1 * 22) * 0.75);
+        mix(PALETTE.snow, smoothstep(222, 244, h + n1 * 16 - slope * 14));
+        tuft = 0.5 * smoothstep(212, 150, h);
+        fern = clamp01(0.75 + n1 * 0.6) * smoothstep(170, 110, h);
+        flower = clamp01(n2 - 0.05) * 0.35 * smoothstep(214, 170, h);
+        hue = 235;
+        break;
       case Land.Scrub:
         set(PALETTE.scrub);
         mix(PALETTE.meadow, clamp01(n1 + 0.2));
@@ -221,10 +234,11 @@ export class GroundPaint {
       flower = Math.max(flower * inField, w * 0.4 * clamp01(n2 + 0.5));
     }
 
-    const wall = info.land === Land.Mountain ? 0.3 : 0;
+    const alpine = info.land === Land.Mountain || info.land === Land.Forest;
+    const wall = alpine ? 0.3 : 0;
     const steep = smoothstep(0.42 + wall, 0.75 + wall * 1.4, slope + n1 * 0.08);
     if (steep > 0) {
-      mix(info.land === Land.Mountain ? PALETTE.rock : PALETTE.cliff, steep);
+      mix(alpine ? PALETTE.rock : PALETTE.cliff, steep);
       mix(PALETTE.rockDark, steep * clamp01(n1 * 0.7));
       tuft *= 1 - steep;
       flower *= 1 - steep;
@@ -255,6 +269,15 @@ export class GroundPaint {
     for (const road of this.roads.around(x, z)) {
       const e = road.dist - road.road.half + n1 * 0.5;
       if (e > 9) continue;
+      if (road.road.kind === 'trail') {
+        // Hardly wider than the wheels that made it, with grass up to its edge and down its middle.
+        mix(PALETTE.dust, smoothstep(1.5, 0.1, e) * 0.92);
+        const open = smoothstep(0.2, 1.8, e);
+        clear = Math.min(clear, open);
+        tuft *= smoothstep(-0.3, 0.9, e);
+        flower *= open;
+        continue;
+      }
       if (road.road.isTunnel(road.t)) {
         // Nothing grows where the hillside is opened up for a tunnel mouth.
         const mouth = !road.road.isTunnel(Math.max(0, road.t - 5)) || !road.road.isTunnel(road.t + 5);
