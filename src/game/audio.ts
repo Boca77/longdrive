@@ -22,6 +22,11 @@ export interface SoundState extends Murmur {
   country: number;
   /** 0..1 nearness of grazing animals. */
   herd: number;
+  /** 0..1 how near the city, quiet streets of houses, the church and tall trees are. */
+  city: number;
+  homes: number;
+  church: number;
+  woods: number;
   /** 0..1 how hard it rains, how wild the wind is, and how dark it is. */
   rain: number;
   gale: number;
@@ -29,6 +34,47 @@ export interface SoundState extends Murmur {
   /** Water on the road. */
   wet: number;
 }
+
+/** Order in which the strings of a chord are picked. */
+const PICKING = [0, 2, 3, 2, 1, 3, 4, 3] as const;
+
+/** What the street musicians know: chords from the bass up, notes that go with them, and seconds a note. */
+const TUNES: readonly {
+  chords: readonly (readonly number[])[];
+  scale: readonly number[];
+  step: number;
+}[] = [
+  {
+    chords: [
+      [45, 52, 57, 60, 64],
+      [41, 53, 57, 60, 65],
+      [48, 52, 55, 60, 64],
+      [43, 50, 55, 59, 62],
+    ],
+    scale: [57, 60, 62, 64, 67, 69, 72],
+    step: 0.21,
+  },
+  {
+    chords: [
+      [50, 57, 62, 65, 69],
+      [43, 55, 58, 62, 67],
+      [45, 52, 57, 61, 64],
+      [50, 57, 62, 65, 69],
+    ],
+    scale: [62, 64, 65, 69, 70, 73, 74],
+    step: 0.25,
+  },
+  {
+    chords: [
+      [43, 50, 55, 59, 67],
+      [48, 55, 60, 64, 67],
+      [40, 52, 55, 59, 64],
+      [50, 57, 62, 66, 69],
+    ],
+    scale: [59, 62, 64, 67, 69, 71, 74],
+    step: 0.185,
+  },
+];
 
 /** Fully synthesised audio: no samples to download. Created on the first user gesture. */
 export class Sound {
@@ -50,6 +96,8 @@ export class Sound {
   private stream!: GainNode;
   private cicadas!: GainNode;
   private crickets!: GainNode;
+  private hum!: GainNode;
+  private leaves!: GainNode;
   private rain!: GainNode;
   private patter!: GainNode;
   private spray!: GainNode;
@@ -61,6 +109,11 @@ export class Sound {
   private bellTimer = 1;
   private noise!: AudioBuffer;
   private birdTimer = 2;
+  private farTimer = 4;
+  private churchTimer = 12;
+  /** When the next note of the street musician is due, and which it is. */
+  private beat = 0;
+  private note = 0;
   private level = 0.7;
 
   /** Must be called from a user gesture. Safe to call repeatedly. */
@@ -215,6 +268,10 @@ export class Sound {
       lfo.start();
     }
 
+    // The city breathing in the distance, and wind in the leaves.
+    [, this.hum] = chain('lowpass', 210, 0.5);
+    [, this.leaves] = chain('bandpass', 2600, 0.45);
+
     // Rain: a bright hush in the open, drops drumming on the roof, and the hiss of wet tyres.
     [, this.rain] = chain('bandpass', 3400, 0.35);
     [, this.patter] = chain('bandpass', 760, 0.9);
@@ -319,6 +376,13 @@ export class Sound {
       0.8,
     );
 
+    this.hum.gain.setTargetAtTime((0.26 * s.city + 0.05 * s.homes) * hushed * (1 - 0.4 * s.night), t, 1);
+    // Gusts come and go through the trees.
+    const sough = 0.55 + 0.3 * Math.sin(t * 0.37) + 0.15 * Math.sin(t * 0.83 + 1);
+    this.leaves.gain.setTargetAtTime(s.woods * outside * hushed * sough * (0.022 + 0.05 * s.gale), t, 0.5);
+    this.farAway(s, dt, hushed * outside, fair);
+    this.busk(s, hushed);
+
     this.passing.gain.setTargetAtTime(s.passing * 0.55, t, 0.09);
     this.passingPan.pan.setTargetAtTime(s.passingPan * 0.8, t, 0.06);
     this.passingTone.frequency.setTargetAtTime(420 + 900 * s.passing, t, 0.08);
@@ -346,6 +410,203 @@ export class Sound {
         0.03 * (1 - smoothstep(8, 24, s.speed)) * (1 - clamp01(s.enclosed * 0.5)) * fair * (1 - s.night);
       if (loud > 0.002) this.chirp(loud);
     }
+  }
+
+  /** Now and then something from further off, that belongs to the place and the hour. */
+  private farAway(s: SoundState, dt: number, clear: number, fair: number): void {
+    this.churchTimer -= dt;
+    if (this.churchTimer < 0) {
+      this.churchTimer = 38 + Math.random() * 30;
+      const strokes = 2 + Math.floor(Math.random() * 3);
+      if (s.church * clear > 0.03) {
+        for (let i = 0; i < strokes; i++) this.toll(0.1 * s.church * clear, i * 2.1, i % 2 ? 0.84 : 1);
+      }
+    }
+    this.farTimer -= dt;
+    if (this.farTimer > 0) return;
+    this.farTimer = 3.5 + Math.random() * 8;
+    const pan = Math.random() * 1.6 - 0.8;
+    const kinds: [number, () => void][] = [
+      [s.sea * fair * (1 - s.night), () => this.gull(0.035 * clear, pan)],
+      [Math.max(s.homes, 0.5 * s.city) * fair * (1 - s.night), () => this.dove(0.05 * clear, pan)],
+      [Math.max(s.woods, 0.5 * s.homes) * fair * s.night, () => this.owl(0.05 * clear, pan)],
+      [
+        s.city,
+        () =>
+          this.call({ kind: 'horn', volume: 0.06 * clear * (0.5 + Math.random()), pan, size: Math.random() }),
+      ],
+    ];
+    let luck =
+      Math.random() *
+      Math.max(
+        1,
+        kinds.reduce((a, [k]) => a + k, 0),
+      );
+    for (const [k, play] of kinds) {
+      luck -= k;
+      if (luck > 0) continue;
+      if (clear * k > 0.1) play();
+      return;
+    }
+  }
+
+  /** One soft tone that slides through some pitches, given as [seconds, hertz]. */
+  private tone(
+    type: OscillatorType,
+    path: readonly (readonly [number, number])[],
+    volume: number,
+    pan: number,
+    delay = 0,
+  ): void {
+    const ctx = this.ctx!;
+    const at = ctx.currentTime + delay;
+    const long = path[path.length - 1]![0];
+    const o = ctx.createOscillator();
+    const g = ctx.createGain();
+    const side = ctx.createStereoPanner();
+    o.type = type;
+    side.pan.value = pan;
+    path.forEach(([t, f], i) =>
+      i ? o.frequency.linearRampToValueAtTime(f, at + t) : o.frequency.setValueAtTime(f, at),
+    );
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(volume, at + long * 0.25);
+    g.gain.linearRampToValueAtTime(volume * 0.7, at + long * 0.7);
+    g.gain.linearRampToValueAtTime(0, at + long);
+    o.connect(g).connect(side).connect(this.master);
+    o.start(at);
+    o.stop(at + long + 0.02);
+  }
+
+  private gull(volume: number, pan: number): void {
+    const f = 1150 + Math.random() * 250;
+    const cries = 2 + Math.floor(Math.random() * 4);
+    for (let i = 0; i < cries; i++) {
+      const path = [
+        [0, f * 0.8],
+        [0.08, f * 1.25],
+        [0.32, f * 0.78],
+      ] as const;
+      this.tone('triangle', path, volume * (1 - i * 0.12), pan, i * 0.38);
+    }
+  }
+
+  private dove(volume: number, pan: number): void {
+    const f = 430 + Math.random() * 60;
+    for (const [at, long, k] of [
+      [0, 0.32, 1],
+      [0.42, 0.55, 1.12],
+      [1.1, 0.35, 0.96],
+    ] as const) {
+      const path = [
+        [0, f * k * 0.94],
+        [long * 0.4, f * k],
+        [long, f * k * 0.92],
+      ] as const;
+      this.tone('sine', path, volume, pan, at);
+    }
+  }
+
+  private owl(volume: number, pan: number): void {
+    const f = 340 + Math.random() * 40;
+    for (const [at, long] of [
+      [0, 0.45],
+      [0.9, 0.16],
+      [1.12, 0.16],
+      [1.34, 0.6],
+    ] as const) {
+      const path = [
+        [0, f * 0.95],
+        [long * 0.3, f],
+        [long, f * 0.9],
+      ] as const;
+      this.tone('sine', path, volume, pan, at);
+    }
+  }
+
+  /** The bell in the tower of the old town. */
+  private toll(volume: number, delay: number, pitch: number): void {
+    const ctx = this.ctx!;
+    const at = ctx.currentTime + delay;
+    for (const [ratio, gain, ring] of [
+      [0.5, 0.5, 3.4],
+      [1, 1, 2.6],
+      [1.19, 0.5, 1.9],
+      [1.5, 0.3, 1.4],
+      [2.02, 0.35, 0.9],
+      [2.67, 0.15, 0.5],
+    ] as const) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.frequency.value = 330 * pitch * ratio;
+      g.gain.setValueAtTime(0, at);
+      g.gain.linearRampToValueAtTime(volume * gain, at + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + ring);
+      o.connect(g).connect(this.master);
+      o.start(at);
+      o.stop(at + ring);
+    }
+  }
+
+  /** Whoever plays the guitar on the corner: a few chords, picked round and round, and a tune over them. */
+  private busk(s: SoundState, clear: number): void {
+    const ctx = this.ctx!;
+    const t = ctx.currentTime;
+    const loud = s.music * clear;
+    if (loud < 0.01) {
+      this.beat = 0;
+      return;
+    }
+    if (this.beat < t) this.beat = t + 0.05;
+    while (this.beat < t + 0.2) {
+      const { chords, scale, step } = TUNES[s.tune % TUNES.length]!;
+      const i = this.note++;
+      const chord = chords[Math.floor(i / 8) % chords.length]!;
+      const swing = i % 2 ? step * 0.06 : 0;
+      this.pluck(this.beat + swing, chord[PICKING[i % 8]!]!, 0.1 * loud, s.musicPan, 0.9);
+      // The tune wanders about the scale, resting often.
+      const seed = Math.sin(Math.floor(i / 2) * 12.9898 + s.tune * 7.7) * 43758.5453;
+      const luck = seed - Math.floor(seed);
+      if (i % 2 === 0 && luck < 0.6) {
+        this.pluck(
+          this.beat,
+          scale[Math.floor(luck * 13) % scale.length]! + 12,
+          0.12 * loud,
+          s.musicPan,
+          1.2,
+        );
+      }
+      this.beat += step;
+    }
+  }
+
+  /** A plucked string, by its number on the piano as MIDI counts them. */
+  private pluck(at: number, midi: number, volume: number, pan: number, ring: number): void {
+    const ctx = this.ctx!;
+    const f = 440 * 2 ** ((midi - 69) / 12);
+    const g = ctx.createGain();
+    const tone = ctx.createBiquadFilter();
+    const side = ctx.createStereoPanner();
+    side.pan.value = pan * 0.8;
+    tone.type = 'lowpass';
+    tone.frequency.setValueAtTime(f * 7, at);
+    tone.frequency.exponentialRampToValueAtTime(f * 1.6, at + ring * 0.6);
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(volume, at + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.0001, at + ring);
+    for (const [type, detune] of [
+      ['triangle', 0],
+      ['sawtooth', 4],
+    ] as const) {
+      const o = ctx.createOscillator();
+      o.type = type;
+      o.frequency.value = f;
+      o.detune.value = detune;
+      o.connect(tone);
+      o.start(at);
+      o.stop(at + ring);
+    }
+    tone.connect(g).connect(side).connect(this.master);
   }
 
   private chirp(volume: number): void {
@@ -402,6 +663,11 @@ export class Sound {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;
+    if (c.kind === 'bang') {
+      // Light first, then the sound of it.
+      this.thud(t + c.size / 340, 0.5 * c.volume, c.pan);
+      return;
+    }
     if (c.kind === 'yelp') {
       this.word(0.3 * c.volume, c.pan, 210 + 150 * c.size, -0.25, 0.22);
       return;
@@ -454,6 +720,31 @@ export class Sound {
       o.connect(tone);
       o.start(t);
       o.stop(t + 0.16);
+    }
+  }
+
+  /** A firework far overhead, and its crackle. */
+  private thud(at: number, volume: number, pan: number): void {
+    const ctx = this.ctx!;
+    const side = ctx.createStereoPanner();
+    side.pan.value = pan * 0.7;
+    side.connect(this.master);
+    for (const [type, freq, gain, after, long] of [
+      ['lowpass', 180, 1, 0, 0.7],
+      ['highpass', 2600, 0.1, 0.5, 1.1],
+    ] as const) {
+      const n = ctx.createBufferSource();
+      n.buffer = this.noise;
+      const f = ctx.createBiquadFilter();
+      f.type = type;
+      f.frequency.value = freq;
+      const g = ctx.createGain();
+      g.gain.setValueAtTime(0.0001, at + after);
+      g.gain.exponentialRampToValueAtTime(volume * gain, at + after + 0.015);
+      g.gain.exponentialRampToValueAtTime(0.0001, at + after + long);
+      n.connect(f).connect(g).connect(side);
+      n.start(at + after, Math.random() * 0.7);
+      n.stop(at + after + long);
     }
   }
 

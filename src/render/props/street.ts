@@ -19,6 +19,7 @@ import { DetailGroup } from '../lod';
 import { surfaceMaterial } from '../materials';
 import { BLOOMS, LEAF, STONE, TERRACOTTA } from '../town/palette';
 import { boulderGeometry } from './country';
+import { createFestoons } from './festoons';
 import { createLaundry } from './hangings';
 import { scooterGeometry } from './scooter';
 
@@ -63,6 +64,7 @@ export class StreetFurniture {
       { chunks: out.lasting, range: 'full', casts: true, mottle: 0.06, cell: 0.4 },
       { chunks: out.solid, range: 'mid', casts: true, mottle: 0.06 },
       { chunks: createLaundry(world), range: 'mid', casts: true, mottle: 0.04 },
+      { chunks: createFestoons(world), range: 'mid', casts: false, mottle: 0.04 },
       { chunks: out.fine, range: 'near', casts: false, mottle: 0.06 },
     ]);
 

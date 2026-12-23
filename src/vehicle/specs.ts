@@ -35,6 +35,8 @@ export interface CarSpec {
   offroad: number;
   /** How quick the steering is, 1 for the coupe. */
   steering: number;
+  /** How firmly it is kept from sliding, 1 for the coupe; less lets the tail out under power. */
+  stability: number;
   collisionRadius: number;
   collisionOffsets: readonly number[];
 }
@@ -87,6 +89,7 @@ const COUPE: CarSpec = {
   gripRear: 1.2,
   offroad: 0,
   steering: 1,
+  stability: 1,
   collisionRadius: 0.8,
   collisionOffsets: [1.28, 0, -1.28],
 };
@@ -108,7 +111,7 @@ export const CARS: Record<CarId, CarEntry> = {
     name: 'Rondine',
     kind: 'Rally coupe, good at everything',
     spec: COUPE,
-    figures: { top: 201, sprint: 4.8, corner: 1.11, stop: 35, field: 0.41 },
+    figures: { top: 201, sprint: 4.8, corner: 1.13, stop: 35, field: 0.41 },
     voice: { pitch: 1, mix: [0.42, 0.3, 0.24, 0.07, 0.22], bright: 1 },
   },
   cicala: {
@@ -141,12 +144,12 @@ export const CARS: Record<CarId, CarEntry> = {
       collisionRadius: 0.7,
       collisionOffsets: [0.85, 0, -0.8],
     },
-    figures: { top: 136, sprint: 8.9, corner: 1.09, stop: 36, field: 0.47 },
+    figures: { top: 136, sprint: 8.9, corner: 1.11, stop: 36, field: 0.47 },
     voice: { pitch: 0.86, mix: [0.34, 0.34, 0.1, 0.16, 0.06], bright: 0.85 },
   },
   toro: {
     name: 'Toro',
-    kind: 'Muscle car, loves to slide',
+    kind: 'Muscle car, a little wild',
     spec: {
       ...COUPE,
       mass: 1520,
@@ -169,6 +172,7 @@ export const CARS: Record<CarId, CarEntry> = {
       gripFront: 1.12,
       gripRear: 1.02,
       steering: 0.92,
+      stability: 0.5,
       collisionRadius: 0.88,
       collisionOffsets: [1.45, 0, -1.4],
     },
@@ -240,7 +244,7 @@ export const CARS: Record<CarId, CarEntry> = {
       collisionRadius: 0.9,
       collisionOffsets: [1.12, 0, -1.02],
     },
-    figures: { top: 156, sprint: 8.5, corner: 0.97, stop: 40, field: 0.9 },
+    figures: { top: 156, sprint: 8.5, corner: 0.99, stop: 40, field: 0.9 },
     voice: { pitch: 0.72, mix: [0.46, 0.28, 0.22, 0.1, 0.3], bright: 0.7 },
   },
   nonna: {
@@ -273,7 +277,7 @@ export const CARS: Record<CarId, CarEntry> = {
       collisionRadius: 0.9,
       collisionOffsets: [1.2, 0, -1.2],
     },
-    figures: { top: 113, sprint: 16.4, corner: 0.86, stop: 45, field: 0.24 },
+    figures: { top: 113, sprint: 16.4, corner: 0.87, stop: 45, field: 0.24 },
     voice: { pitch: 0.8, mix: [0.46, 0.24, 0.12, 0.13, 0.14], bright: 0.65 },
   },
 };

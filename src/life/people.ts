@@ -29,7 +29,7 @@ export interface Outfit {
   scale: number;
 }
 
-export type Act = 'stand' | 'sit' | 'lie' | 'swim' | 'work' | 'fish';
+export type Act = 'stand' | 'sit' | 'lie' | 'swim' | 'work' | 'fish' | 'play' | 'dance';
 
 const SKINS = [0xf0c4a0, 0xe3ab82, 0xd09468, 0xb0744c, 0x855337, 0x5f3a28] as const;
 const HAIR = [0x2b1c18, 0x3b261d, 0x5c3a26, 0x8a5a34, 0xc79a56, 0xb9b0ab, 0x1c1618] as const;
@@ -99,7 +99,7 @@ export interface Person {
   hop: number;
   wave: number;
   cheer: number;
-  carry: 'bag' | 'rod' | 'rake' | null;
+  carry: 'bag' | 'rod' | 'rake' | 'guitar' | null;
   // --- Behind the scenes ---
   home: { x: number; y: number; z: number; yaw: number };
   path: Path | null;
@@ -132,6 +132,8 @@ export class People {
   readonly shouts: { x: number; z: number; glad: boolean }[] = [];
   /** Whether the chair at a spot has been knocked over. */
   toppled: (x: number, z: number) => boolean = () => false;
+  /** Where street musicians play. */
+  readonly music: { x: number; z: number; tune: number }[] = [];
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
   private readonly cells = new Map<number, Person[]>();
   private readonly rng = new Rng(5150);
@@ -141,6 +143,7 @@ export class People {
     this.fillPlaza();
     this.fillCity();
     this.fillPark();
+    this.fillMusic();
     this.fillBeach();
     this.fillCountry();
     this.fillStands();
@@ -222,7 +225,7 @@ export class People {
         .reduce((best, s) => (Math.abs(Math.abs(edge - s.at) - s.half - s.walk) < 0.1 ? s.walk : best), 1.9);
     // Metres of pavement to each walker.
     const apart = (row: number): number =>
-      d === CENTRE ? 24 : d !== OLD_TOWN ? 75 : row === 1 || row === 2 ? 17 : 28;
+      d === CENTRE ? 16 : d !== OLD_TOWN ? 52 : row === 1 || row === 2 ? 17 : 28;
     for (const b of d.blocks) {
       const at = {
         u0: walkOf('u', b.u0),
@@ -404,6 +407,62 @@ export class People {
       const a = i * 1.1;
       const w = CENTRE.spot(OBELISK.u + Math.cos(a) * 6.5, OBELISK.v + Math.sin(a) * 6.5);
       this.add(w.x, w.z, w.angle + a + Math.PI, 'stand', dressUp(rng));
+    }
+  }
+
+  /** Guitarists with a half circle of listeners, and a couple who cannot keep still. */
+  private fillMusic(): void {
+    const { rng, world } = this;
+    const [town, centre] = [OLD_TOWN, CENTRE];
+    const spots: { x: number; z: number; face: number }[] = [];
+    const at = (d: District, u: number, v: number, turn: number): void => {
+      const w = d.spot(u, v);
+      spots.push({ x: w.x, z: w.z, face: w.angle + turn });
+    };
+    at(town, -14, 24, Math.PI / 2);
+    at(centre, OBELISK.u - 9, OBELISK.v + 13, -Math.PI / 2);
+    at(centre, OBELISK.u + 12, OBELISK.v - 12, Math.PI / 2);
+    for (const d of [CENTRE, ...SUBURBS]) {
+      for (const b of d.blocks) {
+        if (b.kind === 'park') at(d, (b.u0 + b.u1) / 2 - 5, (b.v0 + b.v1) / 2 + 4, 0.6);
+      }
+    }
+    for (const s of spots) {
+      const clear = (x: number, z: number): boolean =>
+        this.free(x, z, world.ground(x, 1e4, z, this.sample).y, 0.4);
+      if (!clear(s.x, s.z)) continue;
+      this.music.push({ x: s.x, z: s.z, tune: this.music.length });
+      const out = (a: number, r: number): { x: number; z: number } => ({
+        x: s.x + Math.cos(s.face + a) * r,
+        z: s.z + Math.sin(s.face + a) * r,
+      });
+      this.add(s.x, s.z, s.face, 'play', dressUp(rng), { carry: 'guitar' });
+      for (let i = 0; i < 7; i++) {
+        const a = -1.1 + (i / 6) * 2.2 + rng.range(-0.08, 0.08);
+        const p = out(a, rng.range(3.3, 4.3));
+        if (rng.chance(0.2) || !clear(p.x, p.z)) continue;
+        if (i === 2) this.child(p.x, p.z, 1.6);
+        else {
+          this.add(p.x, p.z, s.face + a + Math.PI, 'stand', dressUp(rng), {
+            carry: rng.chance(0.2) ? 'bag' : null,
+          });
+        }
+      }
+      const m = out(0.95, 2.3);
+      if (!clear(m.x, m.z)) continue;
+      const turn = rng.range(0, TAU);
+      for (const k of [0, Math.PI]) {
+        this.add(
+          m.x + Math.cos(turn + k) * 0.36,
+          m.z + Math.sin(turn + k) * 0.36,
+          turn + k + Math.PI,
+          'dance',
+          dressUp(rng),
+          {
+            phase: 10,
+          },
+        );
+      }
     }
   }
 

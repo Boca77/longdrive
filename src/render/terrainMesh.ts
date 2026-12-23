@@ -18,6 +18,7 @@ import { MAP, MAP_D, MAP_W } from '../world/nature';
 import { type GroundPaint, PAINT_H, PAINT_W } from '../world/paint';
 import { GRID_H, GRID_STEP, GRID_W, type Terrain } from '../world/terrain';
 import { FIELD_ANGLE, ROW_SPACING } from '../world/land';
+import { uBrush } from './brush';
 import { openAir } from './openAir';
 import { AIR, NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
 import { shared } from './materials';
@@ -63,15 +64,17 @@ const GROUND_GLSL = /* glsl */ `#include <map_fragment>
 {
   float eye = length(vViewPosition);
   float far = smoothstep(30.0, 260.0, eye);
-  float n = vnoise(vGround.xz * 0.16) * 0.5 + vnoise(vGround.xz * 0.6 + 3.0) * 0.3
-          + vnoise(vGround.xz * 2.3) * 0.2 * (1.0 - far);
-  diffuseColor.rgb *= 1.0 + (n - 0.5) * 0.24;
+  // Washes of colour over the land, then the strokes they were put on with, at two sizes.
+  float wash = texture2D(uBrush, vGround.xz * 0.0071).a - 0.5;
+  float broad = texture2D(uBrush, vGround.xz * 0.034 + 0.3).r - 0.5;
+  float fine = (texture2D(uBrush, vGround.zx * 0.19).r - 0.5) * (1.0 - 0.8 * far);
+  diffuseColor.rgb *= 1.0 + vec3(1.15, 1.0, 0.62) * (wash * 0.75 + broad * 0.42 + fine * 0.5);
 
   // Crumbs of soil and matted stems underfoot.
   float close = 1.0 - smoothstep(6.0, 42.0, eye);
   if (close > 0.0) {
-    float grit = vnoise(vGround.xz * 7.0) * 0.6 + vnoise(vGround.xz * vec2(23.0, 17.0)) * 0.4;
-    diffuseColor.rgb *= 1.0 + (grit - 0.5) * 0.34 * close;
+    float grit = texture2D(uBrush, vGround.xz * 0.61).g - 0.5;
+    diffuseColor.rgb *= 1.0 + grit * 0.4 * close;
   }
 
   // Drilled rows and, through the wheat, the sprayer's paired wheelings.
@@ -121,6 +124,7 @@ export class TerrainMesh {
     const material = new MeshLambertMaterial({ map: textures.color });
     material.onBeforeCompile = (shader) => {
       shader.uniforms['uNoise'] = uNoise;
+      shader.uniforms['uBrush'] = uBrush;
       shader.uniforms['uTime'] = shared.uTime;
       shader.uniforms['uShade'] = AIR.uShade;
       shader.vertexShader = shader.vertexShader
@@ -135,7 +139,7 @@ export class TerrainMesh {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\nvarying vec3 vGround;\nvarying vec3 vSlope;\nvarying float vCloud;\n${TEXTURE_NOISE_GLSL}`,
+          `#include <common>\nvarying vec3 vGround;\nvarying vec3 vSlope;\nvarying float vCloud;\nuniform sampler2D uBrush;\n${TEXTURE_NOISE_GLSL}`,
         )
         .replace('#include <map_fragment>', GROUND_GLSL);
     };

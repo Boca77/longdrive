@@ -3,7 +3,7 @@ import { type BufferGeometry, Color, Group, InstancedMesh, Matrix4, Quaternion, 
 import { clamp, lerp } from '../../core/math';
 import type { Outfit, Person } from '../../life/people';
 import { bar, ellipsoid, lathe, sheet, steps, torus } from '../curves';
-import { GeoBuilder, type Rgb, rgb, shade } from '../geo';
+import { GeoBuilder, type Rgb, rgb, shade, type P3 } from '../geo';
 import { surfaceMaterial } from '../materials';
 
 const WHITE: Rgb = [1, 1, 1];
@@ -260,6 +260,17 @@ const PARTS = {
       5,
     );
   },
+  guitar(g: GeoBuilder): void {
+    // Held across the body: strings facing out, the neck up to the left hand.
+    const wood = rgb(0xc98a4a);
+    const c: P3 = [0.17, 0.12, 0.06];
+    const along = (k: number, up: number): P3 => [c[0], c[1] - k * 0.32 + up, c[2] + k * 0.95];
+    ellipsoid(g, along(0.13, 0), [0.045, 0.16, 0.16], wood, 12, 6);
+    ellipsoid(g, along(-0.08, 0), [0.045, 0.125, 0.125], wood, 12, 6);
+    ellipsoid(g, [c[0] + 0.036, c[1], c[2]], [0.014, 0.045, 0.045], rgb(0x4a3230), 8, 4);
+    bar(g, [along(-0.1, 0), along(-0.72, 0)], 0.022, rgb(0x6b4332), 5);
+    ellipsoid(g, along(-0.76, 0), [0.018, 0.04, 0.06], rgb(0x4a3230), 6, 4);
+  },
   rake(g: GeoBuilder): void {
     bar(
       g,
@@ -383,6 +394,24 @@ export function strike(p: Person, time: number, s: Stance): Stance {
     set(s.arms, 1.3 + Math.sin(t * 1.4) * 0.5, 1.3 - Math.sin(t * 1.4) * 0.5);
     set(s.spread, 0.7, 0.7);
     s.bob = Math.sin(t * 1.1) * 0.05;
+  } else if (act === 'play') {
+    // One hand along the neck, the other on the strings, and a foot keeping time.
+    set(s.legs, 0.04, -0.03);
+    set(s.arms, 0.95 + 0.06 * Math.sin(t * 1.9), 0.62 + 0.13 * Math.sin(t * 8.4));
+    set(s.spread, 0.55 + 0.12 * Math.sin(t * 1.1), -0.12);
+    s.knees[1] = 0.12 + 0.1 * Math.max(0, Math.sin(t * 8.4));
+    s.legs[1] = s.knees[1] * 0.6;
+    s.lean = 0.03 + 0.04 * Math.sin(t * 2.1);
+    s.nod = -0.12 + 0.07 * Math.sin(t * 4.2);
+    s.bob = 0.012 * Math.sin(t * 4.2);
+  } else if (act === 'dance') {
+    const k = Math.sin(t * 4.2);
+    set(s.legs, 0.28 * k, -0.28 * k);
+    set(s.knees, 0.1 + 0.3 * Math.max(0, k), 0.1 + 0.3 * Math.max(0, -k));
+    set(s.arms, 1.25 + 0.15 * k, 1.05 - 0.15 * k);
+    set(s.spread, 0.3, 0.2);
+    s.lean = 0.02;
+    s.bob = 0.05 * Math.abs(Math.cos(t * 4.2));
   } else if (act === 'work') {
     const k = Math.sin(t * 2.1);
     s.lean = 0.42 + 0.1 * k;
@@ -470,8 +499,13 @@ export class FolkModels {
 
   draw(p: Person, time: number): void {
     const k = p.outfit.scale;
-    this.q.setFromAxisAngle(UP, -p.yaw);
-    this.base.compose(this.p.set(p.x, p.y + p.hop, p.z), this.q, this.s.set(k, k, k));
+    // Dancers turn about each other.
+    const spin = p.act === 'dance' && !p.up ? time * 0.9 : 0;
+    // `yaw` points at the partner, who is 0.36 m beyond the middle between them.
+    const dx = spin ? 0.36 * (Math.cos(p.yaw) - Math.cos(p.yaw + spin)) : 0;
+    const dz = spin ? 0.36 * (Math.sin(p.yaw) - Math.sin(p.yaw + spin)) : 0;
+    this.q.setFromAxisAngle(UP, -p.yaw - spin);
+    this.base.compose(this.p.set(p.x + dx, p.y + p.hop, p.z + dz), this.q, this.s.set(k, k, k));
     this.body(this.base, p.outfit, strike(p, time, this.stance), p.carry);
   }
 
@@ -520,7 +554,7 @@ export class FolkModels {
       const arm = this.hinge(this.trunk, 0, SHOULDER - 0.05, side * 0.19, s.arms[i], -side * s.spread[i]);
       this.put('arm', arm, look.skin);
       if (look.sleeves) this.put('sleeve', arm, look.top);
-      if (carry && i === 1) this.put(carry, arm, 0xffffff);
+      if (carry && i === 1) this.put(carry, carry === 'guitar' ? this.trunk : arm, 0xffffff);
       const leg = this.hinge(base, 0, s.hip + s.bob, side * 0.082, s.legs[i], -side * 0.03);
       const trousers = look.skirt || look.shorts ? look.skin : look.bottom;
       this.put('thigh', leg, look.shorts && !look.skirt ? look.bottom : trousers);

@@ -2,18 +2,20 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
+  DoubleSide,
   IcosahedronGeometry,
   Matrix4,
   type PerspectiveCamera,
   Quaternion,
   Vector3,
 } from 'three';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp01, lerp, noise2, Rng } from '../core/math';
 import type { Tree, TreeKind } from '../world/scatter';
-import { type Copy, InstanceField } from './field';
-import { rgb, GeoBuilder, type Rgb } from './geo';
+import { type Copy, InstanceField, type Level } from './field';
+import { rgb, GeoBuilder, type P3, type Rgb } from './geo';
 import { HORIZON } from './lod';
+import { leafSheet, onSheet, type Spray } from './leaves';
 import { surfaceMaterial } from './materials';
 
 interface Blob {
@@ -33,12 +35,11 @@ interface Species {
   /** Shadowed and sunlit leaf colours. */
   low: number;
   high: number;
-  leaves: number;
-  leafSize: number;
+  /** The leaves that cover the crown, and half the width of one spray of them in metres. */
+  spray: Spray;
+  size: number;
   /** Instance tint range. */
   tints: readonly [number, number];
-  /** Detail of the solid core. */
-  detail: number;
   /** Fruit or blossom scattered over the crown. */
   dots?: { colors: readonly number[]; count: number; size: number };
   /** A palm's feathered head instead of a rounded crown. */
@@ -68,20 +69,18 @@ const SPECIES: Record<TreeKind, Species> = {
     trunk: { height: 3.6, r0: 0.24, r1: 0.15, color: 0x8a6048 },
     low: 0x5c7d38,
     high: 0xa9bf4c,
-    leaves: 330,
-    leafSize: 0.34,
+    spray: 'broad',
+    size: 0.72,
     tints: [0xf0f7d8, 0xffefc2],
-    detail: 2,
   },
   cypress: {
     blobs: [blob(0, 1.9, 0, 0.78, 1.7), blob(0, 4.1, 0, 0.72, 2.3), blob(0, 6.3, 0, 0.42, 1.9)],
     trunk: { height: 1, r0: 0.16, r1: 0.14, color: 0x7d5844 },
     low: 0x3c5f3f,
     high: 0x7c9a4c,
-    leaves: 210,
-    leafSize: 0.27,
+    spray: 'tuft',
+    size: 0.5,
     tints: [0xe9f5e4, 0xfff4d4],
-    detail: 2,
   },
   pine: {
     blobs: [
@@ -94,40 +93,36 @@ const SPECIES: Record<TreeKind, Species> = {
     trunk: { height: 6.6, r0: 0.27, r1: 0.16, color: 0xa2694c },
     low: 0x466b40,
     high: 0x8fae4f,
-    leaves: 330,
-    leafSize: 0.34,
+    spray: 'needle',
+    size: 0.72,
     tints: [0xeef6dd, 0xfff2cf],
-    detail: 2,
   },
   olive: {
     blobs: [blob(0, 2.6, 0, 1.3, 1.0), blob(0.8, 2.2, 0.4, 0.85, 0.7), blob(-0.75, 2.3, -0.4, 0.9, 0.72)],
     trunk: { height: 2, r0: 0.21, r1: 0.13, color: 0x85695a },
     low: 0x758a5e,
     high: 0xbcc58a,
-    leaves: 170,
-    leafSize: 0.25,
+    spray: 'narrow',
+    size: 0.55,
     tints: [0xf2f7ea, 0xfff6dd],
-    detail: 1,
   },
   bush: {
     blobs: [blob(0, 0.55, 0, 0.95, 0.7), blob(0.7, 0.4, 0.3, 0.6, 0.5), blob(-0.6, 0.42, -0.3, 0.65, 0.52)],
     trunk: null,
     low: 0x5f7c3a,
     high: 0xb0bd50,
-    leaves: 110,
-    leafSize: 0.24,
+    spray: 'small',
+    size: 0.42,
     tints: [0xf0f7d8, 0xffe9b5],
-    detail: 1,
   },
   vine: {
     blobs: [blob(0, 0.95, 0, 1.5, 0.42, 0.42)],
     trunk: null,
     low: 0x5d7b34,
     high: 0xaec04a,
-    leaves: 44,
-    leafSize: 0.27,
+    spray: 'big',
+    size: 0.36,
     tints: [0xf4f8dc, 0xffe7ae],
-    detail: 1,
   },
   oak: {
     blobs: [
@@ -141,10 +136,9 @@ const SPECIES: Record<TreeKind, Species> = {
     trunk: { height: 4.6, r0: 0.46, r1: 0.26, color: 0x7f5b48 },
     low: 0x4f6c33,
     high: 0x9cb048,
-    leaves: 460,
-    leafSize: 0.42,
+    spray: 'broad',
+    size: 0.95,
     tints: [0xf0f6dc, 0xffe6b0],
-    detail: 2,
   },
   poplar: {
     blobs: [
@@ -156,30 +150,27 @@ const SPECIES: Record<TreeKind, Species> = {
     trunk: { height: 2.4, r0: 0.21, r1: 0.17, color: 0xb09a80 },
     low: 0x6d8a3c,
     high: 0xc9ca55,
-    leaves: 330,
-    leafSize: 0.29,
+    spray: 'small',
+    size: 0.6,
     tints: [0xf6f8d8, 0xffeaa8],
-    detail: 2,
   },
   fir: {
     blobs: [cone(2.9, 2.35, 1.9), cone(5.1, 1.85, 1.9), cone(7.2, 1.35, 1.8), cone(9.3, 0.85, 1.8)],
     trunk: { height: 2.2, r0: 0.25, r1: 0.2, color: 0x7a5646 },
     low: 0x2f5245,
     high: 0x7b9a55,
-    leaves: 300,
-    leafSize: 0.34,
+    spray: 'tuft',
+    size: 0.8,
     tints: [0xe6f3ea, 0xfff2cc],
-    detail: 2,
   },
   citrus: {
     blobs: [blob(0, 2.1, 0, 1.3, 1.15), blob(0.55, 1.9, 0.45, 0.85, 0.8), blob(-0.5, 1.95, -0.5, 0.9, 0.8)],
     trunk: { height: 1.3, r0: 0.12, r1: 0.1, color: 0x8a6550 },
     low: 0x44703a,
     high: 0x96b448,
-    leaves: 190,
-    leafSize: 0.24,
+    spray: 'small',
+    size: 0.5,
     tints: [0xf0f8dc, 0xfff2c4],
-    detail: 1,
     dots: { colors: [0xf59a23, 0xf7b733, 0xee7f22], count: 34, size: 0.12 },
   },
   almond: {
@@ -187,20 +178,18 @@ const SPECIES: Record<TreeKind, Species> = {
     trunk: { height: 2, r0: 0.16, r1: 0.12, color: 0x6e4f48 },
     low: 0xd98f9d,
     high: 0xfde3dc,
-    leaves: 210,
-    leafSize: 0.2,
+    spray: 'small',
+    size: 0.52,
     tints: [0xffffff, 0xffeef2],
-    detail: 1,
   },
   oleander: {
     blobs: [blob(0, 1.1, 0, 1.0, 1.1), blob(0.65, 0.9, 0.3, 0.7, 0.85), blob(-0.6, 0.95, -0.3, 0.7, 0.9)],
     trunk: null,
     low: 0x54783f,
     high: 0x9fb557,
-    leaves: 120,
-    leafSize: 0.27,
+    spray: 'narrow',
+    size: 0.48,
     tints: [0xf4f8e2, 0xfff2cc],
-    detail: 1,
     dots: { colors: [0xf26d8d, 0xf9a3b4, 0xfde8e4], count: 46, size: 0.15 },
   },
   palm: {
@@ -208,10 +197,9 @@ const SPECIES: Record<TreeKind, Species> = {
     trunk: { height: 7.3, r0: 0.27, r1: 0.19, color: 0xa88565 },
     low: 0x4f7a3c,
     high: 0xa9bd50,
-    leaves: 0,
-    leafSize: 0.3,
+    spray: 'solid',
+    size: 0,
     tints: [0xf4f8dc, 0xffefc0],
-    detail: 1,
     fronds: true,
   },
 };
@@ -254,55 +242,58 @@ function dotGeometry(s: Species, every: number): BufferGeometry {
 
 /** Arching feather leaves, in two tiers. */
 function frondGeometry(s: Species, coarse: boolean): BufferGeometry {
-  const g = new GeoBuilder();
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const col: number[] = [];
+  const uvs: number[] = [];
   const rng = new Rng(88);
-  const n = 17;
-  const cuts = coarse ? 3 : 6;
+  const n = 19;
+  const cuts = coarse ? 3 : 7;
   for (let i = 0; i < n; i++) {
     const a = i * 2.39996;
-    const rise = i < 6 ? 1.25 : i < 12 ? 0.55 : -0.25;
-    const length = rng.range(2.5, 3.1);
-    const at = (t: number): [number, number, number] => [
+    const rise = i < 6 ? 1.35 : i < 12 ? 0.6 : -0.3;
+    const length = rng.range(2.8, 3.5);
+    const at = (t: number): P3 => [
       Math.cos(a) * length * (t - 0.12 * t * t),
-      7.45 + rise * Math.sin(t * 2.0) - 1.75 * t * t,
+      7.45 + rise * Math.sin(t * 2.0) - 1.85 * t * t,
       Math.sin(a) * length * (t - 0.12 * t * t),
     ];
-    const width = (t: number): number => 0.42 * Math.sin(Math.PI * Math.min(1, 0.12 + t * 0.9)) ** 0.7;
+    const width = (t: number): number => 0.95 * Math.sin(Math.PI * Math.min(1, 0.14 + t * 0.84)) ** 0.6;
     for (let k = 0; k < cuts; k++) {
-      const t0 = k / cuts;
-      const t1 = (k + 1) / cuts;
-      const p0 = at(t0);
-      const p1 = at(t1);
       for (const side of [-1, 1]) {
-        const edge = (p: [number, number, number], t: number): [number, number, number] => [
-          p[0] - Math.sin(a) * width(t) * side,
-          p[1] - width(t) * 0.55,
-          p[2] + Math.cos(a) * width(t) * side,
-        ];
-        const lit = (t: number): Rgb => blendTint(s, 0.35 + 0.6 * t);
-        const q0 = edge(p0, t0);
-        const q1 = edge(p1, t1);
-        const up: [number, number, number] = [-Math.sin(a) * side * 0.5, 0.85, Math.cos(a) * side * 0.5];
-        for (const face of [1, -1]) {
-          const nn: [number, number, number] = [up[0], up[1], up[2]];
-          const c0 = lit(t0);
-          const c1 = lit(t1);
-          const v = g.vertex(p0, nn, c0);
-          g.vertex(p1, nn, c1);
-          g.vertex(q1, nn, c1);
-          g.vertex(q0, nn, c0);
-          if (face > 0) {
-            g.face(v, v + 1, v + 2);
-            g.face(v, v + 2, v + 3);
-          } else {
-            g.face(v, v + 2, v + 1);
-            g.face(v, v + 3, v + 2);
-          }
-        }
+        // The rib, and the tips of the blades that hang to one side of it.
+        const put = (t: number, out: number): void => {
+          const p = at(t);
+          const w = width(t) * out;
+          pos.push(p[0] - Math.sin(a) * w * side, p[1] - w * 0.5, p[2] + Math.cos(a) * w * side);
+          nor.push(-Math.sin(a) * side * 0.4, 0.85, Math.cos(a) * side * 0.4);
+          const c = blendTint(s, 0.3 + 0.65 * t + 0.15 * out);
+          col.push(c[0] * 1.15, c[1] * 1.15, c[2] * 1.15);
+          uvs.push(...onSheet('frond', t, out));
+        };
+        const [t0, t1] = [k / cuts, (k + 1) / cuts];
+        for (const [t, out] of [
+          [t0, 0],
+          [t1, 0],
+          [t1, 1],
+          [t0, 0],
+          [t1, 1],
+          [t0, 1],
+        ] as const)
+          put(t, out);
       }
     }
   }
-  return g.build(false).toNonIndexed();
+  const g = new BufferGeometry();
+  for (const [name, list, size] of [
+    ['position', pos, 3],
+    ['normal', nor, 3],
+    ['color', col, 3],
+    ['uv', uvs, 2],
+  ] as const) {
+    g.setAttribute(name, new BufferAttribute(new Float32Array(list), size));
+  }
+  return g;
 }
 
 const blendTint = (s: Species, t: number): Rgb => {
@@ -325,13 +316,36 @@ function crownColor(s: Species, y: number, jitter: number, out: number[]): void 
   for (let i = 0; i < 3; i++) out.push(lerp(a[i]!, b[i]!, t * t * 0.55 + t * 0.45));
 }
 
-/** Solid crown and trunk; the whole tree at a distance. `level` drops that many subdivisions. */
-function coreGeometry(kind: TreeKind, level = 0): BufferGeometry {
-  const s = SPECIES[kind];
-  const parts: BufferGeometry[] = [];
+/** How a tree is drawn at some distance. */
+interface Cut {
+  /** Share of the sprays, and how much bigger they are to make up for it. */
+  share: number;
+  grow: number;
+  /** Subdivisions of what is under them. */
+  detail: number;
+}
+const CUTS: readonly Cut[] = [
+  { share: 1, grow: 1, detail: 1 },
+  { share: 0.52, grow: 1.32, detail: 1 },
+  { share: 0.2, grow: 1.95, detail: 1 },
+];
+
+/** Gives geometry without leaves a place on the leaf sheet where there are none. */
+function plain(g: BufferGeometry): BufferGeometry {
+  const n = g.getAttribute('position').count;
+  const uv = new Float32Array(n * 2);
+  const [u, v] = onSheet('solid', 0.5, 0.5);
+  for (let i = 0; i < n; i++) uv.set([u, v], i * 2);
+  g.setAttribute('uv', new BufferAttribute(uv, 2));
+  return g;
+}
+
+/** The dark inside of the crown, that shows between the leaves; or, for `bare`, all there is of it. */
+function core(s: Species, detail: number, bare: boolean): BufferGeometry[] {
   const cy = s.blobs.reduce((a, b) => a + b.y, 0) / s.blobs.length;
-  for (const [n, b] of s.blobs.entries()) {
-    const g = new IcosahedronGeometry(1, Math.max(0, s.detail - level));
+  const deep = bare ? 1.15 : 0.72;
+  return s.blobs.map((b, n) => {
+    const g = new IcosahedronGeometry(1, detail);
     g.deleteAttribute('uv');
     const pos = g.getAttribute('position') as BufferAttribute;
     const nor = new Float32Array(pos.count * 3);
@@ -340,7 +354,7 @@ function coreGeometry(kind: TreeKind, level = 0): BufferGeometry {
       const px = pos.getX(i);
       const py = pos.getY(i);
       const pz = pos.getZ(i);
-      const bump = 1 + 0.13 * noise2(px * 2.3 + n * 5, pz * 2.3 + py * 1.9, 80 + n);
+      const bump = (bare ? 1 : 0.84) + 0.13 * noise2(px * 2.3 + n * 5, pz * 2.3 + py * 1.9, 80 + n);
       const [x, y, z] = onBlob(b, px, py, pz, bump);
       pos.setXYZ(i, x, y, z);
       // Blend blob and whole-crown normals so the crown shades as one soft mass.
@@ -352,114 +366,158 @@ function coreGeometry(kind: TreeKind, level = 0): BufferGeometry {
       crownColor(s, y, 0.04, col);
     }
     g.setAttribute('normal', new BufferAttribute(nor, 3));
-    g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
-    parts.push(g);
-  }
-  if (s.trunk) {
-    const t = new GeoBuilder();
-    const c = rgb(s.trunk.color);
-    const top: Rgb = [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6];
-    const sides = level > 1 ? 4 : 7;
-    if (level < 2) t.cylinder(0, -0.6, 0, s.trunk.r0 * 1.25, 0.4, s.trunk.r0, sides, c, { cap: false });
-    t.cylinder(0, level < 2 ? 0.4 : -0.6, 0, s.trunk.r0, s.trunk.height, s.trunk.r1, sides, c, {
-      cap: false,
-      top: s.fronds ? c : top,
-    });
-    parts.push(t.build(false).toNonIndexed());
-  }
-  if (s.dots) parts.push(dotGeometry(s, level + 1));
-  if (s.fronds) parts.push(frondGeometry(s, level > 0));
-  const merged = mergeGeometries(parts);
-  if (!merged) throw new Error('Tree parts have mismatched attributes');
-  return merged;
+    g.setAttribute('color', new BufferAttribute(new Float32Array(col.map((c) => c * deep)), 3));
+    return plain(g);
+  });
 }
 
-/** Loose leaves hugging the crown, only drawn nearby. */
-function leafGeometry(kind: TreeKind): BufferGeometry {
+/** Sprays of leaves standing off the crown every which way, but shaded as if it were one round thing. */
+function sprays(kind: TreeKind, cut: Cut): BufferGeometry {
   const s = SPECIES[kind];
   const rng = new Rng(300 + kind.length * 17 + kind.charCodeAt(0));
   const pos: number[] = [];
   const nor: number[] = [];
   const col: number[] = [];
-  const idx: number[] = [];
-  const area = s.blobs.map((b) => b.rx * b.rz + b.rx * b.ry + b.ry * b.rz);
-  const total = area.reduce((a, b) => a + b, 0);
+  const uvs: number[] = [];
   const n = new Vector3();
   const t = new Vector3();
   const u = new Vector3();
+  const f = new Vector3();
+  const upright = s.spray === 'tuft';
+  const cy = s.blobs.reduce((a, b) => a + b.y, 0) / s.blobs.length;
+  const size = s.size * cut.grow;
   s.blobs.forEach((b, bi) => {
-    const count = Math.round((area[bi]! / total) * s.leaves);
+    const area = (4 * Math.PI * (b.rx * b.rz + b.rx * b.ry + b.ry * b.rz)) / 3;
+    const count = Math.max(4, Math.round(((area / (4 * s.size * s.size)) * 1.9 + 3) * cut.share));
     for (let k = 0; k < count; k++) {
       const y = 1 - 2 * ((k + 0.5) / count);
       const r = Math.sqrt(1 - y * y);
       const a = k * 2.39996 + bi;
       n.set(Math.cos(a) * r, y, Math.sin(a) * r);
-      const [cx, cy, cz] = onBlob(b, n.x, n.y, n.z, rng.range(0.96, 1.1));
+      const [cx, cyy, cz] = onBlob(b, n.x, n.y, n.z, rng.range(0.88, 1.02));
       // Leaves inside a neighbouring blob are never seen.
       const buried = s.blobs.some(
         (o) =>
           o !== b &&
           !o.cone &&
-          ((cx - o.x) / o.rx) ** 2 + ((cy - o.y) / o.ry) ** 2 + ((cz - o.z) / o.rz) ** 2 < 0.8,
+          ((cx - o.x) / o.rx) ** 2 + ((cyy - o.y) / o.ry) ** 2 + ((cz - o.z) / o.rz) ** 2 < 0.62,
       );
+      const luck = [rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1), rng.range(0.82, 1.2)] as const;
+      const jitter = rng.range(-0.2, 0.26);
       if (buried) continue;
-      t.set(rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1)).normalize();
-      u.crossVectors(n, t).normalize();
-      t.crossVectors(u, n).addScaledVector(n, rng.range(0.25, 0.9)).normalize();
-      const len = s.leafSize * rng.range(0.75, 1.3);
-      const wid = len * 0.46;
-      const base = pos.length / 3;
-      // Pointed leaf: base, two shoulders, tip.
-      const at = (l: number, w: number): void => {
-        pos.push(cx + t.x * l + u.x * w, cy + t.y * l + u.y * w, cz + t.z * l + u.z * w);
-      };
-      at(-len, 0);
-      at(0, wid);
-      at(len, 0);
-      at(0, -wid);
-      idx.push(base, base + 1, base + 2, base, base + 2, base + 3);
-      const jitter = rng.range(-0.12, 0.26);
-      for (let v = 0; v < 4; v++) {
-        nor.push(n.x * 0.8, n.y * 0.8 + 0.2, n.z * 0.8);
-        crownColor(s, cy, jitter, col);
+      f.set(luck[0], luck[1], luck[2]).multiplyScalar(0.62).add(n).normalize();
+      if (b.cone) {
+        // Boughs that reach out and hang a little, one over the other.
+        t.set(Math.cos(a), -0.45 + 0.5 * luck[0], Math.sin(a)).normalize();
+        u.set(-t.z, luck[1] * 0.35, t.x).normalize();
+      } else if (upright) {
+        t.set(luck[0] * 0.25 + n.x * 0.2, 1, luck[2] * 0.25 + n.z * 0.2).normalize();
+        u.crossVectors(t, n).normalize();
+      } else {
+        t.set(luck[2], luck[0], luck[1]);
+        u.crossVectors(f, t).normalize();
+        t.crossVectors(u, f).normalize();
       }
+      const e = size * luck[3];
+      const corner = (i: number, j: number): void => {
+        const p = [
+          cx + (u.x * i + t.x * j) * e,
+          cyy + (u.y * i + t.y * j) * e,
+          cz + (u.z * i + t.z * j) * e,
+        ] as const;
+        pos.push(...p);
+        // The way out of the whole crown and of this part of it, with some light from above.
+        const o = new Vector3(p[0] * 0.3, (p[1] - cy) * 0.3 + 0.25, p[2] * 0.3).add(n).normalize();
+        nor.push(o.x, o.y, o.z);
+        crownColor(s, p[1], jitter, col);
+        uvs.push(...onSheet(s.spray, (i + 1) / 2, (1 - j) / 2));
+      };
+      for (const [i, j] of [
+        [-1, -1],
+        [1, -1],
+        [1, 1],
+        [-1, -1],
+        [1, 1],
+        [-1, 1],
+      ] as const)
+        corner(i, j);
     }
   });
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('normal', new BufferAttribute(new Float32Array(nor), 3));
-  g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
-  g.setIndex(idx);
+  // The sheet is a little darker than white.
+  g.setAttribute('color', new BufferAttribute(new Float32Array(col.map((c) => c * 1.45)), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
   return g;
+}
+
+function joined(parts: BufferGeometry[]): BufferGeometry {
+  const merged = mergeGeometries(parts);
+  if (!merged) throw new Error('Tree parts have mismatched attributes');
+  return mergeVertices(merged, 1e-4);
+}
+
+/** A tree at one of the first three distances. */
+function treeGeometry(kind: TreeKind, level: number): BufferGeometry {
+  const s = SPECIES[kind];
+  const cut = CUTS[level]!;
+  const parts = s.size ? [...core(s, cut.detail, false), sprays(kind, cut)] : core(s, cut.detail, true);
+  if (s.trunk) {
+    const t = new GeoBuilder();
+    const c = rgb(s.trunk.color);
+    const top: Rgb = [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6];
+    const sides = level > 1 ? 5 : 9;
+    if (level < 2) t.cylinder(0, -0.6, 0, s.trunk.r0 * 1.7, 0.35, s.trunk.r0, sides, c, { cap: false });
+    t.cylinder(0, level < 2 ? 0.35 : -0.6, 0, s.trunk.r0, s.trunk.height, s.trunk.r1, sides, c, {
+      cap: false,
+      top: s.fronds ? c : top,
+    });
+    // Boughs reaching up into the crown.
+    if (level < 2 && !s.fronds && s.blobs.length > 2 && !s.blobs[0]!.cone) {
+      for (const b of s.blobs.slice(1, 5)) {
+        const y = Math.min(s.trunk.height * 0.72, b.y - b.ry * 0.6);
+        if (Math.hypot(b.x, b.z) < 0.3) continue;
+        t.beam([0, y, 0], [b.x * 0.8, b.y - b.ry * 0.25, b.z * 0.8], s.trunk.r1 * 0.55, top);
+      }
+    }
+    parts.push(plain(t.build(false).toNonIndexed()));
+  }
+  if (s.dots) parts.push(plain(dotGeometry(s, level + 1)));
+  if (s.fronds) parts.push(frondGeometry(s, level > 1));
+  return joined(parts);
 }
 
 /** The whole crown as one shape, for trees on the horizon. */
 function speckGeometry(kind: TreeKind): BufferGeometry {
   const s = SPECIES[kind];
-  if (s.fronds) return coreGeometry(kind, 2);
+  if (s.fronds) return treeGeometry(kind, 2);
   const { lo, hi } = bounds(s);
   const pointed = s.blobs.every((b) => b.cone);
-  const wide = Math.max(...s.blobs.map((b) => Math.hypot(b.x, b.z) + Math.max(b.rx, b.rz))) * 0.92;
+  const wide = Math.max(...s.blobs.map((b) => Math.hypot(b.x, b.z) + Math.max(b.rx, b.rz))) * 0.96;
   // A vine is long rather than round.
   const deep = s.blobs.length === 1 ? s.blobs[0]!.rz : wide;
-  const g: BufferGeometry = new IcosahedronGeometry(1, 0);
+  const g: BufferGeometry = new IcosahedronGeometry(1, 1);
   g.deleteAttribute('uv');
   const pos = g.getAttribute('position') as BufferAttribute;
   const nor = new Float32Array(pos.count * 3);
   const col: number[] = [];
   for (let i = 0; i < pos.count; i++) {
     const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
-    const k = pointed ? 1.25 * (1 - (y + 1) / 2) : 1;
-    pos.setXYZ(i, x * wide * k, lerp(lo, hi, (y + 1) / 2), z * deep * k);
+    const bump = 1 + 0.3 * noise2(x * 2.1 + 3, z * 2.1 + y * 1.7, 87);
+    const k = (pointed ? 1.25 * (1 - (y + 1) / 2) : 1) * bump;
+    const up = lerp(lo, hi, (y * bump + 1) / 2);
+    pos.setXYZ(i, x * wide * k, up, z * deep * k);
     nor.set([x, y, z], i * 3);
-    crownColor(s, lerp(lo, hi, (y + 1) / 2), 0.04, col);
+    crownColor(s, up, 0.04, col);
   }
   g.setAttribute('normal', new BufferAttribute(nor, 3));
-  g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
-  if (!s.trunk || lo < 1.2) return g;
+  g.setAttribute('color', new BufferAttribute(new Float32Array(col.map((c) => c * 1.1)), 3));
+  plain(g);
+  if (!s.trunk || lo < 1.2) return joined([g]);
   const t = new GeoBuilder();
   t.cylinder(0, -0.6, 0, s.trunk.r0, s.trunk.height, s.trunk.r1, 3, rgb(s.trunk.color), { cap: false });
-  return mergeGeometries([g, t.build(false).toNonIndexed()])!;
+  return joined([g, plain(t.build(false).toNonIndexed())]);
 }
 
 /** All trees, with leaves and roundness lost by distance. */
@@ -468,8 +526,15 @@ export class Foliage {
   readonly group = this.field.group;
 
   constructor(trees: readonly Tree[]) {
-    const core = surfaceMaterial({ mottle: 0.1, sway: 0.006 });
-    const leaf = surfaceMaterial({ mottle: 0.1, sway: 0.006, unflipped: true, side: 2 });
+    const material = surfaceMaterial({
+      mottle: 0.05,
+      sway: 0.006,
+      unflipped: true,
+      side: DoubleSide,
+      map: leafSheet(),
+      alphaTest: 0.5,
+      alphaToCoverage: true,
+    });
     const kinds = new Map<TreeKind, Copy[]>();
     const q = new Quaternion();
     const up = new Vector3(0, 1, 0);
@@ -486,13 +551,15 @@ export class Foliage {
       else kinds.set(t.kind, [{ matrix, color }]);
     }
     for (const [kind, copies] of kinds) {
-      const near = [{ geometry: coreGeometry(kind), material: core }];
-      if (SPECIES[kind].leaves) near.push({ geometry: leafGeometry(kind), material: leaf });
+      const level = (geometry: BufferGeometry, casts: boolean): Level => ({
+        models: [{ geometry, material }],
+        casts,
+      });
       this.field.add(copies, [
-        { models: near, casts: true },
-        { models: [{ geometry: coreGeometry(kind, 1), material: core }], casts: true },
-        { models: [{ geometry: coreGeometry(kind, 2), material: core }], casts: false },
-        { models: [{ geometry: speckGeometry(kind), material: core }], casts: false },
+        level(treeGeometry(kind, 0), true),
+        level(treeGeometry(kind, 1), true),
+        level(treeGeometry(kind, 2), false),
+        level(speckGeometry(kind), false),
       ]);
     }
   }

@@ -48,6 +48,49 @@ describe.each(CAR_IDS)('the %s', (id) => {
     expect(car.forward).toBeLessThan(-3);
   });
 
+  it('stays in line however roughly it is driven, unless the handbrake is pulled', () => {
+    const most = (kmh: number, plan: [number, Partial<typeof coast>][], traction = 1): number => {
+      const world = flat();
+      const car = fresh(world);
+      car.vx = kmh / 3.6;
+      car.traction = traction;
+      let angle = 0;
+      for (const [seconds, input] of plan) {
+        for (let t = 0; t < seconds; t += 0.05) {
+          run(car, world, 0.05, input);
+          angle = Math.max(angle, Math.abs(car.driftAngle));
+        }
+      }
+      return (angle * 180) / Math.PI;
+    };
+    const gas = { throttle: 1, steer: 1 };
+    for (const kmh of [30, 60, 90, 130]) expect(most(kmh, [[2.5, gas]])).toBeLessThan(12);
+    // Swerving, lifting off, braking in a bend, and in the rain.
+    expect(
+      most(90, [
+        [0.7, gas],
+        [0.7, { throttle: 1, steer: -1 }],
+        [0.7, gas],
+        [1, {}],
+      ]),
+    ).toBeLessThan(16);
+    expect(
+      most(90, [
+        [1, gas],
+        [1, { steer: 1 }],
+      ]),
+    ).toBeLessThan(12);
+    expect(most(90, [[1.5, { brake: 1, steer: 1 }]])).toBeLessThan(12);
+    expect(most(70, [[2.5, gas]], 0.75)).toBeLessThan(12);
+    // A slide on purpose stays one, and does not become a spin.
+    const pulled = most(70, [
+      [0.9, { steer: 1, handbrake: true }],
+      [1.5, { throttle: 0.5 }],
+    ]);
+    expect(pulled).toBeGreaterThan(20);
+    expect(pulled).toBeLessThan(55);
+  });
+
   it('can be thrown about without falling over or spinning like a top', () => {
     const world = flat();
     for (const surface of [Surface.Asphalt, Surface.Grass]) {
@@ -149,19 +192,21 @@ describe('the line-up', () => {
     expect(new Set(cards).size).toBe(CAR_IDS.length);
   });
 
-  it('lets the tail of the muscle car hang out where the coupe keeps in line', () => {
+  it('gives the muscle car a livelier tail than the coupe', () => {
     const slide = (id: 'toro' | 'rondine'): number => {
       const world = flat();
       const car = new Car(CARS[id].spec);
       car.place({ x: 0, z: 0, yaw: 0 }, world);
-      run(car, world, 1.6, { throttle: 1 });
+      car.vx = 25;
       let most = 0;
-      for (let i = 0; i < 20; i++) {
-        run(car, world, 0.1, { throttle: 1, steer: 0.8 });
-        most = Math.max(most, Math.abs(car.driftAngle));
+      for (const steer of [1, -1, 1]) {
+        for (let i = 0; i < 7; i++) {
+          run(car, world, 0.1, { throttle: 1, steer });
+          most = Math.max(most, Math.abs(car.driftAngle));
+        }
       }
       return most;
     };
-    expect(slide('toro')).toBeGreaterThan(slide('rondine') + 0.05);
+    expect(slide('toro')).toBeGreaterThan(slide('rondine') + 0.03);
   });
 });

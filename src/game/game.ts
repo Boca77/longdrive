@@ -17,6 +17,7 @@ import { Lamplight } from '../render/lamplight';
 import { AIR, LIGHT } from '../render/light';
 import { shared } from '../render/materials';
 import { Pipeline } from '../render/pipeline';
+import { Drift } from '../render/drift';
 import { Precipitation } from '../render/precipitation';
 import { Balloons, Birds } from '../render/props/country';
 import { Countryside } from '../render/props/countryside';
@@ -33,6 +34,10 @@ import { type Mode, Ui } from '../ui/ui';
 import { Car, FIXED_DT } from '../vehicle/car';
 import { Cruise } from '../vehicle/cruise';
 import { type CarId, CARS } from '../vehicle/specs';
+import { CENTRE, SUBURBS } from '../world/city';
+import { Land, landAt, type LandInfo } from '../world/land';
+import { CHURCH } from '../world/scatter';
+import { planToWorld } from '../world/town';
 import { Surface, SURFACES } from '../world/surfaces';
 import { type GroundSample, type Pose, World } from '../world/world';
 import { gorgeX, shoreDistance, STREAM } from '../world/nature';
@@ -100,6 +105,7 @@ export class Game {
   private readonly effects = new Effects();
   private readonly lamplight: Lamplight;
   private readonly precipitation = new Precipitation(shared.uTime);
+  private readonly drift = new Drift(shared.uTime);
   private readonly props: Props;
   private readonly input = new Input();
   private readonly tilt = new Tilt(
@@ -120,7 +126,18 @@ export class Game {
   private emitFleck = 0;
   private emitSpray = 0;
   private enclosed = 0;
-  private readonly around = { sea: 0, stream: 0, country: 0, herd: 0 };
+  private readonly around = {
+    sea: 0,
+    stream: 0,
+    country: 0,
+    herd: 0,
+    city: 0,
+    homes: 0,
+    church: 0,
+    woods: 0,
+  };
+  private readonly church = planToWorld(CHURCH.u, CHURCH.v);
+  private readonly plot: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
   private teleport: { pose: Pose; phase: 'out' | 'in' } | null = null;
   private photoBlur = 0.6;
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
@@ -153,7 +170,7 @@ export class Game {
     this.props = new Props(world);
     scenery.life.people.toppled = (x, z) => this.props.toppled(x, z);
     this.lamplight = new Lamplight(world);
-    this.scene.add(this.lamplight.group, this.precipitation.group);
+    this.scene.add(this.lamplight.group, this.precipitation.group, this.drift.mesh);
     atmosphere.onThunder = (delay, near) => this.mode === 'drive' && this.sound.thunder(delay, near);
     this.scene.add(this.effects.group, this.props.group);
     this.model = this.take(settings.car);
@@ -590,7 +607,7 @@ export class Game {
       t.simple,
       t.cascades === 1 ? t.shadowDistance : t.smallShadows,
     );
-    towers.setDistances(t.propDistance, t.reach, t.shadowDistance, t.smallShadows);
+    towers.setDistances(t.propDistance, t.reach, t.simple, t.shadowDistance, t.smallShadows);
     suburbs.setDistances(
       t.windowDistance,
       t.reach,
@@ -605,7 +622,8 @@ export class Game {
     this.props.reach = t.reach * 0.7;
     cover.setDensity(t.plants, t.plantSpread);
     this.precipitation.most = t.drops;
-    this.pipeline.configure({ samples: t.samples, bloom: t.bloom, lens: t.lens });
+    this.drift.share = t.drift;
+    this.pipeline.configure({ samples: t.samples, bloom: t.bloom, lens: t.lens, shade: t.shade });
     this.resize();
   }
 
@@ -1025,7 +1043,8 @@ export class Game {
     }
     if (live) {
       const drift = clamp01(Math.abs(this.car.driftAngle) * 2) * smoothstep(5, 12, this.car.speed);
-      this.scenery.life.update(dt, this.car, drift, this.settings.calm);
+      const { stars, cover } = this.atmosphere.now;
+      this.scenery.life.update(dt, this.car, drift, this.settings.calm, stars * (1 - cover));
     }
     this.atmosphere.update(dt, live);
     this.draw(live ? dt : 0);
@@ -1062,8 +1081,26 @@ export class Game {
     const { now } = this.atmosphere;
     const fine = now.cover < 0.5 && now.lamps < 0.9;
     country.sunny = fine;
+    pipeline.shine = (1 - now.cover) * (1 - now.stars) * 0.9;
     this.scenery.balloons.group.visible = now.rain + now.flakes < 0.3;
     this.precipitation.update(dt, now, camera, this.enclosed > 1);
+    const { around } = this;
+    const fall = clamp01(now.rain + now.flakes);
+    this.drift.update(
+      dt,
+      {
+        green: clamp01(Math.max(around.country, around.homes, 0.45 * around.city) + 0.35),
+        country: Math.max(around.country, 0.7 * around.homes),
+        wind: shared.uWind.value,
+        day: (1 - now.stars) * (1 - 0.6 * now.cover),
+        dark: now.stars,
+        foul: fall,
+        snow: now.snow,
+      },
+      camera,
+      this.target.y,
+      this.enclosed > 1,
+    );
     const { car, scenery } = this;
     this.lamplight.update(
       { ...target, glow: this.glow, braking: car.braking && !car.reversing && car.speed > 0.2 },
@@ -1091,9 +1128,9 @@ export class Game {
       l.radius = 12;
     } else {
       l.focus = d + 34;
-      l.far = 300;
+      l.far = 420;
       l.near = 1e4;
-      l.strength = 0.5;
+      l.strength = 0.2;
       l.radius = 5;
     }
     if (!this.settings.blur && this.mode !== 'photo') l.strength = 0;
@@ -1138,6 +1175,14 @@ export class Game {
       const along = car.z > STREAM.from && car.z < STREAM.to;
       around.stream = along ? near(Math.abs(car.x - gorgeX(car.z)), 12, 90) : 0;
       around.country = tunnel ? 0 : smoothstep(230, 330, Math.hypot(car.x, car.z)) * (1 - 0.6 * around.sea);
+      const from = (d: { x: number; z: number; reach: number }): number =>
+        near(Math.hypot(car.x - d.x, car.z - d.z) - d.reach, -40, 160);
+      around.city = from(CENTRE);
+      around.homes = Math.max(...SUBURBS.map(from));
+      around.church = near(Math.hypot(car.x - this.church.x, car.z - this.church.z), 20, 420);
+      const plot = landAt(car.x, car.z, this.plot);
+      around.woods = plot.land === Land.Wood ? 1 : 0.35 * around.country;
+      around.country *= 1 - Math.max(around.city, 0.6 * around.homes);
       around.herd = 0;
       for (const p of world.sites.places) {
         if (p.kind !== 'flock' && p.kind !== 'herd') continue;

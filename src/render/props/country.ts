@@ -279,6 +279,7 @@ export class Birds {
   private readonly q = new Quaternion();
   private readonly s = new Vector3();
   private readonly lift = new Vector3();
+  private readonly colors: Color[] = [];
   private time = 0;
 
   constructor(world: World) {
@@ -314,13 +315,14 @@ export class Birds {
       this.birds.length * 2,
     );
     const tint = [0xb9b4c4, 0x9a96aa, 0xd9d2cc, 0x8d86a0].map(rgb);
-    const color = new Color();
     this.birds.forEach((b, i) => {
-      color.setRGB(...(b.kite ? rgb(0x7a5440) : b.gull ? ([1, 1, 0.97] as const) : tint[i % 4]!));
-      this.body.setColorAt(i, color);
-      this.wings.setColorAt(i * 2, color);
-      this.wings.setColorAt(i * 2 + 1, color);
+      this.colors.push(
+        new Color(...(b.kite ? rgb(0x7a5440) : b.gull ? ([1, 1, 0.97] as const) : tint[i % 4]!)),
+      );
     });
+    // Makes room for the colours, which go along with whichever birds are near.
+    this.body.setColorAt(0, this.colors[0]!);
+    this.wings.setColorAt(0, this.colors[0]!);
     for (const mesh of [this.body, this.wings]) {
       mesh.frustumCulled = false;
       mesh.castShadow = true;
@@ -333,7 +335,11 @@ export class Birds {
   update(dt: number, x: number, z: number, speed: number): number {
     this.time += dt;
     let startled = 0;
-    this.birds.forEach((b, i) => {
+    let shown = 0;
+    this.birds.forEach((b, n) => {
+      const far = Math.hypot(b.home.x - x, b.home.z - z);
+      if (far > (b.gull ? 700 : 140) && b.flight <= 0) return;
+      const i = shown++;
       let flap = 0;
       let fold = 0;
       let bank = 0;
@@ -391,6 +397,7 @@ export class Birds {
       if (peck) this.q.multiply(new Quaternion().setFromAxisAngle(this.lift.set(0, 0, 1), -peck));
       this.m.compose(b.position, this.q, this.s.setScalar(b.scale));
       this.body.setMatrixAt(i, this.m);
+      this.body.setColorAt(i, this.colors[n]!);
       for (const side of [1, -1]) {
         this.q.setFromAxisAngle(this.lift.set(1, 0, 0), side * -flap);
         this.w.compose(
@@ -399,8 +406,15 @@ export class Birds {
           this.s.set(Math.max(0.01, fold), 1, side * Math.max(0.01, fold)),
         );
         this.wings.setMatrixAt(i * 2 + (side > 0 ? 0 : 1), this.w.premultiply(this.m));
+        this.wings.setColorAt(i * 2 + (side > 0 ? 0 : 1), this.colors[n]!);
       }
     });
+    this.body.count = shown;
+    this.wings.count = shown * 2;
+    for (const mesh of [this.body, this.wings]) {
+      mesh.visible = shown > 0;
+      mesh.instanceColor!.needsUpdate = true;
+    }
     this.body.instanceMatrix.needsUpdate = true;
     this.wings.instanceMatrix.needsUpdate = true;
     return startled;

@@ -1,22 +1,25 @@
 /** Keeps the living world going: traffic, people, animals, boats, smoke and the red biplane. */
 import { type Camera, Frustum, Group, Matrix4, Sphere } from 'three';
-import { clamp, clamp01, Rng, smoothstep } from '../core/math';
+import { clamp, clamp01, hash2, Rng, smoothstep } from '../core/math';
 import { Animals } from '../life/animals';
 import { dressUp, type Outfit, People } from '../life/people';
 import { type Driver, Traffic, type Vehicle } from '../life/traffic';
 import { BeastModels } from '../render/props/beasts';
+import { Airship } from '../render/props/airship';
 import { Biplane } from '../render/props/biplane';
+import { Fireworks } from '../render/props/fireworks';
 import { FolkModels } from '../render/props/folk';
 import { Fleet } from '../render/props/seascape';
 import { createSmoke, type Plume } from '../render/props/smoke';
 import { vehicleMatrix, VehicleModels } from '../render/props/vehicles';
+import { CENTRE, OBELISK } from '../world/city';
 import { CAMP, toWorld } from '../world/landmarks';
 import type { World } from '../world/world';
 import type { Settings } from './settings';
 
 /** One-off noises, heard from where they happen. */
 export interface Call {
-  kind: 'horn' | 'bark' | 'cheer' | 'yelp';
+  kind: 'horn' | 'bark' | 'cheer' | 'yelp' | 'bang';
   /** 0..1, already allowing for distance. */
   volume: number;
   /** -1 left .. 1 right. */
@@ -30,6 +33,10 @@ export interface Murmur {
   passingPitch: number;
   passingPan: number;
   crowd: number;
+  /** The nearest street musician: how loud, on which side, and what they play. */
+  music: number;
+  musicPan: number;
+  tune: number;
 }
 
 export class Life {
@@ -37,7 +44,15 @@ export class Life {
   readonly traffic: Traffic;
   readonly people: People;
   readonly animals: Animals;
-  readonly murmur: Murmur = { passing: 0, passingPitch: 1, passingPan: 0, crowd: 0 };
+  readonly murmur: Murmur = {
+    passing: 0,
+    passingPitch: 1,
+    passingPan: 0,
+    crowd: 0,
+    music: 0,
+    musicPan: 0,
+    tune: 0,
+  };
   readonly calls: Call[] = [];
   /** How far people and animals are drawn. */
   reach = 110;
@@ -46,6 +61,8 @@ export class Life {
   private readonly beasts: BeastModels;
   private readonly fleet = new Fleet();
   private readonly biplane = new Biplane();
+  private readonly airship = new Airship();
+  private readonly fireworks: Fireworks;
   private readonly riders = new WeakMap<Vehicle, Outfit>();
   private readonly rng = new Rng(616);
   private readonly m = new Matrix4();
@@ -64,7 +81,24 @@ export class Life {
       const w = toWorld(p, CAMP.fire.x, CAMP.fire.z);
       plumes.push({ x: w.x, y: world.terrain.height(w.x, w.z) + 0.5, z: w.z, size: 1.2 });
     }
+    // Steam from under the streets of the centre.
+    for (const s of CENTRE.streets) {
+      for (let t = -300, i = 0; t < 300; t += 97, i++) {
+        const w = s.axis === 'u' ? CENTRE.spot(s.at + s.half - 0.5, t) : CENTRE.spot(t, s.at - s.half + 0.5);
+        if (hash2(s.at, i, 7) < 0.3 && CENTRE.distance(w.x, w.z, { u: 0, v: 0 }) < -20) {
+          plumes.push({ x: w.x, y: w.y + 0.05, z: w.z, size: 0.62 });
+        }
+      }
+    }
+    const beach = world.spawn('coast');
+    const plaza = CENTRE.spot(OBELISK.u, OBELISK.v);
+    this.fireworks = new Fireworks([
+      { x: plaza.x, y: plaza.y + 150, z: plaza.z },
+      { x: beach.x, y: 95, z: beach.z + 230 },
+    ]);
     this.group.add(
+      this.airship.group,
+      this.fireworks.points,
       this.vehicles.group,
       this.folk.group,
       this.beasts.group,
@@ -101,13 +135,18 @@ export class Life {
     else this.traffic.makeWay(player.x, player.z, 16);
   }
 
-  /** `drift` is how sideways the car is, 0..1. With `calm`, only what takes part in the drive moves. */
-  update(dt: number, car: Driver, drift: number, calm: boolean): void {
+  /**
+   * `drift` is how sideways the car is, 0..1. With `calm`, only what takes part in the drive moves.
+   * `dark` is 1 on a clear night.
+   */
+  update(dt: number, car: Driver, drift: number, calm: boolean, dark = 0): void {
     this.traffic.update(dt, car);
     this.people.update(dt, car, drift);
     this.animals.update(dt, car);
     this.fleet.update(calm ? 0 : dt);
     this.biplane.update(calm ? 0 : dt);
+    this.airship.update(calm ? 0 : dt);
+    this.fireworks.update(dt, calm ? 0 : dark, car.x, car.z);
     this.listen(car);
   }
 
@@ -137,6 +176,13 @@ export class Life {
     for (const p of people.near) if (p.act !== 'swim') crowd += near(p.x, p.z, 38);
     murmur.crowd = 1 - Math.exp(-crowd * 0.22);
 
+    murmur.music = 0;
+    for (const m of people.music) {
+      const loud = near(m.x, m.z, 46);
+      if (loud <= murmur.music) continue;
+      Object.assign(murmur, { music: loud, musicPan: pan(m.x, m.z), tune: m.tune });
+    }
+
     const call = (kind: Call['kind'], x: number, z: number, range: number, size = 0): void => {
       const volume = near(x, z, range);
       if (volume > 0.01 && calls.length < 6) calls.push({ kind, volume, pan: pan(x, z), size });
@@ -148,6 +194,8 @@ export class Life {
       if (s.glad && cheers++) continue;
       call(s.glad ? 'cheer' : 'yelp', s.x, s.z, s.glad ? 60 : 30, this.rng.next());
     }
+    for (const b of this.fireworks.bangs) call('bang', b.x, b.z, 900, Math.hypot(b.x - car.x, b.z - car.z));
+    this.fireworks.bangs.length = 0;
     traffic.honks.length = animals.barks.length = people.shouts.length = 0;
   }
 

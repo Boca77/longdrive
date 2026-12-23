@@ -5,6 +5,7 @@ import { buildLanes, type Lane } from '../src/life/lanes';
 import { dressUp, People } from '../src/life/people';
 import { type Driver, Traffic, VEHICLE_KINDS, VEHICLES } from '../src/life/traffic';
 import { beastGeometry } from '../src/render/props/beasts';
+import { festoonLines } from '../src/render/props/festoons';
 import { FOLK_PARTS, folkGeometry } from '../src/render/props/folk';
 import { vehicleGeometry } from '../src/render/props/vehicles';
 import { Car, type CarInput, FIXED_DT } from '../src/vehicle/car';
@@ -278,5 +279,32 @@ describe('Models of the living', () => {
     const rng = new Rng(3);
     const looks = new Set(Array.from({ length: 40 }, () => JSON.stringify(dressUp(rng))));
     expect(looks.size).toBeGreaterThan(35);
+  });
+});
+
+describe('street life', () => {
+  it('hangs garlands from wall to wall, clear of the traffic', () => {
+    const lines = festoonLines(world);
+    expect(lines.length).toBeGreaterThan(20);
+    for (const { from, to, sag } of lines) {
+      const span = Math.hypot(to[0] - from[0], to[2] - from[2]);
+      expect(span).toBeLessThan(45);
+      for (let t = 0; t <= 1; t += 0.1) {
+        const x = from[0] + (to[0] - from[0]) * t;
+        const z = from[2] + (to[2] - from[2]) * t;
+        const y = from[1] + (to[1] - from[1]) * t - 4 * sag * t * (1 - t);
+        const ground = world.ground(x, y, z, { y: 0, surface: 0 }).y;
+        expect(y - ground, `garland at ${x.toFixed(0)}, ${z.toFixed(0)}`).toBeGreaterThan(3);
+      }
+    }
+  });
+
+  it('has musicians with room to play, and dancers beside them', () => {
+    const people = new People(world);
+    expect(people.music.length).toBeGreaterThan(3);
+    for (const { x, z } of people.music) {
+      const { y } = world.ground(x, 1e4, z, { y: 0, surface: 0 });
+      expect(world.colliders.blocks(x, y + 1, z, 0.3), `music at ${x}, ${z}`).toBe(false);
+    }
   });
 });

@@ -95,6 +95,8 @@ export class Car {
   traction = 1;
   private shiftTimer = 0;
   private handbrakeTime = 0;
+  /** 0..1 how far the driver has asked for a slide with the handbrake; fades once it is let go. */
+  private loose = 0;
 
   /** Front-left, front-right, rear-left, rear-right. */
   readonly wheels: [WheelState, WheelState, WheelState, WheelState] = [
@@ -153,6 +155,7 @@ export class Car {
     this.gear = 1;
     this.rpm = IDLE_RPM;
     this.reversing = false;
+    this.loose = 0;
     this.impact = 0;
     for (const w of this.wheels) {
       w.slip = 0;
@@ -208,6 +211,9 @@ export class Car {
     this.throttle = throttle;
     this.braking = brake > 0.05;
     this.handbrakeTime = input.handbrake ? this.handbrakeTime + dt : 0;
+    this.loose = input.handbrake ? 1 : damp(this.loose, 0, 3.5, dt);
+    /** How firmly the car is held in line. */
+    const hold = this.spec.stability * (1 - 0.8 * this.loose);
 
     // --- Steering: speed-sensitive, with the wheels self-aligning into a slide ---
     const maxSteer = (0.62 * this.spec.steering) / (1 + Math.pow(speed / 17, 1.35));
@@ -239,18 +245,22 @@ export class Car {
 
     const maxFront = muFront * loadFront;
     let maxRear = muRear * loadRear;
+    // Rear tyres that are asked to hold the car sideways get less of the power and the brakes.
+    const strain = smoothstep(0.02, 0.1, Math.abs(alphaRear)) * smoothstep(2, 7, speed);
+    const spare = maxRear * (1 - 0.72 * hold * strain);
     const brakeTotal = brake * this.spec.brakeForce;
     const rolling = Math.sign(vf) * Math.min(1, Math.abs(vf) * 2);
     const driveFront = drive * this.spec.driveFront;
     let fxFront = driveFront - rolling * Math.min(brakeTotal * 0.62, maxFront * 0.94);
-    let fxRear = drive - driveFront - rolling * Math.min(brakeTotal * 0.38, maxRear * 0.86);
+    let fxRear =
+      clamp(drive - driveFront, -spare, spare) - rolling * Math.min(brakeTotal * 0.38, spare * 0.86);
     let handbrakeSlip = 0;
     if (input.handbrake) {
       // Locked rears: they still slow the car but barely resist sideways motion.
       const bite = smoothstep(0, 0.12, this.handbrakeTime);
       fxRear = lerp(fxRear, -rolling * maxRear * 0.5, bite);
       handbrakeSlip = bite * smoothstep(2, 7, speed);
-      maxRear *= lerp(1, 0.4, handbrakeSlip);
+      maxRear *= lerp(1, 0.5, handbrakeSlip);
     }
     fxFront = clamp(fxFront, -maxFront, maxFront);
     const spinning = clamp01((Math.abs(fxRear) - maxRear * 0.82) / (maxRear * 0.4 + 1));
@@ -259,7 +269,9 @@ export class Car {
     const roomFront = Math.sqrt(Math.max(0.12, 1 - 0.8 * (fxFront / (maxFront + 1)) ** 2));
     const roomRear = Math.sqrt(Math.max(0.3, 1 - 0.72 * (fxRear / (maxRear + 1)) ** 2));
     const fyFront = -maxFront * roomFront * tyre(alphaFront, 9.5, 1.42);
-    const fyRear = -maxRear * roomRear * tyre(alphaRear, 11.5, 1.36);
+    // The further the tail steps out, the harder it is pulled back.
+    const dig = 1 + 0.45 * hold * smoothstep(0.08, 0.3, Math.abs(alphaRear));
+    const fyRear = -maxRear * roomRear * dig * tyre(alphaRear, 11.5, 1.36);
 
     // --- Accelerations in the car frame ---
     const cs = Math.cos(this.steerAngle);
@@ -276,7 +288,20 @@ export class Car {
     const torque = this.spec.front * (fyFront * cs + fxFront * ss) - this.spec.rear * fyRear;
     let yawAccel = torque / this.spec.yawInertia;
     // A little yaw damping makes catching a slide feel natural on a keyboard.
-    yawAccel -= this.yawRate * (0.55 + 0.9 * smoothstep(0.35, 1.0, Math.abs(Math.atan2(vr, absVf))));
+    const slide = Math.atan2(vr, absVf);
+    yawAccel -= this.yawRate * (0.55 + 0.9 * smoothstep(0.35, 1.0, Math.abs(slide)));
+    if (contacts && vf > 0) {
+      // At speed the nose follows the path of the car, which keeps the tail from wagging.
+      const path = ay / Math.max(vf, 5);
+      yawAccel -= (this.yawRate - path) * 3.5 * hold * smoothstep(8, 28, vf) * contact;
+      // Turns the nose back towards where the car is going, before a slide can become a spin. On the
+      // handbrake it steps in later.
+      const free = lerp(0.07, 0.36, this.loose);
+      const over = Math.max(0, Math.abs(slide) - free) * Math.sign(slide);
+      const help = lerp(this.spec.stability, 1, this.loose) * smoothstep(4, 10, speed) * contact;
+      yawAccel += clamp(over * 32, -9, 9) * help;
+      if (over * this.yawRate < 0) yawAccel -= this.yawRate * 3 * help * smoothstep(0, 0.15, Math.abs(over));
+    }
 
     // --- Low speed: blend to a kinematic car, where slip angles are ill-conditioned ---
     const dyn = smoothstep(1.2, 5, speed);

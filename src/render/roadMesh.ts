@@ -13,9 +13,9 @@ import { blend, ChunkedBuilder, type GeoBuilder, type P3, type Rgb, rgb, shade }
 import { DetailGroup } from './lod';
 import { motorwayWorks, underLamps } from './motorway';
 
-const ASPHALT = rgb(0x5d5568);
-const ASPHALT_WORN = rgb(0x746a78);
-const COUNTRY = rgb(0x7a6d74);
+const ASPHALT = rgb(0x746c66);
+const ASPHALT_WORN = rgb(0x877d76);
+const COUNTRY = rgb(0x877b73);
 const LINE = rgb(0xf7ecd8);
 const COBBLE = rgb(0xb08f7f);
 const COBBLE_DARK = rgb(0x94786f);

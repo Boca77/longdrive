@@ -70,13 +70,17 @@ const surface = (snow: number, soak: number): string => /* glsl */ `
 `;
 
 const SHEEN = /* glsl */ `
-  if (uWet > 0.0) {
-    float puddle = smoothstep(0.42, 0.66, texture2D(uNoise, airAt.xz * 0.0017).r * 0.65
-                                        + texture2D(uNoise, airAt.xz * 0.0075).r * 0.35);
+  {
     vec3 look = normalize(airAt - cameraPosition);
     float graze = pow(1.0 - max(-look.y, 0.0), 4.0);
     vec3 mirror = normalize(vec3(look.x, abs(look.y) + 0.04, look.z));
-    float still = (0.04 + 0.66 * graze) * mix(0.32, 0.92, puddle) * smoothstep(0.7, 0.95, airFlat) * uWet;
+    // Dry tar still shines when looked along, most of all towards the sun.
+    float still = 0.2 * graze * smoothstep(0.7, 0.95, airFlat);
+    if (uWet > 0.0) {
+      float puddle = smoothstep(0.42, 0.66, texture2D(uNoise, airAt.xz * 0.0017).r * 0.65
+                                          + texture2D(uNoise, airAt.xz * 0.0075).r * 0.35);
+      still = mix(still, (0.04 + 0.66 * graze) * mix(0.32, 0.92, puddle) * smoothstep(0.7, 0.95, airFlat), uWet);
+    }
     reflectedLight.directDiffuse *= 1.0 - 0.6 * still;
     reflectedLight.indirectDiffuse *= 1.0 - 0.6 * still;
     totalEmissiveRadiance += skyColor(mirror) * still * 0.72;

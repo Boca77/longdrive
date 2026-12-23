@@ -1,5 +1,6 @@
 /** Second pass over the finished map: the small things that make a place feel lived in. */
-import { townDistance } from './city';
+import { CENTRE, OBELISK, SUBURBS, townDistance } from './city';
+import type { District } from './district';
 import { hash2, noise2, Rng, TAU } from '../core/math';
 import { inMap, Land, landAt, type LandInfo } from './land';
 import { cowSpots, toWorld } from './landmarks';
@@ -102,6 +103,7 @@ export function dress(terrain: Terrain, roads: RoadNetwork, s: Scatter, sites: S
   dressAlleys(out, s);
   dressStreets(out, s);
   dressPlaza(out);
+  dressSquares(out);
   dressCountry(out, terrain, roads, s, sites);
   dressMotorway(out, roads);
   dressBeach(out, terrain, roads, s, sites);
@@ -254,6 +256,29 @@ function dressPlaza(out: Dressing): void {
     const v = [30, 44, 50][flock]! + rng.range(-2.6, 2.6);
     const w = onTown(u, v);
     out.pigeons.push({ ...w, y: w.y + 0.07, yaw: rng.range(0, TAU) });
+  }
+}
+
+/** Flocks on the squares and lawns of the city. */
+function dressSquares(out: Dressing): void {
+  const rng = new Rng(6161);
+  const flock = (d: District, u: number, v: number, lift: number, count: number): void => {
+    for (let i = 0; i < count; i++) {
+      const w = d.spot(u + rng.range(-3.4, 3.4), v + rng.range(-3.4, 3.4));
+      out.pigeons.push({ x: w.x, y: w.y + lift, z: w.z, yaw: rng.range(0, TAU) });
+    }
+  };
+  for (const [a, r] of [
+    [0.7, 13],
+    [2.5, 15],
+    [4.4, 14],
+  ] as const) {
+    flock(CENTRE, OBELISK.u + Math.cos(a) * r, OBELISK.v + Math.sin(a) * r * 0.8, 0.07, 11);
+  }
+  for (const d of [CENTRE, ...SUBURBS]) {
+    for (const b of d.blocks) {
+      if (b.kind === 'park') flock(d, (b.u0 + b.u1) / 2 + 4, (b.v0 + b.v1) / 2 - 3, CURB, 9);
+    }
   }
 }
 

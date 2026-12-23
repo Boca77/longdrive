@@ -1,9 +1,12 @@
 import { BoxGeometry, type InstancedMesh, Matrix4, Mesh, MeshBasicMaterial, PerspectiveCamera } from 'three';
 import { describe, expect, it } from 'vitest';
+import { ringOf } from '../src/render/city/plan';
+import { type Air, mixOf } from '../src/render/drift';
 import { InstanceField } from '../src/render/field';
 import { ChunkedBuilder, GeoBuilder } from '../src/render/geo';
 import { DetailGroup } from '../src/render/lod';
 import { simplify } from '../src/render/simplify';
+import type { Tier } from '../src/world/city';
 
 describe('simplified geometry', () => {
   it('loses detail but keeps the bulk, its colours and its corners', () => {
@@ -106,5 +109,45 @@ describe('detail by distance', () => {
       });
       expect(faces, `from ${x}`).toBe(20);
     }
+  });
+});
+
+describe('what drifts in the air', () => {
+  const air: Air = { green: 1, country: 1, wind: 1, day: 1, dark: 0, foul: 0, snow: 0 };
+
+  it('has butterflies and pollen by day, fireflies by night', () => {
+    const [leaves, pollen, flies, wings] = mixOf(air);
+    expect(Math.min(leaves, pollen, wings)).toBeGreaterThan(0.5);
+    expect(flies).toBe(0);
+    const night = mixOf({ ...air, day: 0, dark: 1 });
+    expect(night[2]).toBeGreaterThan(0.5);
+    expect(night[1] + night[3]).toBe(0);
+  });
+
+  it('leaves only the leaves out in the rain, and nothing in snow', () => {
+    const [leaves, ...rest] = mixOf({ ...air, foul: 1 });
+    expect(leaves).toBeGreaterThan(0.5);
+    expect(rest).toEqual([0, 0, 0]);
+    expect(mixOf({ ...air, foul: 1, snow: 1 })).toEqual([0, 0, 0, 0]);
+  });
+});
+
+describe('rounded buildings', () => {
+  const tier: Tier = { x0: -10, x1: 10, z0: -8, z1: 8, y0: 0, y1: 20 };
+
+  it('go once round, inside the plot, facing outwards', () => {
+    const ring = ringOf(tier, [3, 3, 3, 3], 5);
+    let area = 0;
+    ring.forEach(({ p, n }, i) => {
+      const q = ring[(i + 1) % ring.length]!.p;
+      area += (p[0] * q[2] - q[0] * p[2]) / 2;
+      expect(Math.abs(p[0])).toBeLessThanOrEqual(10.001);
+      expect(Math.abs(p[2])).toBeLessThanOrEqual(8.001);
+      expect(p[0] * n[0] + p[2] * n[2]).toBeGreaterThan(0);
+      expect(Math.hypot(...n)).toBeCloseTo(1, 3);
+    });
+    // The full rectangle, less what the four corners lose.
+    expect(Math.abs(area)).toBeGreaterThan(320 - 1.1 * (4 - Math.PI) * 9 - 1);
+    expect(Math.abs(area)).toBeLessThan(320 - 0.9 * (4 - Math.PI) * 9);
   });
 });

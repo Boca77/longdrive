@@ -67,7 +67,9 @@ export class GeoBuilder {
   vertex(p: P3, n: P3, c: Rgb): number {
     const { x, y, z, cos, sin } = this.at;
     this.pos.push(x + p[0] * cos - p[2] * sin, y + p[1], z + p[0] * sin + p[2] * cos);
-    this.nor.push(n[0] * cos - n[2] * sin, n[1], n[0] * sin + n[2] * cos);
+    // Where a shape is pinched to a point it faces no way at all, which shaders cannot cope with.
+    const flat = !(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] > 1e-6);
+    this.nor.push(flat ? 0 : n[0] * cos - n[2] * sin, flat ? 1 : n[1], flat ? 0 : n[0] * sin + n[2] * cos);
     this.col.push(c[0], c[1], c[2], 1 - this.glow);
     return this.pos.length / 3 - 1;
   }

@@ -34,9 +34,13 @@ export interface TierSpec {
   vehicleDistance: number;
   /** Raindrops or snowflakes in the air around the camera. */
   drops: number;
+  /** Share of the leaves, pollen and fireflies in the air. */
+  drift: number;
   /** Without either, the picture needs only a single pass. */
   bloom: boolean;
   lens: boolean;
+  /** Soft shade in corners, and shafts of light. */
+  shade: boolean;
 }
 
 export const TIERS: Record<Tier, TierSpec> = {
@@ -61,8 +65,10 @@ export const TIERS: Record<Tier, TierSpec> = {
     traffic: 12,
     vehicleDistance: 14,
     drops: 800,
+    drift: 0.35,
     bloom: false,
     lens: false,
+    shade: false,
   },
   medium: {
     maxPixelRatio: 1.25,
@@ -85,8 +91,10 @@ export const TIERS: Record<Tier, TierSpec> = {
     traffic: 26,
     vehicleDistance: 45,
     drops: 2000,
+    drift: 0.75,
     bloom: true,
     lens: true,
+    shade: true,
   },
   high: {
     maxPixelRatio: 2,
@@ -109,8 +117,10 @@ export const TIERS: Record<Tier, TierSpec> = {
     traffic: 34,
     vehicleDistance: 105,
     drops: 3600,
+    drift: 1,
     bloom: true,
     lens: true,
+    shade: true,
   },
 };
 
