@@ -1,4 +1,4 @@
-import { type Color, HemisphereLight, Scene, WebGLRenderer } from 'three';
+import { Color, HemisphereLight, Scene, WebGLRenderer } from 'three';
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
 import { Buildings } from '../render/buildingMesh';
 import { Suburbs } from '../render/city/homes';
@@ -39,6 +39,7 @@ import { Land, landAt, type LandInfo } from '../world/land';
 import { CHURCH } from '../world/scatter';
 import { planToWorld } from '../world/town';
 import { Surface, SURFACES } from '../world/surfaces';
+import { type Bit, BIT_MAKES, type Cloud, CLOUD_MAKES, kickedUp, type Stuff, trackTone } from './tyres';
 import { type GroundSample, type Pose, World } from '../world/world';
 import { gorgeX, shoreDistance, STREAM } from '../world/nature';
 import { Sound } from './audio';
@@ -122,9 +123,10 @@ export class Game {
   private frame = 0;
   private time = 0;
   private running = true;
-  private emitSmoke = 0;
+  /** Parts of pieces that each tyre has yet to throw up. */
+  private readonly owed: Partial<Record<Stuff, number>>[] = [{}, {}, {}, {}];
+  private readonly tone = new Color();
   private emitFleck = 0;
-  private emitSpray = 0;
   private enclosed = 0;
   private readonly around = {
     sea: 0,
@@ -857,79 +859,97 @@ export class Game {
     }
   }
 
-  /** Smoke, dust, petals and tyre marks. */
+  /** Whatever the tyres throw up, the marks they leave, and petals. */
   private trail(dt: number): void {
-    const { car, effects } = this;
+    const { car, effects, owed, world } = this;
     const cos = Math.cos(car.yaw);
     const sin = Math.sin(car.yaw);
     const speed = car.speed;
-    let paved = 0;
-    let loose = 0;
+    const open = this.enclosed <= 1;
+    const wet = open ? this.atmosphere.now.wet : 0;
+    const snow = open ? this.atmosphere.now.snow : 0;
+    const { kick } = TIERS[this.governor.tier];
+    // How the ground rises along x and z.
+    const [climb, lean] = [Math.tan(car.pitch), Math.tan(car.roll)];
+    const gx = cos * climb - sin * lean;
+    const gz = sin * climb + cos * lean;
+    const back = Math.sign(car.forward) || 1;
+    const some = ([a, b]: readonly [number, number]): number => a + Math.random() * (b - a);
+    const any = (): number => Math.random() - 0.5;
     car.wheels.forEach((w, i) => {
       const f = i < 2 ? car.spec.front : -car.spec.rear;
       const r = i % 2 ? car.spec.halfTrack : -car.spec.halfTrack;
       const x = car.x + cos * f - sin * r;
       const z = car.z + sin * f + cos * r;
       const hard = SURFACES[w.surface].paved;
-      if (!w.grounded) {
-        effects.skids.mark(i, x, w.ground, z, 0, 0, 0, hard);
-        return;
-      }
-      const mark = hard
-        ? smoothstep(0.32, 0.85, w.slip) * 0.72
+      let mark = hard
+        ? smoothstep(0.32, 0.85, w.slip) * 0.72 * (1 - 0.5 * wet)
         : smoothstep(1.5, 5, speed) * 0.34 + w.slip * 0.25;
-      effects.skids.mark(i, x, w.ground, z, -sin, cos, mark, hard);
-      if (i < 2) return;
-      if (hard) paved = Math.max(paved, w.slip);
-      else loose = Math.max(loose, smoothstep(3, 16, speed) * 0.8 + w.slip * 0.5);
-    });
+      if (snow > 0.35) mark = smoothstep(0.5, 3, speed) * 0.3 * snow + w.slip * 0.2;
+      if (!w.grounded || w.surface === Surface.Water) mark = 0;
+      effects.skids.mark(i, x, w.ground, z, -sin, cos, mark, trackTone(w.surface, snow), hard ? 0.085 : 0.11);
+      if (!w.grounded) return;
 
-    this.emitSmoke += dt * (smoothstep(0.38, 0.9, paved) * 62 + loose * 40);
-    while (this.emitSmoke >= 1) {
-      this.emitSmoke--;
-      const side = Math.random() < 0.5 ? -1 : 1;
-      const wheel = car.wheels[side > 0 ? 3 : 2];
-      const x = car.x - cos * car.spec.rear - sin * car.spec.halfTrack * side;
-      const z = car.z - sin * car.spec.rear + cos * car.spec.halfTrack * side;
-      const dusty = !SURFACES[wheel.surface].paved;
-      const color = !dusty ? PALETTE.smoke : wheel.surface === Surface.Sand ? PALETTE.sand : PALETTE.dust;
-      effects.puffs.emit(
-        x + (Math.random() - 0.5) * 0.3,
-        wheel.ground + 0.18,
-        z + (Math.random() - 0.5) * 0.3,
-        car.vx * 0.22 + (Math.random() - 0.5) * 1.6,
-        0.5 + Math.random() * 0.9,
-        car.vz * 0.22 + (Math.random() - 0.5) * 1.6,
-        color,
-        dusty ? 0.42 : 0.3 + paved * 0.26,
-        0.55 + Math.random() * 0.35,
-        0.9 + Math.random() * 0.9,
-      );
-    }
-
-    // Water thrown up from the wheels, or loose snow.
-    const { wet, snow } = this.atmosphere.now;
-    if (wet + snow > 0.3 && this.enclosed <= 1) {
-      this.emitSpray += dt * smoothstep(7, 30, speed) * 46;
-      while (this.emitSpray >= 1) {
-        this.emitSpray--;
-        const side = Math.random() < 0.5 ? -1 : 1;
-        const wheel = car.wheels[side > 0 ? 3 : 2];
-        if (!wheel.grounded) continue;
-        effects.puffs.emit(
-          car.x - cos * (car.spec.rear + 0.3) - sin * car.spec.halfTrack * side,
-          wheel.ground + 0.12,
-          car.z - sin * (car.spec.rear + 0.3) + cos * car.spec.halfTrack * side,
-          car.vx * 0.42 + (Math.random() - 0.5) * 1.8,
-          0.7 + Math.random() * 1.1,
-          car.vz * 0.42 + (Math.random() - 0.5) * 1.8,
-          PALETTE.smoke,
-          snow > wet ? 0.34 : 0.2,
-          0.35 + Math.random() * 0.3,
-          0.35 + Math.random() * 0.4,
-        );
+      const rates = kickedUp(w.surface, { speed, slip: w.slip, wet, snow });
+      // The rear wheels follow in the tracks of the front ones, but do most of the work.
+      const share = kick * dt * (i < 2 ? 0.4 : 1);
+      const level = w.surface === Surface.Water ? Math.max(0, world.river.over(x, z)) : w.ground;
+      const own = world.paint.colorAt(x, z);
+      const ground = [own.r, own.g, own.b].map((c) => (c / 255) ** 2.2);
+      for (const [stuff, rate] of Object.entries(rates) as [Stuff, number][]) {
+        let n = (owed[i]![stuff] ?? 0) + rate * share;
+        for (; n >= 1; n--) {
+          const cloud = stuff in CLOUD_MAKES ? CLOUD_MAKES[stuff as Cloud] : null;
+          const make = cloud ?? BIT_MAKES[stuff as Bit];
+          const pale = 1 + any() * 2 * make.vary;
+          const color = make.tint.map((c, k) => lerp(c, ground[k]!, make.ground) * pale) as [
+            number,
+            number,
+            number,
+          ];
+          // From where the tread leaves the ground, and off to the side as well as up.
+          const out = any() * 0.3;
+          const behind = back * (0.16 + Math.random() * 0.12);
+          const px = x - cos * behind - sin * out;
+          const pz = z - sin * behind + cos * out;
+          const aside = any() * make.spread + Math.sign(r) * make.spread * 0.18;
+          // A spinning wheel shoots it out backwards.
+          const shot = back * w.slip * (cloud ? 0.8 : 3) * Math.random();
+          const vx = car.vx * make.carry - cos * shot - sin * aside + any() * make.spread * 0.6;
+          const vz = car.vz * make.carry - sin * shot + cos * aside + any() * make.spread * 0.6;
+          const lift =
+            some(make.up) * (cloud ? 1 : 0.5 + 0.7 * Math.max(smoothstep(3, 26, speed), 0.8 * w.slip));
+          if (cloud) {
+            effects.puffs.emit(
+              px,
+              level + 0.16,
+              pz,
+              vx,
+              lift,
+              vz,
+              this.tone.setRGB(...color),
+              cloud.strength,
+              some(cloud.size),
+              some(cloud.life),
+              level,
+            );
+          } else {
+            const { shape, drag, fall, linger, size } = BIT_MAKES[stuff as Bit];
+            effects.bits.emit(
+              { x: px, y: level + 0.08, z: pz, vx, vy: lift, vz, drag, fall },
+              shape,
+              color,
+              some(size),
+              linger,
+              level,
+              gx,
+              gz,
+            );
+          }
+        }
+        owed[i]![stuff] = n;
       }
-    }
+    });
 
     // Plants give way under the car, and roadside petals lift in its wake.
     if (speed > 4) {

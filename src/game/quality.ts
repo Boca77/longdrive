@@ -36,6 +36,8 @@ export interface TierSpec {
   drops: number;
   /** Share of the leaves, pollen and fireflies in the air. */
   drift: number;
+  /** Share of the dust, clods and spray off the tyres. */
+  kick: number;
   /** Without either, the picture needs only a single pass. */
   bloom: boolean;
   lens: boolean;
@@ -66,6 +68,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     vehicleDistance: 14,
     drops: 800,
     drift: 0.35,
+    kick: 0.45,
     bloom: false,
     lens: false,
     shade: false,
@@ -92,6 +95,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     vehicleDistance: 45,
     drops: 2000,
     drift: 0.75,
+    kick: 0.8,
     bloom: true,
     lens: true,
     shade: true,
@@ -118,6 +122,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     vehicleDistance: 105,
     drops: 3600,
     drift: 1,
+    kick: 1,
     bloom: true,
     lens: true,
     shade: true,

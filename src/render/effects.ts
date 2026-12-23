@@ -14,10 +14,11 @@ import {
   Vector3,
 } from 'three';
 import { clamp01 } from '../core/math';
+import { Bits } from './bits';
 import { AIR, LIGHT } from './light';
 import { openAir } from './openAir';
 
-const SMOKE = 260;
+const SMOKE = 320;
 
 /** Soft, sunlit puffs for tyre smoke and dust. */
 class Puffs {
@@ -29,6 +30,8 @@ class Puffs {
   private readonly life = new Float32Array(SMOKE).fill(1);
   private readonly size = new Float32Array(SMOKE);
   private readonly strength = new Float32Array(SMOKE);
+  /** The ground under each, which it thins out towards. */
+  private readonly floor = new InstancedBufferAttribute(new Float32Array(SMOKE), 1);
   private readonly posAttr: InstancedBufferAttribute;
   private readonly lookAttr: InstancedBufferAttribute;
   private next = 0;
@@ -42,6 +45,7 @@ class Puffs {
     this.lookAttr = new InstancedBufferAttribute(this.look, 4).setUsage(DynamicDrawUsage);
     g.setAttribute('aPos', this.posAttr);
     g.setAttribute('aLook', this.lookAttr);
+    g.setAttribute('aFloor', this.floor.setUsage(DynamicDrawUsage));
     const material = new ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -49,30 +53,39 @@ class Puffs {
       vertexShader: /* glsl */ `
         attribute vec4 aPos;
         attribute vec4 aLook;
+        attribute float aFloor;
         varying vec2 vP;
+        varying float vHigh;
         varying vec4 vLook;
         varying vec3 vSun;
+        varying float vLuck;
         uniform vec3 uSunDir;
         void main() {
           vP = position.xy * 2.0;
+          vLuck = fract(float(gl_InstanceID) * 0.618) * 6.28;
           vLook = aLook;
           vSun = (viewMatrix * vec4(uSunDir, 0.0)).xyz;
           vec4 v = viewMatrix * vec4(aPos.xyz, 1.0);
           v.xy += position.xy * aPos.w;
+          vHigh = (aPos.y - aFloor + position.y * aPos.w) / (0.3 * aPos.w + 0.05);
           gl_Position = projectionMatrix * v;
         }`,
       fragmentShader: /* glsl */ `
         varying vec2 vP;
+        varying float vHigh;
         varying vec4 vLook;
         varying vec3 vSun;
+        varying float vLuck;
         uniform vec3 uDay;
         void main() {
-          float r2 = dot(vP, vP);
+          // Billows round the edge.
+          float way = atan(vP.y, vP.x);
+          float r2 = dot(vP, vP) * (1.12 + 0.17 * sin(way * 3.0 + vLuck) + 0.1 * sin(way * 5.0 - vLuck * 2.0));
           if (r2 > 1.0) discard;
-          float a = (1.0 - r2);
+          float a = 1.0 - r2;
           vec3 n = vec3(vP, sqrt(1.0 - r2));
-          float light = 0.62 + 0.55 * max(dot(n, normalize(vSun)), 0.0);
-          gl_FragColor = vec4(vLook.rgb * light * uDay, vLook.a * a * a);
+          float light = 0.6 + 0.58 * smoothstep(-0.15, 0.85, dot(n, normalize(vSun)));
+          gl_FragColor = vec4(vLook.rgb * light * uDay, vLook.a * smoothstep(0.0, 0.75, a) * smoothstep(0.0, 1.0, vHigh));
         }`,
     });
     this.mesh = new Mesh(g, material);
@@ -91,9 +104,12 @@ class Puffs {
     strength: number,
     size: number,
     life: number,
+    floor = y - 0.2,
   ): void {
     const i = this.next;
     this.next = (this.next + 1) % SMOKE;
+    this.floor.setX(i, floor);
+    this.floor.needsUpdate = true;
     this.pos.set([x, y, z, size], i * 4);
     this.vel.set([vx, vy, vz], i * 3);
     this.look.set([color.r, color.g, color.b, 0], i * 4);
@@ -166,6 +182,7 @@ class Flecks {
     g.setAttribute('aTint', tint);
     const material = new ShaderMaterial({
       side: DoubleSide,
+      uniforms: { uDay: AIR.uDay },
       vertexShader: /* glsl */ `
         attribute vec4 aPos;
         attribute vec4 aSpin;
@@ -181,7 +198,8 @@ class Flecks {
         }`,
       fragmentShader: /* glsl */ `
         varying vec3 vTint;
-        void main() { gl_FragColor = vec4(vTint, 1.0); }`,
+        uniform vec3 uDay;
+        void main() { gl_FragColor = vec4(vTint * uDay, 1.0); }`,
     });
     this.mesh = new Mesh(g, material);
     this.mesh.frustumCulled = false;
@@ -300,14 +318,14 @@ class Skids {
     rx: number,
     rz: number,
     alpha: number,
-    paved: boolean,
+    tone: readonly [number, number, number],
+    w: number,
   ): void {
     const prev = this.last[wheel]!;
     if (alpha < 0.05) {
       this.last[wheel] = null;
       return;
     }
-    const w = paved ? 0.085 : 0.11;
     const l = new Vector3(x - rx * w, y + 0.03, z - rz * w);
     const r = new Vector3(x + rx * w, y + 0.03, z + rz * w);
     if (!prev) {
@@ -326,8 +344,7 @@ class Skids {
       [prev.l.x, prev.l.y, prev.l.z, prev.r.x, prev.r.y, prev.r.z, r.x, r.y, r.z, l.x, l.y, l.z],
       i * 12,
     );
-    const c = paved ? [0.022, 0.017, 0.028] : [0.16, 0.09, 0.045];
-    for (let k = 0; k < 4; k++) this.col.set([c[0]!, c[1]!, c[2]!, k < 2 ? prev.a : alpha], i * 16 + k * 4);
+    for (let k = 0; k < 4; k++) this.col.set([...tone, k < 2 ? prev.a : alpha], i * 16 + k * 4);
     this.last[wheel] = { l, r, a: alpha };
     this.dirty = true;
   }
@@ -346,8 +363,6 @@ class Skids {
 
 export const PALETTE = {
   smoke: new Color(0xfff3e4),
-  dust: new Color(0xe2bd84),
-  sand: new Color(0xf3dcae),
   poppy: new Color(0xe33a22),
   wheat: new Color(0xf4c14e),
   grass: new Color(0xb3bd4e),
@@ -360,10 +375,11 @@ export class Effects {
   readonly group = new Group();
   readonly puffs = new Puffs();
   readonly flecks = new Flecks();
+  readonly bits = new Bits();
   readonly skids = new Skids();
 
   constructor() {
-    this.group.add(this.skids.mesh, this.flecks.mesh, this.puffs.mesh);
+    this.group.add(this.skids.mesh, this.flecks.mesh, this.bits.mesh, this.puffs.mesh);
   }
 
   /** A burst of bits, for collisions. */
@@ -384,6 +400,7 @@ export class Effects {
 
   update(dt: number, ground: (x: number, y: number, z: number) => number): void {
     this.puffs.update(dt);
+    this.bits.update(dt);
     this.flecks.update(dt, ground);
     this.skids.flush();
   }
