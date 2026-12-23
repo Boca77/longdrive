@@ -5,7 +5,7 @@
     <title>Longdrive</title>
     <meta
       name="claude:search"
-      content="A relaxed browser driving game. Pick one of six retro cars, from a camper van to a supercar, and cruise a big city with towers and suburbs, a ring motorway with cloverleafs and tunnels, a coast road, an old town, fields and a mountain pass. Traffic, strollers, cafés and animals keep it lively. Choose the time of day and the weather. On phones it plays in landscape and steers by tilting. No goals or timers. Colourful, softly rounded toy-like look in late afternoon light. Also known as: free-roam driving game, chill driving simulator, city cruising."
+      content="A relaxed browser driving game. Pick one of six retro cars, from a camper van to a supercar, and cruise a big city with towers and suburbs, a ring motorway with cloverleafs and tunnels, a coast road, an old town, fields and a mountain pass. Traffic, strollers, cafés and animals keep it lively. Choose the time of day and the weather. On phones it plays in landscape and steers by tilting. No goals or timers unless you want them: a full-screen map leads to nine street races against rival cars. Colourful, softly rounded toy-like look in late afternoon light. Also known as: free-roam driving game, chill driving simulator, city cruising."
     />
     <meta
       name="viewport"
@@ -13,7 +13,7 @@
     />
     <meta
       name="description"
-      content="A relaxed driving game: narrow alleys, golden fields, a mountain pass and a lively old town. No goals, just drive."
+      content="A relaxed driving game: narrow alleys, golden fields, a mountain pass and a lively old town. Just drive, or find a race on the map."
     />
     <meta name="theme-color" content="#2a1f33" />
     <link
@@ -73,7 +73,23 @@
       </section>
 
       <section id="hud" aria-label="Dashboard" hidden>
-        <canvas id="map" width="320" height="320" aria-label="Map of the area around you" role="img"></canvas>
+        <button type="button" id="open-map" aria-label="Open the map">
+          <canvas id="map" width="320" height="320"></canvas>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v3H7v4H4zM20 20h-7v-3h4v-4h3z" /></svg>
+        </button>
+        <div id="race" role="group" aria-label="Race" hidden>
+          <p id="race-place"></p>
+          <p id="race-time"></p>
+          <p id="race-gate"></p>
+        </div>
+        <p id="count" aria-live="assertive"></p>
+        <div id="offer" role="group" aria-labelledby="offer-title" hidden>
+          <div>
+            <h2 id="offer-title"></h2>
+            <p id="offer-text"></p>
+          </div>
+          <button type="button" class="primary" id="offer-go"></button>
+        </div>
         <div id="speedo">
           <span id="speed" data-testid="speed">0</span>
           <span id="unit">km/h</span>
@@ -109,6 +125,8 @@
           <h2 id="pause-title">Pulled over</h2>
           <div class="actions">
             <button type="button" class="primary" id="resume">Keep driving</button>
+            <button type="button" id="leave-race" hidden>Leave the race</button>
+            <button type="button" id="open-atlas">Map and races</button>
             <button type="button" id="open-photo">Photo mode</button>
             <button type="button" id="reset">Put car back on the road</button>
             <button type="button" id="fullscreen">Full screen</button>
@@ -163,7 +181,7 @@
               </select>
             </label>
             <label class="row" for="set-map"
-              ><span>Show map</span><input type="checkbox" id="set-map"
+              ><span>Show small map</span><input type="checkbox" id="set-map"
             /></label>
             <label class="row" for="set-blur"
               ><span>Background blur</span><input type="checkbox" id="set-blur"
@@ -211,13 +229,41 @@
             </div>
             <div>
               <dt><kbd>M</kbd></dt>
-              <dd>Map</dd>
+              <dd>Map and races</dd>
+            </div>
+            <div>
+              <dt><kbd>Enter</kbd></dt>
+              <dd>Start a race, at a start spot</dd>
             </div>
             <div>
               <dt><kbd>N</kbd></dt>
               <dd>Mute</dd>
             </div>
           </dl>
+        </div>
+      </section>
+
+      <section id="atlas" role="dialog" aria-modal="true" aria-labelledby="atlas-title" hidden>
+        <canvas id="atlas-map" role="img" aria-label="Map of the whole world"></canvas>
+        <div id="races">
+          <h2 id="atlas-title">Races</h2>
+          <ul id="race-list"></ul>
+          <p id="atlas-help"></p>
+        </div>
+        <div class="corner">
+          <button type="button" class="round" id="atlas-in" aria-label="Zoom in">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4h4v6h6v4h-6v6h-4v-6H4v-4h6z" /></svg>
+          </button>
+          <button type="button" class="round" id="atlas-out" aria-label="Zoom out">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h16v4H4z" /></svg>
+          </button>
+          <button type="button" class="round" id="atlas-close" aria-label="Close the map">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="m6.8 4 5.2 5.2L17.2 4 20 6.8 14.8 12l5.2 5.2-2.8 2.8-5.2-5.2L6.8 20 4 17.2 9.2 12 4 6.8z"
+              />
+            </svg>
+          </button>
         </div>
       </section>
 

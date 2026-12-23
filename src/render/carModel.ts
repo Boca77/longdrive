@@ -7,6 +7,7 @@ import {
   DoubleSide,
   Group,
   Mesh,
+  type Object3D,
   MeshLambertMaterial,
   MeshPhysicalMaterial,
   MeshStandardMaterial,
@@ -117,6 +118,8 @@ export class CarModel {
   readonly root = new Group();
   private readonly body = new Group();
   private readonly wheels: { steer: Group; spin: Group }[] = [];
+  /** Parts nobody misses from far away. */
+  private readonly fine: Object3D[] = [];
   private readonly paint = new MeshPhysicalMaterial({
     vertexColors: true,
     roughness: 0.5,
@@ -173,16 +176,18 @@ export class CarModel {
     const inside = new MeshLambertMaterial({ vertexColors: true });
     // It is on the move, so nothing settles on it.
     for (const m of [this.paint, trim, glass, inside]) openAir(m, { snow: 0, soak: 0 });
+    const seats = new Mesh(
+      cockpit
+        .build()
+        .scale(...D.cockpit.scale)
+        .translate(...D.cockpit.at),
+      inside,
+    );
+    this.fine.push(seats);
     this.body.add(
       new Mesh(parts.paint.build(), this.paint),
       new Mesh(parts.trim.build(), trim),
-      new Mesh(
-        cockpit
-          .build()
-          .scale(...D.cockpit.scale)
-          .translate(...D.cockpit.at),
-        inside,
-      ),
+      seats,
       new Mesh(parts.brakeLamps.build(), this.brakeLamps),
       new Mesh(parts.headLamps.build(), this.headLamps),
       new Mesh(parts.glass.build(), glass),
@@ -194,12 +199,12 @@ export class CarModel {
       const h = 0.1;
       const [y, out] = front ? D.plates.front : D.plates.rear;
       const s = front ? 1 : -1;
-      this.body.add(
-        new Mesh(
-          decal((a, b) => across(-s * lerp(-w / 2, w / 2, a), y + lerp(-h / 2, h / 2, b), front, out), 6),
-          plate,
-        ),
+      const mesh = new Mesh(
+        decal((a, b) => across(-s * lerp(-w / 2, w / 2, a), y + lerp(-h / 2, h / 2, b), front, out), 6),
+        plate,
       );
+      this.fine.push(mesh);
+      this.body.add(mesh);
     }
     if (this.id === 'rondine') {
       const digits = new MeshLambertMaterial({
@@ -228,6 +233,7 @@ export class CarModel {
       const spin = new Group();
       if (i % 2 === 0) mesh.rotation.y = clamp.rotation.y = Math.PI;
       spin.add(mesh);
+      this.fine.push(clamp);
       steer.add(spin, clamp);
       this.wheels.push({ steer, spin });
       this.root.add(steer);
@@ -259,6 +265,11 @@ export class CarModel {
     w.steer.position.y = compression;
     w.steer.rotation.y = -steer;
     w.spin.rotation.z = -spin;
+  }
+
+  /** Leaves out what cannot be made out from far away. */
+  setDetail(near: boolean): void {
+    for (const o of this.fine) o.visible = near;
   }
 
   setPaint(hex: number): void {

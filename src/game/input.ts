@@ -2,7 +2,7 @@ import { clamp, damp } from '../core/math';
 import type { CarInput } from '../vehicle/car';
 import { Controller, type PadButton } from './gamepad';
 
-export type Action = 'camera' | 'reset' | 'pause' | 'photo' | 'map' | 'mute' | 'cruise';
+export type Action = 'camera' | 'reset' | 'pause' | 'photo' | 'map' | 'mute' | 'cruise' | 'accept';
 
 const DRIVE_KEYS: Record<string, 'up' | 'down' | 'left' | 'right' | 'hand' | 'behind' | 'slower' | 'faster'> =
   {
@@ -28,6 +28,8 @@ const ACTION_KEYS: Record<string, Action> = {
   KeyM: 'map',
   KeyN: 'mute',
   KeyF: 'cruise',
+  Enter: 'accept',
+  NumpadEnter: 'accept',
 };
 
 /** What the driver last reached for. */

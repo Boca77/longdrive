@@ -6,7 +6,7 @@ export default defineConfig({
   build: {
     target: 'es2022',
     // three.js is most of the bundle and is needed at once, so splitting would only add requests.
-    chunkSizeWarningLimit: 1200,
+    chunkSizeWarningLimit: 1400,
     assetsInlineLimit: 0,
   },
   test: {

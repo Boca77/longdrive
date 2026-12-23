@@ -3,9 +3,36 @@ import { LABELS as l, type PadButton } from '../game/gamepad';
 import { PAINTS, type Settings, type TimeOfDay, type Weather } from '../game/settings';
 import { CAR_IDS, CARS, type Rating, RATINGS, ratings } from '../vehicle/specs';
 import { clamp } from '../core/math';
+import { clockText, ORDINALS } from '../race/race';
 import { isTouch, stage } from './stage';
 
-export type Mode = 'loading' | 'title' | 'drive' | 'pause' | 'photo' | 'failure';
+export type Mode = 'loading' | 'title' | 'drive' | 'pause' | 'map' | 'photo' | 'failure';
+
+/** A race as the map lists it. */
+export interface RaceEntry {
+  name: string;
+  about: string;
+  metres: number;
+  laps: number;
+  best: { time: number; place: number } | null;
+}
+
+/** What a card on the road says, and what its button does. */
+export interface Offer {
+  title: string;
+  text: string;
+  action: string;
+}
+
+export interface RaceState {
+  place: number;
+  of: number;
+  time: number;
+  gate: number;
+  gates: number;
+  lap: number;
+  laps: number;
+}
 
 function el<T extends HTMLElement>(id: string): T {
   const node = document.getElementById(id);
@@ -52,6 +79,17 @@ export interface UiEvents {
   camera(): void;
   settings(): void;
   cruise(): void;
+  map(): void;
+  zoom(by: number): void;
+  /** Picks a race on the map, or none. */
+  pick(race: number | null): void;
+  /** Shows the way to the start of a race, or stops. */
+  guide(race: number): void;
+  /** Puts the car at the start of a race. */
+  travel(race: number): void;
+  /** Presses the button on the card. */
+  accept(): void;
+  leaveRace(): void;
 }
 
 /** All DOM. The game talks to this; this never reaches into the game. */
@@ -62,6 +100,7 @@ export class Ui {
     hud: el('hud'),
     touch: el('touch'),
     pause: el('pause'),
+    atlas: el('atlas'),
     photo: el('photo'),
     failure: el('failure'),
   };
@@ -74,6 +113,7 @@ export class Ui {
   private readonly noticeBox = el('notice');
   private noticeTimer = 0;
   readonly map = el<HTMLCanvasElement>('map');
+  readonly atlas = el<HTMLCanvasElement>('atlas-map');
   private hintTimer = 0;
   private lastSpeed = -1;
   private lastGear = '';
@@ -90,6 +130,7 @@ export class Ui {
     this.buildPause();
     this.buildPhoto();
     this.buildCruise(input);
+    this.buildMap();
     if (isTouch) this.bindTouch(input);
     el('btn-pause').addEventListener('click', () => events.pause());
     el('btn-camera').addEventListener('click', () => events.camera());
@@ -150,6 +191,153 @@ export class Ui {
     el('cruise').classList.toggle('on', v !== null);
     el('cruise-set').setAttribute('aria-pressed', String(v !== null));
     el('cruise-set').textContent = v === null ? 'Cruise' : `Cruise ${v}`;
+  }
+
+  // --- Races ---------------------------------------------------------------------------------
+
+  private races: readonly RaceEntry[] = [];
+
+  private buildMap(): void {
+    const { events } = this;
+    el('open-map').addEventListener('click', () => events.map());
+    el('open-atlas').addEventListener('click', () => events.map());
+    el('atlas-close').addEventListener('click', () => events.resume());
+    el('atlas-in').addEventListener('click', () => events.zoom(1.6));
+    el('atlas-out').addEventListener('click', () => events.zoom(1 / 1.6));
+    el('leave-race').addEventListener('click', () => events.leaveRace());
+    el('offer-go').addEventListener('click', () => {
+      events.accept();
+      el('offer-go').blur();
+    });
+    this.sections.atlas.addEventListener('keydown', (e) => this.keepFocus(this.sections.atlas, e));
+  }
+
+  private length(metres: number): string {
+    const metric = this.settings.units === 'kmh';
+    return metric ? `${(metres / 1000).toFixed(1)} km` : `${(metres / 1609.34).toFixed(1)} mi`;
+  }
+
+  /** What there is to know about a race before it is run. */
+  private facts(r: RaceEntry): string {
+    const laps = r.laps > 1 ? `, ${r.laps} laps` : '';
+    return `${this.length(r.metres)}${laps}`;
+  }
+
+  raceOffer(r: RaceEntry): string {
+    const best = r.best ? `. Best ${clockText(r.best.time)}` : '';
+    return `${this.facts(r)}${best}`;
+  }
+
+  /** Lists the races beside the map, with the picked one opened up. */
+  listRaces(races: readonly RaceEntry[], picked: number | null, guided: number | null): void {
+    this.races = races;
+    const { events } = this;
+    const make = <K extends keyof HTMLElementTagNameMap>(
+      tag: K,
+      props: Partial<HTMLElementTagNameMap[K]>,
+      ...children: Node[]
+    ): HTMLElementTagNameMap[K] => {
+      const n = Object.assign(document.createElement(tag), props);
+      n.append(...children);
+      return n;
+    };
+    const focused = document.activeElement?.id ?? '';
+    el('race-list').replaceChildren(
+      ...this.races.map((r, i) => {
+        const open = i === picked;
+        const head = make(
+          'button',
+          { type: 'button', id: `race-${i}`, className: 'pick' },
+          make('span', { textContent: r.name }),
+          make('span', { textContent: r.best ? ORDINALS[r.best.place - 1]! : this.length(r.metres) }),
+        );
+        head.setAttribute('aria-expanded', String(open));
+        head.addEventListener('click', () => events.pick(open ? null : i));
+        const row = make('li', { className: open ? 'open' : '' }, head);
+        if (!open) return row;
+        const way = make('button', {
+          type: 'button',
+          id: `way-${i}`,
+          className: 'primary',
+          textContent: guided === i ? 'Hide the way' : 'Show the way',
+        });
+        way.addEventListener('click', () => events.guide(i));
+        const go = make('button', { type: 'button', id: `go-${i}`, textContent: 'Go straight there' });
+        go.addEventListener('click', () => events.travel(i));
+        row.append(
+          make('p', { textContent: r.about }),
+          make('p', { textContent: this.raceOffer(r) }),
+          make('div', {}, way, go),
+        );
+        return row;
+      }),
+    );
+    if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
+    if (picked !== null) el(`race-${picked}`).parentElement!.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** While a race is on, the map is only for looking at it. */
+  setRacing(name: string | null): void {
+    el('leave-race').hidden = name === null;
+    el('race-list').hidden = name !== null;
+    el('atlas-title').textContent = name ?? 'Races';
+    if (name === null) this.showRace(null);
+  }
+
+  get mapInset(): { left: number; bottom: number } {
+    const side = el('races');
+    const all = this.sections.atlas;
+    // Beside the map, or below it on a narrow page.
+    if (side.offsetWidth < all.offsetWidth * 0.7) return { left: side.offsetWidth, bottom: 0 };
+    return { left: 0, bottom: side.offsetHeight };
+  }
+
+  private offered = '';
+
+  showOffer(o: Offer | null): void {
+    const key = o ? `${o.title}|${o.text}|${o.action}` : '';
+    if (key === this.offered) return;
+    this.offered = key;
+    el('offer').hidden = !o;
+    if (!o) return;
+    el('offer-title').textContent = o.title;
+    el('offer-text').textContent = o.text;
+    const go = el('offer-go');
+    go.textContent = o.action;
+    if (isTouch && !this.pad) return;
+    go.append(Object.assign(document.createElement('kbd'), { textContent: this.pad ? l.x : 'Enter' }));
+  }
+
+  private readonly shown = { place: '', time: '', gate: '' };
+
+  showRace(r: RaceState | null): void {
+    el('race').hidden = !r;
+    if (!r) return;
+    const gate = `${r.laps > 1 ? `Lap ${r.lap} of ${r.laps}, ` : ''}${r.gates - r.gate} to go`;
+    const next = { place: `${ORDINALS[r.place - 1]!} of ${r.of}`, time: clockText(r.time), gate };
+    for (const key of ['place', 'time', 'gate'] as const) {
+      if (next[key] === this.shown[key]) continue;
+      this.shown[key] = next[key];
+      el(`race-${key}`).textContent = next[key];
+    }
+  }
+
+  private countTimer = 0;
+
+  /** Big and brief, in the middle. */
+  showCount(text: string): void {
+    const box = el('count');
+    window.clearTimeout(this.countTimer);
+    this.hintBox.classList.remove('show');
+    box.textContent = text;
+    box.classList.remove('show');
+    // Restarts the animation.
+    void box.offsetWidth;
+    box.classList.add('show');
+    this.countTimer = window.setTimeout(() => {
+      box.classList.remove('show');
+      box.textContent = '';
+    }, 950);
   }
 
   private get perUnit(): number {
@@ -284,22 +472,24 @@ export class Ui {
       this.refresh();
     });
 
-    // Keep Tab inside the open dialog.
-    this.sections.pause.addEventListener('keydown', (e) => {
-      if (e.key !== 'Tab') return;
-      const all = [...this.sections.pause.querySelectorAll<HTMLElement>('button, select, input')].filter(
-        (n) => n.offsetParent !== null,
-      );
-      const first = all[0];
-      const last = all[all.length - 1];
-      if (e.shiftKey && document.activeElement === first) {
-        e.preventDefault();
-        last?.focus();
-      } else if (!e.shiftKey && document.activeElement === last) {
-        e.preventDefault();
-        first?.focus();
-      }
-    });
+    this.sections.pause.addEventListener('keydown', (e) => this.keepFocus(this.sections.pause, e));
+  }
+
+  /** Keeps Tab inside an open dialog. */
+  private keepFocus(box: HTMLElement, e: KeyboardEvent): void {
+    if (e.key !== 'Tab') return;
+    const all = [...box.querySelectorAll<HTMLElement>('button, select, input')].filter(
+      (n) => n.offsetParent !== null,
+    );
+    const first = all[0];
+    const last = all[all.length - 1];
+    if (e.shiftKey && document.activeElement === first) {
+      e.preventDefault();
+      last?.focus();
+    } else if (!e.shiftKey && document.activeElement === last) {
+      e.preventDefault();
+      first?.focus();
+    }
   }
 
   private buildPhoto(): void {
@@ -390,7 +580,7 @@ export class Ui {
     el<HTMLInputElement>('set-calm').checked = s.calm;
     el<HTMLInputElement>('set-vibration').checked = s.vibration;
     this.unit.textContent = s.units === 'kmh' ? 'km/h' : 'mph';
-    this.map.hidden = !s.map;
+    el('open-map').hidden = !s.map;
     this.showCar();
   }
 
@@ -402,6 +592,7 @@ export class Ui {
     s.touch.hidden = mode !== 'drive' || !isTouch;
     s.pause.hidden = mode !== 'pause';
     s.photo.hidden = mode !== 'photo';
+    s.atlas.hidden = mode !== 'map';
     if (mode !== 'loading' && !s.loading.hidden && !s.loading.classList.contains('done')) {
       s.loading.classList.add('done');
       window.setTimeout(() => (s.loading.hidden = true), 700);
@@ -412,6 +603,11 @@ export class Ui {
     else if (mode === 'pause') {
       s.pause.scrollTop = 0;
       el('resume').focus(quiet);
+    } else if (mode === 'map') {
+      const first = el('race-list').hidden
+        ? null
+        : el('race-list').querySelector<HTMLElement>('.open button, button');
+      (first ?? el('atlas-close')).focus(quiet);
     } else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
 
@@ -429,9 +625,18 @@ export class Ui {
     this.revs.classList.toggle('hot', revs > 0.9);
   }
 
+  private pad = false;
+
   /** Shows the controls that go with whatever the driver is using. */
   setDevice(device: Device): void {
-    document.body.classList.toggle('pad', device === 'pad');
+    this.pad = device === 'pad';
+    document.body.classList.toggle('pad', this.pad);
+    this.offered = '';
+    el('atlas-help').textContent = this.pad
+      ? `Right stick to move, ${l.lt} and ${l.rt} to zoom, ${l.b} to close`
+      : device === 'touch'
+        ? 'Drag to move, pinch to zoom, tap a flag'
+        : 'Drag to move, scroll to zoom, M to close';
     el('photo-help').textContent =
       device === 'pad'
         ? `Right stick to look around, ${l.lt} and ${l.rt} to zoom, left stick for height`
@@ -447,7 +652,8 @@ export class Ui {
       ['Cruise slower, faster', l.left, l.right],
       ['Change camera', l.y],
       ['Back to the road', l.x],
-      ['Map', l.up],
+      ['Map and races', l.up],
+      ['Start a race', l.x],
       ['Photo mode', l.view],
     ];
     el('pad-keys').replaceChildren(
@@ -465,8 +671,8 @@ export class Ui {
 
   /** Moves around the open menu with a controller. */
   navigate(b: PadButton): void {
-    const { title, pause } = this.sections;
-    const menu = title.hidden ? pause : title;
+    const { title, pause, atlas } = this.sections;
+    const menu = !title.hidden ? title : !atlas.hidden ? atlas : pause;
     if (menu.hidden) return;
     const all = [...menu.querySelectorAll<HTMLElement>('button, select, input')].filter(
       (n) => n.offsetParent !== null,
@@ -477,7 +683,8 @@ export class Ui {
       n.scrollIntoView({ block: 'nearest' });
     };
     if (!at || !all.includes(at)) {
-      focus(el(menu === title ? 'drive' : 'resume'));
+      const first = menu === atlas ? all[0] : el(menu === title ? 'drive' : 'resume');
+      if (first) focus(first);
       return;
     }
     const changed = (): void => {

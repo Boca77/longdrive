@@ -32,7 +32,7 @@ export interface LanePose {
 }
 
 /** Cruising speed in m/s. */
-const PACE: Record<LaneKind, number> = {
+export const PACE: Record<LaneKind, number> = {
   motorway: 29,
   highway: 22,
   country: 15.5,

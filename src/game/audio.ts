@@ -828,6 +828,42 @@ export class Sound {
     o.stop(t + 0.22);
   }
 
+  /** The countdown: three alike and a higher, longer one to go on. */
+  beep(go: boolean): void {
+    this.sing(0, go ? 988 : 494, go ? 0.55 : 0.2, 0.2);
+  }
+
+  /** Through a gate, or over the line: the better the place, the higher it climbs. */
+  chime(notes: readonly number[]): void {
+    notes.forEach((n, i) =>
+      this.sing(i * 0.11, 440 * 2 ** (n / 12), i === notes.length - 1 ? 0.6 : 0.22, 0.13),
+    );
+  }
+
+  private sing(delay: number, pitch: number, length: number, volume: number): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime + delay;
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(volume, t + 0.012);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + length);
+    g.connect(this.master);
+    for (const [k, share] of [
+      [1, 1],
+      [2, 0.25],
+    ] as const) {
+      const o = ctx.createOscillator();
+      const og = ctx.createGain();
+      o.type = 'triangle';
+      o.frequency.value = pitch * k;
+      og.gain.value = share;
+      o.connect(og).connect(g);
+      o.start(t);
+      o.stop(t + length + 0.02);
+    }
+  }
+
   dispose(): void {
     void this.ctx?.close().catch(() => undefined);
     this.ctx = null;

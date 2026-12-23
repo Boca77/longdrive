@@ -1,0 +1,200 @@
+/** Finding races and running them: start spots, the way there, the race itself and the records. */
+import type { Lane } from '../life/lanes';
+import { Router, trace } from '../life/routes';
+import type { Beacon } from '../render/raceMarks';
+import { COURSES, type CourseId } from '../race/courses';
+import { Race, type Result } from '../race/race';
+import { improve, loadRecords, type Records, saveRecords } from '../race/records';
+import { LINE, Track } from '../race/track';
+import type { Overlay, Spot } from '../ui/chart';
+import type { Car } from '../vehicle/car';
+import type { CarId } from '../vehicle/specs';
+import type { Vec2 } from '../world/district';
+import type { DrivingWorld, Pose } from '../world/world';
+
+/** Where on the track the spot is that a race is started from. */
+const SPOT_AT = 12;
+const SPOT_RADIUS = 16;
+/** Metres between points of a line on the map. */
+const DOTS = 9;
+const SIGHT = 520;
+
+interface Start extends Vec2 {
+  y: number;
+  yaw: number;
+}
+
+export class Racing {
+  readonly tracks: readonly Track[];
+  readonly starts: readonly Start[];
+  records: Records = loadRecords();
+  race: Race | null = null;
+  /** The race the map leads to, by number. */
+  guided: number | null = null;
+  /** The race picked on the map. */
+  picked: number | null = null;
+  /** The start spot the car is on. */
+  here: number | null = null;
+  private readonly router: Router;
+  private readonly lines: Vec2[][];
+  private way: Vec2[] = [];
+  private wait = 0;
+  private linger = 0;
+  private over: Overlay = { way: [], track: [], gates: [], spots: [], rivals: [] };
+
+  constructor(lanes: readonly Lane[]) {
+    this.router = new Router(lanes);
+    this.tracks = COURSES.map((c) => new Track(c, this.router));
+    this.starts = this.tracks.map((t) => t.at(SPOT_AT));
+    this.lines = this.tracks.map((t) => {
+      const n = Math.ceil((t.finish - LINE) / DOTS);
+      return Array.from({ length: n + 1 }, (_, i) => t.at(LINE + ((t.finish - LINE) * i) / n));
+    });
+  }
+
+  /** Where a car waits for the start. */
+  startPose(i: number): Pose {
+    return this.tracks[i]!.pose(SPOT_AT - 4);
+  }
+
+  /** Points of a race to fit on a map. */
+  line(i: number): readonly Vec2[] {
+    return this.lines[i]!;
+  }
+
+  guide(i: number | null, car: Car): void {
+    this.guided = i;
+    this.way = [];
+    if (i !== null) this.findWay(car);
+  }
+
+  private findWay(car: Car): void {
+    const legs = this.router.route([
+      { x: car.x, z: car.z, y: car.y, yaw: car.yaw },
+      this.starts[this.guided!]!,
+    ]);
+    this.way = legs ? trace(legs, 8) : [];
+    this.wait = 1.5;
+  }
+
+  begin(i: number, car: Car, id: CarId, world: DrivingWorld, rivals: number): Race {
+    this.guide(null, car);
+    this.here = null;
+    return (this.race = new Race(this.tracks[i]!, car, id, world, rivals));
+  }
+
+  end(): void {
+    this.race = null;
+  }
+
+  /** Notes a result. Returns whether it is the best time yet, and what the best is. */
+  record(r: Result): { best: boolean; time: number } {
+    const id = this.race!.track.course.id as CourseId;
+    const next = improve(this.records, id, r);
+    this.records = next.records;
+    saveRecords(next.records);
+    return { best: next.best, time: next.records[id]!.time };
+  }
+
+  resultOf(i: number): Result | undefined {
+    return this.records[COURSES[i]!.id];
+  }
+
+  /** Once a frame while driving. Says so when the way has been followed to its end. */
+  update(dt: number, car: Car): 'arrived' | null {
+    if (this.race) {
+      this.here = null;
+      return null;
+    }
+    const on = this.starts.findIndex(
+      (s) => Math.hypot(s.x - car.x, s.z - car.z) < SPOT_RADIUS && Math.abs(s.y - car.y) < 5,
+    );
+    if (on >= 0) {
+      this.here = on;
+      this.linger = 1.6;
+    } else if ((this.linger -= dt) <= 0) this.here = null;
+    if (this.guided === null) return null;
+    if (this.guided === on) {
+      this.guide(null, car);
+      return 'arrived';
+    }
+    this.wait -= dt;
+    // Forget what has been driven, and think again once the driver has turned off.
+    let near = 0;
+    let least = Infinity;
+    for (let i = 0; i < Math.min(this.way.length, 50); i++) {
+      const d = Math.hypot(this.way[i]!.x - car.x, this.way[i]!.z - car.z);
+      if (d < least) [near, least] = [i, d];
+    }
+    if (near > 0) this.way.splice(0, near);
+    if (least > 38 && this.wait <= 0) this.findWay(car);
+    return null;
+  }
+
+  private spots(on: number | null): Spot[] {
+    return this.starts.map((s, i) => ({ x: s.x, z: s.z, on: i === on, place: this.resultOf(i)?.place }));
+  }
+
+  /** For the small map: only what is near. */
+  nearby(): Overlay {
+    const { race, over } = this;
+    if (race) {
+      const line = this.lines[this.tracks.indexOf(race.track)]!;
+      const from = Math.max(0, Math.floor((race.s - LINE) / DOTS) - 6);
+      over.way = [];
+      over.spots = [];
+      over.track = race.phase === 'over' ? [] : line.slice(from, from + 75);
+      const { gates } = race.track;
+      over.gates = gates
+        .slice(race.next, race.next + 3)
+        .map((g, i) => ({ x: g.x, z: g.z, last: race.next + i === gates.length - 1 }));
+      over.rivals = race.rivals.map((r) => r.car);
+      return over;
+    }
+    this.over = {
+      way: this.way.slice(0, 110),
+      track: [],
+      gates: [],
+      spots: this.spots(this.guided),
+      rivals: [],
+    };
+    return this.over;
+  }
+
+  /** For the big map: everything. */
+  everything(): Overlay {
+    const { race } = this;
+    const shown = race ? this.tracks.indexOf(race.track) : this.picked;
+    const end = shown === null ? null : this.tracks[shown]!.gates.at(-1)!;
+    return {
+      way: race ? [] : this.way,
+      track: shown === null ? [] : this.lines[shown]!,
+      gates: end ? [{ x: end.x, z: end.z, last: true }] : [],
+      spots: race ? [] : this.spots(this.picked ?? this.guided),
+      rivals: race ? race.rivals.map((r) => r.car) : [],
+    };
+  }
+
+  /** Columns of light worth drawing, nearest first. */
+  beacons(x: number, z: number): Beacon[] {
+    const { race } = this;
+    if (race) {
+      if (race.phase === 'over') return [];
+      const { gates } = race.track;
+      return gates.slice(race.next, race.next + 2).map((g, i) => ({
+        x: g.x,
+        y: g.y,
+        z: g.z,
+        radius: g.reach - 7,
+        kind: race.next + i === gates.length - 1 ? 'finish' : i ? 'later' : 'next',
+        yaw: race.track.at(g.s + 26).yaw,
+      }));
+    }
+    return this.starts
+      .map((s) => ({ s, d: Math.hypot(s.x - x, s.z - z) }))
+      .filter(({ d }) => d < SIGHT)
+      .sort((a, b) => a.d - b.d)
+      .slice(0, 3)
+      .map(({ s }) => ({ x: s.x, y: s.y, z: s.z, radius: 4.6, kind: 'spot', yaw: s.yaw }));
+  }
+}

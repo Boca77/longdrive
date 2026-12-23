@@ -250,13 +250,9 @@ export class Lamplight {
     this.group.add(this.fixed.group, this.moving.group);
   }
 
-  /** `reach` is how far the lights of traffic carry. */
-  update(car: LitCar, vehicles: readonly Vehicle[], eye: { x: number; z: number }, reach: number): void {
-    const on = AIR.uLamps.value > 0.02;
-    this.group.visible = on;
-    if (!on) return;
+  /** The four lamps of a car. */
+  private glow(car: LitCar): void {
     const { moving } = this;
-    moving.begin();
     const c = Math.cos(car.yaw);
     const s = Math.sin(car.yaw);
     const slope = Math.sin(car.pitch);
@@ -269,6 +265,27 @@ export class Lamplight {
       const bz = car.z - s * back + c * side;
       moving.add(bx, car.y + high - slope * back, bz, 0.62, RED, car.braking ? 1.1 : 0.32, 1.1);
     }
+  }
+
+  /** `reach` is how far the lights of traffic carry. */
+  update(
+    car: LitCar,
+    vehicles: readonly Vehicle[],
+    eye: { x: number; z: number },
+    reach: number,
+    racers: readonly LitCar[] = [],
+  ): void {
+    const on = AIR.uLamps.value > 0.02;
+    this.group.visible = on;
+    if (!on) return;
+    const { moving } = this;
+    moving.begin();
+    for (const r of racers) if (Math.hypot(r.x - eye.x, r.z - eye.z) < reach) this.glow(r);
+    this.glow(car);
+    const c = Math.cos(car.yaw);
+    const s = Math.sin(car.yaw);
+    const slope = Math.sin(car.pitch);
+    const { front } = car.glow;
     AIR.uBeamAt.value.set(car.x + c * front, car.y + 0.12 + slope * front, car.z + s * front);
     AIR.uBeamDir.value.set(c, slope - 0.02, s).normalize();
     for (const v of vehicles) {

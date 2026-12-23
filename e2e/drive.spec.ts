@@ -81,6 +81,36 @@ test('remembers settings and survives a damaged save', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('finds a race on the map and starts it', async ({ page }) => {
+  const errors = await open(page);
+  await page.getByRole('button', { name: 'Drive' }).click();
+  await page.keyboard.press('KeyM');
+  const map = page.getByRole('dialog', { name: 'Races' });
+  await expect(map).toBeVisible();
+  await page.keyboard.press('KeyM');
+  await expect(map).toBeHidden();
+
+  await page.getByRole('button', { name: 'Open the map' }).click();
+  await map.getByRole('button', { name: /Coast Run/ }).click();
+  await map.getByRole('button', { name: 'Show the way' }).click();
+  await expect(map).toBeHidden();
+  await page.keyboard.press('KeyM');
+  await expect(map.getByRole('button', { name: 'Hide the way' })).toBeVisible();
+  await map.getByRole('button', { name: 'Go straight there' }).click();
+
+  const offer = page.getByRole('group', { name: 'Coast Run' });
+  await expect(offer).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#race-place')).toHaveText('4th of 4');
+  await expect(offer).toBeHidden();
+  await expect(page.locator('#race-time')).not.toHaveText('0:00.0');
+
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Leave the race' }).click();
+  await expect(page.locator('#race')).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
 test('explains itself when WebGL is missing', async ({ page }) => {
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = () => null;
@@ -150,6 +180,14 @@ test('is played start to finish with a controller', async ({ page }) => {
   await expect(page.getByRole('dialog', { name: 'Pulled over' })).toBeVisible();
   await expect(page.locator('#pad-keys')).toBeVisible();
   await expect(page.locator('#keys')).toBeHidden();
+  await tap(DOWN);
+  await expect(page.getByRole('button', { name: 'Map and races' })).toBeFocused();
+  await tap(A);
+  await expect(page.locator('#race-0')).toBeFocused();
+  await tap(B);
+  await expect(page.locator('#hud')).toBeVisible();
+  await tap(MENU);
+  await tap(DOWN);
   await tap(DOWN);
   await expect(page.getByRole('button', { name: 'Photo mode' })).toBeFocused();
   await tap(A);

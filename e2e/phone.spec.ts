@@ -20,6 +20,12 @@ test('drives with touch controls', async ({ page }) => {
     expect(b.x + b.width, id).toBeLessThanOrEqual(size.width);
     expect(b.y + b.height, id).toBeLessThanOrEqual(size.height);
   }
+  // The small map opens the big one, which closes again.
+  await page.getByRole('button', { name: 'Open the map' }).tap();
+  await expect(page.locator('#atlas')).toBeVisible();
+  await page.getByRole('button', { name: 'Close the map' }).tap();
+  await expect(page.locator('#atlas')).toBeHidden();
+
   // Held upright, the picture lies on its side to stay in landscape.
   const view = await page.locator('#view').evaluate((c) => [c.clientWidth, c.clientHeight] as const);
   expect(view[0]).toBeGreaterThan(view[1]);

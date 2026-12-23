@@ -479,6 +479,15 @@ export class Car {
     }
   }
 
+  /** Takes a knock from another car: an impulse at a point in the world. */
+  push(jx: number, jz: number, x: number, z: number): void {
+    this.vx += jx / this.spec.mass;
+    this.vz += jz / this.spec.mass;
+    const spin = ((x - this.x) * jz - (z - this.z) * jx) / this.spec.yawInertia;
+    this.yawRate += clamp(spin, -1, 1) * 0.6;
+    this.impact = Math.max(this.impact, Math.hypot(jx, jz) / this.spec.mass);
+  }
+
   /** Bounces off a surface at `px`, `pz` from the centre; `other` is what it belongs to, if it moves. */
   private resolve(px: number, pz: number, nx: number, nz: number, other?: Mover): void {
     const cvx = this.vx - this.yawRate * pz - (other?.vx ?? 0);

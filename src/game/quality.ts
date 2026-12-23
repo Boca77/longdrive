@@ -38,6 +38,8 @@ export interface TierSpec {
   drift: number;
   /** Share of the dust, clods and spray off the tyres. */
   kick: number;
+  /** Cars to race against. */
+  rivals: number;
   /** Without either, the picture needs only a single pass. */
   bloom: boolean;
   lens: boolean;
@@ -69,6 +71,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     drops: 800,
     drift: 0.35,
     kick: 0.45,
+    rivals: 3,
     bloom: false,
     lens: false,
     shade: false,
@@ -96,6 +99,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     drops: 2000,
     drift: 0.75,
     kick: 0.8,
+    rivals: 3,
     bloom: true,
     lens: true,
     shade: true,
@@ -123,6 +127,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     drops: 3600,
     drift: 1,
     kick: 1,
+    rivals: 3,
     bloom: true,
     lens: true,
     shade: true,

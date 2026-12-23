@@ -29,8 +29,13 @@ import { createSky } from '../render/sky';
 import { createMotorway } from '../render/motorway';
 import { createGroundTextures, TerrainMesh } from '../render/terrainMesh';
 import { createWater } from '../render/water';
+import { RaceMarks } from '../render/raceMarks';
+import type { Rival } from '../race/rival';
+import { clockText, ORDINALS } from '../race/race';
+import { Atlas } from '../ui/atlas';
+import { Chart } from '../ui/chart';
 import { Minimap } from '../ui/minimap';
-import { type Mode, Ui } from '../ui/ui';
+import { type Mode, type Offer, type RaceEntry, Ui } from '../ui/ui';
 import { Car, FIXED_DT } from '../vehicle/car';
 import { Cruise } from '../vehicle/cruise';
 import { type CarId, CARS } from '../vehicle/specs';
@@ -50,6 +55,7 @@ import { CameraRig, type Target, VIEWS } from './camera';
 import { LABELS, type PadButton } from './gamepad';
 import { type Action, Input } from './input';
 import { Props } from './props';
+import { Racing } from './racing';
 import { Governor, guessTier, TIERS } from './quality';
 import { loadSettings, PAINTS, saveSettings, type Settings } from './settings';
 
@@ -73,6 +79,16 @@ const TITLE_SHOTS = {
   motorway: { yaw: 2.7, pitch: 0.2, distance: 9.4, fov: 44 },
 } as const;
 
+/** Where the lamps of a car are, up from the origin of its body. */
+function glowOf(id: CarId): { front: number; back: number; side: number; low: number; high: number } {
+  const { front, back, low, high, side } = DESIGNS[id].glow;
+  const { ride } = CARS[id].spec;
+  return { front, back, side, low: low - ride, high: high - ride };
+}
+
+/** What the wheels of one car have yet to throw up, in parts of a piece. */
+const nothingOwed = (): Partial<Record<Stuff, number>>[] => [{}, {}, {}, {}];
+
 /** Lets the browser paint while the world is being built. */
 const breathe = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
@@ -93,6 +109,7 @@ interface Scenery {
   birds: Birds;
   country: Countryside;
   life: Life;
+  racing: Racing;
 }
 
 export class Game {
@@ -116,6 +133,13 @@ export class Game {
   private readonly sound = new Sound();
   private readonly ui: Ui;
   private readonly minimap: Minimap;
+  private readonly atlas: Atlas;
+  private readonly racing: Racing;
+  private readonly marks = new RaceMarks();
+  /** The cars of the others, while there is a race. */
+  private field: { rival: Rival; model: CarModel; owed: Partial<Record<Stuff, number>>[] }[] = [];
+  /** How a race went, shown until the winner has had enough of it. */
+  private outcome: { offer: Offer; race: number; left: number } | null = null;
   private governor: Governor;
   private mode: Mode = 'loading';
   private accumulator = 0;
@@ -124,7 +148,7 @@ export class Game {
   private time = 0;
   private running = true;
   /** Parts of pieces that each tyre has yet to throw up. */
-  private readonly owed: Partial<Record<Stuff, number>>[] = [{}, {}, {}, {}];
+  private readonly owed = nothingOwed();
   private readonly tone = new Color();
   private emitFleck = 0;
   private enclosed = 0;
@@ -140,7 +164,7 @@ export class Game {
   };
   private readonly church = planToWorld(CHURCH.u, CHURCH.v);
   private readonly plot: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
-  private teleport: { pose: Pose; phase: 'out' | 'in' } | null = null;
+  private teleport: { pose: Pose; then?: () => void } | null = null;
   private photoBlur = 0.6;
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
   private readonly target: Target = {
@@ -174,7 +198,8 @@ export class Game {
     this.lamplight = new Lamplight(world);
     this.scene.add(this.lamplight.group, this.precipitation.group, this.drift.mesh);
     atmosphere.onThunder = (delay, near) => this.mode === 'drive' && this.sound.thunder(delay, near);
-    this.scene.add(this.effects.group, this.props.group);
+    this.racing = scenery.racing;
+    this.scene.add(this.effects.group, this.props.group, this.marks.group);
     this.model = this.take(settings.car);
     const gpu = this.gpuName();
     this.governor = this.createGovernor(gpu);
@@ -200,11 +225,42 @@ export class Game {
         title: () => this.toTitle(),
         camera: () => this.cycleView(),
         cruise: () => this.act('cruise'),
+        map: () => this.openMap(),
+        zoom: (by) => this.atlas.zoom(by),
+        pick: (i) => this.pickRace(i),
+        guide: (i) => {
+          if (this.racing.guided === i) {
+            this.racing.guide(null, this.car);
+            this.listRaces();
+            return;
+          }
+          this.racing.guide(i, this.car);
+          if (!this.settings.map) {
+            this.settings.map = true;
+            this.applySettings();
+          }
+          this.setMode('drive');
+          this.ui.hint('Follow the blue line on the map', 4);
+        },
+        travel: (i) => {
+          this.racing.guide(null, this.car);
+          this.setMode('drive');
+          this.teleport = { pose: this.racing.startPose(i) };
+        },
+        accept: () => this.act('accept'),
+        leaveRace: () => {
+          this.endRace();
+          this.setMode('drive');
+          this.ui.hint('You left the race', 2);
+        },
         settings: () => this.applySettings(),
       },
       this.input,
     );
-    this.minimap = new Minimap(this.ui.map, world);
+    const chart = new Chart(world);
+    this.minimap = new Minimap(this.ui.map, chart);
+    this.atlas = new Atlas(this.ui.atlas, chart, () => this.ui.mapInset);
+    this.atlas.onPick = (i) => this.pickRace(i);
     this.input.onAction = (a) => this.act(a);
     this.input.onPad = (b) => this.press(b);
     this.input.onDevice = () => this.applyDevice();
@@ -271,6 +327,7 @@ export class Game {
     let birds!: Birds;
     let country!: Countryside;
     let life!: Life;
+    let racing!: Racing;
     parts.push(
       ['Rolling out the hills', () => scene.add((terrain = new TerrainMesh(world.terrain, textures)).group)],
       ['Laying tarmac', () => scene.add((roads = createRoads(world)).group, createMotorway(world))],
@@ -307,6 +364,7 @@ export class Game {
         },
       ],
       ['Waking everybody up', () => scene.add((life = new Life(world, buildings.chimneys)).group)],
+      ['Chalking the start lines', () => (racing = new Racing(life.traffic.lanes))],
       ['Filling the sea', () => scene.add(createWater(textures.height), createSeascape(), createSky())],
     );
     for (const [i, [text, build]] of parts.entries()) {
@@ -333,6 +391,7 @@ export class Game {
       birds,
       country,
       life,
+      racing,
     });
     game.applySettings();
     game.resize();
@@ -373,7 +432,7 @@ export class Game {
     this.mode = mode;
     this.input.release();
     this.input.active = mode === 'drive';
-    this.input.menu = mode === 'title' || mode === 'pause';
+    this.input.menu = mode === 'title' || mode === 'pause' || mode === 'map';
     this.sound.hush(mode !== 'drive');
     this.canvas.style.cursor = mode === 'photo' ? 'grab' : '';
     if (mode === 'photo') {
@@ -423,6 +482,8 @@ export class Game {
   }
 
   private toTitle(): void {
+    this.endRace();
+    this.racing.guide(null, this.car);
     this.placeCar(this.world.spawn(this.settings.spawn));
     this.props.restoreAll();
     this.setMode('title');
@@ -459,12 +520,15 @@ export class Game {
     } else if (mode === 'pause') {
       if (b === 'menu' || b === 'b') this.setMode('drive');
       else this.ui.navigate(b);
+    } else if (mode === 'map') {
+      if (b === 'menu' || b === 'b') this.setMode('drive');
+      else this.ui.navigate(b);
     } else if (mode === 'photo') {
       if (b === 'a' && this.ui.canSave) this.savePhoto();
       else if (b === 'b' || b === 'view') this.setMode('drive');
       else if (b === 'menu') this.setMode('pause');
     } else if (mode === 'drive') {
-      const action = PAD_ACTIONS[b];
+      const action = b === 'x' && this.offer() ? 'accept' : PAD_ACTIONS[b];
       if (action) this.act(action);
     }
   }
@@ -479,7 +543,7 @@ export class Game {
     switch (action) {
       case 'pause':
         if (mode === 'drive') this.setMode('pause');
-        else if (mode === 'pause' || mode === 'photo') this.setMode('drive');
+        else if (mode === 'pause' || mode === 'photo' || mode === 'map') this.setMode('drive');
         break;
       case 'photo':
         if (mode === 'drive') this.setMode('photo');
@@ -495,9 +559,11 @@ export class Game {
         if (mode === 'drive') this.setCruise();
         break;
       case 'map':
-        if (mode !== 'drive') break;
-        this.settings.map = !this.settings.map;
-        this.applySettings();
+        if (mode === 'drive' || mode === 'pause') this.openMap();
+        else if (mode === 'map') this.setMode('drive');
+        break;
+      case 'accept':
+        if (mode === 'drive') this.acceptOffer();
         break;
       case 'mute':
         if (mode === 'loading') break;
@@ -507,6 +573,168 @@ export class Game {
         if (mode === 'drive') this.ui.hint(this.settings.muted ? 'Sound off' : 'Sound on', 1.4);
         break;
     }
+  }
+
+  // --- The map and races ---------------------------------------------------------------------
+
+  private openMap(): void {
+    const { racing, atlas, car } = this;
+    if (racing.race?.phase === 'over') this.endRace();
+    const { race } = racing;
+    racing.picked = race ? null : racing.guided;
+    this.listRaces();
+    this.setMode('map');
+    atlas.car = { x: car.x, z: car.z, yaw: car.yaw };
+    atlas.open();
+    const shown = race ? racing.tracks.indexOf(race.track) : racing.picked;
+    if (shown !== null) atlas.frame([...racing.line(shown), car]);
+  }
+
+  private pickRace(i: number | null): void {
+    const { racing, atlas } = this;
+    if (racing.race) return;
+    racing.picked = i;
+    this.listRaces();
+    if (i === null) atlas.overview();
+    else atlas.frame(racing.line(i));
+  }
+
+  private entry(i: number): RaceEntry {
+    const { racing } = this;
+    const track = racing.tracks[i]!;
+    const { name, about, laps } = track.course;
+    return { name, about, laps, metres: track.distance, best: racing.resultOf(i) ?? null };
+  }
+
+  private listRaces(): void {
+    const { racing } = this;
+    this.ui.listRaces(
+      racing.tracks.map((_, i) => this.entry(i)),
+      racing.picked,
+      racing.guided,
+    );
+    this.atlas.over = racing.everything();
+    this.atlas.touch();
+  }
+
+  /** What there is to say yes to just now. */
+  private offer(): { offer: Offer; race: number } | null {
+    if (this.teleport) return null;
+    if (this.outcome) return this.outcome;
+    const { here } = this.racing;
+    if (here === null) return null;
+    const e = this.entry(here);
+    return { offer: { title: e.name, text: this.ui.raceOffer(e), action: 'Race' }, race: here };
+  }
+
+  private acceptOffer(): void {
+    const o = this.offer();
+    if (!o) return;
+    this.outcome = null;
+    this.teleport = { pose: this.racing.startPose(o.race), then: () => this.startRace(o.race) };
+  }
+
+  private startRace(i: number): void {
+    this.endRace();
+    const { racing, car, world, settings, scenery } = this;
+    scenery.life.closeRoads(true);
+    const race = racing.begin(i, car, settings.car, world, TIERS[this.governor.tier].rivals);
+    world.movers = race.movers;
+    this.placeCar(race.grid);
+    this.effects.skids.lift();
+    const paints = PAINTS.filter((p) => p.id !== settings.paint);
+    this.field = race.rivals.map((rival, k) => {
+      const model = this.modelOf(rival.id);
+      model.setPaint(paints[k % paints.length]!.hex);
+      this.scene.add(model.root);
+      return { rival, model, owed: nothingOwed() };
+    });
+    scenery.life.racers = race.rivals.map((r) => r.car);
+    this.ui.setRacing(race.track.course.name);
+    this.ui.showCount('3');
+    this.sound.beep(false);
+  }
+
+  /** Sends everybody home and gives the roads back. */
+  private endRace(): void {
+    this.outcome = null;
+    if (!this.racing.race) return;
+    this.racing.end();
+    this.ui.setRacing(null);
+    for (const f of this.field) this.scene.remove(f.model.root);
+    this.field = [];
+    const { life } = this.scenery;
+    life.racers = [];
+    life.closeRoads(false);
+    this.world.movers = life.traffic.vehicles;
+  }
+
+  private updateRace(dt: number): void {
+    const { racing, ui, sound } = this;
+    if (racing.update(dt, this.car) === 'arrived') ui.hint('This is the start', 2.5);
+    if (this.outcome && (this.outcome.left -= dt) <= 0) this.outcome = null;
+    const { race } = racing;
+    if (race && !this.teleport) {
+      race.update(dt);
+      for (const e of race.take()) {
+        if (e === 'count') {
+          ui.showCount(String(Math.ceil(race.clock)));
+          sound.beep(false);
+        } else if (e === 'go') {
+          ui.showCount('Go');
+          sound.beep(true);
+        } else if (e === 'gate') sound.chime([3, 10]);
+        else if (e === 'finish') this.finishRace();
+        else if (e === 'wrong') ui.hint('You’re going the wrong way', 2.5);
+        else ui.hint(`You missed a checkpoint. ${this.backAgain}`, 4);
+      }
+      // Once the winner has driven off, so do the others.
+      if (race.phase === 'over') {
+        const end = race.track.gates.at(-1)!;
+        if (Math.hypot(end.x - this.car.x, end.z - this.car.z) > 190) this.endRace();
+      }
+    }
+    const on = racing.race;
+    ui.showRace(
+      on && on.phase !== 'over'
+        ? {
+            place: on.place,
+            of: on.rivals.length + 1,
+            time: on.phase === 'count' ? 0 : on.clock,
+            gate: on.next,
+            gates: on.track.gates.length,
+            lap: on.lap,
+            laps: on.track.course.laps,
+          }
+        : null,
+    );
+    ui.showOffer(this.offer()?.offer ?? null);
+  }
+
+  /** How to be put back on the road with whatever is in the driver's hands. */
+  private get backAgain(): string {
+    const { device } = this.input;
+    if (device === 'touch') return 'Pause, then Put car back on the road.';
+    return `${device === 'pad' ? LABELS.x : 'R'} puts you back.`;
+  }
+
+  private finishRace(): void {
+    const { racing, car } = this;
+    const race = racing.race!;
+    const { time, place } = race.result!;
+    const { best, time: record } = racing.record(race.result!);
+    this.cruise.off();
+    this.sound.chime(place === 1 ? [3, 7, 10, 15] : place === 2 ? [3, 7, 10] : [3, 5]);
+    this.ui.showCount(ORDINALS[place - 1]!);
+    const title = place === 1 ? 'You won' : `${ORDINALS[place - 1]!} of ${race.rivals.length + 1}`;
+    const note = best ? 'your best time yet' : `best ${clockText(record)}`;
+    this.outcome = {
+      offer: { title, text: `${race.track.course.name}: ${clockText(time)}, ${note}`, action: 'Race again' },
+      race: racing.tracks.indexOf(race.track),
+      left: 20,
+    };
+    this.effects.burst(car.x, car.y + 1.5, car.z, car.vx, car.vz, PALETTE.poppy, 16);
+    this.effects.burst(car.x, car.y + 1.5, car.z, car.vx, car.vz, PALETTE.wheat, 16);
   }
 
   /** One km/h or mph in m/s. */
@@ -571,13 +799,19 @@ export class Game {
     }
   }
 
-  /** Gets into one of the cars. Those driven before are kept, so going back to them is instant. */
-  private take(id: CarId): CarModel {
+  private modelOf(id: CarId): CarModel {
     let model = this.models.get(id);
     if (!model) {
       model = new CarModel(id);
       this.models.set(id, model);
     }
+    return model;
+  }
+
+  /** Gets into one of the cars. Those driven before are kept, so going back to them is instant. */
+  private take(id: CarId): CarModel {
+    const model = this.modelOf(id);
+    model.setDetail(true);
     if (this.model) this.scene.remove(this.model.root);
     this.scene.add(model.root);
     const { spec, voice } = CARS[id];
@@ -588,8 +822,7 @@ export class Game {
     this.rig.size = chase;
     this.rig.eye.x = eye[0];
     this.rig.eye.y = eye[1] - spec.ride;
-    const { front, back, low, high, side } = DESIGNS[id].glow;
-    this.glow = { front, back, side, low: low - spec.ride, high: high - spec.ride };
+    this.glow = glowOf(id);
     return model;
   }
 
@@ -764,7 +997,9 @@ export class Game {
   private recover(): void {
     if (this.teleport) return;
     const { x, y, z, yaw } = this.car;
-    this.teleport = { pose: this.world.recover(x, z, yaw, y), phase: 'out' };
+    const { race } = this.racing;
+    if (race?.phase === 'count') return;
+    this.teleport = { pose: race?.phase === 'run' ? race.recover() : this.world.recover(x, z, yaw, y) };
   }
 
   private updateTeleport(dt: number): void {
@@ -775,8 +1010,10 @@ export class Game {
     }
     p.fade = Math.min(1, p.fade + dt * 5);
     if (p.fade >= 1) {
-      this.placeCar(this.teleport.pose);
+      const { pose, then } = this.teleport;
+      this.placeCar(pose);
       this.teleport = null;
+      then?.();
     }
   }
 
@@ -785,15 +1022,27 @@ export class Game {
     if (this.tilting) input.tilt = tiltToSteer(this.tilt.lean, this.settings.tiltResponse);
     input.update(dt);
     this.cruise.adjust(input.cruise, this.unit, dt);
+    const { race } = this.racing;
+    const waiting = race?.phase === 'count';
     // A copy, or the cruise control would later take its own gas for the driver's.
     const pedals = { ...input.state };
+    if (waiting) {
+      this.cruise.off();
+      Object.assign(pedals, { throttle: 0, brake: 0, handbrake: true });
+    }
     if (this.cruise.drive(pedals, car.forward, dt)) this.ui.hint('Cruise off', 1.2);
     car.traction = this.enclosed > 1 ? 1 : this.atmosphere.now.grip;
     this.accumulator = Math.min(this.accumulator + dt, 0.1);
     while (this.accumulator >= FIXED_DT) {
       this.remember();
       car.step(pedals, world);
+      race?.step(this.atmosphere.now.grip);
       this.accumulator -= FIXED_DT;
+    }
+    this.updateRace(dt);
+    for (const { rival } of this.field) {
+      const { x, z } = rival.car;
+      if (Math.hypot(x - car.x, z - car.z) < 120) this.props.collide(rival.car, () => undefined);
     }
     this.props.collide(car, (kind, x, y, z, speed) => {
       const k = clamp01(speed / 18);
@@ -835,7 +1084,11 @@ export class Game {
       this.recover();
     }
     this.input.purr(this.target.rough * smoothstep(2, 16, car.speed) * 0.5);
-    this.trail(dt);
+    this.trail(dt, car, this.owed, 1);
+    this.petals(dt);
+    for (const { rival, owed } of this.field) {
+      if (Math.hypot(rival.car.x - car.x, rival.car.z - car.z) < 90) this.trail(dt, rival.car, owed, 0.5);
+    }
   }
 
   private splash(): void {
@@ -859,9 +1112,9 @@ export class Game {
     }
   }
 
-  /** Whatever the tyres throw up, the marks they leave, and petals. */
-  private trail(dt: number): void {
-    const { car, effects, owed, world } = this;
+  /** Whatever the tyres of a car throw up, and the marks that the player's leave. */
+  private trail(dt: number, car: Car, owed: Partial<Record<Stuff, number>>[], amount: number): void {
+    const { effects, world } = this;
     const cos = Math.cos(car.yaw);
     const sin = Math.sin(car.yaw);
     const speed = car.speed;
@@ -887,12 +1140,24 @@ export class Game {
         : smoothstep(1.5, 5, speed) * 0.34 + w.slip * 0.25;
       if (snow > 0.35) mark = smoothstep(0.5, 3, speed) * 0.3 * snow + w.slip * 0.2;
       if (!w.grounded || w.surface === Surface.Water) mark = 0;
-      effects.skids.mark(i, x, w.ground, z, -sin, cos, mark, trackTone(w.surface, snow), hard ? 0.085 : 0.11);
+      if (car === this.car) {
+        effects.skids.mark(
+          i,
+          x,
+          w.ground,
+          z,
+          -sin,
+          cos,
+          mark,
+          trackTone(w.surface, snow),
+          hard ? 0.085 : 0.11,
+        );
+      }
       if (!w.grounded) return;
 
       const rates = kickedUp(w.surface, { speed, slip: w.slip, wet, snow });
       // The rear wheels follow in the tracks of the front ones, but do most of the work.
-      const share = kick * dt * (i < 2 ? 0.4 : 1);
+      const share = kick * amount * dt * (i < 2 ? 0.4 : 1);
       const level = w.surface === Surface.Water ? Math.max(0, world.river.over(x, z)) : w.ground;
       const own = world.paint.colorAt(x, z);
       const ground = [own.r, own.g, own.b].map((c) => (c / 255) ** 2.2);
@@ -950,8 +1215,14 @@ export class Game {
         owed[i]![stuff] = n;
       }
     });
+  }
 
-    // Plants give way under the car, and roadside petals lift in its wake.
+  /** Plants give way under the car, and roadside petals lift in its wake. */
+  private petals(dt: number): void {
+    const { car, effects } = this;
+    const cos = Math.cos(car.yaw);
+    const sin = Math.sin(car.yaw);
+    const { speed } = car;
     if (speed > 4) {
       const under = this.world.paint.sample(car.x + cos * 1.6, car.z + sin * 1.6);
       const on = car.wheels[1].surface;
@@ -1011,6 +1282,26 @@ export class Game {
       this.model.setWheel(i, w.compression, w.spin, i < 2 ? car.steerAngle : 0);
     });
     this.model.setLights(car.braking && car.speed > 0.2, car.reversing, AIR.uLamps.value);
+    const eye = this.rig.camera.position;
+    for (const { rival, model } of this.field) {
+      const { car: c, before: b } = rival;
+      const x = lerp(b.x, c.x, alpha);
+      const z = lerp(b.z, c.z, alpha);
+      const away = Math.hypot(x - eye.x, z - eye.z);
+      model.root.visible = away < 700;
+      model.setDetail(away < 45);
+      const yaw = b.yaw + angleDelta(b.yaw, c.yaw) * alpha;
+      model.setPose(
+        x,
+        lerp(b.y, c.y, alpha),
+        z,
+        yaw,
+        lerp(b.pitch, c.pitch, alpha),
+        lerp(b.roll, c.roll, alpha),
+      );
+      c.wheels.forEach((w, i) => model.setWheel(i, w.compression, w.spin, i < 2 ? c.steerAngle : 0));
+      model.setLights(c.braking && c.speed > 0.2, false, AIR.uLamps.value);
+    }
   }
 
   private tick(now: number): void {
@@ -1024,6 +1315,12 @@ export class Game {
     this.input.poll(ms);
     const { mode, rig } = this;
 
+    if (mode === 'map') {
+      // Nothing of the world shows, so nothing of it is drawn.
+      const pad = this.input.pad.now;
+      this.atlas.update(dt, pad?.right, (pad?.throttle ?? 0) - (pad?.brake ?? 0));
+      return;
+    }
     if (mode === 'drive') {
       this.simulate(dt);
       this.updateTarget(this.accumulator / FIXED_DT);
@@ -1097,6 +1394,11 @@ export class Game {
     for (const s of [foliage, street, country]) s.update(camera);
 
     this.scenery.life.draw(this.rig.camera, this.time);
+    this.marks.update(
+      this.mode === 'title' ? [] : this.racing.beacons(x, z),
+      this.time,
+      this.rig.camera.position,
+    );
 
     const { now } = this.atmosphere;
     const fine = now.cover < 0.5 && now.lamps < 0.9;
@@ -1127,6 +1429,15 @@ export class Game {
       scenery.life.traffic.vehicles,
       camera.position,
       TIERS[this.governor.tier].reach * 2 + 80,
+      this.field.map(({ rival: { car: c, id } }) => ({
+        x: c.x,
+        y: c.y,
+        z: c.z,
+        yaw: c.yaw,
+        pitch: c.pitch,
+        braking: c.braking && c.speed > 0.2,
+        glow: glowOf(id),
+      })),
     );
 
     // Lens: subtle on the move, generous for portraits of the car.
@@ -1167,7 +1478,7 @@ export class Game {
     this.ui.showCruise(this.cruise.target);
     if (this.tilting) this.ui.showSteer(this.input.state.steer);
     if (this.settings.map && this.frame % 2 === 0) {
-      this.minimap.draw(this.target.x, this.target.z, this.target.yaw, car.speed);
+      this.minimap.draw(this.target.x, this.target.z, this.target.yaw, car.speed, this.racing.nearby());
     }
   }
 

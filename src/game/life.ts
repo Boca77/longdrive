@@ -70,6 +70,9 @@ export class Life {
   private readonly ball = new Sphere();
   private tierLimit = 22;
   private share = 1;
+  private closed = false;
+  /** Cars in a race, to be heard going by. */
+  racers: readonly (Driver & { speed: number })[] = [];
 
   constructor(world: World, chimneys: readonly (readonly [number, number, number])[]) {
     this.traffic = new Traffic(world);
@@ -123,8 +126,14 @@ export class Life {
     this.traffic.populate(player);
   }
 
+  /** Keeps traffic off the roads for a race. It drifts back afterwards. */
+  closeRoads(closed: boolean): void {
+    this.closed = closed;
+    this.applyLimit();
+  }
+
   private applyLimit(): void {
-    this.traffic.limit = Math.round(this.tierLimit * this.share);
+    this.traffic.limit = this.closed ? 0 : Math.round(this.tierLimit * this.share);
     const { vehicles } = this.traffic;
     if (vehicles.length > this.traffic.limit) vehicles.length = this.traffic.limit;
   }
@@ -160,17 +169,26 @@ export class Life {
     const near = (x: number, z: number, range: number): number =>
       clamp01(1 - Math.hypot(x - car.x, z - car.z) / range) ** 2;
     murmur.passing = 0;
-    for (const v of traffic.vehicles) {
-      if (v.kind === 'bicycle') continue;
-      const loud = near(v.x, v.z, 75) * (0.25 + 0.75 * smoothstep(0, 22, v.v)) * (v.spec.big ? 1.5 : 1);
+    const passing = [
+      ...traffic.vehicles
+        .filter((v) => v.kind !== 'bicycle')
+        .map((v) => ({
+          v,
+          speed: v.v,
+          size: v.spec.big ? 1.5 : 1,
+          tone: v.spec.big ? 0.62 : v.kind === 'scooter' ? 1.9 : 1,
+        })),
+      ...this.racers.map((v) => ({ v, speed: v.speed, size: 1.5, tone: 1.15 })),
+    ];
+    for (const { v, speed, size, tone } of passing) {
+      const loud = near(v.x, v.z, 75) * (0.25 + 0.75 * smoothstep(0, 22, speed)) * size;
       if (loud <= murmur.passing) continue;
       murmur.passing = loud;
       murmur.passingPan = pan(v.x, v.z);
       const d = Math.hypot(v.x - car.x, v.z - car.z) || 1;
       const parting = ((v.x - car.x) * (v.vx - car.vx) + (v.z - car.z) * (v.vz - car.vz)) / d;
-      murmur.passingPitch =
-        (v.spec.big ? 0.62 : v.kind === 'scooter' ? 1.9 : 1) * (1 - clamp(parting / 200, -0.3, 0.3));
-      murmur.passingPitch *= 0.7 + 0.5 * smoothstep(0, 28, v.v);
+      murmur.passingPitch = tone * (1 - clamp(parting / 200, -0.3, 0.3));
+      murmur.passingPitch *= 0.7 + 0.5 * smoothstep(0, 28, speed);
     }
     let crowd = 0;
     for (const p of people.near) if (p.act !== 'swim') crowd += near(p.x, p.z, 38);
