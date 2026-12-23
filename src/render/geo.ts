@@ -1,0 +1,254 @@
+import { BufferAttribute, BufferGeometry, Color } from 'three';
+
+export type Rgb = readonly [number, number, number];
+
+const cache = new Map<number, Rgb>();
+const scratch = new Color();
+
+/** sRGB hex to linear working-space RGB, cached. */
+export function rgb(hex: number): Rgb {
+  let c = cache.get(hex);
+  if (!c) {
+    scratch.setHex(hex);
+    c = [scratch.r, scratch.g, scratch.b];
+    cache.set(hex, c);
+  }
+  return c;
+}
+
+export const shade = (c: Rgb, k: number): Rgb => [c[0] * k, c[1] * k, c[2] * k];
+export const blend = (a: Rgb, b: Rgb, t: number): Rgb => [
+  a[0] + (b[0] - a[0]) * t,
+  a[1] + (b[1] - a[1]) * t,
+  a[2] + (b[2] - a[2]) * t,
+];
+
+export type P3 = readonly [number, number, number];
+
+/** Rigid transform: rotate about y (x towards z), then translate. */
+export interface Frame {
+  x: number;
+  y: number;
+  z: number;
+  cos: number;
+  sin: number;
+}
+
+export const frame = (x: number, y: number, z: number, angle = 0): Frame => ({
+  x,
+  y,
+  z,
+  cos: Math.cos(angle),
+  sin: Math.sin(angle),
+});
+
+const IDENTITY = frame(0, 0, 0);
+
+/** Accumulates flat-shaded, vertex-coloured triangles. */
+export class GeoBuilder {
+  private readonly pos: number[] = [];
+  private readonly nor: number[] = [];
+  private readonly col: number[] = [];
+  private readonly idx: number[] = [];
+  /** Current transform applied to incoming points. */
+  at: Frame = IDENTITY;
+
+  get empty(): boolean {
+    return this.idx.length === 0;
+  }
+
+  reset(): void {
+    this.at = IDENTITY;
+  }
+
+  vertex(p: P3, n: P3, c: Rgb): number {
+    const { x, y, z, cos, sin } = this.at;
+    this.pos.push(x + p[0] * cos - p[2] * sin, y + p[1], z + p[0] * sin + p[2] * cos);
+    this.nor.push(n[0] * cos - n[2] * sin, n[1], n[0] * sin + n[2] * cos);
+    this.col.push(c[0], c[1], c[2]);
+    return this.pos.length / 3 - 1;
+  }
+
+  face(a: number, b: number, c: number): void {
+    this.idx.push(a, b, c);
+  }
+
+  /** Counter-clockwise quad. `bottom` colours a and b, `top` colours c and d. */
+  quad(a: P3, b: P3, c: P3, d: P3, bottom: Rgb, top: Rgb = bottom): void {
+    const n = normalOf(a, b, c, d);
+    const i = this.vertex(a, n, bottom);
+    this.vertex(b, n, bottom);
+    this.vertex(c, n, top);
+    this.vertex(d, n, top);
+    this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+  }
+
+  tri(a: P3, b: P3, c: P3, color: Rgb, apex: Rgb = color): void {
+    const n = normalOf(a, b, c, c);
+    const i = this.vertex(a, n, color);
+    this.vertex(b, n, color);
+    this.vertex(c, n, apex);
+    this.idx.push(i, i + 1, i + 2);
+  }
+
+  /** Axis-aligned box in the current frame. Omits the bottom unless asked. */
+  box(
+    x0: number,
+    y0: number,
+    z0: number,
+    x1: number,
+    y1: number,
+    z1: number,
+    color: Rgb,
+    opts: { bottom?: boolean; top?: Rgb; base?: Rgb } = {},
+  ): void {
+    const base = opts.base ?? color;
+    const top = opts.top ?? color;
+    this.quad([x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1], base, color);
+    this.quad([x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0], base, color);
+    this.quad([x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1], base, color);
+    this.quad([x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0], base, color);
+    this.quad([x0, y1, z1], [x1, y1, z1], [x1, y1, z0], [x0, y1, z0], top);
+    if (opts.bottom) {
+      this.quad([x0, y0, z0], [x1, y0, z0], [x1, y0, z1], [x0, y0, z1], shade(base, 0.8));
+    }
+  }
+
+  /** Vertical tapered cylinder with smooth sides. */
+  cylinder(
+    x: number,
+    y0: number,
+    z: number,
+    r0: number,
+    y1: number,
+    r1: number,
+    sides: number,
+    color: Rgb,
+    opts: { cap?: boolean; top?: Rgb; capColor?: Rgb } = {},
+  ): void {
+    const top = opts.top ?? color;
+    const slope = (r0 - r1) / Math.max(1e-4, y1 - y0);
+    const l = Math.hypot(1, slope);
+    const start = this.pos.length / 3;
+    for (let i = 0; i <= sides; i++) {
+      const a = (i / sides) * Math.PI * 2;
+      const c = Math.cos(a);
+      const s = Math.sin(a);
+      const n: P3 = [c / l, slope / l, s / l];
+      this.vertex([x + c * r0, y0, z + s * r0], n, color);
+      this.vertex([x + c * r1, y1, z + s * r1], n, top);
+    }
+    for (let i = 0; i < sides; i++) {
+      const k = start + i * 2;
+      this.idx.push(k, k + 1, k + 3, k, k + 3, k + 2);
+    }
+    if (opts.cap !== false && r1 > 1e-3) {
+      const cc = opts.capColor ?? top;
+      const up: P3 = [0, 1, 0];
+      const m = this.vertex([x, y1, z], up, cc);
+      for (let i = 0; i <= sides; i++) {
+        const a = (i / sides) * Math.PI * 2;
+        this.vertex([x + Math.cos(a) * r1, y1, z + Math.sin(a) * r1], up, cc);
+      }
+      for (let i = 0; i < sides; i++) this.idx.push(m, m + i + 2, m + i + 1);
+    }
+  }
+
+  /** Square beam between two points. */
+  beam(a: P3, b: P3, half: number, color: Rgb): void {
+    const dx = b[0] - a[0];
+    const dy = b[1] - a[1];
+    const dz = b[2] - a[2];
+    const l = Math.hypot(dx, dy, dz) || 1;
+    const flat = Math.hypot(dx, dz);
+    const sx = flat > 1e-4 ? -dz / flat : 1;
+    const sz = flat > 1e-4 ? dx / flat : 0;
+    // Second axis: direction x side.
+    const ux = (dy * sz) / l;
+    const uy = (dz * sx - dx * sz) / l;
+    const uz = (-dy * sx) / l;
+    const corner = (p: P3, i: number, j: number): P3 => [
+      p[0] + (sx * i + ux * j) * half,
+      p[1] + uy * j * half,
+      p[2] + (sz * i + uz * j) * half,
+    ];
+    const ring = [
+      [-1, -1],
+      [1, -1],
+      [1, 1],
+      [-1, 1],
+    ] as const;
+    for (let k = 0; k < 4; k++) {
+      const [i0, j0] = ring[k]!;
+      const [i1, j1] = ring[(k + 1) % 4]!;
+      this.quad(corner(a, i0, j0), corner(a, i1, j1), corner(b, i1, j1), corner(b, i0, j0), color);
+    }
+    this.quad(corner(a, -1, -1), corner(a, -1, 1), corner(a, 1, 1), corner(a, 1, -1), color);
+    this.quad(corner(b, -1, -1), corner(b, 1, -1), corner(b, 1, 1), corner(b, -1, 1), color);
+  }
+
+  build(): BufferGeometry {
+    const g = new BufferGeometry();
+    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
+    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
+    g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
+    const Index = this.pos.length / 3 > 65535 ? Uint32Array : Uint16Array;
+    g.setIndex(new BufferAttribute(new Index(this.idx), 1));
+    g.computeBoundingSphere();
+    g.computeBoundingBox();
+    return g;
+  }
+}
+
+function normalOf(a: P3, b: P3, c: P3, d: P3): P3 {
+  // Diagonals give a stable normal even for slightly bent or degenerate quads.
+  const ux = c[0] - a[0];
+  const uy = c[1] - a[1];
+  const uz = c[2] - a[2];
+  let vx = d[0] - b[0];
+  let vy = d[1] - b[1];
+  let vz = d[2] - b[2];
+  if (c === d) {
+    vx = c[0] - b[0];
+    vy = c[1] - b[1];
+    vz = c[2] - b[2];
+  }
+  const x = uy * vz - uz * vy;
+  const y = uz * vx - ux * vz;
+  const z = ux * vy - uy * vx;
+  const l = Math.hypot(x, y, z) || 1;
+  return [x / l, y / l, z / l];
+}
+
+/** One builder per square of the map, so the GPU only sees what is near the view. */
+export class ChunkedBuilder {
+  readonly chunks = new Map<number, GeoBuilder>();
+
+  constructor(private readonly size: number) {}
+
+  for(x: number, z: number): GeoBuilder {
+    const key = (Math.floor(x / this.size) + 512) * 4096 + Math.floor(z / this.size) + 512;
+    let b = this.chunks.get(key);
+    if (!b) {
+      b = new GeoBuilder();
+      this.chunks.set(key, b);
+    }
+    b.reset();
+    return b;
+  }
+
+  build(): BufferGeometry[] {
+    return this.buildPlaced().map((c) => c.geometry);
+  }
+
+  /** Geometry with the centre of each chunk, for distance checks. */
+  buildPlaced(): { x: number; z: number; geometry: BufferGeometry }[] {
+    return [...this.chunks]
+      .filter(([, b]) => !b.empty)
+      .map(([key, b]) => ({
+        x: (Math.floor(key / 4096) - 512 + 0.5) * this.size,
+        z: ((key % 4096) - 512 + 0.5) * this.size,
+        geometry: b.build(),
+      }));
+  }
+}

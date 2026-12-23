@@ -1,0 +1,855 @@
+import { Color, HemisphereLight, type Mesh, PMREMGenerator, Scene, WebGLRenderer } from 'three';
+import { SunLight } from 'three/addons/lights/SunLight.js';
+import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
+import { Buildings } from '../render/buildingMesh';
+import { CarModel, parkedCarGeometry } from '../render/carModel';
+import { Effects, PALETTE } from '../render/effects';
+import { Foliage } from '../render/foliage';
+import { GroundCover } from '../render/groundCover';
+import { LIGHT } from '../render/light';
+import { shared } from '../render/materials';
+import { Pipeline } from '../render/pipeline';
+import { createParkedCars, createSeascape, createStaticProps } from '../render/propMesh';
+import { createRoads } from '../render/roadMesh';
+import { createSky } from '../render/sky';
+import { createGroundTextures, createTerrain } from '../render/terrainMesh';
+import { createWater } from '../render/water';
+import { Minimap } from '../ui/minimap';
+import { type Mode, Ui } from '../ui/ui';
+import { Car, FIXED_DT, SPEC } from '../vehicle/car';
+import { Surface, SURFACES } from '../world/surfaces';
+import { type GroundSample, type Pose, World } from '../world/world';
+import { Sound } from './audio';
+import { CameraRig, type Target, VIEWS } from './camera';
+import { type Action, Input } from './input';
+import { Props } from './props';
+import { Governor, guessTier, TIERS } from './quality';
+import { loadSettings, PAINTS, saveSettings, type Settings } from './settings';
+
+/** Title camera per starting place: yaw relative to the car, pitch, distance. */
+const TITLE_SHOTS = {
+  town: { yaw: 0.62, pitch: 0.1, distance: 7.4, fov: 38 },
+  coast: { yaw: -0.75, pitch: 0.11, distance: 8.2, fov: 38 },
+  fields: { yaw: 0.7, pitch: 0.07, distance: 7.6, fov: 36 },
+} as const;
+
+/** Lets the browser paint while the world is being built. */
+const breathe = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
+
+export class Unsupported extends Error {}
+
+export class Game {
+  private readonly scene = new Scene();
+  private readonly pipeline: Pipeline;
+  private readonly rig: CameraRig;
+  private readonly car = new Car();
+  private readonly before = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
+  private readonly model = new CarModel();
+  private readonly effects = new Effects();
+  private readonly props: Props;
+  private readonly input = new Input();
+  private readonly sound = new Sound();
+  private readonly ui: Ui;
+  private readonly minimap: Minimap;
+  private governor: Governor;
+  private mode: Mode = 'loading';
+  private accumulator = 0;
+  private last = 0;
+  private frame = 0;
+  private time = 0;
+  private running = true;
+  private emitSmoke = 0;
+  private emitFleck = 0;
+  private enclosed = 0;
+  private teleport: { pose: Pose; phase: 'out' | 'in' } | null = null;
+  private photoBlur = 0.6;
+  private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
+  private readonly target: Target = {
+    x: 0,
+    y: 0,
+    z: 0,
+    yaw: 0,
+    pitch: 0,
+    roll: 0,
+    vx: 0,
+    vz: 0,
+    forward: 0,
+    speed: 0,
+    rough: 0,
+  };
+
+  private constructor(
+    private readonly canvas: HTMLCanvasElement,
+    private readonly renderer: WebGLRenderer,
+    private readonly world: World,
+    private readonly settings: Settings,
+    private readonly sun: SunLight,
+    private readonly buildings: Buildings,
+    private readonly foliage: Foliage,
+    private readonly cover: GroundCover,
+  ) {
+    this.pipeline = new Pipeline(renderer);
+    this.rig = new CameraRig(world, world.colliders);
+    this.props = new Props(world);
+    this.scene.add(this.model.root, this.effects.group, this.props.group);
+    const gpu = this.gpuName();
+    this.governor = this.createGovernor(gpu);
+    this.ui = new Ui(
+      settings,
+      {
+        start: () => this.start(),
+        resume: () => this.setMode('drive'),
+        pause: () => this.setMode('pause'),
+        photo: () => this.setMode('photo'),
+        savePhoto: () => this.savePhoto(),
+        photoBlur: (v) => (this.photoBlur = v),
+        reset: () => {
+          this.setMode('drive');
+          this.recover();
+        },
+        title: () => this.toTitle(),
+        camera: () => this.cycleView(),
+        settings: () => this.applySettings(),
+      },
+      this.input,
+    );
+    this.minimap = new Minimap(this.ui.map, world);
+    this.input.onAction = (a) => this.act(a);
+    this.bindWindow();
+    this.bindOrbit();
+  }
+
+  static async create(
+    canvas: HTMLCanvasElement,
+    progress: (fraction: number, text: string) => void,
+  ): Promise<Game> {
+    const settings = loadSettings();
+    const probe = document.createElement('canvas').getContext('webgl2');
+    if (!probe) throw new Unsupported('WebGL 2 is not available');
+    probe.getExtension('WEBGL_lose_context')?.loseContext();
+    const renderer = new WebGLRenderer({
+      canvas,
+      antialias: false,
+      alpha: false,
+      depth: false,
+      stencil: false,
+      powerPreference: 'high-performance',
+    });
+    renderer.info.autoReset = false;
+
+    // --- World data ---
+    const steps = World.generate();
+    let world: World;
+    let slice = performance.now();
+    for (;;) {
+      const next = steps.next();
+      if (next.done) {
+        world = next.value;
+        break;
+      }
+      if (performance.now() - slice > 28) {
+        progress(next.value * 0.62, next.value < 0.36 ? 'Shaping the hills' : 'Sowing the fields');
+        await breathe();
+        slice = performance.now();
+      }
+    }
+
+    // --- Scene ---
+    const scene = new Scene();
+    const parts: [string, () => void][] = [];
+    const sun = new SunLight(LIGHT.sun, LIGHT.sunIntensity);
+    sun.position.copy(LIGHT.sunDir);
+    sun.castShadow = true;
+    sun.shadow.bias = -0.00012;
+    sun.shadow.normalBias = 0.045;
+    sun.shadow.radius = 1.6;
+    renderer.shadowMap.enabled = true;
+    scene.add(sun, new HemisphereLight(LIGHT.skyFill, LIGHT.groundFill, LIGHT.fillIntensity));
+
+    const textures = createGroundTextures(world.terrain, world.paint);
+    let buildings!: Buildings;
+    let foliage!: Foliage;
+    let cover!: GroundCover;
+    parts.push(
+      ['Rolling out the hills', () => scene.add(createTerrain(world.terrain, textures))],
+      ['Laying tarmac', () => scene.add(createRoads(world))],
+      ['Building the old town', () => scene.add((buildings = new Buildings(world)).group)],
+      ['Planting cypresses', () => scene.add((foliage = new Foliage(world.scatter.trees)).group)],
+      [
+        'Growing wheat',
+        () => scene.add((cover = new GroundCover(textures, world.terrain, world.paint)).group),
+      ],
+      ['Hanging out the washing', () => scene.add(createStaticProps(world))],
+      [
+        'Parking the neighbours',
+        () => {
+          const { paint, trim } = parkedCarGeometry();
+          scene.add(createParkedCars(world, paint, trim));
+        },
+      ],
+      ['Filling the sea', () => scene.add(createWater(textures.height), createSeascape(), createSky())],
+    );
+    for (const [i, [text, build]] of parts.entries()) {
+      progress(0.62 + (0.26 * i) / parts.length, text);
+      await breathe();
+      build();
+    }
+
+    const sky = new Scene();
+    sky.add(createSky());
+    const pmrem = new PMREMGenerator(renderer);
+    scene.environment = pmrem.fromScene(sky, 0, 0.1, 10).texture;
+    scene.environmentIntensity = 0.55;
+    pmrem.dispose();
+    (sky.children[0] as Mesh).geometry.dispose();
+
+    progress(0.9, 'Warming up the engine');
+    await breathe();
+    const game = new Game(canvas, renderer, world, settings, sun, buildings, foliage, cover);
+    game.scene.add(...scene.children);
+    game.scene.environment = scene.environment;
+    game.scene.environmentIntensity = scene.environmentIntensity;
+    game.scene.background = new Color(LIGHT.horizon);
+    game.applySettings();
+    game.resize();
+    game.car.place(world.spawn(settings.spawn), world);
+    game.remember();
+    game.frameTitle();
+    game.updateTarget(1);
+    game.rig.orbitAround(game.target, 0, 0);
+    await renderer.compileAsync(game.scene, game.rig.camera);
+    progress(1, 'Warming up the engine');
+    game.draw(0);
+    return game;
+  }
+
+  private gpuName(): string {
+    const gl = this.renderer.getContext();
+    const info = gl.getExtension('WEBGL_debug_renderer_info');
+    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+  }
+
+  private createGovernor(gpu = this.gpuName()): Governor {
+    const { quality } = this.settings;
+    const auto = quality === 'auto';
+    const touch = window.matchMedia('(pointer: coarse)').matches;
+    return new Governor(auto ? guessTier(gpu, touch, navigator.hardwareConcurrency || 4) : quality, auto);
+  }
+
+  /** Starts the frame loop and shows the title. */
+  run(): void {
+    this.setMode('title');
+    this.last = performance.now();
+    this.renderer.setAnimationLoop((now) => this.tick(now));
+  }
+
+  // --- Modes ---------------------------------------------------------------------------------
+
+  private setMode(mode: Mode): void {
+    const from = this.mode;
+    this.mode = mode;
+    this.input.release();
+    this.input.active = mode === 'drive';
+    this.sound.hush(mode !== 'drive');
+    this.canvas.style.cursor = mode === 'photo' ? 'grab' : '';
+    if (mode === 'photo') {
+      const c = this.rig.camera.position;
+      const o = this.rig.orbit;
+      o.yaw = Math.atan2(c.z - this.target.z, c.x - this.target.x);
+      o.pitch = 0.16;
+      o.distance = 6.6;
+      o.height = 0.72;
+      o.fov = 36;
+      o.panX = o.panY = 0;
+    }
+    if (mode === 'drive' && (from === 'title' || from === 'photo')) this.rig.snap(this.target);
+    this.ui.show(mode);
+  }
+
+  private start(): void {
+    this.sound.start();
+    this.sound.setLevel(this.settings.muted ? 0 : this.settings.volume);
+    this.setMode('drive');
+    this.ui.hint(
+      this.ui.isTouch
+        ? 'Slide the knob to steer. Drift locks the rear wheels.'
+        : 'W A S D or arrow keys to drive, Space for the handbrake',
+      6,
+    );
+  }
+
+  private toTitle(): void {
+    this.placeCar(this.world.spawn(this.settings.spawn));
+    this.props.restoreAll();
+    this.setMode('title');
+    this.frameTitle();
+  }
+
+  private frameTitle(): void {
+    const shot = TITLE_SHOTS[this.settings.spawn];
+    const o = this.rig.orbit;
+    o.yaw = this.car.yaw + shot.yaw;
+    o.pitch = shot.pitch;
+    o.distance = shot.distance;
+    o.fov = shot.fov;
+    o.height = 0.62;
+    this.composeTitle();
+  }
+
+  /** Leaves the lower left clear for the title; phones get the car above it instead. */
+  private composeTitle(): void {
+    const { orbit, camera } = this.rig;
+    const wide = camera.aspect > 1.15;
+    orbit.panX = wide ? 0.3 : 0;
+    orbit.panY = wide ? 0.12 : 0.34;
+  }
+
+  private act(action: Action): void {
+    const { mode } = this;
+    switch (action) {
+      case 'pause':
+        if (mode === 'drive') this.setMode('pause');
+        else if (mode === 'pause' || mode === 'photo') this.setMode('drive');
+        break;
+      case 'confirm':
+        if (mode === 'title') this.start();
+        else if (mode === 'pause') this.setMode('drive');
+        break;
+      case 'photo':
+        if (mode === 'drive') this.setMode('photo');
+        else if (mode === 'photo') this.setMode('drive');
+        break;
+      case 'camera':
+        if (mode === 'drive') this.cycleView();
+        break;
+      case 'reset':
+        if (mode === 'drive') this.recover();
+        break;
+      case 'map':
+        if (mode !== 'drive') break;
+        this.settings.map = !this.settings.map;
+        this.applySettings();
+        break;
+      case 'mute':
+        if (mode === 'loading') break;
+        this.settings.muted = !this.settings.muted;
+        if (!this.settings.muted && this.settings.volume === 0) this.settings.volume = 0.7;
+        this.applySettings();
+        if (mode === 'drive') this.ui.hint(this.settings.muted ? 'Sound off' : 'Sound on', 1.4);
+        break;
+    }
+  }
+
+  private cycleView(): void {
+    this.rig.view = VIEWS[(VIEWS.indexOf(this.rig.view) + 1) % VIEWS.length]!;
+    this.rig.snap(this.target);
+  }
+
+  // --- Settings and sizing -------------------------------------------------------------------
+
+  private appliedQuality: string | null = null;
+
+  private applySettings(): void {
+    const s = this.settings;
+    if (this.appliedQuality !== null && this.appliedQuality !== s.quality) {
+      this.governor = this.createGovernor();
+    }
+    if (this.appliedQuality !== s.quality) this.applyTier();
+    this.appliedQuality = s.quality;
+    this.model.setPaint(PAINTS.find((p) => p.id === s.paint)!.hex);
+    this.rig.calm = s.calm;
+    shared.uWind.value = s.calm ? 0.35 : 1;
+    this.sound.setLevel(s.muted ? 0 : s.volume);
+    this.ui.refresh();
+    saveSettings(s);
+    if (this.mode === 'title') {
+      const pose = this.world.spawn(s.spawn);
+      if (Math.hypot(pose.x - this.car.x, pose.z - this.car.z) > 5) {
+        this.placeCar(pose);
+        this.frameTitle();
+      }
+    }
+  }
+
+  private applyTier(): void {
+    const t = TIERS[this.governor.tier];
+    const { shadow } = this.sun;
+    if (shadow.mapSize.x !== t.shadowSize) {
+      shadow.mapSize.set(t.shadowSize, t.shadowSize);
+      shadow.map?.dispose();
+      shadow.map = null;
+    }
+    shadow.camera.far = t.shadowDistance;
+    this.foliage.detailDistance = t.leafDistance;
+    this.buildings.detailDistance = t.windowDistance;
+    this.cover.setDensity(t.plants);
+    this.pipeline.configure({ samples: t.samples, bloom: t.bloom, lens: t.lens });
+    this.resize();
+  }
+
+  private resize(): void {
+    const w = this.canvas.clientWidth || window.innerWidth;
+    const h = this.canvas.clientHeight || window.innerHeight;
+    const native = Math.min(window.devicePixelRatio || 1, 2);
+    const cap = TIERS[this.governor.tier].maxPixelRatio;
+    this.renderer.setPixelRatio(native);
+    this.renderer.setSize(w, h, false);
+    const scale = (Math.min(native, cap) / native) * this.governor.scale;
+    this.pipeline.resize(Math.round(w * native), Math.round(h * native), scale);
+    this.rig.camera.aspect = w / Math.max(1, h);
+    this.rig.camera.updateProjectionMatrix();
+    if (this.mode === 'title') this.composeTitle();
+  }
+
+  private bindWindow(): void {
+    new ResizeObserver(() => this.resize()).observe(this.canvas);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.mode === 'drive') this.setMode('pause');
+      this.last = performance.now();
+    });
+    this.canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.running = false;
+      this.renderer.setAnimationLoop(null);
+      this.sound.hush(true);
+      Ui.fail(
+        'The graphics card took a break',
+        'Your browser reclaimed the graphics memory. Your settings are saved, so trying again is quick.',
+      );
+    });
+  }
+
+  /** Drag, wheel and pinch for the photo camera. */
+  private bindOrbit(): void {
+    const pointers = new Map<number, { x: number; y: number }>();
+    const o = this.rig.orbit;
+    const spread = (): number => {
+      const [a, b] = [...pointers.values()];
+      return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0;
+    };
+    const zoom = (f: number): void => {
+      o.distance = clamp(o.distance * f, 2.6, 26);
+    };
+    this.canvas.addEventListener('pointerdown', (e) => {
+      if (this.mode !== 'photo') return;
+      this.canvas.setPointerCapture(e.pointerId);
+      pointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      this.canvas.style.cursor = 'grabbing';
+    });
+    this.canvas.addEventListener('pointermove', (e) => {
+      const p = pointers.get(e.pointerId);
+      if (!p || this.mode !== 'photo') return;
+      const was = spread();
+      if (pointers.size === 1) {
+        o.yaw += (e.clientX - p.x) * 0.0052;
+        o.pitch = clamp(o.pitch + (e.clientY - p.y) * 0.0042, -0.04, 1.35);
+      }
+      p.x = e.clientX;
+      p.y = e.clientY;
+      const now = spread();
+      if (was > 0 && now > 0) zoom(was / now);
+    });
+    const drop = (e: PointerEvent): void => {
+      pointers.delete(e.pointerId);
+      if (this.mode === 'photo') this.canvas.style.cursor = 'grab';
+    };
+    this.canvas.addEventListener('pointerup', drop);
+    this.canvas.addEventListener('pointercancel', drop);
+    this.canvas.addEventListener(
+      'wheel',
+      (e) => {
+        if (this.mode !== 'photo') return;
+        e.preventDefault();
+        zoom(Math.exp(clamp(e.deltaY, -120, 120) * 0.0014));
+      },
+      { passive: false },
+    );
+  }
+
+  private savePhoto(): void {
+    // Draw and read back in the same task, before the browser clears the buffer.
+    this.draw(0);
+    this.canvas.toBlob((blob) => {
+      if (!blob) return;
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = 'longdrive.png';
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }, 'image/png');
+  }
+
+  // --- Simulation ----------------------------------------------------------------------------
+
+  private remember(): void {
+    const { car, before } = this;
+    before.x = car.x;
+    before.y = car.y;
+    before.z = car.z;
+    before.yaw = car.yaw;
+    before.pitch = car.pitch;
+    before.roll = car.roll;
+  }
+
+  private placeCar(pose: Pose): void {
+    this.car.place(pose, this.world);
+    this.remember();
+    this.accumulator = 0;
+    this.effects.skids.lift();
+    this.updateTarget(1);
+    this.rig.snap(this.target);
+  }
+
+  /** Fades out, moves the car to the nearest road, fades back in. */
+  private recover(): void {
+    if (this.teleport) return;
+    const { x, z, yaw } = this.car;
+    this.teleport = { pose: this.world.recover(x, z, yaw), phase: 'out' };
+  }
+
+  private updateTeleport(dt: number): void {
+    const p = this.pipeline;
+    if (!this.teleport) {
+      p.fade = Math.max(0, p.fade - dt * 4);
+      return;
+    }
+    p.fade = Math.min(1, p.fade + dt * 5);
+    if (p.fade >= 1) {
+      this.placeCar(this.teleport.pose);
+      this.teleport = null;
+    }
+  }
+
+  private simulate(dt: number): void {
+    const { car, world, input } = this;
+    input.update(dt);
+    this.accumulator = Math.min(this.accumulator + dt, 0.1);
+    while (this.accumulator >= FIXED_DT) {
+      this.remember();
+      car.step(input.state, world);
+      this.accumulator -= FIXED_DT;
+    }
+    this.props.collide(car, (kind, x, y, z, speed) => {
+      const k = clamp01(speed / 18);
+      this.sound.hit(0.25 + k * 0.5, kind === 'cone' || kind === 'bollard' ? 0.55 : 1);
+      this.rig.kick(0.1 + k * 0.16);
+      this.input.rumble(0.3 * k, 90);
+      if (kind === 'crate' || kind === 'barrel') {
+        this.effects.burst(x, y + 0.3, z, car.vx, car.vz, PALETTE.splinter, 14);
+      } else if (kind === 'pot') {
+        this.effects.burst(x, y + 0.3, z, car.vx, car.vz, PALETTE.poppy, 12);
+        this.effects.burst(x, y + 0.2, z, car.vx, car.vz, PALETTE.grass, 8);
+      }
+    });
+    this.props.update(dt, car.x, car.z);
+
+    const hit = car.takeImpact();
+    if (hit > 1.2) {
+      const k = clamp01(hit / 16);
+      this.sound.hit(0.2 + k, 0.1);
+      this.rig.kick(0.15 + k * 0.8);
+      this.input.rumble(0.3 + k, 160);
+      if (hit > 4) {
+        const c = Math.cos(car.yaw);
+        const s = Math.sin(car.yaw);
+        this.effects.burst(
+          car.x + c * 1.8,
+          car.y + 0.2,
+          car.z + s * 1.8,
+          0,
+          0,
+          PALETTE.spark,
+          Math.round(4 + k * 12),
+        );
+      }
+    }
+    if (!this.teleport && world.outOfBounds(car.x, car.y, car.z)) {
+      if (car.y < 1) this.splash();
+      this.recover();
+    }
+    this.trail(dt);
+  }
+
+  private splash(): void {
+    const { car, effects } = this;
+    this.sound.hit(0.9, 0.2);
+    for (let i = 0; i < 26; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const out = 1.5 + Math.random() * 3.5;
+      effects.puffs.emit(
+        car.x + Math.cos(a) * 1.4,
+        0.2,
+        car.z + Math.sin(a) * 1.4,
+        car.vx * 0.3 + Math.cos(a) * out,
+        2 + Math.random() * 4,
+        car.vz * 0.3 + Math.sin(a) * out,
+        PALETTE.smoke,
+        0.55,
+        0.5 + Math.random() * 0.5,
+        0.6 + Math.random() * 0.6,
+      );
+    }
+  }
+
+  /** Smoke, dust, petals and tyre marks. */
+  private trail(dt: number): void {
+    const { car, effects } = this;
+    const cos = Math.cos(car.yaw);
+    const sin = Math.sin(car.yaw);
+    const speed = car.speed;
+    let paved = 0;
+    let loose = 0;
+    car.wheels.forEach((w, i) => {
+      const f = i < 2 ? SPEC.front : -SPEC.rear;
+      const r = i % 2 ? SPEC.halfTrack : -SPEC.halfTrack;
+      const x = car.x + cos * f - sin * r;
+      const z = car.z + sin * f + cos * r;
+      const hard = SURFACES[w.surface].paved;
+      if (!w.grounded) {
+        effects.skids.mark(i, x, w.ground, z, 0, 0, 0, hard);
+        return;
+      }
+      const mark = hard
+        ? smoothstep(0.32, 0.85, w.slip) * 0.72
+        : smoothstep(1.5, 5, speed) * 0.34 + w.slip * 0.25;
+      effects.skids.mark(i, x, w.ground, z, -sin, cos, mark, hard);
+      if (i < 2) return;
+      if (hard) paved = Math.max(paved, w.slip);
+      else loose = Math.max(loose, smoothstep(3, 16, speed) * 0.8 + w.slip * 0.5);
+    });
+
+    this.emitSmoke += dt * (smoothstep(0.38, 0.9, paved) * 62 + loose * 40);
+    while (this.emitSmoke >= 1) {
+      this.emitSmoke--;
+      const side = Math.random() < 0.5 ? -1 : 1;
+      const wheel = car.wheels[side > 0 ? 3 : 2];
+      const x = car.x - cos * SPEC.rear - sin * SPEC.halfTrack * side;
+      const z = car.z - sin * SPEC.rear + cos * SPEC.halfTrack * side;
+      const dusty = !SURFACES[wheel.surface].paved;
+      const color = !dusty ? PALETTE.smoke : wheel.surface === Surface.Sand ? PALETTE.sand : PALETTE.dust;
+      effects.puffs.emit(
+        x + (Math.random() - 0.5) * 0.3,
+        wheel.ground + 0.18,
+        z + (Math.random() - 0.5) * 0.3,
+        car.vx * 0.22 + (Math.random() - 0.5) * 1.6,
+        0.5 + Math.random() * 0.9,
+        car.vz * 0.22 + (Math.random() - 0.5) * 1.6,
+        color,
+        dusty ? 0.42 : 0.3 + paved * 0.26,
+        0.55 + Math.random() * 0.35,
+        0.9 + Math.random() * 0.9,
+      );
+    }
+
+    // Plants give way under the car, and roadside petals lift in its wake.
+    if (speed > 4) {
+      const under = this.world.paint.sample(car.x + cos * 1.6, car.z + sin * 1.6);
+      const on = car.wheels[1].surface;
+      const inCrop = on === Surface.Field || on === Surface.Grass;
+      const cut = inCrop ? Math.max(under.tall, under.flower * 0.8, under.tuft * 0.3) : 0;
+      const verge = Math.random() < 0.5 ? 1 : -1;
+      const reach = 5.5 + Math.random() * 3.5;
+      const beside = this.world.paint.sample(car.x - sin * reach * verge, car.z + cos * reach * verge);
+      const swirl = inCrop ? 0 : Math.max(beside.flower, beside.tall * 0.35) * smoothstep(13, 32, speed);
+      this.emitFleck += dt * (cut * smoothstep(3, 18, speed) * 105 + swirl * 30);
+      while (this.emitFleck >= 1) {
+        this.emitFleck--;
+        const spot = inCrop ? under : beside;
+        const flower = Math.random() < spot.flower / (spot.flower + spot.tall + 0.05);
+        const lateral = inCrop ? (Math.random() - 0.5) * 1.8 : verge * reach * (0.7 + Math.random() * 0.4);
+        const back = inCrop ? 1.9 : -1.5 - Math.random() * 3;
+        const x = car.x + cos * back - sin * lateral;
+        const z = car.z + sin * back + cos * lateral;
+        const crop = this.cropColor(x, z);
+        effects.flecks.emit(
+          x,
+          (inCrop ? car.y : this.world.ground(x, car.y + 1, z, this.sample).y) + 0.2 + Math.random() * 0.5,
+          z,
+          car.vx * (inCrop ? 0.55 : 0.28) - sin * Math.sign(lateral) * (1 + Math.random() * 3),
+          1.6 + Math.random() * 3,
+          car.vz * (inCrop ? 0.55 : 0.28) + cos * Math.sign(lateral) * (1 + Math.random() * 3),
+          flower ? PALETTE.poppy : crop,
+          0.035 + Math.random() * 0.045,
+        );
+      }
+    }
+  }
+
+  private cropColor(x: number, z: number): Color {
+    const c = this.world.paint.colorAt(x, z);
+    if (c.b > c.g) return PALETTE.lavender;
+    return c.r > c.g * 1.18 ? PALETTE.wheat : PALETTE.grass;
+  }
+
+  // --- Frame ---------------------------------------------------------------------------------
+
+  private updateTarget(alpha: number): void {
+    const { car, before, target: t } = this;
+    t.x = lerp(before.x, car.x, alpha);
+    t.y = lerp(before.y, car.y, alpha);
+    t.z = lerp(before.z, car.z, alpha);
+    t.yaw = before.yaw + angleDelta(before.yaw, car.yaw) * alpha;
+    t.pitch = lerp(before.pitch, car.pitch, alpha);
+    t.roll = lerp(before.roll, car.roll, alpha);
+    t.vx = car.vx;
+    t.vz = car.vz;
+    t.forward = car.forward;
+    t.speed = car.speed;
+    t.rough = car.grounded ? SURFACES[car.wheels[2].surface].rough : 0;
+    this.model.setPose(t.x, t.y, t.z, t.yaw, t.pitch, t.roll);
+    car.wheels.forEach((w, i) => {
+      this.model.setWheel(i, w.compression, w.spin, i < 2 ? car.steerAngle : 0);
+    });
+    this.model.setLights(car.braking && car.speed > 0.2, car.reversing);
+  }
+
+  private tick(now: number): void {
+    if (!this.running) return;
+    const ms = now - this.last;
+    this.last = now;
+    const dt = clamp(ms / 1000, 0, 0.1);
+    this.frame++;
+    this.input.pollActions();
+    const { mode, rig } = this;
+
+    if (mode === 'drive') {
+      this.simulate(dt);
+      this.updateTarget(this.accumulator / FIXED_DT);
+      rig.follow(this.target, dt, this.input.behind);
+      this.updateSound(dt);
+      this.updateDash();
+    } else if (mode === 'title') {
+      this.updateTarget(1);
+      rig.orbitAround(this.target, dt, this.settings.calm ? 0 : 0.028);
+    } else if (mode === 'photo') {
+      const look = this.input.padLook();
+      rig.orbit.yaw += look.x * dt * 1.8;
+      rig.orbit.pitch = clamp(rig.orbit.pitch + look.y * dt * 1.2, -0.04, 1.35);
+      rig.orbitAround(this.target, dt, 0);
+    }
+    this.updateTeleport(dt);
+    // The world holds still while paused or posing.
+    const live = mode === 'drive' || mode === 'title';
+    if (live) {
+      this.time += dt;
+      this.effects.update(dt, (x, y, z) => this.world.ground(x, y, z, this.sample).y);
+    }
+    this.draw(live ? dt : 0);
+    if (live && this.governor.sample(ms, dt)) this.applyGovernor();
+  }
+
+  private lastTier = '';
+
+  private applyGovernor(): void {
+    if (this.governor.tier !== this.lastTier) {
+      this.lastTier = this.governor.tier;
+      this.applyTier();
+    } else {
+      this.resize();
+    }
+  }
+
+  private draw(dt: number): void {
+    const { rig, pipeline, target } = this;
+    const { camera } = rig;
+    shared.uTime.value = this.time;
+    camera.updateMatrixWorld();
+    this.cover.update(camera, target);
+    this.foliage.update(camera.position.x, camera.position.z);
+    this.buildings.update(camera.position.x, camera.position.z);
+
+    // Lens: subtle on the move, generous for portraits of the car.
+    const l = pipeline.lens;
+    const d = camera.position.distanceTo(this.model.root.position);
+    if (this.mode === 'photo') {
+      l.focus = d;
+      l.far = lerp(140, 16, this.photoBlur);
+      l.near = Math.max(1, d * 0.9);
+      // Everything on the car itself stays crisp.
+      l.focus = Math.max(1, d - 0.4);
+      l.strength = this.photoBlur;
+      l.radius = 5 + this.photoBlur * 19;
+    } else if (this.mode === 'title') {
+      l.focus = d + 1.5;
+      l.far = 60;
+      l.near = 1e4;
+      l.strength = 0.75;
+      l.radius = 12;
+    } else {
+      l.focus = d + 34;
+      l.far = 300;
+      l.near = 1e4;
+      l.strength = 0.5;
+      l.radius = 5;
+    }
+    if (!this.settings.blur && this.mode !== 'photo') l.strength = 0;
+
+    this.renderer.info.reset();
+    pipeline.render(this.scene, camera, this.time + dt);
+  }
+
+  private updateDash(): void {
+    const { car } = this;
+    const gear = car.reversing && car.forward < 0.5 ? 'R' : String(car.gear);
+    this.ui.dash(Math.abs(car.forward), gear, (car.rpm - 800) / 6000);
+    if (this.settings.map && this.frame % 2 === 0) {
+      this.minimap.draw(this.target.x, this.target.z, this.target.yaw, car.speed);
+    }
+  }
+
+  private updateSound(dt: number): void {
+    const { car, world } = this;
+    if (this.frame % 12 === 0) {
+      let walls = 0;
+      const c = Math.cos(car.yaw);
+      const s = Math.sin(car.yaw);
+      for (const side of [-1, 1]) {
+        for (const d of [3, 5.5, 9]) {
+          if (world.colliders.blocks(car.x - s * d * side, car.y + 1, car.z + c * d * side, 0.6)) {
+            walls += d < 4 ? 0.5 : d < 6 ? 0.4 : 0.22;
+            break;
+          }
+        }
+      }
+      this.enclosed = walls;
+    }
+    let squeal = 0;
+    let gravel = 0;
+    for (const w of car.wheels) {
+      if (!w.grounded) continue;
+      const p = SURFACES[w.surface];
+      if (p.paved) squeal = Math.max(squeal, w.slip * (w.surface === Surface.Asphalt ? 1 : 0.7));
+      gravel = Math.max(gravel, p.paved ? p.rough * 0.7 : p.rough + 0.25);
+    }
+    this.squeal = damp(this.squeal, squeal, 14, dt);
+    this.sound.update(
+      {
+        rpm: car.rpm,
+        throttle: car.throttle,
+        speed: car.speed,
+        squeal: this.squeal,
+        gravel,
+        grounded: car.grounded,
+        enclosed: this.enclosed,
+      },
+      dt,
+    );
+  }
+
+  private squeal = 0;
+
+  /** Development hook: jump somewhere and look at it. Only exposed by the dev server. */
+  debug(): Record<string, unknown> {
+    return {
+      game: this,
+      go: (x: number, z: number, yaw: number) => this.placeCar({ x, z, yaw }),
+      info: () => ({
+        ...this.renderer.info.render,
+        ...this.renderer.info.memory,
+        tier: this.governor.tier,
+        scale: this.governor.scale,
+      }),
+    };
+  }
+}

@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Longdrive</title>
+    <meta
+      name="claude:search"
+      content="A relaxed browser driving game. Drive a small retro rally coupe through a sunny Mediterranean old town, along a coastal highway and across golden fields, with no goals or timers. Flat-shaded, colourful low-poly look in late afternoon light. Also known as: free-roam driving game, chill driving simulator, city cruising."
+    />
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover"
+    />
+    <meta
+      name="description"
+      content="A relaxed driving game: narrow alleys, golden fields and an empty coast road. No goals, just drive."
+    />
+    <meta name="theme-color" content="#2a1f33" />
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23e8a83a'/%3E%3Ccircle cx='22' cy='10' r='5' fill='%23fff3df'/%3E%3Cpath d='M0 32 13 15h6l13 17z' fill='%233a2c45'/%3E%3Cpath d='m15 32 .6-6h.8l.6 6zm.7-9 .2-4h.3l.2 4z' fill='%23fff3df'/%3E%3C/svg%3E"
+    />
+  </head>
+  <body>
+    <canvas id="view" aria-label="Longdrive, a driving game" role="img"></canvas>
+
+    <main id="ui" data-mode="loading">
+      <section id="loading" aria-live="polite">
+        <p class="wordmark">Longdrive</p>
+        <div
+          class="road"
+          role="progressbar"
+          aria-label="Building the world"
+          aria-valuemin="0"
+          aria-valuemax="100"
+        >
+          <i></i>
+        </div>
+        <p id="loading-text">Building the old town</p>
+      </section>
+
+      <section id="title" aria-labelledby="game-name" hidden>
+        <h1 id="game-name" class="wordmark">Longdrive</h1>
+        <p class="lede">Sun’s out, tank’s full, nowhere to be.</p>
+        <form id="start">
+          <fieldset class="places">
+            <legend>Start from</legend>
+            <label
+              ><input type="radio" name="spawn" value="town" id="spawn-town" /><span>Old town</span></label
+            >
+            <label
+              ><input type="radio" name="spawn" value="coast" id="spawn-coast" /><span
+                >Coast road</span
+              ></label
+            >
+            <label
+              ><input type="radio" name="spawn" value="fields" id="spawn-fields" /><span>Fields</span></label
+            >
+          </fieldset>
+          <fieldset class="paints" id="paints">
+            <legend>Paint</legend>
+          </fieldset>
+          <button type="submit" class="primary" id="drive">Drive</button>
+        </form>
+      </section>
+
+      <section id="hud" aria-label="Dashboard" hidden>
+        <canvas id="map" width="320" height="320" aria-label="Map of the area around you" role="img"></canvas>
+        <div id="speedo">
+          <span id="speed" data-testid="speed">0</span>
+          <span id="unit">km/h</span>
+          <span id="gear" aria-label="Gear">1</span>
+          <i id="revs"><b></b></i>
+        </div>
+        <p id="hint"></p>
+        <div class="corner">
+          <button type="button" class="round" id="btn-camera" aria-label="Change camera">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v10H3zM14 11l7-4v10l-7-4z" /></svg>
+          </button>
+          <button type="button" class="round" id="btn-pause" aria-label="Pause">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM14 5h4v14h-4z" /></svg>
+          </button>
+        </div>
+      </section>
+
+      <section id="touch" aria-label="Touch controls" hidden>
+        <div id="wheel" aria-label="Steering"><i></i></div>
+        <button type="button" id="t-hand" aria-label="Handbrake">Drift</button>
+        <button type="button" id="t-brake" aria-label="Brake and reverse">Brake</button>
+        <button type="button" id="t-gas" aria-label="Accelerate">Go</button>
+      </section>
+
+      <section id="pause" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
+        <div class="sheet">
+          <h2 id="pause-title">Pulled over</h2>
+          <div class="actions">
+            <button type="button" class="primary" id="resume">Keep driving</button>
+            <button type="button" id="open-photo">Photo mode</button>
+            <button type="button" id="reset">Put car back on the road</button>
+            <button type="button" id="fullscreen">Full screen</button>
+            <button type="button" id="to-title">Change car or start</button>
+          </div>
+          <form id="settings">
+            <label class="row" for="set-quality">
+              <span>Graphics</span>
+              <select id="set-quality">
+                <option value="auto">Automatic</option>
+                <option value="low">Low</option>
+                <option value="medium">Medium</option>
+                <option value="high">High</option>
+              </select>
+            </label>
+            <label class="row" for="set-volume">
+              <span>Volume</span>
+              <input type="range" id="set-volume" min="0" max="100" step="1" />
+            </label>
+            <label class="row" for="set-units">
+              <span>Speed</span>
+              <select id="set-units">
+                <option value="kmh">km/h</option>
+                <option value="mph">mph</option>
+              </select>
+            </label>
+            <label class="row" for="set-map"
+              ><span>Show map</span><input type="checkbox" id="set-map"
+            /></label>
+            <label class="row" for="set-blur"
+              ><span>Background blur</span><input type="checkbox" id="set-blur"
+            /></label>
+            <label class="row" for="set-calm"
+              ><span>Steady camera</span><input type="checkbox" id="set-calm"
+            /></label>
+          </form>
+          <dl id="keys">
+            <div>
+              <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt>
+              <dd>Drive, or use the arrow keys</dd>
+            </div>
+            <div>
+              <dt><kbd>Space</kbd></dt>
+              <dd>Handbrake</dd>
+            </div>
+            <div>
+              <dt><kbd>C</kbd></dt>
+              <dd>Change camera</dd>
+            </div>
+            <div>
+              <dt><kbd>B</kbd></dt>
+              <dd>Look behind</dd>
+            </div>
+            <div>
+              <dt><kbd>P</kbd></dt>
+              <dd>Photo mode</dd>
+            </div>
+            <div>
+              <dt><kbd>R</kbd></dt>
+              <dd>Back to the road</dd>
+            </div>
+            <div>
+              <dt><kbd>M</kbd></dt>
+              <dd>Map</dd>
+            </div>
+            <div>
+              <dt><kbd>N</kbd></dt>
+              <dd>Mute</dd>
+            </div>
+          </dl>
+        </div>
+      </section>
+
+      <section id="photo" aria-label="Photo mode" hidden>
+        <p>Drag to look around, scroll or pinch to zoom</p>
+        <div>
+          <label for="photo-blur"
+            ><span>Blur</span><input type="range" id="photo-blur" min="0" max="100" value="60"
+          /></label>
+          <button type="button" id="photo-save">Save photo</button>
+          <button type="button" class="primary" id="photo-done">Done</button>
+        </div>
+      </section>
+
+      <section id="failure" role="alert" hidden>
+        <div class="sheet">
+          <h2 id="failure-title">The engine won’t start</h2>
+          <p id="failure-text"></p>
+          <button type="button" class="primary" id="retry">Try again</button>
+        </div>
+      </section>
+    </main>
+
+    <noscript>Longdrive needs JavaScript to run.</noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

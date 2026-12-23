@@ -1,0 +1,208 @@
+import { PerspectiveCamera, Vector3 } from 'three';
+import { angleDelta, clamp, damp, lerp, noise2, smoothstep } from '../core/math';
+import type { ColliderGrid } from '../world/colliders';
+import type { World } from '../world/world';
+
+export const VIEWS = ['chase', 'high', 'bonnet'] as const;
+export type View = (typeof VIEWS)[number];
+
+/** What the camera follows, already interpolated for rendering. */
+export interface Target {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  roll: number;
+  vx: number;
+  vz: number;
+  forward: number;
+  speed: number;
+  /** Roughness of the surface under the wheels. */
+  rough: number;
+}
+
+export class CameraRig {
+  readonly camera = new PerspectiveCamera(50, 1, 0.25, 4200);
+  view: View = 'chase';
+  /** Disables shake, roll and speed-driven field of view. */
+  calm = false;
+  private yaw = 0;
+  private height = 0;
+  private distance = 6;
+  private fov = 50;
+  private shake = 0;
+  private time = 0;
+  private lookBehind = 0;
+  private climb = 0;
+  private readonly look = new Vector3();
+
+  /** Orbit state used by the title and photo modes. */
+  readonly orbit = {
+    yaw: 2.4,
+    pitch: 0.12,
+    distance: 7.2,
+    height: 0.7,
+    fov: 34,
+    /** Turns the camera off the car to leave room for text, in fractions of half the view. */
+    panX: 0,
+    panY: 0,
+  };
+
+  constructor(
+    private readonly world: World,
+    private readonly colliders: ColliderGrid,
+  ) {}
+
+  /** Forgets smoothing after a teleport. */
+  snap(t: Target): void {
+    this.yaw = t.yaw;
+    this.height = t.y;
+    this.shake = 0;
+    this.distance = Infinity;
+  }
+
+  kick(amount: number): void {
+    if (!this.calm) this.shake = Math.min(1, this.shake + amount);
+  }
+
+  private ground(x: number, y: number, z: number): number {
+    return this.world.ground(x, y, z, { y: 0, surface: 0 }).y;
+  }
+
+  /** Largest unobstructed distance from a pivot along a direction. */
+  private clearance(
+    px: number,
+    py: number,
+    pz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    want: number,
+  ): number {
+    const step = 0.35;
+    for (let d = 1.2; d < want; d += step) {
+      if (this.colliders.blocks(px + dx * d, py + dy * d, pz + dz * d, 0.28)) return Math.max(1.1, d - step);
+    }
+    return want;
+  }
+
+  follow(t: Target, dt: number, reverseLook: boolean): void {
+    this.time += dt;
+    const cam = this.camera;
+    const fast = smoothstep(8, 52, t.speed);
+    this.shake = Math.max(0, this.shake - dt * 2.4);
+    const buzz = this.calm
+      ? 0
+      : this.shake ** 2 * 0.5 + t.rough * smoothstep(3, 24, t.speed) * 0.02 + fast ** 3 * 0.008;
+    const n = (k: number): number => noise2(this.time * 17, k * 9.1, 97) * buzz;
+
+    if (this.view === 'bonnet') {
+      const c = Math.cos(t.yaw);
+      const s = Math.sin(t.yaw);
+      const back = reverseLook ? -1 : 1;
+      const px = t.x + c * 0.42 * back;
+      const pz = t.z + s * 0.42 * back;
+      cam.position.set(px, t.y + 0.93 + Math.sin(t.pitch) * 0.42 + n(1), pz);
+      this.look.set(
+        px + c * 10 * back,
+        cam.position.y - 0.5 + Math.sin(t.pitch) * 10 * back + n(2) * 6,
+        pz + s * 10 * back,
+      );
+      this.setFov(lerp(66, this.calm ? 66 : 76, fast), dt);
+      cam.up.set(0, 1, 0);
+      cam.lookAt(this.look);
+      if (!this.calm) cam.rotateZ(-t.roll * 0.55);
+      return;
+    }
+
+    // Trail the direction of travel more than the nose, so slides show the car side-on.
+    let aim = t.yaw;
+    if (t.speed > 3 && t.forward > 0) {
+      const travel = Math.atan2(t.vz, t.vx);
+      aim = t.yaw + clamp(angleDelta(t.yaw, travel), -0.8, 0.8) * 0.62 * smoothstep(3, 9, t.speed);
+    }
+    const eager = lerp(3.4, 6.2, smoothstep(0, 22, t.speed));
+    this.yaw += angleDelta(this.yaw, aim) * (1 - Math.exp(-eager * dt));
+    this.height = damp(this.height, t.y, 9, dt);
+    this.lookBehind = damp(this.lookBehind, reverseLook ? 1 : 0, 16, dt);
+
+    const high = this.view === 'high';
+    const portrait = this.camera.aspect < 1 ? lerp(1.6, 1, this.camera.aspect) : 1;
+    const want = (high ? lerp(15.5, 21, fast) : lerp(6.3, 7.3, fast)) * portrait;
+    const pitch = high ? 0.6 : lerp(0.185, 0.15, fast);
+    const yaw = this.yaw + (this.lookBehind > 0.5 ? Math.PI : 0);
+    const cp = Math.cos(pitch);
+    const dx = -Math.cos(yaw) * cp;
+    const dy = Math.sin(pitch);
+    const dz = -Math.sin(yaw) * cp;
+    const py = this.height + 0.72;
+    const free = this.clearance(t.x, py, t.z, dx, dy, dz, want);
+    // Pull in at once, ease back out.
+    this.distance = free < this.distance ? free : damp(this.distance, free, 2.6, dt);
+    const d = Math.min(this.distance, want);
+    // When squeezed by a wall, rise above the car instead of staring at the boot.
+    const lift = high ? 0 : (1 - d / want) * 1.1;
+    const x = t.x + dx * d + n(1);
+    const z = t.z + dz * d + n(3);
+    const y = Math.max(py + dy * d + lift + n(2), this.ground(x, py + dy * d, z) + 0.5);
+    cam.position.set(x, y, z);
+    const lead = high ? 3.5 : 1.7;
+    const lx = Math.cos(yaw);
+    const lz = Math.sin(yaw);
+    this.look.set(t.x + lx * lead, this.height + (high ? 0.2 : 0.8), t.z + lz * lead);
+    cam.up.set(0, 1, 0);
+    cam.lookAt(this.look);
+    if (!this.calm && !high) {
+      const lean = clamp(angleDelta(t.yaw, this.yaw), -0.6, 0.6);
+      cam.rotateZ(lean * 0.05);
+    }
+    this.setFov(high ? 38 : lerp(46, this.calm ? 49 : 62, fast), dt);
+  }
+
+  private setFov(target: number, dt: number): void {
+    // Narrow (portrait) screens need a wider vertical field to see the road.
+    const portrait = this.camera.aspect < 1 ? lerp(1.32, 1, this.camera.aspect) : 1;
+    this.fov = damp(this.fov, target * portrait, 5, dt);
+    this.camera.fov = this.fov;
+    this.camera.updateProjectionMatrix();
+  }
+
+  orbitAround(t: Target, dt: number, drift: number): void {
+    this.time += dt;
+    const o = this.orbit;
+    o.yaw += drift * dt;
+    const py = t.y + o.height - 0.3;
+    const zoom = this.camera.aspect < 1 ? lerp(1.95, 1, this.camera.aspect) : 1;
+    const want = o.distance * zoom;
+    const direction = (pitch: number): [number, number, number] => [
+      Math.cos(o.yaw) * Math.cos(pitch),
+      Math.sin(pitch),
+      Math.sin(o.yaw) * Math.cos(pitch),
+    ];
+    // In a tight alley, climb until there is room to see the car.
+    const room = Math.min(want, 3.4);
+    let climb = 0;
+    while (
+      o.pitch + climb < 1.3 &&
+      this.clearance(t.x, py, t.z, ...direction(o.pitch + climb), want) < room
+    ) {
+      climb += 0.1;
+    }
+    this.climb = dt > 0 ? damp(this.climb, climb, 7, dt) : climb;
+    const [dx, dy, dz] = direction(o.pitch + this.climb);
+    const d = this.clearance(t.x, py, t.z, dx, dy, dz, want);
+    const x = t.x + dx * d;
+    const z = t.z + dz * d;
+    const y = Math.max(py + dy * d, this.ground(x, py + dy * d, z) + 0.28);
+    this.camera.position.set(x, y, z);
+    this.look.set(t.x, py, t.z);
+    this.camera.up.set(0, 1, 0);
+    this.camera.lookAt(this.look);
+    const half = (o.fov * Math.PI) / 360;
+    this.camera.rotateY(Math.atan(Math.tan(half) * this.camera.aspect * o.panX));
+    this.camera.rotateX(-half * o.panY);
+    this.camera.fov = this.fov = o.fov;
+    this.camera.updateProjectionMatrix();
+  }
+}
