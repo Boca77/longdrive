@@ -1,11 +1,15 @@
 import { type BufferGeometry, Group, Mesh } from 'three';
-import { clamp, hash2, lerp } from '../core/math';
+import { clamp, hash2, lerp, TAU } from '../core/math';
 import type { Road } from '../world/roads';
+import { FOUNTAIN } from '../world/scatter';
 import { Surface } from '../world/surfaces';
 import {
   AVENUE,
+  type Block,
   BLOCKS,
   classifyPlan,
+  type Corner,
+  cornerAt,
   CURB,
   pavingTint,
   planToWorld,
@@ -15,7 +19,8 @@ import {
   townHeight,
 } from '../world/town';
 import type { World } from '../world/world';
-import { blend, ChunkedBuilder, type P3, type Rgb, rgb, shade } from './geo';
+import { lathe, roundBox } from './curves';
+import { blend, ChunkedBuilder, type GeoBuilder, type P3, type Rgb, rgb, shade } from './geo';
 import { surfaceMaterial } from './materials';
 
 const ASPHALT = rgb(0x5d5568);
@@ -59,6 +64,7 @@ export function createRoads(world: World): Group {
   railings(world, solid);
   piers(world, solid);
   townGround(deck);
+  for (const b of BLOCKS) if (b.kind === 'plaza') plazaPaving(deck, b);
   townLines(lines);
   asMeshes(deck.build(), false, group, 0.09);
   asMeshes(lines.build(), false, group, 0.1);
@@ -243,9 +249,27 @@ function piers(world: World, solid: ChunkedBuilder): void {
   for (const p of world.bridgePiers()) {
     const g = solid.for(p.x, p.z);
     g.at = { x: p.x, y: 0, z: p.z, cos: Math.cos(p.angle), sin: Math.sin(p.angle) };
-    const w = p.half * 0.72;
-    g.box(-0.9, p.bottom, -w, 0.9, p.top - 0.9, w, CONCRETE, { base: CONCRETE_DARK });
-    g.box(-1.2, p.top - 0.9, -p.half - 0.5, 1.2, p.top + 0.1, p.half + 0.5, KERB, { bottom: true });
+    const w = p.half * 0.62;
+    const top = p.top - 0.9;
+    // Two round columns flaring into the crosshead.
+    for (const z of [-w, w]) {
+      lathe(
+        g,
+        [0, 0, z],
+        [0, 1, 0],
+        [
+          [1.35, p.bottom],
+          [1.3, p.bottom + 0.8],
+          [0.85, p.bottom + 1.5],
+          [0.78, top - 1.6],
+          [0.95, top - 0.7],
+          [1.25, top + 0.05],
+        ],
+        18,
+        [CONCRETE_DARK, CONCRETE_DARK, CONCRETE_DARK, CONCRETE, CONCRETE, KERB],
+      );
+    }
+    roundBox(g, -1.3, top, -p.half - 0.5, 1.3, p.top + 0.1, p.half + 0.5, 0.35, KERB, 3);
   }
 }
 
@@ -274,7 +298,7 @@ function planCuts(axis: 'u' | 'v'): number[] {
   for (let i = 0; i < sorted.length - 1; i++) {
     const a = sorted[i]!;
     const b = sorted[i + 1]!;
-    const n = Math.max(1, Math.ceil((b - a) / 3.2));
+    const n = Math.max(1, Math.ceil((b - a) / 3.5));
     for (let k = 0; k < n; k++) out.push(lerp(a, b, k / n));
   }
   out.push(sorted[sorted.length - 1]!);
@@ -287,7 +311,13 @@ function townGround(out: ChunkedBuilder): void {
   const surface = (i: number, j: number): Surface | null =>
     i < 0 || j < 0 || i >= us.length - 1 || j >= vs.length - 1
       ? null
-      : classifyPlan((us[i]! + us[i + 1]!) / 2, (vs[j]! + vs[j + 1]!) / 2);
+      : cornerAt((us[i]! + us[i + 1]!) / 2, (vs[j]! + vs[j + 1]!) / 2)
+        ? Surface.Pavement
+        : classifyPlan((us[i]! + us[i + 1]!) / 2, (vs[j]! + vs[j + 1]!) / 2);
+  const at = (u: number, v: number, dy: number): P3 => {
+    const p = planToWorld(u, v);
+    return [p.x, townHeight(p.x, p.z) + dy, p.z];
+  };
   const colorOf = (s: Surface, u: number, v: number): Rgb => {
     const t = pavingTint(u, v);
     switch (s) {
@@ -295,11 +325,6 @@ function townGround(out: ChunkedBuilder): void {
         return shade(ASPHALT, 1.06 + t * 0.05);
       case Surface.Cobble:
         return blend(COBBLE, COBBLE_DARK, clamp(0.4 + t * 0.7, 0, 1));
-      case Surface.Plaza: {
-        // Radiating bands around the fountain.
-        const r = Math.hypot(u + 1, v - 38);
-        return Math.floor(r / 3.2) % 3 === 0 ? blend(PLAZA, PLAZA_DARK, 0.5) : shade(PLAZA, 1 + t * 0.05);
-      }
       case Surface.Grass:
         return shade(PARK, 1 + t * 0.1);
       default:
@@ -315,14 +340,17 @@ function townGround(out: ChunkedBuilder): void {
       const v0 = vs[j]!;
       const v1 = vs[j + 1]!;
       const lift = surfaceLift(s);
-      const at = (u: number, v: number, dy: number): P3 => {
-        const p = planToWorld(u, v);
-        return [p.x, townHeight(p.x, p.z) + dy, p.z];
-      };
       const c = planToWorld((u0 + u1) / 2, (v0 + v1) / 2);
       const g = out.for(c.x, c.z);
       const color = colorOf(s, (u0 + u1) / 2, (v0 + v1) / 2);
-      g.quad(at(u0, v1, lift), at(u1, v1, lift), at(u1, v0, lift), at(u0, v0, lift), color);
+      const corner = cornerAt((u0 + u1) / 2, (v0 + v1) / 2);
+      if (corner) {
+        kerbCorner(g, corner, at, color, colorOf(Surface.Asphalt, corner.u, corner.v));
+        continue;
+      }
+      if (s !== Surface.Plaza) {
+        g.quad(at(u0, v1, lift), at(u1, v1, lift), at(u1, v0, lift), at(u0, v0, lift), color);
+      }
       // Kerb faces wherever a neighbour is lower.
       const face = (n: Surface | null, a: [number, number], b: [number, number]): void => {
         const low = n === null ? -1.2 : surfaceLift(n);
@@ -346,6 +374,87 @@ function townGround(out: ChunkedBuilder): void {
         rim(surface(i + 1, j), u1 - w, v0, u1, v1);
         rim(surface(i - 1, j), u0, v0, u0 + w, v1);
       }
+    }
+  }
+}
+
+type PlanMap = (u: number, v: number, dy: number) => P3;
+
+/** Pavement corner with a swept kerb. */
+function kerbCorner(g: GeoBuilder, c: Corner, at: PlanMap, pavement: Rgb, asphalt: Rgb): void {
+  const n = 9;
+  // The arc runs around the far corner of the cell; `k` moves it inwards.
+  const arc = (i: number, dy: number, k = 1): P3 => {
+    const a = (i / n) * (Math.PI / 2);
+    return at(c.u + c.su * c.wu * (1 - k * Math.cos(a)), c.v + c.sv * c.wv * (1 - k * Math.sin(a)), dy);
+  };
+  const inner = at(c.u + c.su * c.wu, c.v + c.sv * c.wv, CURB);
+  const outer = at(c.u, c.v, 0);
+  const quad = (a: P3, b: P3, d: P3, e: P3, color: Rgb): void =>
+    c.su * c.sv > 0 ? g.quad(a, b, d, e, color) : g.quad(e, d, b, a, color);
+  for (let i = 0; i < n; i++) {
+    quad(inner, arc(i + 1, CURB, 0.93), arc(i, CURB, 0.93), inner, pavement);
+    quad(arc(i, CURB, 0.93), arc(i + 1, CURB, 0.93), arc(i + 1, CURB), arc(i, CURB), KERB);
+    quad(arc(i, CURB), arc(i + 1, CURB), arc(i + 1, 0), arc(i, 0), KERB);
+    quad(arc(i, 0), arc(i + 1, 0), outer, outer, asphalt);
+  }
+}
+
+/** Plaza paving: scalloped rings spreading from the fountain, cut off at the edges of the square. */
+function plazaPaving(out: ChunkedBuilder, b: Block): void {
+  const { u, v } = FOUNTAIN;
+  const corners = [
+    [b.u0, b.v0],
+    [b.u1, b.v0],
+    [b.u1, b.v1],
+    [b.u0, b.v1],
+  ].map(([x, y]) => Math.atan2(y! - v, x! - u));
+  const angles = [...Array.from({ length: 192 }, (_, i) => -Math.PI + (i / 192) * TAU), ...corners].sort(
+    (p, q) => p - q,
+  );
+  /** Distance to the edge of the square. */
+  const edge = (a: number): number => {
+    const c = Math.cos(a);
+    const s = Math.sin(a);
+    return Math.min(
+      c > 1e-9 ? (b.u1 - u) / c : c < -1e-9 ? (b.u0 - u) / c : Infinity,
+      s > 1e-9 ? (b.v1 - v) / s : s < -1e-9 ? (b.v0 - v) / s : Infinity,
+    );
+  };
+  const step = 1.25;
+  const rings = Math.ceil(Math.max(...corners.map(edge)) / step) + 2;
+  const ring = (k: number, a: number): number => {
+    // More scallops further out, so they stay about the same size.
+    const petals = 12 * 2 ** Math.max(0, Math.min(2, Math.floor(k / 9)));
+    const wave = k % 9 === 4 || k % 9 === 7 ? 0.62 * Math.abs(Math.sin((a * petals) / 2)) : 0;
+    return k * step + wave;
+  };
+  const lift = surfaceLift(Surface.Plaza);
+  for (let i = 0; i < angles.length; i++) {
+    const a = angles[i]!;
+    const next = i + 1 < angles.length ? angles[i + 1]! : angles[0]! + TAU;
+    if (next - a < 1e-6) continue;
+    const ea = edge(a);
+    const eb = edge(next);
+    const mid = (a + next) / 2;
+    for (let k = 0; k < rings; k++) {
+      const p0 = Math.min(ea, ring(k, a));
+      const p1 = Math.min(ea, ring(k + 1, a));
+      const q0 = Math.min(eb, ring(k, next));
+      const q1 = Math.min(eb, ring(k + 1, next));
+      if (p1 - p0 < 1e-4 && q1 - q0 < 1e-4) break;
+      const at = (r: number, t: number): P3 => {
+        const w = planToWorld(u + Math.cos(t) * r, v + Math.sin(t) * r);
+        return [w.x, townHeight(w.x, w.z) + lift, w.z];
+      };
+      const t = 0.05 * pavingTint(u + Math.cos(mid) * p1, v + Math.sin(mid) * p1);
+      const band = k % 9;
+      const color =
+        band >= 4 && band < 7
+          ? blend(PLAZA, PLAZA_DARK, band === 5 ? 0.62 : 0.42)
+          : shade(PLAZA, (band === 1 ? 0.93 : 1) + t);
+      const c = planToWorld(u + Math.cos(mid) * p1, v + Math.sin(mid) * p1);
+      out.for(c.x, c.z).quad(at(q0, next), at(q1, next), at(p1, a), at(p0, a), color);
     }
   }
 }

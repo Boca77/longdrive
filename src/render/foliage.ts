@@ -174,7 +174,7 @@ function coreGeometry(kind: TreeKind, coarse = false): BufferGeometry {
     const top: Rgb = [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6];
     t.cylinder(0, -0.6, 0, s.trunk.r0 * 1.25, 0.4, s.trunk.r0, 7, c, { cap: false });
     t.cylinder(0, 0.4, 0, s.trunk.r0, s.trunk.height, s.trunk.r1, 7, c, { cap: false, top });
-    parts.push(t.build().toNonIndexed());
+    parts.push(t.build(false).toNonIndexed());
   }
   const merged = mergeGeometries(parts);
   if (!merged) throw new Error('Tree parts have mismatched attributes');

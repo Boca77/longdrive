@@ -4,7 +4,7 @@ import { Car, FIXED_DT, SPEC } from '../src/vehicle/car';
 import { circleContact } from '../src/world/colliders';
 import type { Road } from '../src/world/roads';
 import { Surface } from '../src/world/surfaces';
-import { BLOCKS, planToWorld, STREETS, TOWN, worldToPlan } from '../src/world/town';
+import { BLOCKS, classifyPlan, cornerAt, planToWorld, STREETS, TOWN, worldToPlan } from '../src/world/town';
 import { type GroundSample, World } from '../src/world/world';
 
 let world: World;
@@ -185,6 +185,36 @@ describe('driving the map', () => {
       const g = world.ground(pose.x, 1e4, pose.z, sample);
       expect(g.surface).toBe(Surface.Asphalt);
       expect(blockers(pose.x, pose.z, g.y, SPEC.collisionRadius + 0.2)).toEqual([]);
+    }
+  });
+});
+
+describe('dressing', () => {
+  it('sweeps the kerb round each junction', () => {
+    const c = cornerAt(43.7, 7.1)!;
+    expect(c).not.toBeNull();
+    // The sharp corner is road now, the inside of the curve still pavement.
+    expect(classifyPlan(c.u + c.su * 0.1, c.v + c.sv * 0.1)).toBe(Surface.Asphalt);
+    expect(classifyPlan(c.u + c.su * c.wu * 0.8, c.v + c.sv * c.wv * 0.8)).toBe(Surface.Pavement);
+  });
+
+  it('leaves the roads clear of anything solid', () => {
+    const { scooters, planters, stalls, boulders } = world.dressing;
+    const onRoad = [...scooters, ...planters, ...stalls, ...boulders].filter((o) => {
+      const { surface } = world.ground(o.x, 1e4, o.z, sample);
+      return surface === Surface.Asphalt || surface === Surface.Cobble;
+    });
+    expect(onRoad).toEqual([]);
+  });
+
+  it('spans arches from wall to wall, above the alley', () => {
+    expect(world.dressing.arches.length).toBeGreaterThan(20);
+    for (const a of world.dressing.arches) {
+      expect(Math.hypot(a.bx - a.ax, a.bz - a.az)).toBeLessThan(9);
+      const x = (a.ax + a.bx) / 2;
+      const z = (a.az + a.bz) / 2;
+      expect(world.ground(x, 1e4, z, sample).surface).toBe(Surface.Cobble);
+      expect(Math.abs(a.y - sample.y)).toBeLessThan(0.5);
     }
   });
 });

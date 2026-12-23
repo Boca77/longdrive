@@ -187,11 +187,33 @@ export class GeoBuilder {
     this.quad(corner(b, -1, -1), corner(b, 1, -1), corner(b, 1, 1), corner(b, -1, 1), color);
   }
 
-  build(): BufferGeometry {
+  /** Copies in everything from another builder, with its colours multiplied by `tint`. */
+  append(o: GeoBuilder, tint: Rgb = [1, 1, 1]): void {
+    const base = this.pos.length / 3;
+    for (const v of o.pos) this.pos.push(v);
+    for (const v of o.nor) this.nor.push(v);
+    o.col.forEach((v, i) => this.col.push(v * tint[(i % 3) as 0 | 1 | 2]));
+    for (const i of o.idx) this.idx.push(base + i);
+  }
+
+  /** `packed` stores normals and colours in a third of the space; merging needs it off. */
+  build(packed = true): BufferGeometry {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
-    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
-    g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
+    if (packed) {
+      const n = this.pos.length / 3;
+      const nor = new Int8Array(n * 4);
+      const col = new Uint16Array(n * 3);
+      for (let i = 0; i < n * 3; i++) {
+        nor[i + Math.floor(i / 3)] = Math.round(this.nor[i]! * 127);
+        col[i] = Math.round(Math.max(0, Math.min(1, this.col[i]!)) * 65535);
+      }
+      g.setAttribute('normal', new BufferAttribute(nor, 4, true));
+      g.setAttribute('color', new BufferAttribute(col, 3, true));
+    } else {
+      g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
+      g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
+    }
     const Index = this.pos.length / 3 > 65535 ? Uint32Array : Uint16Array;
     g.setIndex(new BufferAttribute(new Index(this.idx), 1));
     g.computeBoundingSphere();
@@ -224,7 +246,7 @@ function normalOf(a: P3, b: P3, c: P3, d: P3): P3 {
 export class ChunkedBuilder {
   readonly chunks = new Map<number, GeoBuilder>();
 
-  constructor(private readonly size: number) {}
+  constructor(readonly size: number) {}
 
   for(x: number, z: number): GeoBuilder {
     const key = (Math.floor(x / this.size) + 512) * 4096 + Math.floor(z / this.size) + 512;

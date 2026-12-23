@@ -9,7 +9,10 @@ import { GroundCover } from '../render/groundCover';
 import { LIGHT } from '../render/light';
 import { shared } from '../render/materials';
 import { Pipeline } from '../render/pipeline';
-import { createParkedCars, createSeascape, createStaticProps } from '../render/propMesh';
+import { Balloons, Birds } from '../render/props/country';
+import { createSigns } from '../render/props/hangings';
+import { createSeascape } from '../render/props/seascape';
+import { StreetFurniture } from '../render/props/street';
 import { createRoads } from '../render/roadMesh';
 import { createSky } from '../render/sky';
 import { createGroundTextures, createTerrain } from '../render/terrainMesh';
@@ -37,6 +40,16 @@ const TITLE_SHOTS = {
 const breathe = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 export class Unsupported extends Error {}
+
+/** Parts of the landscape that react to the camera, the car or the clock. */
+interface Scenery {
+  buildings: Buildings;
+  foliage: Foliage;
+  cover: GroundCover;
+  street: StreetFurniture;
+  balloons: Balloons;
+  birds: Birds;
+}
 
 export class Game {
   private readonly scene = new Scene();
@@ -84,9 +97,7 @@ export class Game {
     private readonly world: World,
     private readonly settings: Settings,
     private readonly sun: SunLight,
-    private readonly buildings: Buildings,
-    private readonly foliage: Foliage,
-    private readonly cover: GroundCover,
+    private readonly scenery: Scenery,
   ) {
     this.pipeline = new Pipeline(renderer);
     this.rig = new CameraRig(world, world.colliders);
@@ -170,6 +181,9 @@ export class Game {
     let buildings!: Buildings;
     let foliage!: Foliage;
     let cover!: GroundCover;
+    let street!: StreetFurniture;
+    let balloons!: Balloons;
+    let birds!: Birds;
     parts.push(
       ['Rolling out the hills', () => scene.add(createTerrain(world.terrain, textures))],
       ['Laying tarmac', () => scene.add(createRoads(world))],
@@ -179,12 +193,20 @@ export class Game {
         'Growing wheat',
         () => scene.add((cover = new GroundCover(textures, world.terrain, world.paint)).group),
       ],
-      ['Hanging out the washing', () => scene.add(createStaticProps(world))],
+      ['Painting the road signs', () => scene.add(createSigns(world.scatter.signs))],
       [
-        'Parking the neighbours',
+        'Hanging out the washing',
         () => {
-          const { paint, trim } = parkedCarGeometry();
-          scene.add(createParkedCars(world, paint, trim));
+          street = new StreetFurniture(world, parkedCarGeometry(0.42), parkedCarGeometry(0.16));
+          scene.add(street.group);
+        },
+      ],
+      [
+        'Feeding the pigeons',
+        () => {
+          balloons = new Balloons(world);
+          birds = new Birds(world);
+          scene.add(balloons.group, birds.group);
         },
       ],
       ['Filling the sea', () => scene.add(createWater(textures.height), createSeascape(), createSky())],
@@ -205,7 +227,14 @@ export class Game {
 
     progress(0.9, 'Warming up the engine');
     await breathe();
-    const game = new Game(canvas, renderer, world, settings, sun, buildings, foliage, cover);
+    const game = new Game(canvas, renderer, world, settings, sun, {
+      buildings,
+      foliage,
+      cover,
+      street,
+      balloons,
+      birds,
+    });
     game.scene.add(...scene.children);
     game.scene.environment = scene.environment;
     game.scene.environmentIntensity = scene.environmentIntensity;
@@ -380,9 +409,12 @@ export class Game {
       shadow.map = null;
     }
     shadow.camera.far = t.shadowDistance;
-    this.foliage.detailDistance = t.leafDistance;
-    this.buildings.detailDistance = t.windowDistance;
-    this.cover.setDensity(t.plants);
+    const { buildings, foliage, cover, street } = this.scenery;
+    foliage.detailDistance = t.leafDistance;
+    buildings.setDistances(t.windowDistance, t.reach, t.smallShadows);
+    street.setDistances(t.propDistance, t.reach, t.smallShadows);
+    this.props.reach = t.reach * 0.7;
+    cover.setDensity(t.plants);
     this.pipeline.configure({ samples: t.samples, bloom: t.bloom, lens: t.lens });
     this.resize();
   }
@@ -734,6 +766,8 @@ export class Game {
     if (live) {
       this.time += dt;
       this.effects.update(dt, (x, y, z) => this.world.ground(x, y, z, this.sample).y);
+      this.scenery.balloons.update(this.settings.calm ? 0 : dt);
+      this.scenery.birds.update(dt, this.car.x, this.car.z, mode === 'drive' ? this.car.speed : 0);
     }
     this.draw(live ? dt : 0);
     if (live && this.governor.sample(ms, dt)) this.applyGovernor();
@@ -755,9 +789,10 @@ export class Game {
     const { camera } = rig;
     shared.uTime.value = this.time;
     camera.updateMatrixWorld();
-    this.cover.update(camera, target);
-    this.foliage.update(camera.position.x, camera.position.z);
-    this.buildings.update(camera.position.x, camera.position.z);
+    const { x, z } = camera.position;
+    this.props.cull(x, z);
+    this.scenery.cover.update(camera, target);
+    for (const s of [this.scenery.foliage, this.scenery.buildings, this.scenery.street]) s.update(x, z);
 
     // Lens: subtle on the move, generous for portraits of the car.
     const l = pipeline.lens;

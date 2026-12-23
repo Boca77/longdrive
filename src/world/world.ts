@@ -1,5 +1,6 @@
 import { clamp, smoothstep } from '../core/math';
 import { boxCollider, circleCollider, ColliderGrid } from './colliders';
+import { dress, type Dressing } from './dressing';
 import { Land, landAt, type LandInfo } from './land';
 import { MAP_HALF } from './nature';
 import { GroundPaint, PAINT_SIZE } from './paint';
@@ -58,6 +59,7 @@ export class World implements DrivingWorld {
   readonly buildings: Building[];
   readonly scatter: Scatter;
   readonly rails: Rail[];
+  readonly dressing: Dressing;
   readonly colliders = new ColliderGrid();
   private readonly plan: PlanPoint = { u: 0, v: 0 };
   private readonly land: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
@@ -69,6 +71,7 @@ export class World implements DrivingWorld {
     this.buildings = generateBuildings();
     this.scatter = generateScatter(terrain, roads);
     this.rails = this.planRails();
+    this.dressing = dress(terrain, roads, this.scatter);
     this.placeColliders();
   }
 
@@ -293,6 +296,25 @@ export class World implements DrivingWorld {
             false,
           ),
         );
+      }
+    }
+    const d = this.dressing;
+    for (const p of d.scooters) {
+      grid.add(boxCollider(p.x, p.z, 0.8, 0.2, p.yaw, p.y - 1, p.y + 1, false));
+    }
+    for (const p of d.planters) grid.add(circleCollider(p.x, p.z, 0.44, p.y - 1, p.y + 1.4));
+    for (const p of d.stalls) grid.add(boxCollider(p.x, p.z, 1.35, 0.7, p.angle, p.y - 1, p.y + 2, false));
+    for (const b of d.boulders) {
+      if (b.r > 0.45) grid.add(circleCollider(b.x, b.z, b.r * 0.85, b.y - 1, b.y + b.r));
+    }
+    for (const w of d.walls) {
+      for (let i = w.from; i < w.to; i++) {
+        const a = w.road.offset(i, w.lat);
+        const b = w.road.offset(i + 1, w.lat);
+        const y = this.terrain.height((a.x + b.x) / 2, (a.z + b.z) / 2);
+        const half = Math.hypot(b.x - a.x, b.z - a.z) / 2 + 0.06;
+        const angle = Math.atan2(b.z - a.z, b.x - a.x);
+        grid.add(boxCollider((a.x + b.x) / 2, (a.z + b.z) / 2, half, 0.24, angle, y - 1, y + 0.9, false));
       }
     }
     // Bridge piers.

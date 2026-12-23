@@ -45,7 +45,7 @@ Then open the address it prints. The game needs WebGL 2.
 
 - `src/world` is pure data with no rendering: terrain, roads, the town plan, land use, collision shapes. It is seeded, so every visit gets the same map.
 - `src/vehicle/car.ts` is the car physics, stepped at a fixed 120 Hz so handling does not depend on frame rate.
-- `src/render` turns the world into meshes and holds the shaders. `pipeline.ts` does haze, lens blur, bloom and colour grading. All light and sky colours come from `light.ts`.
+- `src/render` turns the world into meshes and holds the shaders. `pipeline.ts` does haze, lens blur, bloom and colour grading. All light and sky colours come from `light.ts`. Every model is built in code: `curves.ts` has the rounded building blocks (turned, swept and bent shapes), used by `car/`, `town/` and `props/`. `lod.ts` swaps in simpler versions with distance.
 - `src/game` ties it together: the frame loop, cameras, input, sound, knockable props, settings and quality control.
 - `src/ui` is the HTML interface and the map.
 
@@ -53,4 +53,4 @@ On the Automatic graphics setting, the game lowers resolution first and detail s
 
 ## Tests
 
-Unit tests cover car handling, map integrity (including an autopilot that drives every road both ways), settings and quality control. Browser tests cover starting, driving, pausing, photo mode, saved settings, touch controls and the message shown when WebGL is missing.
+Unit tests cover car handling, map integrity (including an autopilot that drives every road both ways), model geometry, settings and quality control. Browser tests cover starting, driving, pausing, photo mode, saved settings, touch controls and the message shown when WebGL is missing.

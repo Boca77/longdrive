@@ -214,6 +214,33 @@ function buildBlocks(): Block[] {
 
 export const BLOCKS: readonly Block[] = buildBlocks();
 
+/** Where the pavements of two streets meet: the kerb sweeps round it in a quarter ellipse. */
+export interface Corner {
+  /** Point where the two kerb lines would cross. */
+  u: number;
+  v: number;
+  /** Direction from there towards the building, as signs, and the pavement widths that way. */
+  su: 1 | -1;
+  sv: 1 | -1;
+  wu: number;
+  wv: number;
+}
+
+export function cornerAt(u: number, v: number): Corner | null {
+  for (const a of U_STREETS) {
+    const du = Math.abs(u - a.at) - a.half;
+    if (du < 0 || du >= a.walk) continue;
+    for (const b of V_STREETS) {
+      const dv = Math.abs(v - b.at) - b.half;
+      if (dv < 0 || dv >= b.walk) continue;
+      const su = u > a.at ? 1 : -1;
+      const sv = v > b.at ? 1 : -1;
+      return { u: a.at + su * a.half, v: b.at + sv * b.half, su, sv, wu: a.walk, wv: b.walk };
+    }
+  }
+  return null;
+}
+
 /** Surface at a plan point, or `null` outside the paved town. */
 export function classifyPlan(u: number, v: number): Surface | null {
   if (u < TOWN.u0 || u > TOWN.u1 || v < TOWN.v0 || v > TOWN.v1) return null;
@@ -222,6 +249,14 @@ export function classifyPlan(u: number, v: number): Surface | null {
     const d = Math.abs((s.axis === 'u' ? u : v) - s.at);
     if (d < s.half) return Surface.Asphalt;
     if (d < s.half + s.walk) walk = true;
+  }
+  if (walk) {
+    const c = cornerAt(u, v);
+    if (c) {
+      const p = 1 - Math.abs(u - c.u) / c.wu;
+      const q = 1 - Math.abs(v - c.v) / c.wv;
+      return p * p + q * q > 1 ? Surface.Asphalt : Surface.Pavement;
+    }
   }
   let inside: Block | null = null;
   for (const b of BLOCKS) {

@@ -9,6 +9,12 @@ export interface TierSpec {
   plants: number;
   leafDistance: number;
   windowDistance: number;
+  /** Fine detail on street furniture, and parked cars at two fifths of this. */
+  propDistance: number;
+  /** How far balconies, street furniture and parked cars are drawn at all. */
+  reach: number;
+  /** How far they cast shadows. */
+  smallShadows: number;
   bloom: boolean;
   lens: boolean;
 }
@@ -21,7 +27,10 @@ export const TIERS: Record<Tier, TierSpec> = {
     shadowDistance: 90,
     plants: 0.28,
     leafDistance: 25,
-    windowDistance: 12,
+    windowDistance: 8,
+    propDistance: 22,
+    reach: 130,
+    smallShadows: 16,
     bloom: false,
     lens: false,
   },
@@ -32,7 +41,10 @@ export const TIERS: Record<Tier, TierSpec> = {
     shadowDistance: 190,
     plants: 0.62,
     leafDistance: 70,
-    windowDistance: 50,
+    windowDistance: 42,
+    propDistance: 60,
+    reach: 220,
+    smallShadows: 45,
     bloom: true,
     lens: true,
   },
@@ -43,7 +55,10 @@ export const TIERS: Record<Tier, TierSpec> = {
     shadowDistance: 280,
     plants: 1,
     leafDistance: 140,
-    windowDistance: 110,
+    windowDistance: 85,
+    propDistance: 105,
+    reach: 330,
+    smallShadows: 110,
     bloom: true,
     lens: true,
   },

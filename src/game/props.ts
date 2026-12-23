@@ -1,5 +1,5 @@
 import { Group, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
-import { propGeometry } from '../render/propMesh';
+import { propGeometry } from '../render/props/loose';
 import { surfaceMaterial } from '../render/materials';
 import { type Car, SPEC } from '../vehicle/car';
 import { PROP_KINDS, type PropKind, type PropSpot } from '../world/scatter';
@@ -35,6 +35,7 @@ const cellKey = (x: number, z: number): number =>
 
 interface Prop {
   spot: PropSpot;
+  /** Place in the instance buffer, or -1 while too far away to draw. */
   index: number;
   position: Vector3;
   velocity: Vector3;
@@ -50,6 +51,10 @@ export class Props {
   readonly group = new Group();
   private readonly meshes = new Map<PropKind, InstancedMesh>();
   private readonly cells = new Map<number, Prop[]>();
+  private readonly all: Prop[] = [];
+  /** Metres to which props are drawn. */
+  reach = 200;
+  private readonly culled = { x: Infinity, z: Infinity, reach: 0 };
   private readonly loose = new Set<Prop>();
   private readonly m = new Matrix4();
   private readonly q = new Quaternion();
@@ -66,10 +71,10 @@ export class Props {
       mesh.frustumCulled = false;
       this.meshes.set(kind, mesh);
       this.group.add(mesh);
-      spots.forEach((spot, index) => {
+      for (const spot of spots) {
         const prop: Prop = {
           spot,
-          index,
+          index: -1,
           position: new Vector3(),
           velocity: new Vector3(),
           rotation: new Quaternion(),
@@ -78,16 +83,33 @@ export class Props {
           loose: false,
           settled: true,
         };
+        this.all.push(prop);
         this.restore(prop);
         const key = cellKey(spot.x, spot.z);
         const list = this.cells.get(key);
         if (list) list.push(prop);
         else this.cells.set(key, [prop]);
-      });
+      }
+    }
+  }
+
+  /** Keeps only props near the camera in the instance buffers. */
+  cull(x: number, z: number): void {
+    const { culled, reach } = this;
+    if (Math.hypot(culled.x - x, culled.z - z) < 12 && culled.reach === reach) return;
+    Object.assign(culled, { x, z, reach });
+    for (const mesh of this.meshes.values()) mesh.count = 0;
+    for (const p of this.all) {
+      // Bollards mark out the road ahead, so they carry further.
+      const far = p.spot.kind === 'bollard' ? reach * 2 : reach;
+      const near = Math.hypot(p.position.x - x, p.position.z - z) < far;
+      p.index = near ? this.meshes.get(p.spot.kind)!.count++ : -1;
+      if (near) this.write(p);
     }
   }
 
   private write(p: Prop): void {
+    if (p.index < 0) return;
     const mesh = this.meshes.get(p.spot.kind)!;
     mesh.setMatrixAt(p.index, this.m.compose(p.position, p.rotation, this.one));
     mesh.instanceMatrix.needsUpdate = true;
