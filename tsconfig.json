@@ -11,8 +11,9 @@
     "noFallthroughCasesInSwitch": true,
     "noImplicitOverride": true,
     "verbatimModuleSyntax": true,
+    "allowImportingTsExtensions": true,
     "skipLibCheck": true,
     "noEmit": true
   },
-  "include": ["src", "tests", "e2e", "*.ts"]
+  "include": ["src", "netlify", "tests", "e2e", "*.ts"]
 }

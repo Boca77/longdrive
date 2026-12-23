@@ -12,6 +12,12 @@ Open the map with **M**, by clicking the small map, or from the pause menu. Drag
 
 At a start, press **Enter** (X on a controller, or the button on a phone). The road is cleared of traffic, three rivals in cars like yours line up ahead of you, and the way is marked by gates that have to be driven through in order. Your best time and place are kept in the browser. Races run from 1.6 km up the mountain pass to a tour of 8.4 km.
 
+## Driving together
+
+**With friends** on the title screen (or **Drive with friends** in the pause menu) starts a drive for up to eight cars. Send the link, or read out its four-letter code. You see each other's cars with their names, on the road and on both maps, can bump into each other, and **Go there** in the list puts you behind a friend. The time of day and the weather are the same for everybody, and anybody can change them. Traffic, people and animals are your own: your friends see others. Races are still against the three rivals, even in company.
+
+This needs the small server in `netlify/server`, see [Hosting](#hosting). Without it the rest of the game works as ever.
+
 ## The cars
 
 | Car     | What it is                      | Top speed | 0–100 km/h | Power  | Weight  |
@@ -27,7 +33,7 @@ The title screen shows top speed, acceleration, grip, braking and off-road abili
 
 ## Play it locally
 
-You need Node 22 or newer.
+You need Node 24 or newer. (With Node 22 everything but driving together works.)
 
 ```sh
 npm install
@@ -73,7 +79,11 @@ On phones and tablets the game always plays in landscape. Where the browser can'
 | `npm run check` | Formatting, lint, unit tests and build           |
 | `npm run e2e`   | Browser tests against `dist` (run `build` first) |
 
-`dist` uses relative paths, so it can be hosted in any folder on any static host.
+## Hosting
+
+`dist` uses relative paths, so it can be hosted in any folder on any static host. That gives you the whole game except for driving together.
+
+For that, deploy the repository to Netlify, either by linking it to a site there or with `npx netlify-cli deploy --build --prod`. Dropping the `dist` folder on their page leaves the server out. `netlify.toml` has the build settings, and [Netlify Server](https://docs.netlify.com/build/server/) runs `netlify/server/index.ts` at `/together`. It needs a plan with credits; the free one is enough, as all drives live in the memory of a single small instance. It sleeps while nobody drives together, so the first to arrive may wait a few seconds. `region` in that file is where it runs: `fra` is Frankfurt, `cmh` Ohio.
 
 ## How it is put together
 
@@ -81,6 +91,7 @@ On phones and tablets the game always plays in landscape. Where the browser can'
 - `src/vehicle/car.ts` is the car physics, stepped at a fixed 120 Hz so handling does not depend on frame rate. `specs.ts` has the numbers that make each car what it is. To add a car, give it an entry there and a shape in `src/render/car/design.ts`; `fittings.ts` is for its extras, such as a wing or a roof rack.
 - `src/life` is everyone else, again without rendering: `lanes.ts` works out where vehicles can drive and who gives way, `traffic.ts` drives them, `people.ts` and `animals.ts` do the rest. `src/game/life.ts` connects it to the screen and the sound.
 - `src/race` is the races: `courses.ts` lists them, `track.ts` turns one into a line with gates, `rival.ts` drives the others with the same physics as your car, `race.ts` keeps the order and `records.ts` the best results. To add a race, name the places it goes through in `courses.ts`; `src/life/routes.ts` finds the way along the lanes. `src/game/racing.ts` connects it all to the map and the world.
+- `netlify/server` is where friends meet: `index.ts` takes the connections and `hub.ts` passes on who is where. Every browser drives its own car and tells the others about it 15 times a second; there is no referee. `src/net/protocol.ts` has all that is said, `link.ts` keeps the line up, and `echo.ts` turns the reports into smooth motion, shown a good tenth of a second late. `src/game/convoy.ts` puts the cars into the world. `npm run dev` and `npm run preview` run the server as well.
 - `src/render` turns the world into meshes and holds the shaders. `pipeline.ts` does haze, lens blur, bloom and colour grading. All light and sky colours come from `light.ts`; `atmosphere.ts` sets them for each hour and weather and blends between them. `openAir.ts` gives every lit material its wet, snowy and lamplit looks, `lamplight.ts` places the lamps' glow and `precipitation.ts` the rain and snow. The painted look comes from `brush.ts` (strokes over walls, land and road), `clouds.ts` (a strip of heaped clouds) and `leaves.ts` (the sprays of leaves that trees are made of), all drawn when the game loads, so there are no picture files. `drift.ts` has what floats in the air: leaves, pollen, butterflies and, at night, fireflies. Every model is built in code: `curves.ts` has the rounded building blocks (turned, swept and bent shapes), used by `car/`, `town/`, `city/` and `props/`. `city/plan.ts` rounds the corners of the towers, `city/crowns.ts` gives them their tops, and `city/neon.ts` their signs. The windows of the towers are painted by a shader, `city/facade.ts`. `lod.ts` swaps in simpler versions with distance, which `simplify.ts` makes from the full ones, and `field.ts` draws every tree or parked car of a kind in one go.
 - `src/game` ties it together: the frame loop, cameras, input, sound, knockable props, settings and quality control. `tyres.ts` says what each wheel throws up on every surface, dry, wet or snowy; `src/render/bits.ts` and `effects.ts` draw it.
 - `src/ui` is the HTML interface and the maps: `chart.ts` paints the world once, `minimap.ts` and `atlas.ts` show it small and full-screen.
@@ -89,4 +100,4 @@ On the Automatic graphics setting, the game lowers resolution first and detail s
 
 ## Tests
 
-Unit tests cover the handling of every car and the figures on its card, cruise control, light and weather, what drifts in the air and flies off the tyres, map integrity (including an autopilot that drives every road both ways), traffic (no crashes, no jams, stops for you and at red lights), people and animals (never run over), routes and races (every start can be reached, rivals finish and stay on the road, short cuts don't count), model geometry, settings and quality control. Browser tests cover starting, driving, pausing, photo mode, the map and starting a race, saved settings, touch controls, tilt steering and the message shown when WebGL is missing.
+Unit tests cover the handling of every car and the figures on its card, cruise control, light and weather, what drifts in the air and flies off the tyres, map integrity (including an autopilot that drives every road both ways), traffic (no crashes, no jams, stops for you and at red lights), people and animals (never run over), routes and races (every start can be reached, rivals finish and stay on the road, short cuts don't count), model geometry, settings and quality control, and driving together (who gets in, what is passed on, smooth motion from uneven reports). Browser tests cover starting, driving, pausing, photo mode, the map and starting a race, driving with a friend, saved settings, touch controls, tilt steering and the message shown when WebGL is missing.

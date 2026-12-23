@@ -170,7 +170,9 @@ test('is played start to finish with a controller', async ({ page }) => {
   };
   const [A, B, RT, MENU, UP, DOWN, LEFT, RIGHT] = [0, 1, 7, 9, 12, 13, 14, 15];
 
-  // From Drive to the paints and along to the second.
+  // From Drive past the friends to the paints, and along to the second.
+  await tap(LEFT);
+  await expect(page.getByRole('button', { name: 'With friends' })).toBeFocused();
   await tap(LEFT);
   await tap(RIGHT);
   await expect(page.getByRole('radio', { name: 'Lagoon' })).toBeChecked();
@@ -203,6 +205,7 @@ test('is played start to finish with a controller', async ({ page }) => {
   await tap(B);
   await expect(page.locator('#hud')).toBeVisible();
   await tap(MENU);
+  await tap(DOWN);
   await tap(DOWN);
   await tap(DOWN);
   await expect(page.getByRole('button', { name: 'Photo mode' })).toBeFocused();

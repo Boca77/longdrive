@@ -147,6 +147,26 @@ describe('Traffic', () => {
     expect(hoots).toBeGreaterThan(0);
   });
 
+  it('stops for a friend as well', () => {
+    const traffic = new Traffic(world, 5);
+    const friend = on('block');
+    // The player is round the corner, out of the way.
+    const me = { ...friend, x: friend.x + 60, z: friend.z + 60 };
+    traffic.others = [friend];
+    traffic.populate(me);
+    traffic.makeWay(friend.x, friend.z, 16);
+    let met = 0;
+    for (let i = 0; i < 90 / STEP; i++) {
+      traffic.update(STEP, me);
+      for (const v of traffic.vehicles) {
+        if (Math.abs(v.y - friend.y) > 2 || Math.hypot(v.x - friend.x, v.z - friend.z) > 14) continue;
+        if (v.bothered) met++;
+        expect(overlap(v, v.spec.length, v.spec.width, friend, 4.1, 1.7)).toBe(false);
+      }
+    }
+    expect(met).toBeGreaterThan(0);
+  });
+
   it('can be switched off', () => {
     const traffic = new Traffic(world, 5);
     traffic.limit = 0;

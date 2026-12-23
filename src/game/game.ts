@@ -1,4 +1,4 @@
-import { Color, HemisphereLight, Scene, WebGLRenderer } from 'three';
+import { Color, HemisphereLight, Scene, Vector3, WebGLRenderer } from 'three';
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
 import { Buildings } from '../render/buildingMesh';
 import { Suburbs } from '../render/city/homes';
@@ -30,12 +30,13 @@ import { createMotorway } from '../render/motorway';
 import { createGroundTextures, TerrainMesh } from '../render/terrainMesh';
 import { createWater } from '../render/water';
 import { RaceMarks } from '../render/raceMarks';
+import { DOING, readCode, type Sky } from '../net/protocol';
 import type { Rival } from '../race/rival';
 import { clockText, ORDINALS } from '../race/race';
 import { Atlas } from '../ui/atlas';
 import { Chart } from '../ui/chart';
 import { Minimap } from '../ui/minimap';
-import { type Mode, type Offer, type RaceEntry, Ui } from '../ui/ui';
+import { type Mode, type Offer, type RaceEntry, type Tag, Ui } from '../ui/ui';
 import { Car, FIXED_DT } from '../vehicle/car';
 import { Cruise } from '../vehicle/cruise';
 import { type CarId, CARS } from '../vehicle/specs';
@@ -52,12 +53,13 @@ import { isTouch, stage } from '../ui/stage';
 import { Life } from './life';
 import { Tilt, tiltToSteer } from './tilt';
 import { CameraRig, type Target, VIEWS } from './camera';
+import { Convoy, reportOf } from './convoy';
 import { LABELS, type PadButton } from './gamepad';
 import { type Action, Input } from './input';
 import { Props } from './props';
 import { Racing } from './racing';
 import { Governor, guessTier, TIERS } from './quality';
-import { loadSettings, PAINTS, saveSettings, type Settings } from './settings';
+import { loadSettings, PAINTS, saveSettings, type Settings, TIMES, WEATHERS } from './settings';
 
 /** What controller buttons do on the road. The pedals, handbrake and mirrors are held instead. */
 const PAD_ACTIONS: Partial<Record<PadButton, Action>> = {
@@ -88,6 +90,23 @@ function glowOf(id: CarId): { front: number; back: number; side: number; low: nu
 
 /** What the wheels of one car have yet to throw up, in parts of a piece. */
 const nothingOwed = (): Partial<Record<Stuff, number>>[] => [{}, {}, {}, {}];
+
+/** A car that stands still for this many seconds counts as parked. */
+const PARKED_AFTER = 120;
+/** From how far the names of the others can be read. */
+const NAMES_REACH = 450;
+/** The part of the address that holds the code of a drive. */
+const INVITE = 'drive';
+
+/** Another car on the road that is driven like the player's. */
+interface Fellow {
+  id: CarId;
+  car: Car;
+  /** Pose one step ago, for drawing in between. */
+  before: Rival['before'];
+  model: CarModel;
+  owed: Partial<Record<Stuff, number>>[];
+}
 
 /** Lets the browser paint while the world is being built. */
 const breathe = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
@@ -140,6 +159,12 @@ export class Game {
   private field: { rival: Rival; model: CarModel; owed: Partial<Record<Stuff, number>>[] }[] = [];
   /** How a race went, shown until the winner has had enough of it. */
   private outcome: { offer: Offer; race: number; left: number } | null = null;
+  private readonly convoy: Convoy;
+  /** Where the page about driving together was opened from. */
+  private friendsFrom: 'title' | 'drive' = 'title';
+  /** Seconds for which the car has not moved. */
+  private stood = 0;
+  private readonly spot = new Vector3();
   private governor: Governor;
   private mode: Mode = 'loading';
   private accumulator = 0;
@@ -253,10 +278,34 @@ export class Game {
           this.setMode('drive');
           this.ui.hint('You left the race', 2);
         },
+        friends: (open) => (open ? this.openFriends() : this.leaveFriends()),
+        setOff: () => (this.friendsFrom === 'title' ? this.start() : this.leaveFriends()),
+        meet: (code, make) => {
+          const { time, weather } = this.settings;
+          this.convoy.link.join(code, make, this.look, { time, weather });
+        },
+        part: () => {
+          this.convoy.link.leave();
+          this.ui.show('friends');
+        },
+        visit: (id) => this.visit(id),
+        invite: () => void this.invite(),
         settings: () => this.applySettings(),
       },
       this.input,
     );
+    this.convoy = new Convoy(world, {
+      changed: () => this.showCompany(),
+      // On the page about them the list says so.
+      arrived: (name) => this.mode !== 'friends' && this.ui.notice(`${name} is here`),
+      left: (name) => this.mode !== 'friends' && this.ui.notice(`${name} has left`),
+      sky: (sky) => this.share(sky),
+      ended: (why) => {
+        this.ui.say(why);
+        if (this.mode !== 'friends') this.ui.notice(why);
+      },
+    });
+    this.scene.add(this.convoy.group);
     const chart = new Chart(world);
     this.minimap = new Minimap(this.ui.map, chart);
     this.atlas = new Atlas(this.ui.atlas, chart, () => this.ui.mapInset);
@@ -421,6 +470,11 @@ export class Game {
   /** Starts the frame loop and shows the title. */
   run(): void {
     this.setMode('title');
+    const code = readCode(new URLSearchParams(window.location.search).get(INVITE) ?? '');
+    if (code) {
+      this.ui.invite(code);
+      this.openFriends();
+    }
     this.last = performance.now();
     this.renderer.setAnimationLoop((now) => this.tick(now));
   }
@@ -432,7 +486,7 @@ export class Game {
     this.mode = mode;
     this.input.release();
     this.input.active = mode === 'drive';
-    this.input.menu = mode === 'title' || mode === 'pause' || mode === 'map';
+    this.input.menu = mode === 'title' || mode === 'pause' || mode === 'map' || mode === 'friends';
     this.sound.hush(mode !== 'drive');
     this.canvas.style.cursor = mode === 'photo' ? 'grab' : '';
     if (mode === 'photo') {
@@ -447,6 +501,8 @@ export class Game {
     }
     if (mode === 'drive' && (from === 'title' || from === 'photo')) this.rig.snap(this.target);
     this.ui.show(mode);
+    // At once, as a page that is being hidden gets no more frames.
+    this.tellOthers(performance.now());
   }
 
   private start(): void {
@@ -456,6 +512,7 @@ export class Game {
     const pad = this.input.device === 'pad';
     const ready = pad ? null : this.readyTilt();
     void stage.fill();
+    if (this.convoy.on) this.placeCar(this.convoy.slot(this.world.spawn(this.settings.spawn)));
     this.setMode('drive');
     if (!ready) {
       const l = LABELS;
@@ -523,6 +580,9 @@ export class Game {
     } else if (mode === 'map') {
       if (b === 'menu' || b === 'b') this.setMode('drive');
       else this.ui.navigate(b);
+    } else if (mode === 'friends') {
+      if (b === 'menu' || b === 'b') this.leaveFriends();
+      else this.ui.navigate(b);
     } else if (mode === 'photo') {
       if (b === 'a' && this.ui.canSave) this.savePhoto();
       else if (b === 'b' || b === 'view') this.setMode('drive');
@@ -544,6 +604,7 @@ export class Game {
       case 'pause':
         if (mode === 'drive') this.setMode('pause');
         else if (mode === 'pause' || mode === 'photo' || mode === 'map') this.setMode('drive');
+        else if (mode === 'friends') this.leaveFriends();
         break;
       case 'photo':
         if (mode === 'drive') this.setMode('photo');
@@ -573,6 +634,135 @@ export class Game {
         if (mode === 'drive') this.ui.hint(this.settings.muted ? 'Sound off' : 'Sound on', 1.4);
         break;
     }
+  }
+
+  // --- Driving together ----------------------------------------------------------------------
+
+  private get look(): { name: string; car: string; paint: string } {
+    const { name, car, paint } = this.settings;
+    return { name, car, paint };
+  }
+
+  private openFriends(): void {
+    this.friendsFrom = this.mode === 'title' ? 'title' : 'drive';
+    this.ui.say('');
+    this.setMode('friends');
+  }
+
+  /** Back to where it was opened from. */
+  private leaveFriends(): void {
+    this.setMode(this.friendsFrom);
+  }
+
+  private showCompany(): void {
+    const { convoy, ui } = this;
+    const { state, code } = convoy.link;
+    ui.showCompany({ state, code, others: convoy.roster });
+    // Loading the page again leads back to the others.
+    const url = new URL(window.location.href);
+    if (convoy.on) url.searchParams.set(INVITE, code);
+    else if (state === 'off') url.searchParams.delete(INVITE);
+    if (url.href === window.location.href) return;
+    try {
+      window.history.replaceState(null, '', url);
+    } catch {
+      // Not allowed inside some embeds; the code on the page does as well.
+    }
+  }
+
+  private async invite(): Promise<void> {
+    const url = new URL(window.location.pathname, window.location.origin);
+    url.searchParams.set(INVITE, this.convoy.link.code);
+    try {
+      if (isTouch && navigator.share) await navigator.share({ title: 'Longdrive', url: url.href });
+      else {
+        await navigator.clipboard.writeText(url.href);
+        this.ui.say('Link copied. Send it to your friends.');
+      }
+    } catch (error) {
+      // Thinking better of sharing is no failure.
+      if (error instanceof DOMException && error.name === 'AbortError') return;
+      this.ui.say('The link can’t be copied here. Give your friends the code instead.');
+    }
+  }
+
+  /** Puts the car behind that of somebody else, from wherever it is. */
+  private visit(id: number): void {
+    const pose = this.convoy.behind(id);
+    if (!pose) return;
+    if (this.friendsFrom === 'title') this.start();
+    else {
+      this.endRace();
+      this.setMode('drive');
+    }
+    this.racing.guide(null, this.car);
+    this.teleport = { pose };
+  }
+
+  /** Takes over the hour and the weather that the others have. */
+  private share(sky: Sky): void {
+    const time = TIMES.find((t) => t === sky.time);
+    const weather = WEATHERS.find((w) => w === sky.weather);
+    if (!time || !weather) return;
+    const s = this.settings;
+    if (s.time === time && s.weather === weather) return;
+    Object.assign(s, { time, weather });
+    this.applySettings();
+  }
+
+  private tellOthers(now: number): void {
+    const { car, mode, target, convoy } = this;
+    if (convoy.link.state !== 'on') return;
+    const away = mode === 'title' || (mode === 'friends' && this.friendsFrom === 'title');
+    const resting = mode !== 'drive' || this.stood > PARKED_AFTER;
+    const doing =
+      (car.braking && car.speed > 0.2 ? DOING.braking : 0) |
+      (car.reversing ? DOING.reversing : 0) |
+      (this.input.state.handbrake ? DOING.handbrake : 0) |
+      (resting ? DOING.parked : 0) |
+      (away ? DOING.away : 0);
+    convoy.link.report(now, resting, () => {
+      const at = resting ? { ...target, vx: 0, vz: 0 } : target;
+      return reportOf(now, at, car.steerAngle, doing);
+    });
+  }
+
+  /** Everybody else with a car like the player's: rivals and friends. */
+  private get fellows(): Fellow[] {
+    return [
+      ...this.field.map(({ rival, model, owed }) => ({
+        id: rival.id,
+        car: rival.car,
+        before: rival.before,
+        model,
+        owed,
+      })),
+      ...this.convoy.present,
+    ];
+  }
+
+  /** Moves the friends, and lets everyone else know that they are there. */
+  private updateConvoy(now: number, dt: number): void {
+    const { convoy, scenery, world, racing } = this;
+    convoy.update(now, dt, this.car, this.rig.camera.position);
+    const { life } = scenery;
+    const base = racing.race ? racing.race.movers : life.traffic.vehicles;
+    const { movers } = convoy;
+    world.movers = movers.length ? [...base, ...movers] : base;
+    life.traffic.others = convoy.present.filter((f) => f.solid).map((f) => f.car);
+    life.racers = this.fellows.map((f) => f.car);
+    if (this.mode === 'friends' && this.frame % 20 === 0) this.showCompany();
+  }
+
+  /** Where the names of the others go on the page. */
+  private get tags(): Tag[] {
+    const { spot, rig } = this;
+    return this.convoy.friendsNear(rig.camera.position, NAMES_REACH).flatMap(({ id, name, car, away }) => {
+      spot.set(car.x, car.y + 1.75, car.z).project(rig.camera);
+      if (spot.z > 1 || Math.abs(spot.x) > 1.1 || Math.abs(spot.y) > 1.1) return [];
+      const clarity = 1 - 0.6 * smoothstep(80, NAMES_REACH, away);
+      return [{ id, name, x: (spot.x + 1) / 2, y: (1 - spot.y) / 2, clarity }];
+    });
   }
 
   // --- The map and races ---------------------------------------------------------------------
@@ -613,7 +803,7 @@ export class Game {
       racing.picked,
       racing.guided,
     );
-    this.atlas.over = racing.everything();
+    this.atlas.over = { ...racing.everything(), friends: this.convoy.mates };
     this.atlas.touch();
   }
 
@@ -639,7 +829,6 @@ export class Game {
     const { racing, car, world, settings, scenery } = this;
     scenery.life.closeRoads(true);
     const race = racing.begin(i, car, settings.car, world, TIERS[this.governor.tier].rivals);
-    world.movers = race.movers;
     this.placeCar(race.grid);
     this.effects.skids.lift();
     const paints = PAINTS.filter((p) => p.id !== settings.paint);
@@ -649,7 +838,6 @@ export class Game {
       this.scene.add(model.root);
       return { rival, model, owed: nothingOwed() };
     });
-    scenery.life.racers = race.rivals.map((r) => r.car);
     this.ui.setRacing(race.track.course.name);
     this.ui.showCount('3');
     this.sound.beep(false);
@@ -664,9 +852,7 @@ export class Game {
     for (const f of this.field) this.scene.remove(f.model.root);
     this.field = [];
     const { life } = this.scenery;
-    life.racers = [];
     life.closeRoads(false);
-    this.world.movers = life.traffic.vehicles;
   }
 
   private updateRace(dt: number): void {
@@ -790,6 +976,8 @@ export class Game {
     this.applySteering();
     this.ui.refresh();
     saveSettings(s);
+    this.convoy.link.setLook(this.look);
+    this.convoy.link.setSky({ time: s.time, weather: s.weather });
     if (this.mode === 'title') {
       const pose = this.world.spawn(s.spawn);
       if (Math.hypot(pose.x - this.car.x, pose.z - this.car.z) > 5) {
@@ -986,6 +1174,7 @@ export class Game {
     this.car.place(pose, this.world);
     this.remember();
     this.scenery.life.arrive(this.car, afar);
+    this.convoy.unsettle();
     this.accumulator = 0;
     this.cruise.off();
     this.effects.skids.lift();
@@ -1040,9 +1229,10 @@ export class Game {
       this.accumulator -= FIXED_DT;
     }
     this.updateRace(dt);
-    for (const { rival } of this.field) {
-      const { x, z } = rival.car;
-      if (Math.hypot(x - car.x, z - car.z) < 120) this.props.collide(rival.car, () => undefined);
+    this.stood = car.speed > 0.3 ? 0 : this.stood + dt;
+    const { fellows } = this;
+    for (const f of fellows) {
+      if (Math.hypot(f.car.x - car.x, f.car.z - car.z) < 120) this.props.collide(f.car, () => undefined);
     }
     this.props.collide(car, (kind, x, y, z, speed) => {
       const k = clamp01(speed / 18);
@@ -1087,8 +1277,8 @@ export class Game {
     this.input.purr(this.target.rough * smoothstep(2, 16, car.speed) * 0.5);
     this.trail(dt, car, this.owed, 1);
     this.petals(dt);
-    for (const { rival, owed } of this.field) {
-      if (Math.hypot(rival.car.x - car.x, rival.car.z - car.z) < 90) this.trail(dt, rival.car, owed, 0.5);
+    for (const f of fellows) {
+      if (Math.hypot(f.car.x - car.x, f.car.z - car.z) < 90) this.trail(dt, f.car, f.owed, 0.5);
     }
   }
 
@@ -1283,9 +1473,13 @@ export class Game {
       this.model.setWheel(i, w.compression, w.spin, i < 2 ? car.steerAngle : 0);
     });
     this.model.setLights(car.braking && car.speed > 0.2, car.reversing, AIR.uLamps.value);
+    this.poseFellows(alpha);
+  }
+
+  /** Puts the models of all the other cars where those are. */
+  private poseFellows(alpha: number): void {
     const eye = this.rig.camera.position;
-    for (const { rival, model } of this.field) {
-      const { car: c, before: b } = rival;
+    for (const { car: c, before: b, model } of this.fellows) {
       const x = lerp(b.x, c.x, alpha);
       const z = lerp(b.z, c.z, alpha);
       const away = Math.hypot(x - eye.x, z - eye.z);
@@ -1301,7 +1495,7 @@ export class Game {
         lerp(b.roll, c.roll, alpha),
       );
       c.wheels.forEach((w, i) => model.setWheel(i, w.compression, w.spin, i < 2 ? c.steerAngle : 0));
-      model.setLights(c.braking && c.speed > 0.2, false, AIR.uLamps.value);
+      model.setLights(c.braking && c.speed > 0.2, c.reversing, AIR.uLamps.value);
     }
   }
 
@@ -1315,8 +1509,14 @@ export class Game {
     this.frame++;
     this.input.poll(ms);
     const { mode, rig } = this;
+    this.updateConvoy(now, dt);
 
     if (mode === 'map') {
+      this.tellOthers(now);
+      if (this.convoy.present.length) {
+        this.atlas.over = { ...this.atlas.over, friends: this.convoy.mates };
+        this.atlas.touch();
+      }
       // Nothing of the world shows, so nothing of it is drawn.
       const pad = this.input.pad.now;
       this.atlas.update(dt, pad?.right, (pad?.throttle ?? 0) - (pad?.brake ?? 0));
@@ -1342,6 +1542,8 @@ export class Game {
       }
       rig.orbitAround(this.target, dt, 0);
     }
+    if (mode !== 'drive' && mode !== 'title') this.poseFellows(this.accumulator / FIXED_DT);
+    this.tellOthers(now);
     this.updateTeleport(dt);
     // The world holds still while paused or posing.
     const live = mode === 'drive' || mode === 'title';
@@ -1430,7 +1632,7 @@ export class Game {
       scenery.life.traffic.vehicles,
       camera.position,
       TIERS[this.governor.tier].reach * 2 + 80,
-      this.field.map(({ rival: { car: c, id } }) => ({
+      this.fellows.map(({ car: c, id }) => ({
         x: c.x,
         y: c.y,
         z: c.z,
@@ -1477,9 +1679,11 @@ export class Game {
     const gear = car.reversing && car.forward < 0.5 ? 'R' : String(car.gear);
     this.ui.dash(Math.abs(car.forward), gear, (car.rpm - 800) / 6000);
     this.ui.showCruise(this.cruise.target);
+    this.ui.showTags(this.tags);
     if (this.tilting) this.ui.showSteer(this.input.state.steer);
     if (this.settings.map && this.frame % 2 === 0) {
-      this.minimap.draw(this.target.x, this.target.z, this.target.yaw, car.speed, this.racing.nearby());
+      const over = { ...this.racing.nearby(), friends: this.convoy.mates };
+      this.minimap.draw(this.target.x, this.target.z, this.target.yaw, car.speed, over);
     }
   }
 

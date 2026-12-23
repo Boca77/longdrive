@@ -1,3 +1,4 @@
+import { readName } from '../net/protocol';
 import { CAR_IDS, type CarId } from '../vehicle/specs';
 
 export const QUALITIES = ['auto', 'low', 'medium', 'high'] as const;
@@ -26,6 +27,8 @@ export type Weather = (typeof WEATHERS)[number];
 export const STEERING = ['tilt', 'thumb'] as const;
 
 export interface Settings {
+  /** What others see over the car when driving together. */
+  name: string;
   quality: Quality;
   volume: number;
   muted: boolean;
@@ -50,6 +53,7 @@ export interface Settings {
 const KEY = 'longdrive:settings:v1';
 
 export const defaults = (reducedMotion = false): Settings => ({
+  name: '',
   quality: 'auto',
   volume: 0.7,
   muted: false,
@@ -76,6 +80,7 @@ export function sanitise(raw: unknown, base: Settings): Settings {
   const oneOf = <T>(v: unknown, list: readonly T[], fallback: T): T =>
     list.includes(v as T) ? (v as T) : fallback;
   const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
+  out.name = readName(r['name']);
   out.quality = oneOf(r['quality'], QUALITIES, base.quality);
   out.units = oneOf(r['units'], ['kmh', 'mph'] as const, base.units);
   out.car = oneOf(r['car'], CAR_IDS, base.car);

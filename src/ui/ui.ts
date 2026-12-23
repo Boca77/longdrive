@@ -4,9 +4,11 @@ import { PAINTS, type Settings, type TimeOfDay, type Weather } from '../game/set
 import { CAR_IDS, CARS, type Rating, RATINGS, ratings } from '../vehicle/specs';
 import { clamp } from '../core/math';
 import { clockText, ORDINALS } from '../race/race';
+import type { LinkState } from '../net/link';
+import { CODE_LENGTH, NAME_LENGTH, readCode, readName } from '../net/protocol';
 import { isTouch, stage } from './stage';
 
-export type Mode = 'loading' | 'title' | 'drive' | 'pause' | 'map' | 'photo' | 'failure';
+export type Mode = 'loading' | 'title' | 'drive' | 'pause' | 'map' | 'photo' | 'friends' | 'failure';
 
 /** A race as the map lists it. */
 export interface RaceEntry {
@@ -32,6 +34,23 @@ export interface RaceState {
   gates: number;
   lap: number;
   laps: number;
+}
+
+/** How things stand with driving together. */
+export interface Company {
+  state: LinkState;
+  code: string;
+  /** The others; `here` is whether they are on the road. */
+  others: readonly { id: number; name: string; here: boolean }[];
+}
+
+/** The name over a car: where it goes on the page as shares of its size, and how clearly it shows. */
+export interface Tag {
+  id: number;
+  name: string;
+  x: number;
+  y: number;
+  clarity: number;
 }
 
 function el<T extends HTMLElement>(id: string): T {
@@ -90,6 +109,16 @@ export interface UiEvents {
   /** Presses the button on the card. */
   accept(): void;
   leaveRace(): void;
+  /** Opens the page about driving together, or closes it again. */
+  friends(open: boolean): void;
+  /** Joins the drive with this code, or starts a new one. With `make` it may turn out to be a new one. */
+  meet(code: string | null, make: boolean): void;
+  part(): void;
+  /** Gets on the road with the others. */
+  setOff(): void;
+  /** Puts the car behind that of somebody else. */
+  visit(id: number): void;
+  invite(): void;
 }
 
 /** All DOM. The game talks to this; this never reaches into the game. */
@@ -102,6 +131,7 @@ export class Ui {
     pause: el('pause'),
     atlas: el('atlas'),
     photo: el('photo'),
+    friends: el('friends'),
     failure: el('failure'),
   };
   private readonly speed = el('speed');
@@ -131,6 +161,7 @@ export class Ui {
     this.buildPhoto();
     this.buildCruise(input);
     this.buildMap();
+    this.buildFriends();
     if (isTouch) this.bindTouch(input);
     el('btn-pause').addEventListener('click', () => events.pause());
     el('btn-camera').addEventListener('click', () => events.camera());
@@ -319,6 +350,132 @@ export class Ui {
       if (next[key] === this.shown[key]) continue;
       this.shown[key] = next[key];
       el(`race-${key}`).textContent = next[key];
+    }
+  }
+
+  // --- Driving together ----------------------------------------------------------------------
+
+  /** The code that came with a link, which may start the drive anew if everybody has gone since. */
+  private invited: string | null = null;
+
+  private buildFriends(): void {
+    const { events, settings } = this;
+    const name = el<HTMLInputElement>('meet-name');
+    const code = el<HTMLInputElement>('meet-code');
+    name.maxLength = NAME_LENGTH;
+    // Room for the spaces and dashes that people put in codes.
+    code.maxLength = CODE_LENGTH * 2;
+    name.value = settings.name;
+    name.addEventListener('change', () => {
+      settings.name = name.value = readName(name.value);
+      events.settings();
+    });
+    code.addEventListener('input', () => {
+      code.value = code.value.toUpperCase();
+      this.say('');
+    });
+    for (const id of ['meet-open', 'open-friends'])
+      el(id).addEventListener('click', () => events.friends(true));
+    el('friends-close').addEventListener('click', () => events.friends(false));
+    el('meet-new').addEventListener('click', () => events.meet(null, true));
+    el('meet').addEventListener('submit', (e) => {
+      e.preventDefault();
+      this.join();
+    });
+    // As on the title, for pages that may not submit anything. The form itself is for Enter.
+    el('meet-join').addEventListener('click', (e) => {
+      e.preventDefault();
+      this.join();
+    });
+    el('company-go').addEventListener('click', () => events.setOff());
+    el('company-invite').addEventListener('click', () => events.invite());
+    el('company-leave').addEventListener('click', () => events.part());
+    this.sections.friends.addEventListener('keydown', (e) => this.keepFocus(this.sections.friends, e));
+  }
+
+  private join(): void {
+    const code = readCode(el<HTMLInputElement>('meet-code').value);
+    if (code) this.events.meet(code, code === this.invited);
+    else this.say(`A code is ${CODE_LENGTH} letters long, such as DRVT.`);
+  }
+
+  /** Fills in the code from a link. */
+  invite(code: string): void {
+    this.invited = code;
+    el<HTMLInputElement>('meet-code').value = code;
+    el('meet-join').classList.add('primary');
+    el('meet-new').classList.remove('primary');
+  }
+
+  /** A line on the page about driving together. */
+  say(text: string): void {
+    el('friends-word').textContent = text;
+  }
+
+  private companyKey = '';
+
+  showCompany(c: Company): void {
+    const key = JSON.stringify(c);
+    if (key === this.companyKey) return;
+    this.companyKey = key;
+    const on = c.state === 'on' || c.state === 'lost';
+    const waiting = c.state === 'joining';
+    el('meet').hidden = on;
+    el('company').hidden = !on;
+    for (const id of ['meet-new', 'meet-join']) el<HTMLButtonElement>(id).disabled = waiting;
+    if (waiting) this.say('Connecting');
+    else if (c.state === 'lost') this.say('The line is down. Trying to get back to the others.');
+    else if (on) this.say('');
+    el('open-friends').textContent = on ? `Friends, code ${c.code}` : 'Drive with friends';
+    el('meet-open').textContent = on ? `Friends: ${c.others.length + 1}` : 'With friends';
+    if (!on) return;
+    el('company-code').textContent = c.code;
+    const focused = document.activeElement?.id;
+    const row = (name: string, extra: Node | string): HTMLLIElement => {
+      const li = document.createElement('li');
+      li.append(Object.assign(document.createElement('span'), { textContent: name }), extra);
+      return li;
+    };
+    el('company-list').replaceChildren(
+      row(this.settings.name || 'Driver', 'You'),
+      ...c.others.map((o) => {
+        if (!o.here) return row(o.name, 'Not on the road');
+        const go = Object.assign(document.createElement('button'), {
+          type: 'button',
+          id: `visit-${o.id}`,
+          textContent: 'Go there',
+        });
+        go.setAttribute('aria-label', `Go to ${o.name}`);
+        go.addEventListener('click', () => this.events.visit(o.id));
+        return row(o.name, go);
+      }),
+    );
+    if (this.sections.friends.hidden) return;
+    // What had the focus may just have gone.
+    const at = focused ? document.getElementById(focused) : null;
+    (at?.offsetParent ? at : el('company-go')).focus({ preventScroll: true });
+  }
+
+  private readonly tags = new Map<number, HTMLElement>();
+
+  /** Writes the names over the cars of the others. */
+  showTags(tags: readonly Tag[]): void {
+    if (!tags.length && !this.tags.size) return;
+    for (const [id, node] of this.tags) {
+      if (tags.some((t) => t.id === id)) continue;
+      node.remove();
+      this.tags.delete(id);
+    }
+    for (const t of tags) {
+      let node = this.tags.get(t.id);
+      if (!node) {
+        node = document.createElement('span');
+        el('tags').append(node);
+        this.tags.set(t.id, node);
+      }
+      if (node.textContent !== t.name) node.textContent = t.name;
+      node.style.transform = `translate(${(t.x * 100).toFixed(2)}cqw, ${(t.y * 100).toFixed(2)}cqh) translate(-50%, -100%)`;
+      node.style.opacity = t.clarity.toFixed(2);
     }
   }
 
@@ -593,6 +750,7 @@ export class Ui {
     s.pause.hidden = mode !== 'pause';
     s.photo.hidden = mode !== 'photo';
     s.atlas.hidden = mode !== 'map';
+    s.friends.hidden = mode !== 'friends';
     if (mode !== 'loading' && !s.loading.hidden && !s.loading.classList.contains('done')) {
       s.loading.classList.add('done');
       window.setTimeout(() => (s.loading.hidden = true), 700);
@@ -608,6 +766,10 @@ export class Ui {
         ? null
         : el('race-list').querySelector<HTMLElement>('.open button, button');
       (first ?? el('atlas-close')).focus(quiet);
+    } else if (mode === 'friends') {
+      s.friends.scrollTop = 0;
+      const joined = !el('company').hidden;
+      el(joined ? 'company-go' : this.invited ? 'meet-join' : 'meet-new').focus(quiet);
     } else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
 
@@ -671,8 +833,8 @@ export class Ui {
 
   /** Moves around the open menu with a controller. */
   navigate(b: PadButton): void {
-    const { title, pause, atlas } = this.sections;
-    const menu = !title.hidden ? title : !atlas.hidden ? atlas : pause;
+    const { title, pause, atlas, friends } = this.sections;
+    const menu = [title, atlas, friends].find((s) => !s.hidden) ?? pause;
     if (menu.hidden) return;
     const all = [...menu.querySelectorAll<HTMLElement>('button, select, input')].filter(
       (n) => n.offsetParent !== null,
@@ -683,7 +845,7 @@ export class Ui {
       n.scrollIntoView({ block: 'nearest' });
     };
     if (!at || !all.includes(at)) {
-      const first = menu === atlas ? all[0] : el(menu === title ? 'drive' : 'resume');
+      const first = menu === atlas || menu === friends ? all[0] : el(menu === title ? 'drive' : 'resume');
       if (first) focus(first);
       return;
     }

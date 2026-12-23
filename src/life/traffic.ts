@@ -274,6 +274,8 @@ export class Traffic {
   limit = 30;
   /** Seconds on the clock of the traffic lights. */
   clock = 0;
+  /** Other people's cars, minded like the player's. */
+  others: readonly Driver[] = [];
   /** Horns sounded since last read. */
   readonly honks: Honk[] = [];
   private readonly spots: Spot[] = [];
@@ -570,7 +572,9 @@ export class Traffic {
       if (o === v || Math.abs(o.y - v.y) > 6 || o === waved) continue;
       if (Math.hypot(o.x - v.x, o.z - v.z) < horizon + 12) nearby.push(o);
     }
-    const near = Math.hypot(player.x - v.x, player.z - v.z) < horizon + 8;
+    const people = [player, ...this.others].filter(
+      (o) => Math.hypot(o.x - v.x, o.z - v.z) < horizon + 8 && Math.abs(o.y - v.y) <= 5,
+    );
 
     let allow = Infinity;
     let gap = Infinity;
@@ -623,15 +627,16 @@ export class Traffic {
           who = o;
         }
       }
-      if (!near || Math.abs(player.y - v.y) > 5) continue;
-      for (const at of [-1.3, 0, 1.3]) {
-        const px = player.x + Math.cos(player.yaw) * at;
-        const pz = player.z + Math.sin(player.yaw) * at;
-        if (Math.hypot(px - p.x, pz - p.z) > v.hz + 1.2) continue;
-        if (d - v.hx - 0.8 >= gap) continue;
-        gap = d - v.hx - 0.8;
-        lead = player.vx * cos + player.vz * sin;
-        who = 'player';
+      for (const o of people) {
+        for (const at of [-1.3, 0, 1.3]) {
+          const px = o.x + Math.cos(o.yaw) * at;
+          const pz = o.z + Math.sin(o.yaw) * at;
+          if (Math.hypot(px - p.x, pz - p.z) > v.hz + 1.2) continue;
+          if (d - v.hx - 0.8 >= gap) continue;
+          gap = d - v.hx - 0.8;
+          lead = o.vx * cos + o.vz * sin;
+          who = 'player';
+        }
       }
     }
 

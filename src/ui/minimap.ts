@@ -1,5 +1,15 @@
 import { MAP } from '../world/nature';
-import { type Chart, drawCar, drawGate, drawLines, drawRival, drawSpot, type Overlay, SHEET } from './chart';
+import {
+  type Chart,
+  drawCar,
+  drawGate,
+  drawLines,
+  drawMate,
+  drawRival,
+  drawSpot,
+  type Overlay,
+  SHEET,
+} from './chart';
 
 /** Round, north-up map centred on the car. The world is painted once and then only panned. */
 export class Minimap {
@@ -50,6 +60,7 @@ export class Minimap {
       const p = at(r, false);
       if (p) drawRival(c, ...p, 1.7);
     }
+    for (const f of over.friends ?? []) drawMate(c, ...at(f, true)!, 1.4, f);
     drawCar(c, 0, 0, 1, yaw);
   }
 }

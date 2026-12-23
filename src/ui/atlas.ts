@@ -3,7 +3,18 @@ import { clamp, damp } from '../core/math';
 import { DISTRICTS } from '../world/city';
 import type { Vec2 } from '../world/district';
 import { MAP, MAP_D, MAP_W } from '../world/nature';
-import { type Chart, drawCar, drawGate, drawLines, drawSpot, INK, type Overlay, PAPER, SHEET } from './chart';
+import {
+  type Chart,
+  drawCar,
+  drawGate,
+  drawLines,
+  drawMate,
+  drawSpot,
+  INK,
+  type Overlay,
+  PAPER,
+  SHEET,
+} from './chart';
 import { stage } from './stage';
 
 const NAMES: Record<string, string> = {
@@ -259,6 +270,16 @@ export class Atlas {
     this.draw();
   }
 
+  private label(text: string, x: number, y: number, size: number): void {
+    const { ctx: c } = this;
+    c.font = `italic 600 ${size}px 'Barlow Condensed', 'Arial Narrow', sans-serif`;
+    c.strokeStyle = INK;
+    c.lineWidth = 5;
+    c.strokeText(text, x, y);
+    c.fillStyle = PAPER;
+    c.fillText(text, x, y);
+  }
+
   private draw(): void {
     const { ctx: c, canvas, view, over, car } = this;
     const ratio = canvas.width / Math.max(1, canvas.clientWidth);
@@ -287,19 +308,18 @@ export class Atlas {
     for (const l of LABELS) {
       if (!l.big && k < 0.24) continue;
       const p = this.onScreen(l);
-      p.y -= 14;
-      c.font = `italic 600 ${l.big ? 24 : 19}px 'Barlow Condensed', 'Arial Narrow', sans-serif`;
-      c.strokeStyle = INK;
-      c.lineWidth = 5;
-      c.strokeText(l.text, p.x, p.y);
-      c.fillStyle = PAPER;
-      c.fillText(l.text, p.x, p.y);
+      this.label(l.text, p.x, p.y - 14, l.big ? 24 : 19);
     }
     for (const g of over.gates) if (g.last) drawGate(c, this.onScreen(g).x, this.onScreen(g).y, 1, true);
     const spots = [...over.spots].sort((a, b) => Number(a.on) - Number(b.on));
     for (const spot of spots) {
       const p = this.onScreen(spot);
       drawSpot(c, p.x, p.y, 1.05, spot);
+    }
+    for (const f of over.friends ?? []) {
+      const p = this.onScreen(f);
+      drawMate(c, p.x, p.y, 0.85, f);
+      this.label(f.name, p.x, p.y - 21, 19);
     }
     const at = this.onScreen(car);
     drawCar(c, at.x, at.y, 0.8, car.yaw);
