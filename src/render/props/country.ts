@@ -175,7 +175,10 @@ export class Balloons {
 }
 
 interface Bird {
+  /** Circles on the wing and never lands. */
   gull: boolean;
+  /** Dark, and wheeling wide over the mountains. */
+  kite: boolean;
   home: Vector3;
   position: Vector3;
   yaw: number;
@@ -255,6 +258,16 @@ function wingGeometry(): BufferGeometry {
   return g.build();
 }
 
+/** Thermals the kites ride. */
+const KITES = [
+  [-120, -1130],
+  [180, -960],
+  [-450, -1010],
+  [-280, -560],
+  [560, -400],
+  [-760, -120],
+] as const;
+
 /** Pigeons that scatter from the car, and gulls wheeling over the coast. */
 export class Birds {
   readonly group = new Group();
@@ -270,14 +283,15 @@ export class Birds {
 
   constructor(world: World) {
     const rng = new Rng(4545);
-    const add = (x: number, y: number, z: number, yaw: number, gull: boolean): void => {
+    const add = (x: number, y: number, z: number, yaw: number, gull: boolean, kite = false): void => {
       const home = new Vector3(x, y, z);
       this.birds.push({
         gull,
+        kite,
         home,
         position: home.clone(),
         yaw,
-        scale: gull ? 2.6 : rng.range(1.15, 1.4),
+        scale: kite ? 4.4 : gull ? 2.6 : rng.range(1.15, 1.4),
         phase: rng.range(0, 100),
         flight: 0,
         height: 0,
@@ -287,6 +301,10 @@ export class Birds {
     const coast = world.spawn('coast');
     for (let i = 0; i < 12; i++) {
       add(coast.x + rng.range(-160, 160), 26 + rng.range(0, 16), coast.z + rng.range(30, 130), 0, true);
+    }
+    for (const [x, z] of KITES) {
+      const y = world.terrain.height(x, z);
+      for (let i = 0; i < 2; i++) add(x + i * 22, y + rng.range(26, 44), z - i * 15, 0, true, true);
     }
     const material = surfaceMaterial({ mottle: 0.02 });
     this.body = new InstancedMesh(birdBody(), material, this.birds.length);
@@ -298,7 +316,7 @@ export class Birds {
     const tint = [0xb9b4c4, 0x9a96aa, 0xd9d2cc, 0x8d86a0].map(rgb);
     const color = new Color();
     this.birds.forEach((b, i) => {
-      color.setRGB(...(b.gull ? ([1, 1, 0.97] as const) : tint[i % 4]!));
+      color.setRGB(...(b.kite ? rgb(0x7a5440) : b.gull ? ([1, 1, 0.97] as const) : tint[i % 4]!));
       this.body.setColorAt(i, color);
       this.wings.setColorAt(i * 2, color);
       this.wings.setColorAt(i * 2 + 1, color);
@@ -320,7 +338,7 @@ export class Birds {
       let fold = 0;
       let bank = 0;
       if (b.gull) {
-        const t = this.time * 0.22 + b.phase;
+        const t = this.time * (b.kite ? 0.16 : 0.22) + b.phase;
         const r = 24 + (b.phase % 18);
         b.position.set(
           b.home.x + Math.cos(t) * r,

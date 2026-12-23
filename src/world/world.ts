@@ -1,5 +1,5 @@
 import { clamp, smoothstep } from '../core/math';
-import { boxCollider, circleCollider, ColliderGrid } from './colliders';
+import { boxCollider, circleCollider, ColliderGrid, type Mover } from './colliders';
 import { dress, type Dressing } from './dressing';
 import { Land, landAt, type LandInfo } from './land';
 import { landmarkColliders } from './landmarks';
@@ -33,6 +33,8 @@ export interface GroundSample {
 export interface DrivingWorld {
   ground(x: number, y: number, z: number, out: GroundSample): GroundSample;
   colliders: ColliderGrid;
+  /** Things that move about and can be bumped into. */
+  movers: readonly Mover[];
 }
 
 export interface Pose {
@@ -93,6 +95,7 @@ export class World implements DrivingWorld {
   readonly rails: Rail[];
   readonly dressing: Dressing;
   readonly colliders = new ColliderGrid();
+  movers: readonly Mover[] = [];
   /** Where a tunnel is walled, and where a barrier divides the carriageways. */
   readonly medians: Span[];
   private readonly plan: PlanPoint = { u: 0, v: 0 };

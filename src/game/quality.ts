@@ -15,6 +15,8 @@ export interface TierSpec {
   reach: number;
   /** How far they cast shadows. */
   smallShadows: number;
+  /** Most vehicles on the move at once. */
+  traffic: number;
   bloom: boolean;
   lens: boolean;
 }
@@ -31,6 +33,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     propDistance: 22,
     reach: 130,
     smallShadows: 16,
+    traffic: 14,
     bloom: false,
     lens: false,
   },
@@ -45,6 +48,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     propDistance: 60,
     reach: 220,
     smallShadows: 45,
+    traffic: 28,
     bloom: true,
     lens: true,
   },
@@ -59,6 +63,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     propDistance: 105,
     reach: 330,
     smallShadows: 110,
+    traffic: 34,
     bloom: true,
     lens: true,
   },

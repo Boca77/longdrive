@@ -1,4 +1,4 @@
-import { type GeoBuilder, type Rgb, rgb } from '../geo';
+import { type GeoBuilder, type P3, type Rgb, rgb } from '../geo';
 
 export const GLASS = rgb(0x4c5f78);
 export const GLASS_LIT = rgb(0x8fa9bd);
@@ -34,4 +34,6 @@ export interface Layers {
   fine: GeoBuilder;
   /** Flat stand-ins for the fine parts, for everything further off. */
   plain: GeoBuilder;
+  /** Collects the world position of every chimney top. */
+  chimneys?: P3[];
 }

@@ -10,7 +10,10 @@ describe('settings', () => {
   const base = defaults();
 
   it('keeps valid fields and drops the rest', () => {
-    const s = sanitise({ quality: 'high', volume: 4, units: 'knots', paint: 'plum', map: 'yes' }, base);
+    const s = sanitise(
+      { quality: 'high', volume: 4, units: 'knots', paint: 'plum', map: 'yes', traffic: 'jammed' },
+      base,
+    );
     expect(s).toEqual({ ...base, quality: 'high', volume: 1, paint: 'plum' });
   });
 

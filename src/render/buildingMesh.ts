@@ -4,7 +4,7 @@ import { Rng } from '../core/math';
 import { CHURCH } from '../world/scatter';
 import { type Building, planToWorld } from '../world/town';
 import type { World } from '../world/world';
-import { ChunkedBuilder, frame, rgb, type Rgb, shade } from './geo';
+import { ChunkedBuilder, frame, type P3, rgb, type Rgb, shade } from './geo';
 import { DetailGroup } from './lod';
 import { climber } from './town/climbers';
 import { addChurch, addFountain } from './town/landmarks';
@@ -27,6 +27,7 @@ const FLOOR = 3.05;
 
 export class Buildings {
   readonly group: Group;
+  readonly chimneys: P3[] = [];
   private readonly detail = new DetailGroup(CHUNK, 110, 300);
 
   constructor(world: World) {
@@ -37,7 +38,8 @@ export class Buildings {
     const signs = new SignPainter();
     for (const b of [...world.buildings, ...world.scatter.farms]) {
       const fitted = { shell: mid.for(b.x, b.z), fine: fine.for(b.x, b.z), plain: plain.for(b.x, b.z) };
-      addBuilding({ ...fitted, shell: shell.for(b.x, b.z) }, fitted, b, signs);
+      const layers = { ...fitted, shell: shell.for(b.x, b.z), chimneys: this.chimneys };
+      addBuilding(layers, fitted, b, signs);
     }
     const c = planToWorld(CHURCH.u, CHURCH.v);
     const g = shell.for(c.x, c.z);

@@ -586,6 +586,8 @@ function chimney(layers: Layers, x: number, y: number, z: number, wall: Rgb, til
   const { shell: g, fine } = layers;
   const round = rng.chance(0.4);
   const top = y + rng.range(0.95, 1.35);
+  const f = g.at;
+  layers.chimneys?.push([f.x + x * f.cos - z * f.sin, f.y + top + 0.4, f.z + x * f.sin + z * f.cos]);
   if (round) {
     lathe(
       g,

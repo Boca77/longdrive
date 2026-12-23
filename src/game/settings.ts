@@ -13,6 +13,8 @@ export type PaintId = (typeof PAINTS)[number]['id'];
 
 export const SPAWNS = ['town', 'coast', 'fields', 'mountain', 'motorway'] as const;
 
+export const TRAFFIC = ['off', 'light', 'normal'] as const;
+
 export interface Settings {
   quality: Quality;
   volume: number;
@@ -21,6 +23,7 @@ export interface Settings {
   blur: boolean;
   calm: boolean;
   map: boolean;
+  traffic: (typeof TRAFFIC)[number];
   paint: PaintId;
   spawn: (typeof SPAWNS)[number];
 }
@@ -35,6 +38,7 @@ export const defaults = (reducedMotion = false): Settings => ({
   blur: true,
   calm: reducedMotion,
   map: true,
+  traffic: 'normal',
   paint: 'poppy',
   spawn: 'town',
 });
@@ -55,6 +59,7 @@ export function sanitise(raw: unknown, base: Settings): Settings {
     base.paint,
   );
   out.spawn = oneOf(r['spawn'], SPAWNS, base.spawn);
+  out.traffic = oneOf(r['traffic'], TRAFFIC, base.traffic);
   out.muted = bool(r['muted'], base.muted);
   out.blur = bool(r['blur'], base.blur);
   out.calm = bool(r['calm'], base.calm);

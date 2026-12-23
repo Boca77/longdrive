@@ -1,0 +1,743 @@
+/**
+ * Other people on the road.
+ *
+ * Vehicles follow lanes, keep their distance, slow for bends, take turns at crossings and pull out
+ * round anything that has stopped. They exist only near the player: they appear out of sight and
+ * are forgotten once far behind.
+ */
+import { angleDelta, clamp, clamp01, damp, Rng } from '../core/math';
+import type { Mover } from '../world/colliders';
+import { PARKED_COLORS } from '../world/scatter';
+import { Surface } from '../world/surfaces';
+import type { GroundSample, World } from '../world/world';
+import { buildLanes, type Exit, type Lane, type LaneKind, type LanePose } from './lanes';
+
+export const VEHICLE_KINDS = [
+  'hatch',
+  'coupe',
+  'van',
+  'lorry',
+  'coach',
+  'scooter',
+  'tractor',
+  'bicycle',
+] as const;
+export type VehicleKind = (typeof VEHICLE_KINDS)[number];
+
+export interface VehicleSpec {
+  length: number;
+  width: number;
+  height: number;
+  mass: number;
+  /** Share of the usual speed it cares to do, and the most it can. */
+  pace: number;
+  top: number;
+  /** Needs a wide road. */
+  big: boolean;
+  /** Axles, ahead of and behind the middle. */
+  axles: readonly [number, number];
+  colors: readonly number[];
+}
+
+export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
+  hatch: {
+    length: 3.1,
+    width: 1.5,
+    height: 1.4,
+    mass: 620,
+    pace: 0.94,
+    top: 27,
+    big: false,
+    axles: [0.95, -0.98],
+    colors: [0xf2e8d5, 0x8fc4b7, 0xe8b84a, 0xd9593f, 0x7f9fc0, 0xe9a7a0, 0xa9b86a],
+  },
+  coupe: {
+    length: 4.1,
+    width: 1.68,
+    height: 1.3,
+    mass: 1000,
+    pace: 1.06,
+    top: 40,
+    big: false,
+    axles: [1.26, -1.26],
+    colors: PARKED_COLORS,
+  },
+  van: {
+    length: 4.3,
+    width: 1.8,
+    height: 2,
+    mass: 1400,
+    pace: 0.92,
+    top: 27,
+    big: false,
+    axles: [1.25, -1.2],
+    colors: [0x5f9ea0, 0xe07a4a, 0xf0d9a8, 0x9bb06a, 0xc8574a, 0x6f8fb8],
+  },
+  lorry: {
+    length: 7.4,
+    width: 2.3,
+    height: 3,
+    mass: 6200,
+    pace: 0.8,
+    top: 21,
+    big: true,
+    axles: [2.5, -2.1],
+    colors: [0xd86a3f, 0x4f8b87, 0xe0b048, 0x5a7aa6, 0xb8483c],
+  },
+  coach: {
+    length: 9.2,
+    width: 2.4,
+    height: 2.95,
+    mass: 7600,
+    pace: 0.84,
+    top: 23,
+    big: true,
+    axles: [2.9, -2.5],
+    colors: [0xd9593f, 0x4f93a0, 0xe8b84a, 0x7ea36a],
+  },
+  scooter: {
+    length: 1.8,
+    width: 0.7,
+    height: 1.7,
+    mass: 230,
+    pace: 0.86,
+    top: 17,
+    big: false,
+    axles: [0.6, -0.52],
+    colors: [0x8fc4b7, 0xf2e8d5, 0xd9593f, 0xe8b84a, 0x7f9fc0],
+  },
+  tractor: {
+    length: 3.2,
+    width: 1.75,
+    height: 2.2,
+    mass: 2400,
+    pace: 0.55,
+    top: 8.5,
+    big: false,
+    axles: [1.05, -0.75],
+    colors: [0xc8483a, 0x4f8f5a, 0x4a78a8],
+  },
+  bicycle: {
+    length: 1.7,
+    width: 0.55,
+    height: 1.7,
+    mass: 90,
+    pace: 0.45,
+    top: 7.5,
+    big: false,
+    axles: [0.52, -0.5],
+    colors: [0xd9593f, 0x4f93a0, 0xf0b843, 0x5c9a6e],
+  },
+};
+
+/** How often each kind turns up on each sort of road. */
+const MIX: Partial<Record<LaneKind, Partial<Record<VehicleKind, number>>>> = {
+  motorway: { hatch: 3, coupe: 4, van: 2, lorry: 2.4, coach: 1 },
+  highway: { hatch: 4, coupe: 3, van: 2, lorry: 1, coach: 1, scooter: 0.8 },
+  country: { hatch: 4, coupe: 2, van: 2, tractor: 1.6, scooter: 1, bicycle: 1.4 },
+  pass: { hatch: 3, coupe: 3, van: 1.4, bicycle: 2, scooter: 0.6 },
+  avenue: { hatch: 5, coupe: 2, van: 2, coach: 0.8, scooter: 2 },
+  street: { hatch: 5, coupe: 1.4, van: 1.4, scooter: 3, bicycle: 1 },
+};
+
+/** Metres of lane per vehicle. */
+const SPACING: Partial<Record<LaneKind, number>> = {
+  motorway: 105,
+  highway: 95,
+  country: 150,
+  pass: 160,
+  avenue: 28,
+  street: 95,
+};
+
+const SPOT = 24;
+/** How far from the player traffic exists. */
+const NEAR = 360;
+const FAR = 420;
+/** Streets in town are only seen from close by. */
+const NEAR_IN_TOWN: Partial<Record<LaneKind, number>> = { street: 165, avenue: 250 };
+const within = (kind: LaneKind): number => NEAR_IN_TOWN[kind] ?? NEAR;
+
+export interface Driver {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  vx: number;
+  vz: number;
+}
+
+interface Spot {
+  lane: Lane;
+  s: number;
+  x: number;
+  z: number;
+}
+
+let nextId = 1;
+
+export class Vehicle implements Mover {
+  readonly id = nextId++;
+  readonly spec: VehicleSpec;
+  // --- Mover ---
+  x = 0;
+  z = 0;
+  hx: number;
+  hz: number;
+  cos = 1;
+  sin = 0;
+  y0 = 0;
+  y1 = 0;
+  solid = false;
+  vx = 0;
+  vz = 0;
+  mass: number;
+  // --- Pose ---
+  y = 0;
+  yaw = 0;
+  pitch = 0;
+  roll = 0;
+  /** Distance rolled, for the wheels. */
+  rolled = 0;
+  steer = 0;
+  braking = false;
+  /** Indicating: -1 left, 1 right, 0 neither. */
+  signal = 0;
+  /** Seconds since it appeared. */
+  age = 0;
+  // --- Driving ---
+  v = 0;
+  lat = 0;
+  passing = false;
+  route: Exit[] = [];
+  /** Where it joined the lane it is on. */
+  from: { lane: Lane; at: number; s: number } | null = null;
+  claim: Lane | null = null;
+  /** Seconds held up, and whether by the player. */
+  waiting = 0;
+  bothered = false;
+  /** Who it is stopped for. */
+  blocker: Vehicle | null = null;
+  honk = 0;
+  // --- After a knock ---
+  dazed = 0;
+  ox = 0;
+  oz = 0;
+  oyaw = 0;
+  kx = 0;
+  kz = 0;
+  kspin = 0;
+
+  constructor(
+    readonly kind: VehicleKind,
+    readonly color: number,
+    /** Personal haste, about 1. */
+    readonly haste: number,
+    public lane: Lane,
+    public s: number,
+  ) {
+    this.spec = VEHICLES[kind];
+    this.hx = this.spec.length / 2;
+    this.hz = this.spec.width / 2;
+    this.mass = this.spec.mass;
+  }
+
+  struck(jx: number, jz: number, x: number, z: number): void {
+    const kick = Math.hypot(jx, jz) / this.mass;
+    this.kx += jx / this.mass;
+    this.kz += jz / this.mass;
+    const inertia = (this.mass * this.spec.length ** 2) / 9;
+    this.kspin += clamp(((x - this.x) * jz - (z - this.z) * jx) / inertia, -2.2, 2.2);
+    if (kick > 0.4) {
+      if (this.dazed <= 0) this.honk = 0.35;
+      this.dazed = Math.max(this.dazed, 1.6 + Math.min(2.5, kick * 0.4));
+    }
+  }
+}
+
+export interface Honk {
+  x: number;
+  z: number;
+  /** 0 a squeaky scooter .. 1 a lorry. */
+  size: number;
+}
+
+export class Traffic {
+  readonly lanes: Lane[];
+  readonly vehicles: Vehicle[] = [];
+  /** The most there may be at once. */
+  limit = 30;
+  /** Horns sounded since last read. */
+  readonly honks: Honk[] = [];
+  private readonly spots: Spot[] = [];
+  private readonly rng: Rng;
+  private readonly pose: LanePose = { x: 0, y: 0, z: 0, yaw: 0 };
+  private readonly back: LanePose = { x: 0, y: 0, z: 0, yaw: 0 };
+  private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
+  private readonly nearby: Vehicle[] = [];
+  private census = 0;
+  private wanted = 0;
+
+  constructor(
+    private readonly world: World,
+    seed = 7,
+  ) {
+    this.rng = new Rng(seed);
+    this.lanes = buildLanes(world);
+    for (const lane of this.lanes) {
+      if (!SPACING[lane.kind]) continue;
+      for (let s = 6; s < lane.length - 6; s += SPOT) {
+        const p = lane.pose(s, 0, this.pose);
+        this.spots.push({ lane, s, x: p.x, z: p.z });
+      }
+    }
+    world.movers = this.vehicles;
+  }
+
+  /** Starts afresh around a new place, as if it had always been busy there. */
+  populate(player: Driver): void {
+    this.vehicles.length = 0;
+    this.honks.length = 0;
+    this.count(player);
+    for (let i = 0; i < this.wanted * 3 && this.vehicles.length < this.wanted; i++) this.spawn(player, true);
+  }
+
+  /** Removes anyone standing where the player is about to be put. */
+  makeWay(x: number, z: number, r: number): void {
+    for (let i = this.vehicles.length - 1; i >= 0; i--) {
+      const v = this.vehicles[i]!;
+      if (Math.hypot(v.x - x, v.z - z) < r) this.vehicles.splice(i, 1);
+    }
+  }
+
+  private count(player: Driver): void {
+    let sum = 0;
+    for (const p of this.spots) {
+      if (Math.hypot(p.x - player.x, p.z - player.z) < within(p.lane.kind))
+        sum += SPOT / SPACING[p.lane.kind]!;
+    }
+    this.wanted = Math.min(this.limit, Math.round(sum));
+  }
+
+  private spawn(player: Driver, anywhere: boolean): void {
+    const { rng, spots } = this;
+    const fx = Math.cos(player.yaw);
+    const fz = Math.sin(player.yaw);
+    for (let tries = 0; tries < 160; tries++) {
+      const spot = spots[rng.int(0, spots.length - 1)]!;
+      const dx = spot.x - player.x;
+      const dz = spot.z - player.z;
+      const d = Math.hypot(dx, dz);
+      if (d > within(spot.lane.kind) || !rng.chance(48 / SPACING[spot.lane.kind]!)) continue;
+      // Mostly on the road the player is looking along.
+      const aside = Math.abs(dz * fx - dx * fz);
+      if (aside > 45 && !rng.chance(0.5)) continue;
+      if (anywhere) {
+        const behind = dx * fx + dz * fz < 0;
+        if (d < 26 || (behind && d > (NEAR_IN_TOWN[spot.lane.kind] ? 120 : 215))) continue;
+      } else {
+        // Out of sight: far ahead, or behind.
+        const ahead = dx * fx + dz * fz > d * -0.2;
+        const town = NEAR_IN_TOWN[spot.lane.kind] !== undefined;
+        const hidden = town && aside > 40;
+        if (d < (ahead ? (hidden ? 95 : town ? 175 : 230) : 80)) continue;
+      }
+      const s = clamp(spot.s + rng.range(-8, 8), 2, spot.lane.length - 2);
+      const p = spot.lane.pose(s, 0, this.pose);
+      if (this.vehicles.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 24 && Math.abs(o.y - p.y) < 4))
+        continue;
+      const kind = this.pickKind(spot.lane);
+      const spec = VEHICLES[kind];
+      const v = new Vehicle(kind, rng.pick(spec.colors), rng.range(0.9, 1.08), spot.lane, s);
+      this.plan(v);
+      v.v = this.cruise(v, v.lane, v.s) * 0.9;
+      this.settle(v, 0);
+      this.vehicles.push(v);
+      return;
+    }
+  }
+
+  private pickKind(lane: Lane): VehicleKind {
+    const mix = Object.entries(MIX[lane.kind]!) as [VehicleKind, number][];
+    let r = this.rng.next() * mix.reduce((sum, [, w]) => sum + w, 0);
+    for (const [kind, w] of mix) if ((r -= w) <= 0) return kind;
+    return 'hatch';
+  }
+
+  /** Decides on the next few turns. */
+  private plan(v: Vehicle): void {
+    while (v.route.length < 3) {
+      const last = v.route[v.route.length - 1];
+      const lane = last ? last.lane : v.lane;
+      const s = last ? last.s : v.s;
+      v.route.push(this.choose(v, lane, s));
+    }
+  }
+
+  private choose(v: Vehicle, lane: Lane, s: number): Exit {
+    const { rng } = this;
+    const fits = (e: Exit): boolean => {
+      const onto = e.lane.exits[0]?.lane;
+      if (v.spec.big && (!e.lane.wide || onto?.wide === false)) return false;
+      const slow = v.spec.top < 18;
+      return !(slow && (onto?.kind === 'motorway' || onto?.kind === 'ramp'));
+    };
+    let sum = 0;
+    for (const e of lane.exits) {
+      if (e.at < lane.length - 0.1) {
+        if (e.at > s + 25 && fits(e) && rng.chance(e.weight)) return e;
+      } else if (fits(e)) sum += e.weight;
+    }
+    const ends = lane.exits.filter((e) => e.at >= lane.length - 0.1);
+    if (sum > 0) {
+      let r = rng.next() * sum;
+      for (const e of ends) if (fits(e) && (r -= e.weight) <= 0) return e;
+    }
+    return ends[rng.int(0, ends.length - 1)]!;
+  }
+
+  private cruise(v: Vehicle, lane: Lane, s: number): number {
+    return Math.min(lane.pace(s) * v.spec.pace * v.haste, v.spec.top);
+  }
+
+  update(dt: number, player: Driver): void {
+    if (dt <= 0) return;
+    if ((this.census -= dt) <= 0) {
+      this.census = 0.2;
+      this.count(player);
+      if (this.vehicles.length < this.wanted) this.spawn(player, false);
+    }
+    const n = Math.max(1, Math.ceil(dt / 0.034));
+    for (let i = 0; i < n; i++) this.step(dt / n, player);
+    for (let i = this.vehicles.length - 1; i >= 0; i--) {
+      const v = this.vehicles[i]!;
+      const d = Math.hypot(v.x - player.x, v.z - player.z);
+      const behind = (v.x - player.x) * Math.cos(player.yaw) + (v.z - player.z) * Math.sin(player.yaw) < 0;
+      const lost =
+        d > (NEAR_IN_TOWN[v.lane.kind] ? 275 : FAR) ||
+        (behind && d > (NEAR_IN_TOWN[v.lane.kind] ? 130 : 230)) ||
+        (v.waiting > 30 && v.v < 1 && !v.bothered && d > (behind ? 50 : 150));
+      if (lost) this.vehicles.splice(i, 1);
+    }
+  }
+
+  private step(dt: number, player: Driver): void {
+    for (const v of this.vehicles) {
+      v.age += dt;
+      if (v.dazed > 0) {
+        v.dazed -= dt;
+        v.v = Math.max(0, v.v - 9 * dt);
+        v.braking = true;
+      } else this.drive(v, dt, player);
+      if (v.honk > 0 && (v.honk -= dt) <= 0) {
+        this.honks.push({ x: v.x, z: v.z, size: clamp01((v.mass - 200) / 5000) });
+      }
+      v.s += v.v * dt;
+      v.rolled += v.v * dt;
+      while (v.s >= v.route[0]!.at) {
+        const e = v.route.shift()!;
+        v.from = { lane: v.lane, at: e.at, s: e.s };
+        v.s = v.s - e.at + e.s;
+        v.lane = e.lane;
+        if (v.claim && v.claim !== e.lane) v.claim = null;
+        this.plan(v);
+      }
+      this.settle(v, dt);
+    }
+  }
+
+  /** Works out the pose from the place in the lane and any knocks taken. */
+  private settle(v: Vehicle, dt: number): void {
+    const [f, r] = v.spec.axles;
+    const front = this.along(v, f, this.pose);
+    const { x: fx, y: fy, z: fz } = front;
+    const lead = front.yaw;
+    const rear = this.along(v, r, this.back);
+    const yaw = Math.atan2(fz - rear.z, fx - rear.x);
+    const share = f / (f - r);
+    let x = fx + (rear.x - fx) * share;
+    let z = fz + (rear.z - fz) * share;
+    let y = fy + (rear.y - fy) * share;
+    v.steer = clamp(angleDelta(yaw, lead), -0.6, 0.6);
+
+    if (v.kx || v.kz || v.kspin) {
+      const speed = Math.hypot(v.kx, v.kz);
+      const keep = Math.max(0, 1 - (7 * dt) / Math.max(speed, 0.01));
+      v.ox += v.kx * dt;
+      v.oz += v.kz * dt;
+      v.oyaw = clamp(v.oyaw + v.kspin * dt, -1.9, 1.9);
+      v.kx *= keep;
+      v.kz *= keep;
+      v.kspin *= Math.exp(-3.4 * dt);
+      if (Math.abs(v.kspin) < 0.01) v.kspin = 0;
+      if (this.world.colliders.blocks(x + v.ox, y + 0.6, z + v.oz, v.hz * 0.9)) {
+        v.ox -= v.kx * dt * 1.5;
+        v.oz -= v.kz * dt * 1.5;
+        v.kx *= -0.3;
+        v.kz *= -0.3;
+      }
+    } else if (v.ox || v.oz || v.oyaw) {
+      // Steer back into line as it pulls away.
+      const k = Math.exp(-0.32 * v.v * dt);
+      v.ox *= k;
+      v.oz *= k;
+      v.oyaw *= Math.exp(-0.5 * v.v * dt);
+      if (Math.hypot(v.ox, v.oz) < 0.02 && Math.abs(v.oyaw) < 0.01) v.ox = v.oz = v.oyaw = 0;
+    }
+    x += v.ox;
+    z += v.oz;
+    if (Math.hypot(v.ox, v.oz) > 0.5) y = this.world.ground(x, y + 1, z, this.sample).y;
+
+    if (dt > 0) {
+      v.vx = (x - v.x) / dt;
+      v.vz = (z - v.z) / dt;
+      const turn = angleDelta(v.yaw, yaw + v.oyaw) / dt;
+      const lean = v.kind === 'scooter' || v.kind === 'bicycle' ? clamp((v.v * turn) / 9.8, -0.6, 0.6) : 0;
+      v.roll = damp(v.roll, lean, 5, dt);
+    }
+    v.x = x;
+    v.y = y;
+    v.z = z;
+    v.yaw = yaw + v.oyaw;
+    v.pitch = Math.atan2(fy - rear.y, f - r);
+    v.cos = Math.cos(v.yaw);
+    v.sin = Math.sin(v.yaw);
+    v.y0 = y;
+    v.y1 = y + v.spec.height;
+  }
+
+  /** A point on the vehicle's path, `d` metres ahead of its middle or behind it. */
+  private along(v: Vehicle, d: number, out: LanePose): LanePose {
+    let s = v.s + d;
+    if (s < 0 || (v.from && s < v.from.s)) {
+      if (v.from) return v.from.lane.pose(v.from.at - (v.from.s - s), v.lat, out);
+      s = 0;
+    }
+    let lane = v.lane;
+    for (const e of v.route) {
+      if (s < e.at) break;
+      s = s - e.at + e.s;
+      lane = e.lane;
+    }
+    return lane.pose(s, v.lat, out);
+  }
+
+  /** Whether another vehicle has, or is about to take, a turn that crosses this one. */
+  private blocked(v: Vehicle, turn: Lane, player: Driver): boolean {
+    for (const o of this.vehicles) {
+      if (o === v) continue;
+      if (turn.conflicts.has(o.lane) || (o.claim && turn.conflicts.has(o.claim))) return true;
+      if (o.from && turn.conflicts.has(o.from.lane) && o.s - o.from.s < o.hx + 0.5) return true;
+      const onto = turn.exits[0]!;
+      // No room on the far side.
+      if (o.lane === onto.lane && o.v < 1.5 && o.s > onto.s - 1 && o.s - o.hx < onto.s + v.spec.length + 1) {
+        return true;
+      }
+      if (!turn.yields || o.lane !== turn.yields.lane || (o.v < 1 && v.waiting > 3)) continue;
+      const gap = turn.yields.s - o.s;
+      const window =
+        turn.kind === 'ramp'
+          ? 16 + Math.max(0, o.v - v.v) * 2.6
+          : 12 + o.v * Math.max(1.1, 2.4 - v.waiting * 0.06) + v.spec.length;
+      if (gap > -8 && gap < window) return true;
+    }
+    if (turn.yields) {
+      const p = turn.yields.lane.pose(turn.yields.s, 0, this.pose);
+      const dx = p.x - player.x;
+      const dz = p.z - player.z;
+      const speed = Math.hypot(player.vx, player.vz);
+      const closing = dx * player.vx + dz * player.vz > 0;
+      if (Math.abs(p.y - player.y) < 3 && closing && Math.hypot(dx, dz) < speed * 2) return true;
+    }
+    return false;
+  }
+
+  private drive(v: Vehicle, dt: number, player: Driver): void {
+    const { nearby } = this;
+    nearby.length = 0;
+    const waved = v.waiting > 2.5 && this.standoff(v) ? v.blocker : null;
+    const horizon = clamp(v.v * 2.7 + 12, 16, 85);
+    for (const o of this.vehicles) {
+      if (o === v || Math.abs(o.y - v.y) > 6 || o === waved) continue;
+      if (Math.hypot(o.x - v.x, o.z - v.z) < horizon + 12) nearby.push(o);
+    }
+    const near = Math.hypot(player.x - v.x, player.z - v.z) < horizon + 8;
+
+    let allow = Infinity;
+    let gap = Infinity;
+    let lead = 0;
+    let who: Vehicle | 'player' | 'gate' | null = null;
+    let lane = v.lane;
+    let shift = 0;
+    let leg = 0;
+    const { pose } = this;
+    for (let d = 0; d <= horizon && d < gap + v.hx; d += 2) {
+      let s = v.s + d - shift;
+      while (leg < v.route.length && s >= v.route[leg]!.at) {
+        const e = v.route[leg++]!;
+        const entry = e.at + shift - v.s;
+        shift += e.at - e.s;
+        s = v.s + d - shift;
+        lane = e.lane;
+        const stoppable = entry - v.hx > (v.v * v.v) / 9;
+        // Keep looking until it is too late to stop: someone may have turned up since.
+        const settled = v.claim === lane && !(stoppable && lane.yields);
+        if ((lane.conflicts.size || lane.yields) && !settled && entry > 0) {
+          const near = entry < (v.lane.kind === 'avenue' ? 24 : 9) + v.v * 0.8;
+          if (near && !this.blocked(v, lane, player)) v.claim = lane;
+          else if (entry - v.hx - 0.2 < gap) {
+            v.claim = null;
+            gap = Math.max(0, entry - v.hx - 0.2);
+            lead = 0;
+            who = 'gate';
+          }
+        }
+      }
+      const pace = this.cruise(v, lane, s);
+      allow = Math.min(allow, Math.sqrt(pace * pace + 4.4 * Math.max(0, d - 2)));
+      if (d < v.hx) continue;
+      const p = lane.pose(s, leg ? 0 : this.drift(v, d), pose);
+      const cos = Math.cos(p.yaw);
+      const sin = Math.sin(p.yaw);
+      for (const o of nearby) {
+        // Whoever is further along goes first.
+        if ((o.x - v.x) * v.cos + (o.z - v.z) * v.sin <= 0) continue;
+        const reach = v.hz + o.hz + 0.25;
+        const discs = Math.ceil(o.hx / o.hz);
+        for (let k = 0; k <= discs; k++) {
+          const at = (o.hx - o.hz) * ((2 * k) / discs - 1);
+          if (Math.hypot(o.x + o.cos * at - p.x, o.z + o.sin * at - p.z) > reach) continue;
+          const room = d - v.hx - o.hz;
+          if (room >= gap) continue;
+          gap = room;
+          lead = o.vx * cos + o.vz * sin;
+          who = o;
+        }
+      }
+      if (!near || Math.abs(player.y - v.y) > 5) continue;
+      for (const at of [-1.3, 0, 1.3]) {
+        const px = player.x + Math.cos(player.yaw) * at;
+        const pz = player.z + Math.sin(player.yaw) * at;
+        if (Math.hypot(px - p.x, pz - p.z) > v.hz + 1.2) continue;
+        if (d - v.hx - 0.8 >= gap) continue;
+        gap = d - v.hx - 0.8;
+        lead = player.vx * cos + player.vz * sin;
+        who = 'player';
+      }
+    }
+
+    // Fall in behind whoever will reach the same merge first.
+    for (const o of nearby) {
+      const m = this.merge(v, o);
+      if (!m || m.mine - v.hx < m.theirs - o.hx) continue;
+      const room = m.mine - m.theirs - v.hx - o.hx;
+      if (m.mine > horizon || room >= gap) continue;
+      gap = Math.max(0.2, room);
+      lead = o.v;
+      who = o;
+    }
+
+    // Keep a safe distance, by the intelligent driver model.
+    const push = v.spec.big ? 1.3 : 2.1;
+    const ease = 1 - (v.v / Math.max(allow, 0.5)) ** 4;
+    let a = push * ease;
+    if (gap < Infinity) {
+      const rest = who === 'gate' ? 0.4 : 2;
+      const wish = rest + Math.max(0, v.v * 1.05 + (v.v * (v.v - lead)) / (2 * Math.sqrt(push * 3)));
+      a = push * (ease - (wish / Math.max(gap, 0.15)) ** 2);
+    }
+    a = clamp(a, -9.5, push);
+    v.v = Math.max(0, v.v + a * dt);
+    if (v.v < 0.06 && a <= 0.05) v.v = 0;
+    v.braking = damp(v.braking ? 1 : 0, a < -0.9 || v.v < 0.2 ? 1 : 0, 9, dt) > 0.5 || a < -1.4;
+
+    const held = who !== null && gap < 16 && (v.v < 1 || lead < 0.55 * this.cruise(v, v.lane, v.s));
+    v.waiting = held ? v.waiting + dt : Math.max(0, v.waiting - dt * 3);
+    v.bothered = who === 'player';
+    if (!waved) v.blocker = who instanceof Vehicle ? who : null;
+    if (who === 'player' && v.v < 0.6 && v.waiting > 3.5 && v.honk <= 0) {
+      v.honk = 5 + this.rng.next() * 6;
+      this.honks.push({ x: v.x, z: v.z, size: clamp01((v.mass - 200) / 5000) });
+    }
+    this.pullOut(v, dt, player, who !== 'gate' && held && v.waiting > 1.2);
+  }
+
+  /** Whether everyone is waiting for each other in a ring and this one should go first. */
+  private standoff(v: Vehicle): boolean {
+    let o = v.blocker;
+    for (let i = 0; i < 8 && o; i++) {
+      if (o === v) return true;
+      if (o.v > 1 || o.id < v.id || o.dazed > 0) return false;
+      o = o.blocker;
+    }
+    return false;
+  }
+
+  /** Distances of two vehicles to the place where their lanes run together, if they are about to. */
+  private merge(v: Vehicle, o: Vehicle): { mine: number; theirs: number } | null {
+    if (v.lane === o.lane) return null;
+    const a = v.lane.exits.length === 1 ? v.lane.exits[0]! : null;
+    const b = o.lane.exits.length === 1 ? o.lane.exits[0]! : null;
+    if (a && a.lane === o.lane && o.s <= a.s) return { mine: a.at - v.s, theirs: a.s - o.s };
+    if (b && b.lane === v.lane && v.s <= b.s) return { mine: b.s - v.s, theirs: b.at - o.s };
+    return null;
+  }
+
+  /** Sideways offset expected `d` metres further on, part way through changing lane. */
+  private drift(v: Vehicle, d: number): number {
+    const target = v.passing ? v.lane.pass : 0;
+    const slide = Math.max(0, d - v.hx) * 0.24;
+    return v.lat + clamp(target - v.lat, -slide, slide);
+  }
+
+  /** Passes whatever is in the way when the other side is clear, then moves back in. */
+  private pullOut(v: Vehicle, dt: number, player: Driver, eager: boolean): void {
+    const { lane } = v;
+    const left = Math.min(v.route[0]!.at, lane.length) - v.s;
+    const oncoming = lane.kind === 'country' || lane.kind === 'pass' || lane.kind === 'avenue';
+    if (!v.passing) {
+      if (eager && lane.pass && !v.spec.big && left > (oncoming ? 70 : 50)) {
+        const ahead = oncoming ? 60 + v.waiting * 2 : 26;
+        if (
+          this.clear(v, lane.pass, oncoming ? -9 : -26, Math.min(left, ahead), player) &&
+          (!oncoming || !this.oncoming(v, 190))
+        ) {
+          v.passing = true;
+        }
+      }
+    } else if (!lane.pass || this.clear(v, 0, -7 - v.hx, v.hx + 9, player)) v.passing = false;
+    const target = v.passing ? lane.pass : 0;
+    v.signal = Math.abs(target - v.lat) > 0.3 ? Math.sign(target - v.lat) : 0;
+    const rate = Math.max(0.35, Math.min(1.5, v.v * 0.2)) * dt * 1.6;
+    // Never sideways on the spot: it takes some rolling forward to change lane.
+    if (v.v > 0.3) v.lat += clamp(target - v.lat, -rate, rate);
+  }
+
+  /** Whether anyone is coming the other way within `reach` metres. */
+  private oncoming(v: Vehicle, reach: number): boolean {
+    return this.vehicles.some((o) => {
+      if (o === v || Math.abs(o.y - v.y) > 25) return false;
+      const dx = o.x - v.x;
+      const dz = o.z - v.z;
+      const d = Math.hypot(dx, dz);
+      // Closing in, or already close and facing this way.
+      return d < reach && o.vx * dx + o.vz * dz < -0.3 * d * Math.max(o.v, 0.1) && o.lane !== v.lane;
+    });
+  }
+
+  /** Whether a strip of road from `from` to `to` metres ahead, `lat` to the side, is empty. */
+  private clear(v: Vehicle, lat: number, from: number, to: number, player: Driver): boolean {
+    const p = this.back;
+    for (let d = from; d <= to; d += 3) {
+      if (v.s + d < 0 || v.s + d > v.lane.length) continue;
+      v.lane.pose(v.s + d, lat, p);
+      if (Math.abs(player.y - p.y) < 4 && Math.hypot(player.x - p.x, player.z - p.z) < v.hz + 1.9)
+        return false;
+      for (const o of this.vehicles) {
+        if (o === v || Math.abs(o.y - p.y) > 4) continue;
+        if (Math.hypot(o.x - p.x, o.z - p.z) < v.hz + o.hz + Math.max(0.5, o.hx * 0.5)) return false;
+      }
+    }
+    return true;
+  }
+}

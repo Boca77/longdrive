@@ -1,7 +1,7 @@
 /** Islets, a lighthouse and sailing boats: something to look at from the coast road. */
 import { Group, Mesh } from 'three';
-import { lerp, noise2, Rng } from '../../core/math';
-import { bar, lathe, lens, sheet, steps, torus, unit3 } from '../curves';
+import { clamp01, lerp, noise2, Rng } from '../../core/math';
+import { bar, lathe, lens, roundBox, sheet, steps, torus, unit3 } from '../curves';
 import { blend, frame, GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
 import { surfaceMaterial } from '../materials';
 
@@ -179,109 +179,246 @@ export function createSeascape(): Group {
   }
   for (const x of [3.6, 6.2]) lens(g, [x, 1.6, 2.01], [0, 0, 1], 0.4, 0.05, rgb(0x4c5f78), 16, 2);
 
-  const boats = new Rng(17);
-  for (let i = 0; i < 11; i++) {
-    g.at = frame(boats.range(-800, 800), 0.1, boats.range(610, 960), boats.range(0, 6));
-    const hull = rgb(boats.pick([0xfaf0dc, 0x4f7f9b, 0xd9593f, 0x3b8583]));
-    /** Half-breadth and sheer along the boat. */
-    const plan = (u: number): { x: number; w: number; top: number } => ({
-      x: lerp(-3.3, 4.5, u),
-      w: 1.3 * Math.sin(Math.PI * Math.min(1, 0.3 + u * 0.7) ** 1.15) ** 0.75 + 0.015,
-      top: 0.95 + 0.42 * (u - 0.35) ** 2 * 2,
-    });
-    for (const s of [1, -1]) {
-      skin(
-        g,
-        14,
-        6,
-        (u, v) => {
-          const p = plan(u);
-          const a = (Math.max(0, Math.min(1, v)) * Math.PI) / 2;
-          return [p.x, -0.45 + (p.top + 0.45) * Math.sin(a) ** 1.1, s * p.w * (1 - (1 - Math.sin(a)) ** 2.2)];
-        },
-        [0.5, 0.6, 0],
-        (p) => (p[1] > 0.8 ? shade(hull, 1.1) : p[1] < 0.18 ? shade(hull, 0.6) : hull),
-      );
-      bar(
-        g,
-        steps(0, 1, 14).map((u): P3 => [plan(u).x, plan(u).top, s * plan(u).w]),
-        0.055,
-        WOOD,
-        5,
-      );
-    }
-    sheet(
-      g,
-      15,
-      2,
-      (r, j) => {
-        const p = plan(r / 14);
-        return { p: [p.x, p.top - 0.14, (j ? 1 : -1) * p.w * 0.97], n: UP };
-      },
-      WOOD,
-    );
-    lathe(
-      g,
-      [-0.9, 0.9, 0],
-      UP,
-      [
-        [0.75, 0],
-        [0.72, 0.4],
-        [0.45, 0.62],
-        [0, 0.7],
-      ],
-      14,
-      rgb(0xfaf0dc),
-    );
-    bar(
-      g,
-      [
-        [0.55, 0.9, 0],
-        [0.55, 8.6, 0],
-      ],
-      (t) => 0.06 - 0.03 * t,
-      WOOD,
-      6,
-    );
-    bar(
-      g,
-      [
-        [0.55, 1.65, 0],
-        [-3.0, 1.85, 0.35],
-      ],
-      0.045,
-      WOOD,
-      6,
-    );
-    // Bellied sails.
-    const sail = rgb(boats.chance(0.7) ? 0xfdf4e3 : 0xf2b5a0);
-    const cut = (a: P3, b: P3, c: P3, belly: number): void => {
-      for (const k of [1, -1]) {
-        sheet(
-          g,
-          7,
-          6,
-          (r, j) => {
-            const v = r / 6;
-            const u = j / 5;
-            const l = [0, 1, 2].map((m) => lerp(a[m]!, c[m]!, v));
-            const q = [0, 1, 2].map((m) => lerp(b[m]!, c[m]!, v ** 0.88));
-            const out = belly * Math.sin(u * Math.PI * 0.85 + 0.15) * Math.sin(Math.PI * (0.25 + v * 0.75));
-            return {
-              p: [lerp(l[0]!, q[0]!, u), lerp(l[1]!, q[1]!, u), lerp(l[2]!, q[2]!, u) + out + k * 0.01],
-              n: unit3([(u - 0.5) * 0.7 * k, 0.12 * k, k]),
-            };
-          },
-          k > 0 ? sail : shade(sail, 0.86),
-        );
-      }
-    };
-    cut([0.45, 1.75, 0], [-2.9, 1.95, 0.35], [0.45, 8.4, 0], 0.55);
-    cut([0.75, 1.6, 0], [4.2, 1.35, -0.1], [0.62, 7.6, 0], 0.4);
-  }
   const group = new Group();
   const mesh = new Mesh(g.build(), surfaceMaterial({ mottle: 0.08 }));
   mesh.receiveShadow = true;
   group.add(mesh);
   return group;
+}
+
+const HULLS = [0xfaf0dc, 0x4f7f9b, 0xd9593f, 0x3b8583] as const;
+
+function sailingBoat(tint: number): GeoBuilder {
+  const g = new GeoBuilder();
+  const hull = rgb(HULLS[tint % HULLS.length]!);
+  /** Half-breadth and sheer along the boat. */
+  const plan = (u: number): { x: number; w: number; top: number } => ({
+    x: lerp(-3.3, 4.5, u),
+    w: 1.3 * Math.sin(Math.PI * Math.min(1, 0.3 + u * 0.7) ** 1.15) ** 0.75 + 0.015,
+    top: 0.95 + 0.42 * (u - 0.35) ** 2 * 2,
+  });
+  for (const s of [1, -1]) {
+    skin(
+      g,
+      14,
+      6,
+      (u, v) => {
+        const p = plan(u);
+        const a = (Math.max(0, Math.min(1, v)) * Math.PI) / 2;
+        return [p.x, -0.45 + (p.top + 0.45) * Math.sin(a) ** 1.1, s * p.w * (1 - (1 - Math.sin(a)) ** 2.2)];
+      },
+      [0.5, 0.6, 0],
+      (p) => (p[1] > 0.8 ? shade(hull, 1.1) : p[1] < 0.18 ? shade(hull, 0.6) : hull),
+    );
+    bar(
+      g,
+      steps(0, 1, 14).map((u): P3 => [plan(u).x, plan(u).top, s * plan(u).w]),
+      0.055,
+      WOOD,
+      5,
+    );
+  }
+  sheet(
+    g,
+    15,
+    2,
+    (r, j) => {
+      const p = plan(r / 14);
+      return { p: [p.x, p.top - 0.14, (j ? 1 : -1) * p.w * 0.97], n: UP };
+    },
+    WOOD,
+  );
+  lathe(
+    g,
+    [-0.9, 0.9, 0],
+    UP,
+    [
+      [0.75, 0],
+      [0.72, 0.4],
+      [0.45, 0.62],
+      [0, 0.7],
+    ],
+    14,
+    rgb(0xfaf0dc),
+  );
+  bar(
+    g,
+    [
+      [0.55, 0.9, 0],
+      [0.55, 8.6, 0],
+    ],
+    (t) => 0.06 - 0.03 * t,
+    WOOD,
+    6,
+  );
+  bar(
+    g,
+    [
+      [0.55, 1.65, 0],
+      [-3.0, 1.85, 0.35],
+    ],
+    0.045,
+    WOOD,
+    6,
+  );
+  // Bellied sails.
+  const sail = rgb(tint % 3 === 2 ? 0xf2b5a0 : 0xfdf4e3);
+  const cut = (a: P3, b: P3, c: P3, belly: number): void => {
+    for (const k of [1, -1]) {
+      sheet(
+        g,
+        7,
+        6,
+        (r, j) => {
+          const v = r / 6;
+          const u = j / 5;
+          const l = [0, 1, 2].map((m) => lerp(a[m]!, c[m]!, v));
+          const q = [0, 1, 2].map((m) => lerp(b[m]!, c[m]!, v ** 0.88));
+          const out = belly * Math.sin(u * Math.PI * 0.85 + 0.15) * Math.sin(Math.PI * (0.25 + v * 0.75));
+          return {
+            p: [lerp(l[0]!, q[0]!, u), lerp(l[1]!, q[1]!, u), lerp(l[2]!, q[2]!, u) + out + k * 0.01],
+            n: unit3([(u - 0.5) * 0.7 * k, 0.12 * k, k]),
+          };
+        },
+        k > 0 ? sail : shade(sail, 0.86),
+      );
+    }
+  };
+  cut([0.45, 1.75, 0], [-2.9, 1.95, 0.35], [0.45, 8.4, 0], 0.55);
+  cut([0.75, 1.6, 0], [4.2, 1.35, -0.1], [0.62, 7.6, 0], 0.4);
+  return g;
+}
+
+/** Double-ended wooden fishing boat with a little wheelhouse. */
+function fishingBoat(): GeoBuilder {
+  const g = new GeoBuilder();
+  const blue = rgb(0x3f86a8);
+  const white = rgb(0xfdf4e3);
+  const plan = (u: number): { x: number; w: number; top: number } => ({
+    x: lerp(-3.6, 3.8, u),
+    w: 1.35 * Math.sin(Math.PI * clamp01(0.08 + u * 0.9)) ** 0.6 + 0.02,
+    top: 0.75 + 2.2 * (u - 0.45) ** 2,
+  });
+  for (const s of [1, -1]) {
+    skin(
+      g,
+      16,
+      7,
+      (u, v) => {
+        const p = plan(clamp01(u));
+        const a = clamp01(v) * (Math.PI / 2);
+        return [p.x, -0.5 + (p.top + 0.5) * Math.sin(a) ** 1.1, s * p.w * (1 - (1 - Math.sin(a)) ** 2.4)];
+      },
+      [0, 0.4, 0],
+      (p) => (p[1] < 0.12 ? rgb(0xb9483c) : p[1] > 0.62 + 0.13 * Math.abs(p[0]) ** 1.4 * 0.35 ? white : blue),
+    );
+    bar(
+      g,
+      steps(0, 1, 16).map((u): P3 => [plan(u).x, plan(u).top, s * plan(u).w]),
+      0.06,
+      WOOD,
+      5,
+    );
+  }
+  sheet(
+    g,
+    17,
+    2,
+    (r, j) => {
+      const p = plan(r / 16);
+      return { p: [p.x, Math.min(0.62, p.top - 0.1), (j ? 1 : -1) * p.w * 0.96], n: UP };
+    },
+    shade(WOOD, 0.9),
+  );
+  roundBox(g, -1.9, 0.55, -0.62, -0.5, 2.15, 0.62, 0.12, white, 2);
+  roundBox(g, -2.05, 2.1, -0.76, -0.3, 2.24, 0.76, 0.07, rgb(0xd9593f), 2);
+  roundBox(g, -1.7, 1.35, -0.64, -0.7, 1.9, 0.64, 0.05, rgb(0x4c5f78), 1);
+  roundBox(g, -0.62, 1.35, -0.42, -0.48, 1.9, 0.42, 0.05, rgb(0x4c5f78), 1);
+  bar(
+    g,
+    [
+      [0.9, 0.5, 0],
+      [0.9, 3.6, 0],
+    ],
+    0.05,
+    WOOD,
+    6,
+  );
+  bar(
+    g,
+    [
+      [0.9, 1.5, 0],
+      [-0.3, 3.2, 0.3],
+    ],
+    0.035,
+    WOOD,
+    5,
+  );
+  for (const [x, z] of [
+    [2.0, 0.3],
+    [2.2, -0.35],
+    [1.6, -0.2],
+  ] as const) {
+    roundBox(g, x - 0.25, 0.6, z - 0.2, x + 0.25, 0.86, z + 0.2, 0.04, rgb(0xe8b84a), 1);
+  }
+  return g;
+}
+
+interface Vessel {
+  mesh: Mesh;
+  x: number;
+  z: number;
+  /** Half axes of the slow oval it sails, and radians per second round it. */
+  rx: number;
+  rz: number;
+  rate: number;
+  phase: number;
+}
+
+/** Boats under way, each on its own slow oval off the coast. */
+export class Fleet {
+  readonly group = new Group();
+  private readonly vessels: Vessel[] = [];
+  private time = 0;
+
+  constructor() {
+    const material = surfaceMaterial({ mottle: 0.05 });
+    const rng = new Rng(17);
+    const sails = HULLS.map((_, i) => sailingBoat(i).build());
+    const trawler = fishingBoat().build();
+    for (let i = 0; i < 15; i++) {
+      const working = i >= 11;
+      const mesh = new Mesh(working ? trawler : sails[i % sails.length], material);
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      const rx = working ? rng.range(90, 170) : rng.range(50, 130);
+      this.vessels.push({
+        mesh,
+        x: working ? -520 + (i - 11) * 330 : rng.range(-800, 800),
+        z: working ? rng.range(600, 625) : rng.range(660, 940),
+        rx,
+        rz: working ? rng.range(12, 24) : rng.range(18, 40),
+        rate: ((working ? 3.2 : 2.3) / rx) * (rng.chance(0.5) ? 1 : -1),
+        phase: rng.range(0, 6),
+      });
+    }
+    this.update(0);
+  }
+
+  update(dt: number): void {
+    this.time += dt;
+    for (const v of this.vessels) {
+      const a = v.phase + this.time * v.rate;
+      const x = v.x + Math.cos(a) * v.rx;
+      const z = v.z + Math.sin(a) * v.rz;
+      const way = Math.sign(v.rate);
+      const yaw = Math.atan2(Math.cos(a) * v.rz * way, -Math.sin(a) * v.rx * way);
+      v.mesh.position.set(x, 0.08 + Math.sin(this.time * 0.9 + v.phase) * 0.09, z);
+      v.mesh.rotation.set(
+        Math.sin(this.time * 0.7 + v.phase) * 0.05,
+        -yaw,
+        Math.sin(this.time * 1.1 + v.phase * 2) * 0.03,
+      );
+    }
+  }
 }

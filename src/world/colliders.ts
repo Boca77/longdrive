@@ -12,6 +12,15 @@ export interface Collider {
   solid: boolean;
 }
 
+/** Something solid that gets about, such as other traffic. */
+export interface Mover extends Collider {
+  vx: number;
+  vz: number;
+  mass: number;
+  /** Takes an impulse (kg m/s) at a point in the world. */
+  struck(jx: number, jz: number, x: number, z: number): void;
+}
+
 export interface Contact {
   /** Unit normal pointing from the collider towards the circle. */
   nx: number;

@@ -1,7 +1,8 @@
 import { clamp, clamp01, lerp, smoothstep } from '../core/math';
+import type { Call, Murmur } from './life';
 
 /** Everything the soundscape reacts to, once per frame. */
-export interface SoundState {
+export interface SoundState extends Murmur {
   rpm: number;
   throttle: number;
   speed: number;
@@ -40,6 +41,11 @@ export class Sound {
   private sea!: GainNode;
   private stream!: GainNode;
   private cicadas!: GainNode;
+  private passing!: GainNode;
+  private passingPan!: StereoPannerNode;
+  private passingTone!: BiquadFilterNode;
+  private passingOsc: OscillatorNode[] = [];
+  private voiceTimer = 1;
   private bellTimer = 1;
   private noise!: AudioBuffer;
   private birdTimer = 2;
@@ -173,6 +179,33 @@ export class Sound {
     chop.gain.value = 0.5;
     wings.connect(chop).connect(rattle.gain);
     wings.start();
+
+    // Another vehicle going by: a rough drone under a rush of tyres.
+    this.passingPan = ctx.createStereoPanner();
+    this.passingPan.connect(this.master);
+    this.passing = ctx.createGain();
+    this.passing.gain.value = 0;
+    this.passing.connect(this.passingPan);
+    this.passingTone = ctx.createBiquadFilter();
+    this.passingTone.type = 'lowpass';
+    this.passingTone.frequency.value = 700;
+    this.passingTone.connect(this.passing);
+    const rush = ctx.createGain();
+    rush.gain.value = 0.5;
+    loop().connect(rush).connect(this.passingTone);
+    for (const [ratio, gain] of [
+      [1, 0.3],
+      [2.02, 0.12],
+    ] as const) {
+      const osc = ctx.createOscillator();
+      const g = ctx.createGain();
+      osc.type = 'sawtooth';
+      osc.frequency.value = 62 * ratio;
+      g.gain.value = gain;
+      osc.connect(g).connect(this.passingTone);
+      osc.start();
+      this.passingOsc.push(osc);
+    }
     this.setLevel(this.level);
   }
 
@@ -224,6 +257,19 @@ export class Sound {
     this.stream.gain.setTargetAtTime(s.stream * 0.2 * hushed, t, 0.4);
     this.cicadas.gain.setTargetAtTime(s.country * outside * 0.05 * hushed, t, 0.8);
 
+    this.passing.gain.setTargetAtTime(s.passing * 0.55, t, 0.09);
+    this.passingPan.pan.setTargetAtTime(s.passingPan * 0.8, t, 0.06);
+    this.passingTone.frequency.setTargetAtTime(420 + 900 * s.passing, t, 0.08);
+    this.passingOsc.forEach((o, i) => o.frequency.setTargetAtTime((62 + 63 * i) * s.passingPitch, t, 0.06));
+
+    // The murmur of a busy street, one half-heard word at a time.
+    this.voiceTimer -= dt;
+    if (this.voiceTimer < 0) {
+      this.voiceTimer = lerp(1.6, 0.09, s.crowd) * (0.4 + Math.random());
+      const loud = 0.05 * s.crowd * hushed;
+      if (loud > 0.002) this.word(loud * (0.5 + Math.random() * 0.5), Math.random() * 1.6 - 0.8);
+    }
+
     this.bellTimer -= dt;
     if (this.bellTimer < 0) {
       this.bellTimer = 0.35 + Math.random() * 1.6;
@@ -259,6 +305,92 @@ export class Sound {
       o.connect(g).connect(pan);
       o.start(at);
       o.stop(at + 0.1);
+    }
+  }
+
+  /** A syllable or two in nobody's language: a buzz shaped by a moving vowel. */
+  private word(volume: number, pan: number, pitch = 0, bend = 0, length = 0): void {
+    const ctx = this.ctx!;
+    const at = ctx.currentTime;
+    const long = length || 0.09 + Math.random() * 0.14;
+    const f = pitch || (Math.random() < 0.5 ? 105 + Math.random() * 50 : 185 + Math.random() * 80);
+    const o = ctx.createOscillator();
+    const vowel = ctx.createBiquadFilter();
+    const g = ctx.createGain();
+    const side = ctx.createStereoPanner();
+    o.type = 'sawtooth';
+    o.frequency.setValueAtTime(f, at);
+    o.frequency.linearRampToValueAtTime(f * (1 + (bend || (Math.random() - 0.5) * 0.3)), at + long);
+    vowel.type = 'bandpass';
+    vowel.Q.value = 3.2;
+    vowel.frequency.setValueAtTime(420 + Math.random() * 500, at);
+    vowel.frequency.linearRampToValueAtTime(500 + Math.random() * 900, at + long);
+    g.gain.setValueAtTime(0, at);
+    g.gain.linearRampToValueAtTime(volume, at + long * 0.25);
+    g.gain.linearRampToValueAtTime(0, at + long);
+    side.pan.value = pan;
+    o.connect(vowel).connect(g).connect(side).connect(this.master);
+    o.start(at);
+    o.stop(at + long + 0.02);
+  }
+
+  /** Horns, barks and voices from the roadside. */
+  call(c: Call): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const t = ctx.currentTime;
+    if (c.kind === 'yelp') {
+      this.word(0.3 * c.volume, c.pan, 210 + 150 * c.size, -0.25, 0.22);
+      return;
+    }
+    if (c.kind === 'cheer') {
+      for (let i = 0; i < 5; i++) {
+        this.word(
+          0.16 * c.volume,
+          c.pan * 0.7 + (i - 2) * 0.12,
+          190 + i * 47 + 40 * c.size,
+          0.32,
+          0.55 + i * 0.09,
+        );
+      }
+      return;
+    }
+    const side = ctx.createStereoPanner();
+    side.pan.value = c.pan * 0.8;
+    side.connect(this.master);
+    const g = ctx.createGain();
+    const tone = ctx.createBiquadFilter();
+    tone.type = 'lowpass';
+    tone.connect(g).connect(side);
+    g.gain.setValueAtTime(0, t);
+    if (c.kind === 'horn') {
+      const base = lerp(430, 190, c.size);
+      const long = 0.16 + 0.3 * Math.random();
+      tone.frequency.value = lerp(2400, 1100, c.size);
+      g.gain.linearRampToValueAtTime(0.16 * c.volume, t + 0.015);
+      g.gain.setValueAtTime(0.16 * c.volume, t + long);
+      g.gain.linearRampToValueAtTime(0, t + long + 0.05);
+      for (const ratio of [1, 1.26]) {
+        const o = ctx.createOscillator();
+        o.type = 'square';
+        o.frequency.value = base * ratio;
+        o.connect(tone);
+        o.start(t);
+        o.stop(t + long + 0.06);
+      }
+    } else {
+      const base = lerp(560, 300, clamp01((c.size - 0.5) * 2)) * (0.92 + Math.random() * 0.16);
+      tone.frequency.value = 1500;
+      g.gain.linearRampToValueAtTime(0.26 * c.volume, t + 0.012);
+      g.gain.exponentialRampToValueAtTime(0.0005, t + 0.15);
+      const o = ctx.createOscillator();
+      o.type = 'sawtooth';
+      o.frequency.setValueAtTime(base * 0.8, t);
+      o.frequency.linearRampToValueAtTime(base * 1.25, t + 0.03);
+      o.frequency.exponentialRampToValueAtTime(base * 0.55, t + 0.14);
+      o.connect(tone);
+      o.start(t);
+      o.stop(t + 0.16);
     }
   }
 

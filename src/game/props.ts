@@ -124,6 +124,12 @@ export class Props {
     this.write(p);
   }
 
+  /** Whether the prop that belongs at a spot has been knocked away. */
+  toppled(x: number, z: number): boolean {
+    for (const p of this.loose) if (Math.abs(p.spot.x - x) < 0.1 && Math.abs(p.spot.z - z) < 0.1) return true;
+    return false;
+  }
+
   restoreAll(): void {
     for (const p of this.loose) this.restore(p);
     this.loose.clear();

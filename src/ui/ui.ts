@@ -136,6 +136,7 @@ export class Ui {
       const s = this.settings;
       s.quality = el<HTMLSelectElement>('set-quality').value as Settings['quality'];
       s.units = el<HTMLSelectElement>('set-units').value as Settings['units'];
+      s.traffic = el<HTMLSelectElement>('set-traffic').value as Settings['traffic'];
       const volume = el<HTMLInputElement>('set-volume');
       if (e.target === volume) {
         s.volume = Number(volume.value) / 100;
@@ -234,6 +235,7 @@ export class Ui {
     el<HTMLInputElement>(`paint-${s.paint}`).checked = true;
     el<HTMLSelectElement>('set-quality').value = s.quality;
     el<HTMLSelectElement>('set-units').value = s.units;
+    el<HTMLSelectElement>('set-traffic').value = s.traffic;
     el<HTMLInputElement>('set-volume').value = String(s.muted ? 0 : Math.round(s.volume * 100));
     el<HTMLInputElement>('set-map').checked = s.map;
     el<HTMLInputElement>('set-blur').checked = s.blur;

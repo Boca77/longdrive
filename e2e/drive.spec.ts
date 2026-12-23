@@ -29,15 +29,19 @@ test('drives, pauses and takes a photo', async ({ page }) => {
 });
 
 test('remembers settings and survives a damaged save', async ({ page }) => {
+  // Loads the whole game three times.
+  test.slow();
   await open(page);
   await page.getByRole('radio', { name: 'Lagoon' }).check();
   await page.getByRole('button', { name: 'Drive' }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('combobox', { name: /Speed/ }).selectOption('mph');
+  await page.getByRole('combobox', { name: /Traffic/ }).selectOption('Light');
   await page.reload();
   await expect(page.locator('#ui')).toHaveAttribute('data-mode', 'title', { timeout: 60_000 });
   await expect(page.getByRole('radio', { name: 'Lagoon' })).toBeChecked();
   await expect(page.locator('#unit')).toHaveText('mph');
+  await expect(page.locator('#set-traffic')).toHaveValue('light');
 
   await page.evaluate(() => localStorage.setItem('longdrive:settings:v1', '{"quality":"ultra","volume":"x"'));
   const errors = await open(page);

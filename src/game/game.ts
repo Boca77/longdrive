@@ -26,6 +26,7 @@ import { Surface, SURFACES } from '../world/surfaces';
 import { type GroundSample, type Pose, World } from '../world/world';
 import { gorgeX, shoreDistance, STREAM } from '../world/nature';
 import { Sound } from './audio';
+import { Life } from './life';
 import { CameraRig, type Target, VIEWS } from './camera';
 import { type Action, Input } from './input';
 import { Props } from './props';
@@ -56,6 +57,7 @@ interface Scenery {
   balloons: Balloons;
   birds: Birds;
   country: Countryside;
+  life: Life;
 }
 
 export class Game {
@@ -110,6 +112,7 @@ export class Game {
     this.pipeline = new Pipeline(renderer);
     this.rig = new CameraRig(world, world.colliders);
     this.props = new Props(world);
+    scenery.life.people.toppled = (x, z) => this.props.toppled(x, z);
     this.scene.add(this.model.root, this.effects.group, this.props.group);
     const gpu = this.gpuName();
     this.governor = this.createGovernor(gpu);
@@ -194,6 +197,7 @@ export class Game {
     let balloons!: Balloons;
     let birds!: Birds;
     let country!: Countryside;
+    let life!: Life;
     parts.push(
       ['Rolling out the hills', () => scene.add((terrain = new TerrainMesh(world.terrain, textures)).group)],
       ['Laying tarmac', () => scene.add(createRoads(world), createMotorway(world))],
@@ -220,6 +224,7 @@ export class Game {
           scene.add(balloons.group, birds.group);
         },
       ],
+      ['Waking everybody up', () => scene.add((life = new Life(world, buildings.chimneys)).group)],
       ['Filling the sea', () => scene.add(createWater(textures.height), createSeascape(), createSky())],
     );
     for (const [i, [text, build]] of parts.entries()) {
@@ -247,6 +252,7 @@ export class Game {
       balloons,
       birds,
       country,
+      life,
     });
     game.scene.add(...scene.children);
     game.scene.environment = scene.environment;
@@ -254,10 +260,8 @@ export class Game {
     game.scene.background = new Color(LIGHT.horizon);
     game.applySettings();
     game.resize();
-    game.car.place(world.spawn(settings.spawn), world);
-    game.remember();
+    game.placeCar(world.spawn(settings.spawn));
     game.frameTitle();
-    game.updateTarget(1);
     game.rig.orbitAround(game.target, 0, 0);
     await renderer.compileAsync(game.scene, game.rig.camera);
     progress(1, 'Warming up the engine');
@@ -402,6 +406,7 @@ export class Game {
     this.rig.calm = s.calm;
     shared.uWind.value = s.calm ? 0.35 : 1;
     this.sound.setLevel(s.muted ? 0 : s.volume);
+    this.scenery.life.setTraffic(s.traffic, this.car);
     this.ui.refresh();
     saveSettings(s);
     if (this.mode === 'title') {
@@ -422,11 +427,12 @@ export class Game {
       shadow.map = null;
     }
     shadow.camera.far = t.shadowDistance;
-    const { buildings, foliage, cover, street, country } = this.scenery;
+    const { buildings, foliage, cover, street, country, life } = this.scenery;
     foliage.detailDistance = t.leafDistance;
     buildings.setDistances(t.windowDistance, t.reach, t.smallShadows);
     street.setDistances(t.propDistance, t.reach, t.smallShadows);
     country.setDistances(t.propDistance, t.reach, t.smallShadows);
+    life.setDistances(t.traffic, t.propDistance, t.reach);
     this.props.reach = t.reach * 0.7;
     cover.setDensity(t.plants);
     this.pipeline.configure({ samples: t.samples, bloom: t.bloom, lens: t.lens });
@@ -539,8 +545,10 @@ export class Game {
   }
 
   private placeCar(pose: Pose): void {
+    const afar = Math.hypot(pose.x - this.before.x, pose.z - this.before.z) > 120;
     this.car.place(pose, this.world);
     this.remember();
+    this.scenery.life.arrive(this.car, afar);
     this.accumulator = 0;
     this.effects.skids.lift();
     this.updateTarget(1);
@@ -789,6 +797,10 @@ export class Game {
         mode === 'drive' ? this.car.speed : 0,
       );
     }
+    if (live) {
+      const drift = clamp01(Math.abs(this.car.driftAngle) * 2) * smoothstep(5, 12, this.car.speed);
+      this.scenery.life.update(dt, this.car, drift, this.settings.calm);
+    }
     this.draw(live ? dt : 0);
     if (live && this.governor.sample(ms, dt)) this.applyGovernor();
   }
@@ -820,6 +832,8 @@ export class Game {
       this.scenery.country,
     ])
       s.update(x, z);
+
+    this.scenery.life.draw(this.rig.camera, this.time);
 
     // Lens: subtle on the move, generous for portraits of the car.
     const l = pipeline.lens;
@@ -909,9 +923,13 @@ export class Game {
         grounded: car.grounded,
         enclosed: this.enclosed,
         ...this.around,
+        ...this.scenery.life.murmur,
       },
       dt,
     );
+    const { calls } = this.scenery.life;
+    for (const c of calls) this.sound.call(c);
+    calls.length = 0;
   }
 
   private squeal = 0;

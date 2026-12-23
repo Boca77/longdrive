@@ -8,6 +8,7 @@ const flat = (surface: Surface = Surface.Asphalt, height: (x: number, z: number)
   const colliders = new ColliderGrid();
   const world: DrivingWorld = {
     colliders,
+    movers: [],
     ground(x, _y, z, out) {
       out.y = height(x, z);
       out.surface = surface;

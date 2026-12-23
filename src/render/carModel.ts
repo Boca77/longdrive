@@ -82,6 +82,21 @@ export function parkedCarGeometry(detail: number): CarGeometry {
   return { paint: parts.paint.build(), trim: trim.build() };
 }
 
+/** The same car out in traffic: its wheels and brake lamps come separately. */
+export function trafficCarGeometry(detail: number): CarGeometry & { lamps: BufferGeometry } {
+  const trim = new GeoBuilder();
+  const parts: CarParts = {
+    paint: new GeoBuilder(),
+    trim,
+    glass: trim,
+    headLamps: new GeoBuilder(),
+    brakeLamps: new GeoBuilder(),
+  };
+  buildBody(parts, { livery: false, detail });
+  trim.append(parts.headLamps, rgb(HEADLAMP));
+  return { paint: parts.paint.build(), trim: trim.build(), lamps: parts.brakeLamps.build() };
+}
+
 const WHITE: Rgb = [1, 1, 1];
 
 /** Decal with texture coordinates that hugs the bodywork. */

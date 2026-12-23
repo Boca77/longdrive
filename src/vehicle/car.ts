@@ -9,7 +9,7 @@
  * positive yaw rate, steer and lateral offset all mean "right".
  */
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
-import { circleContact } from '../world/colliders';
+import { circleContact, type Mover } from '../world/colliders';
 import { Surface, SURFACES } from '../world/surfaces';
 import type { DrivingWorld, GroundSample, Pose } from '../world/world';
 
@@ -457,19 +457,30 @@ export class Car {
         this.z += hit.nz * hit.depth;
         this.resolve(px, pz, hit.nx, hit.nz);
       });
+      for (const m of world.movers) {
+        if (Math.abs(m.x - this.x) > 9 || Math.abs(m.z - this.z) > 9) continue;
+        if (this.y > m.y1 || this.y + 1.2 < m.y0) continue;
+        const hit = circleContact(m, this.x + px, this.z + pz, SPEC.collisionRadius);
+        if (!hit) continue;
+        this.x += hit.nx * hit.depth;
+        this.z += hit.nz * hit.depth;
+        this.resolve(px, pz, hit.nx, hit.nz, m);
+      }
     }
   }
 
-  private resolve(px: number, pz: number, nx: number, nz: number): void {
-    const cvx = this.vx - this.yawRate * pz;
-    const cvz = this.vz + this.yawRate * px;
+  /** Bounces off a surface at `px`, `pz` from the centre; `other` is what it belongs to, if it moves. */
+  private resolve(px: number, pz: number, nx: number, nz: number, other?: Mover): void {
+    const cvx = this.vx - this.yawRate * pz - (other?.vx ?? 0);
+    const cvz = this.vz + this.yawRate * px - (other?.vz ?? 0);
     const vn = cvx * nx + cvz * nz;
     if (vn >= 0) return;
     const invM = 1 / SPEC.mass;
     const invI = 1 / SPEC.yawInertia;
     const arm = px * nz - pz * nx;
     const bounce = 0.18;
-    const jn = (-(1 + bounce) * vn) / (invM + arm * arm * invI);
+    const give = other ? 1 / other.mass : 0;
+    const jn = (-(1 + bounce) * vn) / (invM + give + arm * arm * invI);
     this.vx += jn * nx * invM;
     this.vz += jn * nz * invM;
     this.yawRate += arm * jn * invI;
@@ -483,5 +494,8 @@ export class Car {
     this.vz += jt * tz * invM;
     this.yawRate += armT * jt * invI * 0.5;
     this.impact = Math.max(this.impact, -vn);
+    if (!other) return;
+    const reach = SPEC.collisionRadius;
+    other.struck(-jn * nx, -jn * nz, this.x + px - nx * reach, this.z + pz - nz * reach);
   }
 }
