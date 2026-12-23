@@ -31,13 +31,6 @@ export interface Overlay {
   gates: readonly (Vec2 & { last: boolean })[];
   spots: readonly Spot[];
   rivals: readonly Vec2[];
-  friends?: readonly Mate[];
-}
-
-/** Somebody driven with, in the colour of their car. */
-export interface Mate extends Vec2 {
-  name: string;
-  hex: number;
 }
 
 interface Stretch {
@@ -236,11 +229,6 @@ export function drawGate(c: CanvasRenderingContext2D, x: number, y: number, k: n
 
 export const drawRival = (c: CanvasRenderingContext2D, x: number, y: number, k: number): void =>
   dot(c, x, y, 6.5 * k, WAY, PAPER);
-
-export const drawMate = (c: CanvasRenderingContext2D, x: number, y: number, k: number, m: Mate): void => {
-  dot(c, x, y, 10 * k, PAPER, INK);
-  dot(c, x, y, 7 * k, `#${m.hex.toString(16).padStart(6, '0')}`, PAPER);
-};
 
 /** A round badge with a chequered flag. */
 function drawFlag(

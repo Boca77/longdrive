@@ -356,27 +356,13 @@ body.pad :is(.cars, .paints) input:focus + span {
   font-variant-numeric: tabular-nums;
 }
 
-#go {
-  display: flex;
-  gap: 16px;
-  margin-left: auto;
-}
-
-#drive,
-#meet-open {
-  min-height: 64px;
-  font-weight: 600;
-  font-style: italic;
-}
-
 #drive {
+  min-height: 64px;
   padding-inline: 46px;
   font-size: 32px;
-}
-
-#meet-open {
-  font-size: 24px;
-  white-space: nowrap;
+  font-weight: 600;
+  font-style: italic;
+  margin-left: auto;
 }
 
 /* --- Driving ------------------------------------------------------------- */
@@ -414,26 +400,6 @@ body.pad :is(.cars, .paints) input:focus + span {
   border-radius: 50%;
   background: var(--paper);
   fill: var(--ink);
-}
-
-/* The names over the cars of friends. */
-#tags {
-  position: absolute;
-  inset: 0;
-  overflow: hidden;
-}
-
-#tags span {
-  position: absolute;
-  left: 0;
-  top: 0;
-  padding: 1px 9px 2px;
-  border-radius: 6px;
-  background: rgb(42 31 51 / 0.62);
-  font-size: 19px;
-  line-height: 1.25;
-  white-space: nowrap;
-  text-shadow: none;
 }
 
 /* --- Races --------------------------------------------------------------- */
@@ -976,7 +942,6 @@ body:not(.pad) #pad-keys {
 /* --- Pause and failure --------------------------------------------------- */
 
 #pause,
-#friends,
 #failure {
   pointer-events: auto;
   display: grid;
@@ -1010,69 +975,6 @@ h2 {
 .actions button {
   text-align: left;
   font-size: 21px;
-}
-
-/* --- Driving together ---------------------------------------------------- */
-
-input[type='text'] {
-  width: 210px;
-  min-height: 44px;
-  padding: 4px 12px;
-  border: 0;
-  border-radius: 6px;
-  background: #453651;
-  font-size: 21px;
-  /* Safari takes no text where nothing may be selected. */
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-#meet .row {
-  border: 0;
-}
-
-#meet > .primary {
-  margin-bottom: 14px;
-}
-
-button:disabled {
-  opacity: 0.55;
-  cursor: default;
-}
-
-#company strong {
-  font-size: 40px;
-  line-height: 1;
-  letter-spacing: 0.06em;
-  margin-left: 8px;
-  -webkit-user-select: text;
-  user-select: text;
-}
-
-#company-list {
-  margin: 0 0 10px;
-  padding: 0;
-  list-style: none;
-}
-
-#company-list li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 52px;
-  border-bottom: 1px solid rgb(255 243 223 / 0.16);
-  font-size: 21px;
-}
-
-#company-list button {
-  min-height: 40px;
-  padding-block: 4px;
-  font-size: 18px;
-}
-
-#friends-word:empty {
-  display: none;
 }
 
 #settings {
@@ -1186,14 +1088,6 @@ kbd {
   }
 }
 
-/* The buttons take a row of their own here, which puts the paints where the card would be. */
-@container stage (min-width: 521px) and (max-width: 1140px) {
-  #card {
-    top: var(--safe-t);
-    bottom: auto;
-  }
-}
-
 /* A phone on its side: short and wide. */
 @container stage (min-width: 560px) and (max-height: 480px) {
   body.touch #hint {
@@ -1273,12 +1167,9 @@ kbd {
     gap: 14px 24px;
   }
 
-  #go {
-    width: 100%;
-  }
-
   #drive {
-    flex: 1;
+    margin-left: 0;
+    width: 100%;
   }
 
   .cars span {
@@ -1336,33 +1227,11 @@ kbd {
     height: 7px;
   }
 
-  #go {
+  #drive {
+    margin-left: auto;
     width: auto;
-    gap: 10px;
-  }
-
-  #drive,
-  #meet-open {
     min-height: 48px;
     font-size: 24px;
-  }
-
-  #meet-open {
-    padding-inline: 16px;
-    font-size: 20px;
-  }
-
-  #friends .sheet {
-    gap: 10px;
-    align-content: start;
-  }
-
-  #friends h2 {
-    font-size: 40px;
-  }
-
-  #meet > .primary {
-    margin-bottom: 0;
   }
 }
 
