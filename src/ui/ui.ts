@@ -105,6 +105,8 @@ export class Ui {
       this.settings.spawn = data.get('spawn') as Settings['spawn'];
       this.events.settings();
     });
+    // A plain click, because sandboxed embeds may block form submission. Submit still covers Enter.
+    el('drive').addEventListener('click', () => this.events.start());
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       this.events.start();
