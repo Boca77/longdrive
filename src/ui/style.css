@@ -4,7 +4,7 @@
   --paper: #fff3df;
   --poppy: #d8402b;
   --sun: #f0b140;
-  --gap: clamp(16px, 3.2vw, 44px);
+  --gap: clamp(16px, 3.2cqw, 44px);
   --safe-t: max(var(--gap), env(safe-area-inset-top, 0px));
   --safe-r: max(var(--gap), env(safe-area-inset-right, 0px));
   --safe-b: max(var(--gap), env(safe-area-inset-bottom, 0px));
@@ -29,6 +29,10 @@ body {
 }
 
 body {
+  position: fixed;
+  inset: 0;
+  /* Sizes below follow the picture, which may be turned from the screen. */
+  container: stage / size;
   background: var(--ink);
   color: var(--paper);
   font:
@@ -41,8 +45,33 @@ body {
   -webkit-tap-highlight-color: transparent;
 }
 
+/* A phone held upright, or one that will not turn its screen: turn the page instead. */
+body[data-turn='90'],
+body[data-turn='-90'] {
+  inset: 0 auto auto 0;
+  width: var(--long);
+  height: var(--short);
+  transform-origin: 0 0;
+}
+
+body[data-turn='90'] {
+  transform: translateX(var(--short)) rotate(90deg);
+  --safe-t: max(var(--gap), env(safe-area-inset-right, 0px));
+  --safe-r: max(var(--gap), env(safe-area-inset-bottom, 0px));
+  --safe-b: max(var(--gap), env(safe-area-inset-left, 0px));
+  --safe-l: max(var(--gap), env(safe-area-inset-top, 0px));
+}
+
+body[data-turn='-90'] {
+  transform: translateY(var(--long)) rotate(-90deg);
+  --safe-t: max(var(--gap), env(safe-area-inset-left, 0px));
+  --safe-r: max(var(--gap), env(safe-area-inset-top, 0px));
+  --safe-b: max(var(--gap), env(safe-area-inset-right, 0px));
+  --safe-l: max(var(--gap), env(safe-area-inset-bottom, 0px));
+}
+
 #view {
-  position: fixed;
+  position: absolute;
   inset: 0;
   width: 100%;
   height: 100%;
@@ -51,7 +80,7 @@ body {
 }
 
 #ui {
-  position: fixed;
+  position: absolute;
   inset: 0;
   pointer-events: none;
 }
@@ -73,7 +102,7 @@ fieldset {
 }
 
 .wordmark {
-  font-size: clamp(72px, 15vw, 190px);
+  font-size: clamp(72px, 15cqw, 190px);
   line-height: 0.82;
   font-weight: 600;
   font-style: italic;
@@ -121,7 +150,7 @@ button.primary:hover {
 #loading {
   display: grid;
   align-content: end;
-  gap: clamp(20px, 3.4vw, 40px);
+  gap: clamp(20px, 3.4cqw, 40px);
   padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
   background: var(--sun);
   color: var(--ink);
@@ -161,13 +190,13 @@ button.primary:hover {
   display: grid;
   align-content: end;
   justify-items: start;
-  gap: clamp(20px, 3.4vw, 40px);
+  gap: clamp(20px, 3.4cqw, 40px);
   padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
   background: linear-gradient(to top, rgb(42 31 51 / 0.82), rgb(42 31 51 / 0.42) 34%, transparent 66%);
 }
 
 .lede {
-  font-size: clamp(20px, 2.3vw, 28px);
+  font-size: clamp(20px, 2.3cqw, 28px);
 }
 
 #start {
@@ -274,7 +303,7 @@ legend {
   position: absolute;
   left: var(--safe-l);
   bottom: var(--safe-b);
-  width: clamp(104px, 15vw, 168px);
+  width: clamp(104px, 15cqw, 168px);
   height: auto;
   border-radius: 50%;
   box-shadow: 0 0 0 4px rgb(255 243 223 / 0.92);
@@ -294,7 +323,7 @@ legend {
 
 #speed {
   grid-row: span 2;
-  font-size: clamp(64px, 9vw, 112px);
+  font-size: clamp(64px, 9cqw, 112px);
   line-height: 0.78;
   font-weight: 600;
   font-style: italic;
@@ -340,7 +369,7 @@ legend {
   inset-inline: 0;
   bottom: calc(var(--safe-b) + 26px);
   width: fit-content;
-  max-width: min(560px, 60vw);
+  max-width: min(560px, 60cqw);
   margin-inline: auto;
   padding: 10px 20px;
   border-radius: 6px;
@@ -399,7 +428,7 @@ legend {
 #wheel {
   left: var(--safe-l);
   bottom: var(--safe-b);
-  width: min(42vw, 250px);
+  width: min(42cqw, 250px);
   height: 92px;
   border-radius: 46px;
 }
@@ -447,6 +476,54 @@ legend {
   border-radius: 20px;
 }
 
+/* Steering by tilt leaves both thumbs free: brakes on the left, go on the right. */
+#tilt {
+  position: absolute;
+  left: 50%;
+  bottom: var(--safe-b);
+  width: 150px;
+  height: 6px;
+  margin-left: -75px;
+  border-radius: 3px;
+  background: rgb(42 31 51 / 0.42);
+}
+
+#tilt i {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 18px;
+  height: 18px;
+  margin: -9px;
+  border-radius: 50%;
+  background: var(--paper);
+  transform: translateX(calc(var(--at, 0) * 66px));
+}
+
+body:not(.tilting) #tilt,
+body.tilting #wheel,
+body:not(.touch) .touch-only {
+  display: none;
+}
+
+body.tilting #t-gas {
+  width: 112px;
+  height: 132px;
+}
+
+body.tilting #t-brake {
+  right: auto;
+  left: var(--safe-l);
+  width: 112px;
+  height: 92px;
+}
+
+body.tilting #t-hand {
+  right: auto;
+  left: var(--safe-l);
+  width: 112px;
+}
+
 body.touch #map {
   bottom: auto;
   top: var(--safe-t);
@@ -469,7 +546,7 @@ body.touch #speed {
 body.touch #hint {
   top: calc(var(--safe-t) + 122px);
   bottom: auto;
-  max-width: 88vw;
+  max-width: 88cqw;
 }
 
 body.touch #keys {
@@ -579,7 +656,7 @@ kbd {
   font-size: 16px;
 }
 
-@media (min-width: 900px) {
+@container stage (min-width: 900px) {
   #pause .sheet {
     width: min(900px, 100%);
     grid-template-columns: 1fr 1.1fr;
@@ -602,6 +679,49 @@ kbd {
     grid-column: 2;
     grid-row: 3;
     align-self: start;
+  }
+}
+
+/* A phone on its side: short and wide. */
+@container stage (min-width: 560px) and (max-height: 480px) {
+  body.touch #hint {
+    top: calc(var(--safe-t) + 82px);
+    max-width: 50cqw;
+    padding: 8px 16px;
+    font-size: 18px;
+  }
+
+  .row span {
+    white-space: nowrap;
+  }
+
+  input[type='range'] {
+    width: 140px;
+  }
+
+  #pause .sheet {
+    width: 100%;
+    grid-template-columns: 1fr 1.15fr;
+    grid-template-rows: auto 1fr;
+    gap: 14px 32px;
+    align-content: start;
+    padding-right: var(--safe-r);
+  }
+
+  #pause h2 {
+    grid-column: 1;
+    font-size: 40px;
+  }
+
+  #pause .actions {
+    grid-column: 1;
+    grid-row: 2;
+    align-content: start;
+  }
+
+  #settings {
+    grid-column: 2;
+    grid-row: 1 / span 2;
   }
 }
 
@@ -636,7 +756,7 @@ kbd {
   background: rgb(42 31 51 / 0.6);
 }
 
-@media (max-width: 760px) {
+@container stage (max-width: 760px) {
   #start {
     gap: 14px 24px;
   }
@@ -656,7 +776,7 @@ kbd {
   }
 }
 
-@media (max-height: 480px) {
+@container stage (max-height: 480px) {
   .wordmark {
     font-size: 72px;
   }
@@ -676,7 +796,7 @@ kbd {
 }
 
 /* Five places do not fit side by side on a phone held upright. */
-@media (max-width: 520px) {
+@container stage (max-width: 520px) {
   .places {
     flex-wrap: wrap;
     gap: 6px;
@@ -690,5 +810,19 @@ kbd {
   .places label:last-of-type span,
   .places span {
     border-radius: 6px;
+  }
+}
+
+@container stage (max-height: 350px) {
+  .wordmark {
+    font-size: 56px;
+  }
+
+  #title {
+    gap: 12px;
+  }
+
+  #start {
+    gap: 8px 24px;
   }
 }

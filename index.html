@@ -5,7 +5,7 @@
     <title>Longdrive</title>
     <meta
       name="claude:search"
-      content="A relaxed browser driving game. Drive a small retro rally coupe through a sunny Mediterranean old town, along a coastal highway, over a mountain pass with hairpins and on a motorway with cloverleaf interchanges, viaducts and tunnels, past lavender, windmills and a ruined castle. Traffic, strollers, cafés, rally fans, farm animals and boats keep it lively. No goals or timers. Colourful, softly rounded toy-like look in late afternoon light. Also known as: free-roam driving game, chill driving simulator, city cruising."
+      content="A relaxed browser driving game. Drive a small retro rally coupe through a sunny Mediterranean old town, along a coastal highway, over a mountain pass with hairpins and on a motorway with cloverleaf interchanges, viaducts and tunnels, past lavender, windmills and a ruined castle. Traffic, strollers, cafés, rally fans, farm animals and boats keep it lively. On phones it plays in landscape and steers by tilting. No goals or timers. Colourful, softly rounded toy-like look in late afternoon light. Also known as: free-roam driving game, chill driving simulator, city cruising."
     />
     <meta
       name="viewport"
@@ -95,6 +95,7 @@
 
       <section id="touch" aria-label="Touch controls" hidden>
         <div id="wheel" aria-label="Steering"><i></i></div>
+        <div id="tilt" aria-hidden="true"><i></i></div>
         <button type="button" id="t-hand" aria-label="Handbrake">Drift</button>
         <button type="button" id="t-brake" aria-label="Brake and reverse">Brake</button>
         <button type="button" id="t-gas" aria-label="Accelerate">Go</button>
@@ -127,6 +128,17 @@
                 <option value="light">Light</option>
                 <option value="off">None</option>
               </select>
+            </label>
+            <label class="row touch-only" for="set-steering">
+              <span>Steering</span>
+              <select id="set-steering">
+                <option value="tilt">Tilt the phone</option>
+                <option value="thumb">Thumb</option>
+              </select>
+            </label>
+            <label class="row touch-only" id="row-response" for="set-response">
+              <span>Tilt response</span>
+              <input type="range" id="set-response" min="50" max="200" step="5" />
             </label>
             <label class="row" for="set-volume">
               <span>Volume</span>

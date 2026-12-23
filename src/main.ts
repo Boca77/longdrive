@@ -3,6 +3,8 @@ import '@fontsource/barlow-condensed/latin-600.css';
 import '@fontsource/barlow-condensed/latin-600-italic.css';
 import './ui/style.css';
 import { Game, Unsupported } from './game/game';
+import { askHost } from './game/tilt';
+import { isTouch, stage } from './ui/stage';
 import { Ui } from './ui/ui';
 
 async function boot(): Promise<void> {
@@ -32,4 +34,8 @@ async function boot(): Promise<void> {
   }
 }
 
+stage.start();
+if (isTouch) {
+  void askHost(() => /loading|title/.test(document.getElementById('ui')?.dataset['mode'] ?? ''));
+}
 void boot();

@@ -1,6 +1,7 @@
 import type { Input } from '../game/input';
 import { PAINTS, type Settings } from '../game/settings';
 import { clamp } from '../core/math';
+import { isTouch, stage } from './stage';
 
 export type Mode = 'loading' | 'title' | 'drive' | 'pause' | 'photo' | 'failure';
 
@@ -44,18 +45,19 @@ export class Ui {
   private hintTimer = 0;
   private lastSpeed = -1;
   private lastGear = '';
-  readonly isTouch = window.matchMedia('(pointer: coarse)').matches && navigator.maxTouchPoints > 0;
+  private readonly level = el('tilt').firstElementChild as HTMLElement;
+  private lastLean = NaN;
 
   constructor(
     private readonly settings: Settings,
     private readonly events: UiEvents,
     input: Input,
   ) {
-    document.body.classList.toggle('touch', this.isTouch);
+    document.body.classList.toggle('touch', isTouch);
     this.buildTitle();
     this.buildPause();
     this.buildPhoto();
-    if (this.isTouch) this.bindTouch(input);
+    if (isTouch) this.bindTouch(input);
     el('btn-pause').addEventListener('click', () => events.pause());
     el('btn-camera').addEventListener('click', () => events.camera());
     this.refresh();
@@ -137,6 +139,8 @@ export class Ui {
       s.quality = el<HTMLSelectElement>('set-quality').value as Settings['quality'];
       s.units = el<HTMLSelectElement>('set-units').value as Settings['units'];
       s.traffic = el<HTMLSelectElement>('set-traffic').value as Settings['traffic'];
+      s.steering = el<HTMLSelectElement>('set-steering').value as Settings['steering'];
+      s.tiltResponse = Number(el<HTMLInputElement>('set-response').value) / 100;
       const volume = el<HTMLInputElement>('set-volume');
       if (e.target === volume) {
         s.volume = Number(volume.value) / 100;
@@ -183,8 +187,9 @@ export class Ui {
     let id = -1;
     const steer = (e: PointerEvent): void => {
       const r = wheel.getBoundingClientRect();
-      const reach = r.width / 2 - 44;
-      const x = clamp(e.clientX - (r.left + r.width / 2), -reach, reach);
+      const reach = wheel.offsetWidth / 2 - 44;
+      const from = stage.local(e.clientX - (r.left + r.width / 2), e.clientY - (r.top + r.height / 2));
+      const x = clamp(from.x, -reach, reach);
       knob.style.setProperty('--x', `${x}px`);
       const v = x / reach;
       input.touch.steer = Math.sign(v) * Math.abs(v) ** 1.3;
@@ -236,6 +241,9 @@ export class Ui {
     el<HTMLSelectElement>('set-quality').value = s.quality;
     el<HTMLSelectElement>('set-units').value = s.units;
     el<HTMLSelectElement>('set-traffic').value = s.traffic;
+    el<HTMLSelectElement>('set-steering').value = s.steering;
+    el<HTMLInputElement>('set-response').value = String(Math.round(s.tiltResponse * 100));
+    el('row-response').hidden = s.steering !== 'tilt';
     el<HTMLInputElement>('set-volume').value = String(s.muted ? 0 : Math.round(s.volume * 100));
     el<HTMLInputElement>('set-map').checked = s.map;
     el<HTMLInputElement>('set-blur').checked = s.blur;
@@ -249,7 +257,7 @@ export class Ui {
     el('ui').dataset['mode'] = mode;
     s.title.hidden = mode !== 'title';
     s.hud.hidden = mode !== 'drive';
-    s.touch.hidden = mode !== 'drive' || !this.isTouch;
+    s.touch.hidden = mode !== 'drive' || !isTouch;
     s.pause.hidden = mode !== 'pause';
     s.photo.hidden = mode !== 'photo';
     if (mode !== 'loading' && !s.loading.hidden && !s.loading.classList.contains('done')) {
@@ -277,6 +285,19 @@ export class Ui {
     }
     this.needle.style.transform = `scaleX(${clamp(revs, 0, 1).toFixed(3)})`;
     this.revs.classList.toggle('hot', revs > 0.9);
+  }
+
+  /** Swaps the steering knob for pedals under both thumbs. */
+  setTilting(on: boolean): void {
+    document.body.classList.toggle('tilting', on);
+  }
+
+  /** Shows how far the wheel is turned while steering by tilt. */
+  showSteer(steer: number): void {
+    const v = Math.round(steer * 100);
+    if (v === this.lastLean) return;
+    this.lastLean = v;
+    this.level.style.setProperty('--at', String(v / 100));
   }
 
   hint(text: string, seconds = 3.2): void {

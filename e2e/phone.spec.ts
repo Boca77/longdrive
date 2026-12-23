@@ -20,5 +20,33 @@ test('drives with touch controls', async ({ page }) => {
     expect(b.x + b.width, id).toBeLessThanOrEqual(size.width);
     expect(b.y + b.height, id).toBeLessThanOrEqual(size.height);
   }
+  // Held upright, the picture lies on its side to stay in landscape.
+  const view = await page.locator('#view').evaluate((c) => [c.clientWidth, c.clientHeight] as const);
+  expect(view[0]).toBeGreaterThan(view[1]);
+  expect(errors).toEqual([]);
+});
+
+test('steers by tilting the phone', async ({ page }) => {
+  const errors = await open(page);
+  await page.context().grantPermissions(['accelerometer', 'gyroscope']);
+  const sensor = await page.context().newCDPSession(page);
+  // On its side, leaning back a little: beta is the turn of the wheel.
+  const turn = (beta: number): Promise<unknown> =>
+    sensor.send('DeviceOrientation.setDeviceOrientationOverride', { alpha: 0, beta, gamma: -60 });
+  await turn(0);
+  await page.getByRole('button', { name: 'Drive' }).tap();
+  await expect(page.locator('body')).toHaveClass(/tilting/);
+  await expect(page.locator('#wheel')).toBeHidden();
+  const steer = (): Promise<number> =>
+    page.locator('#tilt i').evaluate((n) => Number(n.style.getPropertyValue('--at')));
+  await turn(25);
+  await expect.poll(steer).toBeGreaterThan(0.3);
+  await turn(-25);
+  await expect.poll(steer).toBeLessThan(-0.3);
+
+  await page.getByRole('button', { name: 'Pause' }).tap();
+  await page.getByRole('combobox', { name: 'Steering' }).selectOption('Thumb');
+  await page.getByRole('button', { name: 'Keep driving' }).tap();
+  await expect(page.locator('#wheel')).toBeVisible();
   expect(errors).toEqual([]);
 });

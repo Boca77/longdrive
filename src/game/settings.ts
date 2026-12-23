@@ -15,6 +15,8 @@ export const SPAWNS = ['town', 'coast', 'fields', 'mountain', 'motorway'] as con
 
 export const TRAFFIC = ['off', 'light', 'normal'] as const;
 
+export const STEERING = ['tilt', 'thumb'] as const;
+
 export interface Settings {
   quality: Quality;
   volume: number;
@@ -24,6 +26,10 @@ export interface Settings {
   calm: boolean;
   map: boolean;
   traffic: (typeof TRAFFIC)[number];
+  /** On phones: turn the phone, or slide a knob. */
+  steering: (typeof STEERING)[number];
+  /** How eagerly tilting steers, 0.5 to 2. */
+  tiltResponse: number;
   paint: PaintId;
   spawn: (typeof SPAWNS)[number];
 }
@@ -39,6 +45,8 @@ export const defaults = (reducedMotion = false): Settings => ({
   calm: reducedMotion,
   map: true,
   traffic: 'normal',
+  steering: 'tilt',
+  tiltResponse: 1,
   paint: 'poppy',
   spawn: 'town',
 });
@@ -60,12 +68,15 @@ export function sanitise(raw: unknown, base: Settings): Settings {
   );
   out.spawn = oneOf(r['spawn'], SPAWNS, base.spawn);
   out.traffic = oneOf(r['traffic'], TRAFFIC, base.traffic);
+  out.steering = oneOf(r['steering'], STEERING, base.steering);
   out.muted = bool(r['muted'], base.muted);
   out.blur = bool(r['blur'], base.blur);
   out.calm = bool(r['calm'], base.calm);
   out.map = bool(r['map'], base.map);
-  const v = r['volume'];
-  if (typeof v === 'number' && Number.isFinite(v)) out.volume = Math.min(1, Math.max(0, v));
+  const within = (v: unknown, low: number, high: number, fallback: number): number =>
+    typeof v === 'number' && Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : fallback;
+  out.volume = within(r['volume'], 0, 1, base.volume);
+  out.tiltResponse = within(r['tiltResponse'], 0.5, 2, base.tiltResponse);
   return out;
 }
 

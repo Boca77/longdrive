@@ -26,7 +26,9 @@ import { Surface, SURFACES } from '../world/surfaces';
 import { type GroundSample, type Pose, World } from '../world/world';
 import { gorgeX, shoreDistance, STREAM } from '../world/nature';
 import { Sound } from './audio';
+import { isTouch, stage } from '../ui/stage';
 import { Life } from './life';
+import { Tilt, tiltToSteer } from './tilt';
 import { CameraRig, type Target, VIEWS } from './camera';
 import { type Action, Input } from './input';
 import { Props } from './props';
@@ -70,6 +72,10 @@ export class Game {
   private readonly effects = new Effects();
   private readonly props: Props;
   private readonly input = new Input();
+  private readonly tilt = new Tilt(
+    () => stage.angle,
+    () => stage.flip(),
+  );
   private readonly sound = new Sound();
   private readonly ui: Ui;
   private readonly minimap: Minimap;
@@ -120,7 +126,13 @@ export class Game {
       settings,
       {
         start: () => this.start(),
-        resume: () => this.setMode('drive'),
+        resume: () => {
+          // Tilt may only just have been chosen; say so, once, if this phone can't.
+          const known = this.tilt.live || this.tilt.failed;
+          const ready = this.readyTilt();
+          this.setMode('drive');
+          if (isTouch && !known) void ready.then((text) => this.ui.hint(text, 6));
+        },
         pause: () => this.setMode('pause'),
         photo: () => this.setMode('photo'),
         savePhoto: () => this.savePhoto(),
@@ -139,6 +151,8 @@ export class Game {
     this.input.onAction = (a) => this.act(a);
     this.bindWindow();
     this.bindOrbit();
+    this.tilt.onLive = () => this.applySteering();
+    if (isTouch) this.tilt.start();
   }
 
   static async create(
@@ -315,13 +329,29 @@ export class Game {
   private start(): void {
     this.sound.start();
     this.sound.setLevel(this.settings.muted ? 0 : this.settings.volume);
+    // Both need to be asked for within the tap itself.
+    const ready = this.readyTilt();
+    void stage.fill();
     this.setMode('drive');
-    this.ui.hint(
-      this.ui.isTouch
-        ? 'Slide the knob to steer. Drift locks the rear wheels.'
-        : 'W A S D or arrow keys to drive, Space for the handbrake',
-      6,
-    );
+    if (!isTouch) this.ui.hint('W A S D or arrow keys to drive, Space for the handbrake', 6);
+    else void ready.then((text) => this.ui.hint(text, 6));
+  }
+
+  /** Gets the sensor going if it should steer, and resolves to what the driver needs to know. */
+  private async readyTilt(): Promise<string> {
+    const thumb = 'Slide the knob to steer. Drift locks the rear wheels.';
+    if (!isTouch || this.settings.steering !== 'tilt') return thumb;
+    if (await this.tilt.ask()) return 'Turn the phone like a steering wheel. Drift locks the rear wheels.';
+    return 'Tilt steering isn’t available here. Slide the knob to steer.';
+  }
+
+  private get tilting(): boolean {
+    return isTouch && this.settings.steering === 'tilt' && this.tilt.live;
+  }
+
+  private applySteering(): void {
+    this.ui.setTilting(this.tilting);
+    if (!this.tilting) this.input.tilt = 0;
   }
 
   private toTitle(): void {
@@ -407,6 +437,7 @@ export class Game {
     shared.uWind.value = s.calm ? 0.35 : 1;
     this.sound.setLevel(s.muted ? 0 : s.volume);
     this.scenery.life.setTraffic(s.traffic, this.car);
+    this.applySteering();
     this.ui.refresh();
     saveSettings(s);
     if (this.mode === 'title') {
@@ -493,8 +524,9 @@ export class Game {
       if (!p || this.mode !== 'photo') return;
       const was = spread();
       if (pointers.size === 1) {
-        o.yaw += (e.clientX - p.x) * 0.0052;
-        o.pitch = clamp(o.pitch + (e.clientY - p.y) * 0.0042, -0.04, 1.35);
+        const d = stage.local(e.clientX - p.x, e.clientY - p.y);
+        o.yaw += d.x * 0.0052;
+        o.pitch = clamp(o.pitch + d.y * 0.0042, -0.04, 1.35);
       }
       p.x = e.clientX;
       p.y = e.clientY;
@@ -577,6 +609,7 @@ export class Game {
 
   private simulate(dt: number): void {
     const { car, world, input } = this;
+    if (this.tilting) input.tilt = tiltToSteer(this.tilt.lean, this.settings.tiltResponse);
     input.update(dt);
     this.accumulator = Math.min(this.accumulator + dt, 0.1);
     while (this.accumulator >= FIXED_DT) {
@@ -869,6 +902,7 @@ export class Game {
     const { car } = this;
     const gear = car.reversing && car.forward < 0.5 ? 'R' : String(car.gear);
     this.ui.dash(Math.abs(car.forward), gear, (car.rpm - 800) / 6000);
+    if (this.tilting) this.ui.showSteer(this.input.state.steer);
     if (this.settings.map && this.frame % 2 === 0) {
       this.minimap.draw(this.target.x, this.target.z, this.target.yaw, car.speed);
     }

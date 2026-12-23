@@ -44,6 +44,8 @@ export class Input {
   behind = false;
   /** Set by the touch controls. */
   readonly touch = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+  /** Steering from turning the phone, used while no other control steers. */
+  tilt = 0;
   onAction: (action: Action) => void = () => undefined;
   /** Whether driving keys should be captured (and kept from scrolling the page). */
   active = false;
@@ -84,8 +86,8 @@ export class Input {
     let throttle = Math.max(k('up'), this.touch.throttle);
     let brake = Math.max(k('down'), this.touch.brake);
     let handbrake = this.key('hand') || this.touch.handbrake;
-    let steer = k('right') - k('left') || this.touch.steer;
-    let analog = this.touch.steer !== 0;
+    let steer = k('right') - k('left') || this.touch.steer || this.tilt;
+    let analog = this.touch.steer !== 0 || this.tilt !== 0;
     this.behind = this.key('behind');
 
     const pad = this.pad();
