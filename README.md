@@ -25,6 +25,8 @@ Then open the address it prints. The game needs WebGL 2.
 | Brake, reverse   | S or Down             | LT          | Brake       |
 | Steer            | A and D or Left/Right | Left stick  | Tilt phone  |
 | Handbrake        | Space                 | A, B or RB  | Drift       |
+| Cruise control   | F                     | D-pad down  | Cruise      |
+| Cruise speed     | Q and E               | D-pad sides | − and +     |
 | Change camera    | C                     | Y           | Camera icon |
 | Look around      |                       | Right stick |             |
 | Look behind      | B                     | LB          |             |
@@ -33,6 +35,10 @@ Then open the address it prints. The game needs WebGL 2.
 | Pause            | Esc                   | Menu        | Pause icon  |
 | Map              | M                     | D-pad up    | Pause menu  |
 | Mute             | N                     |             | Pause menu  |
+
+Cruise control holds the speed you are doing, or 5 from a standstill. A tap changes it by one and holding by fives. It only works the gas, and the brake, the handbrake or the gas pedal turns it off.
+
+Time of day (morning to night) and weather (clear, cloudy, fog, rain, thunderstorm, snow) can be chosen on the title screen and in the pause menu, and change as you watch. Rain and snow make the road slippery.
 
 Any controller works, with the buttons named as on an Xbox one. Press a button after plugging it in, as browsers hide it until then. The D-pad or left stick moves through the menus, A chooses and B goes back. In photo mode the right stick looks around, the triggers zoom and A takes the picture.
 
@@ -54,7 +60,7 @@ On phones and tablets the game always plays in landscape. Where the browser can'
 - `src/world` is pure data with no rendering: terrain, roads on several levels, the town plan, land use, landmarks, collision shapes. It is seeded, so every visit gets the same map. `sites.ts` decides where landmarks and animals go; `landmarks.ts` holds the measurements that their models and collision shapes share.
 - `src/vehicle/car.ts` is the car physics, stepped at a fixed 120 Hz so handling does not depend on frame rate.
 - `src/life` is everyone else, again without rendering: `lanes.ts` works out where vehicles can drive and who gives way, `traffic.ts` drives them, `people.ts` and `animals.ts` do the rest. `src/game/life.ts` connects it to the screen and the sound.
-- `src/render` turns the world into meshes and holds the shaders. `pipeline.ts` does haze, lens blur, bloom and colour grading. All light and sky colours come from `light.ts`. Every model is built in code: `curves.ts` has the rounded building blocks (turned, swept and bent shapes), used by `car/`, `town/` and `props/`. `lod.ts` swaps in simpler versions with distance, which `simplify.ts` makes from the full ones, and `field.ts` draws every tree or parked car of a kind in one go.
+- `src/render` turns the world into meshes and holds the shaders. `pipeline.ts` does haze, lens blur, bloom and colour grading. All light and sky colours come from `light.ts`; `atmosphere.ts` sets them for each hour and weather and blends between them. `openAir.ts` gives every lit material its wet, snowy and lamplit looks, `lamplight.ts` places the lamps' glow and `precipitation.ts` the rain and snow. Every model is built in code: `curves.ts` has the rounded building blocks (turned, swept and bent shapes), used by `car/`, `town/` and `props/`. `lod.ts` swaps in simpler versions with distance, which `simplify.ts` makes from the full ones, and `field.ts` draws every tree or parked car of a kind in one go.
 - `src/game` ties it together: the frame loop, cameras, input, sound, knockable props, settings and quality control.
 - `src/ui` is the HTML interface and the map.
 
@@ -62,4 +68,4 @@ On the Automatic graphics setting, the game lowers resolution first and detail s
 
 ## Tests
 
-Unit tests cover car handling, map integrity (including an autopilot that drives every road both ways), traffic (no crashes, no jams, stops for you), people and animals (never run over), model geometry, settings and quality control. Browser tests cover starting, driving, pausing, photo mode, saved settings, touch controls, tilt steering and the message shown when WebGL is missing.
+Unit tests cover car handling, cruise control, light and weather, map integrity (including an autopilot that drives every road both ways), traffic (no crashes, no jams, stops for you), people and animals (never run over), model geometry, settings and quality control. Browser tests cover starting, driving, pausing, photo mode, saved settings, touch controls, tilt steering and the message shown when WebGL is missing.

@@ -119,6 +119,7 @@ export function createSeascape(): Group {
       4,
     );
   }
+  g.glow = 1;
   lathe(
     g,
     [0, 18.3, 0],
@@ -131,6 +132,7 @@ export function createSeascape(): Group {
     18,
     rgb(0xffe9b0),
   );
+  g.glow = 0;
   lathe(
     g,
     [0, 19.9, 0],

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { Car, type CarInput, FIXED_DT } from '../src/vehicle/car';
+import { Cruise } from '../src/vehicle/cruise';
 import { boxCollider, ColliderGrid } from '../src/world/colliders';
 import { Surface } from '../src/world/surfaces';
 import type { DrivingWorld } from '../src/world/world';
@@ -153,5 +154,96 @@ describe('Car', () => {
       expect(Number.isFinite(v)).toBe(true);
     }
     expect(Math.abs(car.y)).toBeLessThan(6);
+  });
+});
+
+describe('Grip in bad weather', () => {
+  it('takes longer to stop on a slippery road', () => {
+    const stop = (traction: number): number => {
+      const world = flat();
+      const car = fresh(world);
+      drive(car, world, 6, { throttle: 1 });
+      car.traction = traction;
+      const from = car.x;
+      drive(car, world, 12, { brake: 1 });
+      return car.x - from;
+    };
+    expect(stop(0.68)).toBeGreaterThan(stop(1) * 1.15);
+  });
+});
+
+describe('Cruise control', () => {
+  const MPH = 1 / 2.23694;
+  const ride = (
+    car: Car,
+    cruise: Cruise,
+    world: DrivingWorld,
+    seconds: number,
+    input: Partial<CarInput> = {},
+  ): void => {
+    for (let i = 0; i < seconds / FIXED_DT; i++) {
+      const full = { ...coast, ...input };
+      cruise.drive(full, car.forward, FIXED_DT);
+      car.step(full, world);
+    }
+  };
+
+  it('holds any speed it is set to, uphill too', () => {
+    for (const mph of [12, 45]) {
+      for (const slope of [0, 0.05]) {
+        const world = flat(Surface.Asphalt, (x) => x * slope);
+        const car = fresh(world);
+        while (car.forward < mph * MPH) drive(car, world, 0.05, { throttle: 1 });
+        const cruise = new Cruise();
+        cruise.toggle(mph * MPH, MPH);
+        ride(car, cruise, world, 15);
+        expect(car.forward / MPH).toBeGreaterThan(mph - 1);
+        expect(car.forward / MPH).toBeLessThan(mph + 1);
+      }
+    }
+  });
+
+  it('pulls away to its lowest speed from a standstill', () => {
+    const world = flat();
+    const car = fresh(world);
+    const cruise = new Cruise();
+    cruise.toggle(0, MPH);
+    ride(car, cruise, world, 10);
+    expect(car.forward / MPH).toBeGreaterThan(4);
+    expect(car.forward / MPH).toBeLessThan(6);
+  });
+
+  it('gives way to the brake, the handbrake and the gas', () => {
+    for (const input of [{ brake: 1 }, { handbrake: true }, { throttle: 0.6 }]) {
+      const cruise = new Cruise();
+      cruise.toggle(20, MPH);
+      expect(cruise.drive({ ...coast }, 20, FIXED_DT)).toBe(false);
+      expect(cruise.drive({ ...coast, ...input }, 20, FIXED_DT)).toBe(true);
+      expect(cruise.target).toBeNull();
+    }
+  });
+
+  it('takes over from a foot already on the gas, which only counts once pressed anew', () => {
+    const cruise = new Cruise();
+    cruise.toggle(20, MPH);
+    const foot = { ...coast, throttle: 1 };
+    expect(cruise.drive(foot, 20, FIXED_DT)).toBe(false);
+    expect(foot.throttle).toBeLessThan(0.5);
+    cruise.drive({ ...coast }, 20, FIXED_DT);
+    expect(cruise.drive({ ...coast, throttle: 1 }, 20, FIXED_DT)).toBe(true);
+  });
+
+  it('changes by one at a tap and by fives when held', () => {
+    const cruise = new Cruise();
+    const set = (): number => Math.round(cruise.target! / MPH);
+    cruise.toggle(42 * MPH, MPH);
+    cruise.adjust(1, MPH, 0.02);
+    cruise.adjust(0, MPH, 0.02);
+    expect(set()).toBe(43);
+    for (let t = 0; t < 0.7; t += 0.02) cruise.adjust(1, MPH, 0.02);
+    expect(set()).toBe(50);
+    cruise.adjust(0, MPH, 0.02);
+    for (let t = 0; t < 9; t += 0.02) cruise.adjust(-1, MPH, 0.02);
+    expect(set()).toBe(5);
   });
 });

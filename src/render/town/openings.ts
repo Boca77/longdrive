@@ -1,5 +1,5 @@
 /** Windows, doors, shopfronts and balconies. Local frame: +x along the facade, +y up, +z out. */
-import { lerp, type Rng } from '../../core/math';
+import { hash2, lerp, type Rng } from '../../core/math';
 import {
   bar,
   ellipsoid,
@@ -110,6 +110,13 @@ export interface WindowStyle {
   trim: Rgb;
 }
 
+/** How brightly a window is lit at night. Not everybody is in, and some only read by the bed. */
+function litUp(g: GeoBuilder, x: number, y: number): number {
+  const spot = Math.round(g.at.x * 10 + x * 37 + y * 101);
+  const luck = hash2(spot, Math.round(g.at.z * 10), 77);
+  return luck < 0.55 ? 0 : 0.35 + 0.6 * hash2(spot, Math.round(g.at.z * 10), 78);
+}
+
 export function window(layers: Layers, x: number, y: number, h: number, style: WindowStyle, rng: Rng): void {
   const g = layers.fine;
   const w = 0.46;
@@ -117,6 +124,7 @@ export function window(layers: Layers, x: number, y: number, h: number, style: W
   const a: Arch = { x, w, y0: y, spring: y + h - rise, rise };
   const top = y + h;
   const closed = rng.chance(0.16);
+  const lit = litUp(g, x, y);
   const ajar = !closed && rng.chance(0.25);
 
   // Far version: three flat panels.
@@ -126,7 +134,9 @@ export function window(layers: Layers, x: number, y: number, h: number, style: W
   if (closed) flat(x - w, x + w, y, top, 0.1, shutter);
   else {
     // Glazing bars are too thin to draw from afar, so lift the glass colour a little instead.
+    layers.plain.glow = lit;
     archFill(layers.plain, a, 0.1, blend(GLASS, FRAME, 0.14), blend(GLASS_LIT, FRAME, 0.1), 4);
+    layers.plain.glow = 0;
     flat(x - w - 0.53, x - w - 0.07, y, top - rise * 0.5, 0.1, shade(shutter, 0.92));
     flat(x + w + 0.07, x + w + 0.53, y, top - rise * 0.5, 0.1, shade(shutter, 0.92));
   }
@@ -149,7 +159,9 @@ export function window(layers: Layers, x: number, y: number, h: number, style: W
     louvres(g, x - w + 0.05, x - 0.04, y, a.spring, 0.036, shutter);
     louvres(g, x + 0.04, x + w - 0.05, y, a.spring, 0.036, shutter);
   } else {
+    g.glow = lit;
     archFill(g, a, 0.012, GLASS, GLASS_LIT);
+    g.glow = 0;
     // Curtain, drawn back in a curve on each side.
     if (rng.chance(0.55)) {
       const cloth = rgb(rng.pick([0xf7eedd, 0xf3dcc6, 0xe6e3da]));
@@ -329,7 +341,9 @@ export function door(layers: Layers, x: number, color: Rgb, rise: number): void 
       spring: a.spring + 0.05,
       rise: rise * 0.76,
     };
+    g.glow = 0.8;
     archFill(g, light, 0.036, GLASS_LIT, GLASS, 8);
+    g.glow = 0;
     for (const t of [0.25, 0.5, 0.75]) {
       const c = Math.cos(t * Math.PI);
       const s = Math.sin(t * Math.PI);
@@ -426,7 +440,9 @@ export function shopFront(layers: Layers, x: number, w: number, awning: readonly
     occlude(cloth, 0.5),
     cloth,
   );
+  plain.glow = 0.75;
   archFill(plain, a, 0.05, shade(GLASS, 0.8), GLASS_LIT, 4);
+  plain.glow = 0;
 
   casing(
     g,
@@ -441,7 +457,9 @@ export function shopFront(layers: Layers, x: number, w: number, awning: readonly
     cloth,
     10,
   );
+  g.glow = 0.75;
   archFill(g, a, 0.022, shade(GLASS, 0.75), GLASS_LIT, 10);
+  g.glow = 0;
   // Panelled stall riser and slim mullions.
   g.quad(
     [x - w, 0, 0.03],

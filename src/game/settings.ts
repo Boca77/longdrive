@@ -15,6 +15,12 @@ export const SPAWNS = ['town', 'coast', 'fields', 'mountain', 'motorway'] as con
 
 export const TRAFFIC = ['off', 'light', 'normal'] as const;
 
+export const TIMES = ['morning', 'midday', 'afternoon', 'sunset', 'night'] as const;
+export type TimeOfDay = (typeof TIMES)[number];
+
+export const WEATHERS = ['clear', 'cloudy', 'fog', 'rain', 'storm', 'snow'] as const;
+export type Weather = (typeof WEATHERS)[number];
+
 export const STEERING = ['tilt', 'thumb'] as const;
 
 export interface Settings {
@@ -34,6 +40,8 @@ export interface Settings {
   tiltResponse: number;
   paint: PaintId;
   spawn: (typeof SPAWNS)[number];
+  time: TimeOfDay;
+  weather: Weather;
 }
 
 const KEY = 'longdrive:settings:v1';
@@ -52,6 +60,8 @@ export const defaults = (reducedMotion = false): Settings => ({
   tiltResponse: 1,
   paint: 'poppy',
   spawn: 'town',
+  time: 'afternoon',
+  weather: 'clear',
 });
 
 /** Accepts anything and keeps only valid fields, so old or damaged saves can never break a start. */
@@ -70,6 +80,8 @@ export function sanitise(raw: unknown, base: Settings): Settings {
     base.paint,
   );
   out.spawn = oneOf(r['spawn'], SPAWNS, base.spawn);
+  out.time = oneOf(r['time'], TIMES, base.time);
+  out.weather = oneOf(r['weather'], WEATHERS, base.weather);
   out.traffic = oneOf(r['traffic'], TRAFFIC, base.traffic);
   out.steering = oneOf(r['steering'], STEERING, base.steering);
   out.muted = bool(r['muted'], base.muted);

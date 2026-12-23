@@ -1,6 +1,18 @@
-import { Color, DataTexture, LinearFilter, RedFormat, RepeatWrapping, Vector3 } from 'three';
+import {
+  Color,
+  DataTexture,
+  LinearFilter,
+  RedFormat,
+  RepeatWrapping,
+  type Texture,
+  Vector2,
+  Vector3,
+} from 'three';
 
-/** Late-afternoon light rig. Every shader and light reads its colours from here. */
+/**
+ * The light of the moment. Every shader and light reads its colours from here, by reference;
+ * `atmosphere.ts` changes them with the time of day and the weather. Starts as late afternoon.
+ */
 export const LIGHT = {
   /** Towards the sun: low in the south-west. */
   sunDir: new Vector3(-0.79, 0.6, 0.31).normalize(),
@@ -13,7 +25,34 @@ export const LIGHT = {
   upper: new Color(0x6bade0),
   horizon: new Color(0xf6dcb6),
   glow: new Color(0xffc27a),
-} as const;
+};
+
+/** The state of the air, as uniforms that every shader shares. */
+export const AIR = {
+  /** Thickness of the haze, 1 on a clear afternoon. */
+  uHaze: { value: 1 },
+  /** Wisps at 0, closed cloud at 1. */
+  uCover: { value: 0 },
+  uCloudLit: { value: new Color(1.25, 1.05, 0.82) },
+  uCloudDim: { value: new Color(0.95, 0.9, 0.92) },
+  /** Depth of the cloud shadows that drift over the land. */
+  uShade: { value: 0.3 },
+  uStars: { value: 0 },
+  /** The face of the sun or moon, and the cosines where it begins and is full. */
+  uDisc: { value: new Color(9, 6.4, 3.6) },
+  uDiscEdge: { value: new Vector2(0.99935, 0.99965) },
+  /** Daylight on whatever brings its own colours, such as the sea and smoke. */
+  uDay: { value: new Color(1, 1, 1) },
+  uWet: { value: 0 },
+  uSnow: { value: 0 },
+  /** Street lamps, windows and headlights, 0 off to 1 at night. */
+  uLamps: { value: 0 },
+  /** Lamplight on the ground across the map: strength, and height of the ground it falls on. */
+  uLampMap: { value: null as Texture | null },
+  /** Between the headlights of the car, and the way they point. */
+  uBeamAt: { value: new Vector3() },
+  uBeamDir: { value: new Vector3(1, 0, 0) },
+};
 
 /** GLSL: sky radiance for a view direction. Shared by the dome, the haze and the water. */
 export const SKY_GLSL = /* glsl */ `
@@ -33,6 +72,7 @@ vec3 skyColor(vec3 dir) {
 `;
 
 export const skyUniforms = () => ({
+  ...AIR,
   uSunDir: { value: LIGHT.sunDir },
   uZenith: { value: LIGHT.zenith },
   uUpper: { value: LIGHT.upper },
@@ -49,11 +89,12 @@ float hash12(vec2 p) {
 `;
 
 const CLOUD_GLSL = /* glsl */ `
+uniform float uShade;
 // Shadows of drifting clouds, sliding over the land.
 float cloudShade(vec2 p, float t) {
   float n = vnoise(p * 0.0036 + t * vec2(0.013, 0.005)) * 0.62
           + vnoise(p * 0.0105 + t * vec2(0.022, 0.012) + 4.0) * 0.38;
-  return 1.0 - 0.3 * smoothstep(0.5, 0.74, n);
+  return 1.0 - uShade * smoothstep(0.5, 0.74, n);
 }
 `;
 

@@ -8,6 +8,7 @@ import {
   SRGBColorSpace,
 } from 'three';
 import type { Frame, P3 } from '../geo';
+import { openAir } from '../openAir';
 
 const NAMES = [
   'BAR CENTRALE',
@@ -213,7 +214,7 @@ export class SignPainter {
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
     g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
     g.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
-    const mesh = new Mesh(g, new MeshLambertMaterial({ map: texture() }));
+    const mesh = new Mesh(g, openAir(new MeshLambertMaterial({ map: texture() })));
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
     return mesh;

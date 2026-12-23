@@ -112,6 +112,8 @@ export class Car {
   reversing = false;
   braking = false;
   throttle = 0;
+  /** Share of the dry grip that the weather leaves. */
+  traction = 1;
   private shiftTimer = 0;
   private handbrakeTime = 0;
 
@@ -203,10 +205,10 @@ export class Car {
       drag += p.drag;
       if (i < 2) {
         frontContacts++;
-        grip += p.grip;
+        grip += p.grip * this.traction;
       } else {
         rearContacts++;
-        gripRear += p.grip;
+        gripRear += p.grip * this.traction;
       }
     });
     drag = contacts ? drag / contacts : 0;

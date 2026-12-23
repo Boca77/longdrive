@@ -1,0 +1,282 @@
+/** Light after dark: pools under the lamps, halos round every bulb, and their streaks on wet roads. */
+import {
+  DoubleSide,
+  AdditiveBlending,
+  DataTexture,
+  DynamicDrawUsage,
+  Group,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  LinearFilter,
+  Matrix4,
+  Mesh,
+  PlaneGeometry,
+  RGFormat,
+  ShaderMaterial,
+  Vector3,
+} from 'three';
+import type { Vehicle, VehicleKind } from '../life/traffic';
+import { MAP_HALF } from '../world/nature';
+import type { World } from '../world/world';
+import { AIR } from './light';
+import { LAMP_FLOOR, LAMP_RISE } from './openAir';
+import { vehicleMatrix } from './props/vehicles';
+
+type Rgb = readonly [number, number, number];
+
+interface Bulb {
+  x: number;
+  y: number;
+  z: number;
+  /** Height above the ground. */
+  up: number;
+  size: number;
+  color: Rgb;
+}
+
+const WARM: Rgb = [1, 0.62, 0.28];
+const PALE: Rgb = [1, 0.84, 0.6];
+const RED: Rgb = [1, 0.09, 0.05];
+
+/** Every lamp that stands still. */
+function bulbs(world: World): { bulbs: Bulb[]; pools: { x: number; z: number; y: number; r: number }[] } {
+  const out: Bulb[] = [];
+  const pools: { x: number; z: number; y: number; r: number }[] = [];
+  for (const l of world.scatter.lamps) {
+    const x = l.x + Math.cos(l.angle) * 1.04;
+    const z = l.z + Math.sin(l.angle) * 1.04;
+    out.push({ x, y: l.y + 4.05, z, up: 4.05, size: 2.1, color: WARM });
+    pools.push({ x, z, y: l.y, r: 13 });
+  }
+  for (const m of world.dressing.masts) {
+    for (const s of [-1, 1]) {
+      const x = m.x - Math.sin(m.angle) * 2.9 * s;
+      const z = m.z + Math.cos(m.angle) * 2.9 * s;
+      out.push({ x, y: m.y + 11.5, z, up: 11.5, size: 3, color: PALE });
+    }
+    pools.push({ x: m.x, z: m.z, y: m.y, r: 25 });
+  }
+  // The lighthouse, see seascape.ts.
+  out.push({ x: -250, y: 23.8, z: 640, up: 23.8, size: 11, color: PALE });
+  return { bulbs: out, pools };
+}
+
+const MAP_SIZE = 1024;
+
+/** Lamplight on the ground, seen from above: strength in red, height of that ground in green. */
+export function lampMap(pools: readonly { x: number; z: number; y: number; r: number }[]): DataTexture {
+  const data = new Uint8Array(MAP_SIZE * MAP_SIZE * 2);
+  const cell = (MAP_HALF * 2) / MAP_SIZE;
+  const nearest = new Float32Array(MAP_SIZE * MAP_SIZE).fill(Infinity);
+  for (const { x, z, y, r } of pools) {
+    // The height reaches a little further than the light, so that it is right up to the edge.
+    const reach = r + cell * 2;
+    const from = (v: number): number => Math.max(0, Math.floor((v - reach + MAP_HALF) / cell));
+    const to = (v: number): number => Math.min(MAP_SIZE - 1, Math.ceil((v + reach + MAP_HALF) / cell));
+    for (let j = from(z); j <= to(z); j++) {
+      for (let i = from(x); i <= to(x); i++) {
+        const d = Math.hypot((i + 0.5) * cell - MAP_HALF - x, (j + 0.5) * cell - MAP_HALF - z);
+        if (d > reach) continue;
+        const k = j * MAP_SIZE + i;
+        const t = Math.max(0, 1 - (d / r) ** 2);
+        data[k * 2] = Math.min(255, data[k * 2]! + t * t * (r > 20 ? 140 : 215));
+        if (d >= nearest[k]!) continue;
+        nearest[k] = d;
+        data[k * 2 + 1] = Math.max(0, Math.min(255, ((y - LAMP_FLOOR) / LAMP_RISE) * 255));
+      }
+    }
+  }
+  const t = new DataTexture(data, MAP_SIZE, MAP_SIZE, RGFormat);
+  t.minFilter = t.magFilter = LinearFilter;
+  t.needsUpdate = true;
+  return t;
+}
+
+const FRAGMENT = /* glsl */ `
+varying vec2 vP;
+varying vec3 vColor;
+void main() {
+  float r = length(vP);
+  if (r > 1.0) discard;
+  float soft = (1.0 - r) * (1.0 - r);
+  gl_FragColor = vec4(vColor * (soft * 0.42 + CORE * pow(1.0 - r, 14.0) * 1.6), 1.0);
+}`;
+
+/** One set of lights, each drawn as a halo that faces the eye and a streak on the wet ground. */
+class Halos {
+  readonly group = new Group();
+  private readonly at: InstancedBufferAttribute;
+  private readonly look: InstancedBufferAttribute;
+  private readonly geometry = new InstancedBufferGeometry();
+  private readonly halos: Mesh;
+  private readonly streaks: Mesh;
+  private count = 0;
+
+  constructor(readonly most: number) {
+    const quad = new PlaneGeometry(2, 2);
+    this.geometry.setAttribute('position', quad.getAttribute('position'));
+    this.geometry.setIndex(quad.getIndex());
+    // Place and height above the ground; colour and size.
+    this.at = new InstancedBufferAttribute(new Float32Array(most * 4), 4).setUsage(DynamicDrawUsage);
+    this.look = new InstancedBufferAttribute(new Float32Array(most * 4), 4).setUsage(DynamicDrawUsage);
+    this.geometry.setAttribute('aAt', this.at);
+    this.geometry.setAttribute('aLook', this.look);
+    const make = (core: string, place: string): Mesh => {
+      const material = new ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        side: DoubleSide,
+        blending: AdditiveBlending,
+        uniforms: { uLamps: AIR.uLamps, uWet: AIR.uWet, uHaze: AIR.uHaze },
+        vertexShader: /* glsl */ `
+          attribute vec4 aAt;
+          attribute vec4 aLook;
+          uniform float uLamps;
+          uniform float uWet;
+          uniform float uHaze;
+          varying vec2 vP;
+          varying vec3 vColor;
+          void main() {
+            vP = position.xy;
+            float away = distance(cameraPosition, aAt.xyz);
+            float seen = exp(-away * 0.0011 * uHaze) * uLamps * step(0.001, aLook.a);
+            vColor = aLook.rgb * seen;
+            ${place}
+            if (seen < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+          }`,
+        fragmentShader: `#define CORE ${core}\n${FRAGMENT}`,
+      });
+      const mesh = new Mesh(this.geometry, material);
+      mesh.frustumCulled = false;
+      mesh.renderOrder = 1990;
+      this.group.add(mesh);
+      return mesh;
+    };
+    this.halos = make(
+      '1.0',
+      /* glsl */ `
+            // Not right in front of the lens, as with a car close behind.
+            vColor *= smoothstep(1.5, 3.6, away);
+            vec4 v = viewMatrix * vec4(aAt.xyz, 1.0);
+            // Thick air carries the light further. Kept from shrinking to nothing far off.
+            float size = aLook.a * (1.0 + 0.09 * min(uHaze, 12.0)) * (1.0 + away * 0.0035);
+            // A little nearer than the bulb, so that its own glass does not cut into it.
+            v.xyz *= 1.0 - min(0.4 / max(away, 0.5), 0.5);
+            v.xy += position.xy * size * 0.5;
+            gl_Position = projectionMatrix * v;`,
+    );
+    this.streaks = make(
+      '0.0',
+      /* glsl */ `
+            // Where the road mirrors the lamp, drawn out towards the eye.
+            float ground = aAt.y - aAt.w + 0.05;
+            float eye = max(cameraPosition.y - ground, 0.3);
+            vec2 to = cameraPosition.xz - aAt.xz;
+            vec2 foot = aAt.xz + to * (aAt.w / (aAt.w + eye));
+            float off = distance(foot, cameraPosition.xz);
+            vec2 along = normalize(to + 0.0001);
+            vec2 p = foot + along * position.y * min(1.2 + away * 0.2, off * 0.5)
+                   + vec2(-along.y, along.x) * position.x * (0.13 + away * 0.009);
+            vColor *= uWet * 2.6 * smoothstep(0.3, 0.9, cameraPosition.y - ground) * smoothstep(5.0, 11.0, off) * smoothstep(150.0, 90.0, away);
+            gl_Position = projectionMatrix * viewMatrix * vec4(p.x, ground, p.y, 1.0);
+            gl_Position.z -= 0.0004 * gl_Position.w;`,
+    );
+  }
+
+  begin(): void {
+    this.count = 0;
+  }
+
+  add(x: number, y: number, z: number, up: number, color: Rgb, strength: number, size: number): void {
+    if (this.count >= this.most) return;
+    const i = this.count++ * 4;
+    this.at.array.set([x, y, z, up], i);
+    this.look.array.set([color[0] * strength, color[1] * strength, color[2] * strength, size], i);
+  }
+
+  end(): void {
+    this.geometry.instanceCount = this.count;
+    this.at.needsUpdate = this.look.needsUpdate = true;
+  }
+
+  show(): void {
+    this.halos.visible = this.count > 0;
+    this.streaks.visible = this.count > 0 && AIR.uWet.value > 0;
+  }
+}
+
+/** Half the distance between the lamps of a vehicle, their height, and where it starts and ends. */
+const LAMPS: Partial<Record<VehicleKind, { side: number; front: number; back: number; y: number }>> = {};
+function lampsOf(v: Vehicle): { side: number; front: number; back: number; y: number } {
+  return (LAMPS[v.kind] ??= {
+    side: v.spec.width < 1 ? 0 : v.spec.width * 0.33,
+    front: v.spec.length * 0.48,
+    back: -v.spec.length * 0.48,
+    y: v.spec.width < 1 ? 0.72 : v.spec.big ? 0.95 : 0.66,
+  });
+}
+
+export interface LitCar {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+  pitch: number;
+  /** Brake lamps on. */
+  braking: boolean;
+}
+
+export class Lamplight {
+  readonly group = new Group();
+  private readonly fixed: Halos;
+  private readonly moving = new Halos(200);
+  private readonly m = new Matrix4();
+  private readonly p = new Vector3();
+
+  constructor(world: World) {
+    const { bulbs: lit, pools } = bulbs(world);
+    AIR.uLampMap.value = lampMap(pools);
+    this.fixed = new Halos(lit.length);
+    for (const b of lit) this.fixed.add(b.x, b.y, b.z, b.up, b.color, 1, b.size);
+    this.fixed.end();
+    this.group.add(this.fixed.group, this.moving.group);
+  }
+
+  /** `reach` is how far the lights of traffic carry. */
+  update(car: LitCar, vehicles: readonly Vehicle[], eye: { x: number; z: number }, reach: number): void {
+    const on = AIR.uLamps.value > 0.02;
+    this.group.visible = on;
+    if (!on) return;
+    const { moving } = this;
+    moving.begin();
+    const c = Math.cos(car.yaw);
+    const s = Math.sin(car.yaw);
+    const slope = Math.sin(car.pitch);
+    for (const side of [-0.55, 0.55]) {
+      const x = car.x + c * 1.78 - s * side;
+      const z = car.z + s * 1.78 + c * side;
+      moving.add(x, car.y + 0.1 + slope * 1.78, z, 0.6, PALE, 0.55, 1.1);
+      const bx = car.x - c * 1.8 - s * side;
+      const bz = car.z - s * 1.8 + c * side;
+      moving.add(bx, car.y + 0.12 - slope * 1.8, bz, 0.62, RED, car.braking ? 1.1 : 0.32, 1.1);
+    }
+    AIR.uBeamAt.value.set(car.x + c * 1.7, car.y + 0.12 + slope * 1.7, car.z + s * 1.7);
+    AIR.uBeamDir.value.set(c, slope - 0.02, s).normalize();
+    for (const v of vehicles) {
+      const d = Math.hypot(v.x - eye.x, v.z - eye.z);
+      if (d > reach) continue;
+      const l = lampsOf(v);
+      vehicleMatrix(v, this.m);
+      const bright = 1 - (d / reach) ** 3;
+      for (const side of l.side ? [-l.side, l.side] : [0]) {
+        this.p.set(l.front + 0.1, l.y, side).applyMatrix4(this.m);
+        moving.add(this.p.x, this.p.y, this.p.z, l.y, PALE, 0.8 * bright, 1.3);
+        this.p.set(l.back - 0.1, l.y, side).applyMatrix4(this.m);
+        moving.add(this.p.x, this.p.y, this.p.z, l.y, RED, (v.braking ? 1.1 : 0.4) * bright, 1);
+      }
+    }
+    moving.end();
+    moving.show();
+    this.fixed.show();
+  }
+}

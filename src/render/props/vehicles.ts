@@ -17,6 +17,7 @@ import { VEHICLE_KINDS, VEHICLES } from '../../life/traffic';
 import { trafficCarGeometry } from '../carModel';
 import { bar, curve, ellipsoid, lathe, lens, roundBox, sheet, steps, surfaceNormal, torus } from '../curves';
 import { GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
+import { AIR } from '../light';
 import { surfaceMaterial } from '../materials';
 import { scooterGeometry } from './scooter';
 
@@ -190,7 +191,9 @@ function face(
   n: number,
 ): void {
   for (const z of [-1, 1]) {
+    s.trim.glow = 1;
     lens(s.trim, [o.front, o.lampY, z * o.w * 0.7], [1, 0, 0], o.r, 0.06, LAMP, n, 3);
+    s.trim.glow = 0;
     if (n > 12) torus(s.trim, [o.front, o.lampY, z * o.w * 0.7], [1, 0, 0], o.r, 0.016, CHROME, n, 5);
     lens(s.lamps, [o.back, o.tailY, z * o.w * 0.76], [-1, 0, 0], o.r * 0.62, 0.035, WHITE, n, 2);
   }
@@ -528,7 +531,9 @@ function tractor(s: Shell, n: number): void {
       },
       WHITE,
     );
+    s.trim.glow = 1;
     lens(s.trim, [1.68, 1.18, z * 0.2], [1, 0, 0], 0.1, 0.04, LAMP, 12, 3);
+    s.trim.glow = 0;
     lens(s.lamps, [-1.12, 0.9, z * 0.36], [-1, 0, 0], 0.07, 0.03, WHITE, 10, 2);
   }
   roundBox(s.trim, -0.98, 1.0, -0.24, -0.5, 1.12, 0.24, 0.05, DARK, 2);
@@ -614,7 +619,9 @@ function bicycle(s: Shell, n: number): void {
   );
   for (const z of [-0.04, 0.04]) ellipsoid(s.trim, [0.52, 0.95, z], [0.03, 0.14, 0.03], rgb(0xd9a054), 7, 6);
   lens(s.lamps, [-0.62, 0.66, 0], [-1, 0, 0], 0.03, 0.02, WHITE, 8, 2);
+  s.trim.glow = 1;
   lens(s.trim, [0.47, 0.72, 0], [1, 0, 0], 0.04, 0.03, LAMP, 8, 2);
+  s.trim.glow = 0;
 }
 
 /** Unit wheel: radius 1, tread 0.62 across. */
@@ -778,7 +785,7 @@ export class VehicleModels {
   private readonly s = new Vector3();
   private readonly p = new Vector3();
   private readonly color = new Color();
-  private readonly dim = new Color(0.36, 0.035, 0.025);
+  private readonly dim = new Color();
   private readonly lit = new Color(3.4, 0.4, 0.2);
   private readonly amber = new Color(3, 1.15, 0.1);
   private readonly steady = new Color(1, 1, 1);
@@ -808,6 +815,8 @@ export class VehicleModels {
 
   update(vehicles: readonly Vehicle[], x: number, z: number, time: number): void {
     for (const p of this.pools.values()) p.mesh.count = 0;
+    // Tail lamps, brighter once it gets dark.
+    this.dim.setRGB(0.36, 0.035, 0.025).multiplyScalar(1 + 3 * AIR.uLamps.value);
     const on = (time * 1.4) % 1 < 0.55;
     for (const v of vehicles) {
       const d = Math.hypot(v.x - x, v.z - z);

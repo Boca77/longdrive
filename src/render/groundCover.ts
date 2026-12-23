@@ -19,7 +19,8 @@ import { FIELD_ANGLE } from '../world/land';
 import { MAP_HALF } from '../world/nature';
 import { type GroundPaint, PAINT_SIZE } from '../world/paint';
 import { GRID_SIZE, GRID_STEP, type Terrain } from '../world/terrain';
-import { LIGHT, NOISE_GLSL } from './light';
+import { AIR, LIGHT, NOISE_GLSL } from './light';
+import { openAir } from './openAir';
 import { shared, UNFLIPPED_NORMALS } from './materials';
 import type { GroundTextures } from './terrainMesh';
 
@@ -541,6 +542,7 @@ export class GroundCover {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
         uTime: shared.uTime,
+        uShade: AIR.uShade,
         uSpread: this.spread,
         uWind: shared.uWind,
         uCar: this.car,
@@ -643,6 +645,7 @@ ${
         .replace('#include <normal_fragment_begin>', UNFLIPPED_NORMALS);
     };
     material.customProgramCacheKey = () => `cover-${spec.map}-${spec.channel}`;
+    openAir(material, { snow: 0.7 });
     return {
       spec,
       material,

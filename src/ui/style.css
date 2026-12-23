@@ -217,6 +217,13 @@ legend {
 
 .places {
   display: flex;
+  flex-basis: 100%;
+}
+
+.skies select {
+  min-height: 48px;
+  padding-inline: 14px;
+  font-size: 20px;
 }
 
 .places label,
@@ -364,6 +371,42 @@ body.pad :is(.places, .paints) input:focus + span {
 
 #revs.hot b {
   background: #ff7a52;
+}
+
+#cruise {
+  position: absolute;
+  right: var(--safe-r);
+  bottom: calc(var(--safe-b) + clamp(96px, 11cqw, 130px));
+  display: flex;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+#cruise button {
+  min-width: 48px;
+  padding: 6px 14px;
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  background: rgb(42 31 51 / 0.45);
+  touch-action: none;
+}
+
+#cruise:not(.on) :is(#cruise-less, #cruise-more) {
+  display: none;
+}
+
+#cruise.on #cruise-set {
+  background: var(--sun);
+  color: var(--ink);
+  text-shadow: none;
+}
+
+body.touch:not(.pad) #cruise {
+  bottom: calc(var(--safe-b) + 172px);
+}
+
+body.touch.tilting #cruise {
+  bottom: calc(var(--safe-b) + 144px);
 }
 
 #hint {
@@ -690,7 +733,7 @@ kbd {
     grid-template-columns: 1fr 1.1fr;
     grid-template-rows: auto auto 1fr;
     column-gap: 60px;
-    align-content: center;
+    align-content: safe center;
   }
 
   #pause h2,
@@ -705,9 +748,25 @@ kbd {
 
   #keys,
   #pad-keys {
-    grid-column: 2;
+    grid-column: 1 / -1;
     grid-row: 3;
     align-self: start;
+    grid-template-columns: repeat(3, auto);
+    justify-content: space-between;
+    column-gap: 24px;
+  }
+
+  #pad-keys {
+    grid-template-columns: repeat(2, auto);
+  }
+
+  #keys dt {
+    width: auto;
+    min-width: 62px;
+  }
+
+  #pad-keys dt {
+    width: 172px;
   }
 }
 

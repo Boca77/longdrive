@@ -1,4 +1,4 @@
-import { Color, HemisphereLight, type Mesh, PMREMGenerator, Scene, WebGLRenderer } from 'three';
+import { type Color, HemisphereLight, Scene, WebGLRenderer } from 'three';
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
 import { Buildings } from '../render/buildingMesh';
 import { CarModel, parkedCarGeometry } from '../render/carModel';
@@ -7,9 +7,12 @@ import type { DetailGroup } from '../render/lod';
 import { Sun } from '../render/sun';
 import { Foliage } from '../render/foliage';
 import { GroundCover } from '../render/groundCover';
-import { LIGHT } from '../render/light';
+import { Atmosphere } from '../render/atmosphere';
+import { Lamplight } from '../render/lamplight';
+import { AIR, LIGHT } from '../render/light';
 import { shared } from '../render/materials';
 import { Pipeline } from '../render/pipeline';
+import { Precipitation } from '../render/precipitation';
 import { Balloons, Birds } from '../render/props/country';
 import { Countryside } from '../render/props/countryside';
 import { createSigns } from '../render/props/hangings';
@@ -23,6 +26,7 @@ import { createWater } from '../render/water';
 import { Minimap } from '../ui/minimap';
 import { type Mode, Ui } from '../ui/ui';
 import { Car, FIXED_DT, SPEC } from '../vehicle/car';
+import { Cruise } from '../vehicle/cruise';
 import { Surface, SURFACES } from '../world/surfaces';
 import { type GroundSample, type Pose, World } from '../world/world';
 import { gorgeX, shoreDistance, STREAM } from '../world/nature';
@@ -37,7 +41,6 @@ import { Props } from './props';
 import { Governor, guessTier, TIERS } from './quality';
 import { loadSettings, PAINTS, saveSettings, type Settings } from './settings';
 
-/** Title camera per starting place: yaw relative to the car, pitch, distance. */
 /** What controller buttons do on the road. The pedals, handbrake and mirrors are held instead. */
 const PAD_ACTIONS: Partial<Record<PadButton, Action>> = {
   y: 'camera',
@@ -45,8 +48,10 @@ const PAD_ACTIONS: Partial<Record<PadButton, Action>> = {
   menu: 'pause',
   view: 'photo',
   up: 'map',
+  down: 'cruise',
 };
 
+/** Title camera per starting place: yaw relative to the car, pitch, distance. */
 const TITLE_SHOTS = {
   town: { yaw: 0.62, pitch: 0.1, distance: 7.4, fov: 38 },
   coast: { yaw: -0.75, pitch: 0.11, distance: 8.2, fov: 38 },
@@ -75,13 +80,15 @@ interface Scenery {
 }
 
 export class Game {
-  private readonly scene = new Scene();
   private readonly pipeline: Pipeline;
   private readonly rig: CameraRig;
   private readonly car = new Car();
+  private readonly cruise = new Cruise();
   private readonly before = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
   private readonly model = new CarModel();
   private readonly effects = new Effects();
+  private readonly lamplight: Lamplight;
+  private readonly precipitation = new Precipitation(shared.uTime);
   private readonly props: Props;
   private readonly input = new Input();
   private readonly tilt = new Tilt(
@@ -100,6 +107,7 @@ export class Game {
   private running = true;
   private emitSmoke = 0;
   private emitFleck = 0;
+  private emitSpray = 0;
   private enclosed = 0;
   private readonly around = { sea: 0, stream: 0, country: 0, herd: 0 };
   private teleport: { pose: Pose; phase: 'out' | 'in' } | null = null;
@@ -122,15 +130,20 @@ export class Game {
   private constructor(
     private readonly canvas: HTMLCanvasElement,
     private readonly renderer: WebGLRenderer,
+    private readonly scene: Scene,
     private readonly world: World,
     private readonly settings: Settings,
     private readonly sun: Sun,
+    private readonly atmosphere: Atmosphere,
     private readonly scenery: Scenery,
   ) {
     this.pipeline = new Pipeline(renderer);
     this.rig = new CameraRig(world, world.colliders);
     this.props = new Props(world);
     scenery.life.people.toppled = (x, z) => this.props.toppled(x, z);
+    this.lamplight = new Lamplight(world);
+    this.scene.add(this.lamplight.group, this.precipitation.group);
+    atmosphere.onThunder = (delay, near) => this.mode === 'drive' && this.sound.thunder(delay, near);
     this.scene.add(this.model.root, this.effects.group, this.props.group);
     const gpu = this.gpuName();
     this.governor = this.createGovernor(gpu);
@@ -155,6 +168,7 @@ export class Game {
         },
         title: () => this.toTitle(),
         camera: () => this.cycleView(),
+        cruise: () => this.act('cruise'),
         settings: () => this.applySettings(),
       },
       this.input,
@@ -209,7 +223,8 @@ export class Game {
     const parts: [string, () => void][] = [];
     const sun = new Sun();
     renderer.shadowMap.enabled = true;
-    scene.add(sun, new HemisphereLight(LIGHT.skyFill, LIGHT.groundFill, LIGHT.fillIntensity));
+    const fill = new HemisphereLight(LIGHT.skyFill, LIGHT.groundFill, LIGHT.fillIntensity);
+    scene.add(sun, fill);
 
     const textures = createGroundTextures(world.terrain, world.paint);
     let terrain!: TerrainMesh;
@@ -257,17 +272,11 @@ export class Game {
       build();
     }
 
-    const sky = new Scene();
-    sky.add(createSky());
-    const pmrem = new PMREMGenerator(renderer);
-    scene.environment = pmrem.fromScene(sky, 0, 0.1, 10).texture;
-    scene.environmentIntensity = 0.55;
-    pmrem.dispose();
-    (sky.children[0] as Mesh).geometry.dispose();
-
     progress(0.9, 'Warming up the engine');
     await breathe();
-    const game = new Game(canvas, renderer, world, settings, sun, {
+    const atmosphere = new Atmosphere(renderer, scene, sun, fill);
+    atmosphere.set(settings.time, settings.weather, true);
+    const game = new Game(canvas, renderer, scene, world, settings, sun, atmosphere, {
       terrain,
       roads,
       buildings,
@@ -279,10 +288,6 @@ export class Game {
       country,
       life,
     });
-    game.scene.add(...scene.children);
-    game.scene.environment = scene.environment;
-    game.scene.environmentIntensity = scene.environmentIntensity;
-    game.scene.background = new Color(LIGHT.horizon);
     game.applySettings();
     game.resize();
     game.placeCar(world.spawn(settings.spawn));
@@ -439,6 +444,9 @@ export class Game {
       case 'reset':
         if (mode === 'drive') this.recover();
         break;
+      case 'cruise':
+        if (mode === 'drive') this.setCruise();
+        break;
       case 'map':
         if (mode !== 'drive') break;
         this.settings.map = !this.settings.map;
@@ -451,6 +459,27 @@ export class Game {
         this.applySettings();
         if (mode === 'drive') this.ui.hint(this.settings.muted ? 'Sound off' : 'Sound on', 1.4);
         break;
+    }
+  }
+
+  /** One km/h or mph in m/s. */
+  private get unit(): number {
+    return this.settings.units === 'kmh' ? 1 / 3.6 : 1 / 2.23694;
+  }
+
+  private setCruise(): void {
+    const { car, cruise } = this;
+    if (cruise.target === null && (car.reversing || car.forward < -0.5)) {
+      this.ui.hint('Cruise control only works going forwards', 2);
+      return;
+    }
+    cruise.toggle(car.forward, this.unit);
+    if (cruise.target === null) this.ui.hint('Cruise off', 1.2);
+    else {
+      const { device } = this.input;
+      const how =
+        device === 'keys' ? 'Q and E change it.' : device === 'pad' ? 'D-pad left and right change it.' : '';
+      this.ui.hint(`Cruise on. ${how} Gas or brake turns it off.`, 3.4);
     }
   }
 
@@ -473,7 +502,8 @@ export class Game {
     this.model.setPaint(PAINTS.find((p) => p.id === s.paint)!.hex);
     this.rig.calm = s.calm;
     this.input.vibration = s.vibration;
-    shared.uWind.value = s.calm ? 0.35 : 1;
+    this.atmosphere.calm = s.calm;
+    this.atmosphere.set(s.time, s.weather);
     this.sound.setLevel(s.muted ? 0 : s.volume);
     this.scenery.life.setTraffic(s.traffic, this.car);
     this.applySteering();
@@ -508,6 +538,7 @@ export class Game {
     life.setDistances(t.traffic, t.vehicleDistance, t.reach);
     this.props.reach = t.reach * 0.7;
     cover.setDensity(t.plants, t.plantSpread);
+    this.precipitation.most = t.drops;
     this.pipeline.configure({ samples: t.samples, bloom: t.bloom, lens: t.lens });
     this.resize();
   }
@@ -637,6 +668,7 @@ export class Game {
     this.remember();
     this.scenery.life.arrive(this.car, afar);
     this.accumulator = 0;
+    this.cruise.off();
     this.effects.skids.lift();
     this.updateTarget(1);
     this.rig.snap(this.target);
@@ -666,10 +698,15 @@ export class Game {
     const { car, world, input } = this;
     if (this.tilting) input.tilt = tiltToSteer(this.tilt.lean, this.settings.tiltResponse);
     input.update(dt);
+    this.cruise.adjust(input.cruise, this.unit, dt);
+    // A copy, or the cruise control would later take its own gas for the driver's.
+    const pedals = { ...input.state };
+    if (this.cruise.drive(pedals, car.forward, dt)) this.ui.hint('Cruise off', 1.2);
+    car.traction = this.enclosed > 1 ? 1 : this.atmosphere.now.grip;
     this.accumulator = Math.min(this.accumulator + dt, 0.1);
     while (this.accumulator >= FIXED_DT) {
       this.remember();
-      car.step(input.state, world);
+      car.step(pedals, world);
       this.accumulator -= FIXED_DT;
     }
     this.props.collide(car, (kind, x, y, z, speed) => {
@@ -693,6 +730,7 @@ export class Game {
       this.rig.kick(0.15 + k * 0.8);
       this.input.rumble(0.3 + k, 160);
       if (hit > 4) {
+        this.cruise.off();
         const c = Math.cos(car.yaw);
         const s = Math.sin(car.yaw);
         this.effects.burst(
@@ -785,6 +823,30 @@ export class Game {
       );
     }
 
+    // Water thrown up from the wheels, or loose snow.
+    const { wet, snow } = this.atmosphere.now;
+    if (wet + snow > 0.3 && this.enclosed <= 1) {
+      this.emitSpray += dt * smoothstep(7, 30, speed) * 46;
+      while (this.emitSpray >= 1) {
+        this.emitSpray--;
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const wheel = car.wheels[side > 0 ? 3 : 2];
+        if (!wheel.grounded) continue;
+        effects.puffs.emit(
+          car.x - cos * (SPEC.rear + 0.3) - sin * SPEC.halfTrack * side,
+          wheel.ground + 0.12,
+          car.z - sin * (SPEC.rear + 0.3) + cos * SPEC.halfTrack * side,
+          car.vx * 0.42 + (Math.random() - 0.5) * 1.8,
+          0.7 + Math.random() * 1.1,
+          car.vz * 0.42 + (Math.random() - 0.5) * 1.8,
+          PALETTE.smoke,
+          snow > wet ? 0.34 : 0.2,
+          0.35 + Math.random() * 0.3,
+          0.35 + Math.random() * 0.4,
+        );
+      }
+    }
+
     // Plants give way under the car, and roadside petals lift in its wake.
     if (speed > 4) {
       const under = this.world.paint.sample(car.x + cos * 1.6, car.z + sin * 1.6);
@@ -844,7 +906,7 @@ export class Game {
     car.wheels.forEach((w, i) => {
       this.model.setWheel(i, w.compression, w.spin, i < 2 ? car.steerAngle : 0);
     });
-    this.model.setLights(car.braking && car.speed > 0.2, car.reversing);
+    this.model.setLights(car.braking && car.speed > 0.2, car.reversing, AIR.uLamps.value);
   }
 
   private tick(now: number): void {
@@ -883,6 +945,8 @@ export class Game {
     const live = mode === 'drive' || mode === 'title';
     if (live) {
       this.time += dt;
+      // Gusts ease in and out with the weather, without making anything jump.
+      shared.uWind.value = this.atmosphere.now.wind * (this.settings.calm ? 0.35 : 1);
       this.effects.update(dt, (x, y, z) => this.world.ground(x, y, z, this.sample).y);
       this.scenery.balloons.update(this.settings.calm ? 0 : dt);
       this.scenery.birds.update(dt, this.car.x, this.car.z, mode === 'drive' ? this.car.speed : 0);
@@ -897,6 +961,7 @@ export class Game {
       const drift = clamp01(Math.abs(this.car.driftAngle) * 2) * smoothstep(5, 12, this.car.speed);
       this.scenery.life.update(dt, this.car, drift, this.settings.calm);
     }
+    this.atmosphere.update(dt, live);
     this.draw(live ? dt : 0);
     if (live && this.governor.sample(ms, dt)) this.applyGovernor();
   }
@@ -925,6 +990,19 @@ export class Game {
     for (const s of [foliage, street, country]) s.update(camera);
 
     this.scenery.life.draw(this.rig.camera, this.time);
+
+    const { now } = this.atmosphere;
+    const fine = now.cover < 0.5 && now.lamps < 0.9;
+    country.sunny = fine;
+    this.scenery.balloons.group.visible = now.rain + now.flakes < 0.3;
+    this.precipitation.update(dt, now, camera, this.enclosed > 1);
+    const { car, scenery } = this;
+    this.lamplight.update(
+      { ...target, braking: car.braking && !car.reversing && car.speed > 0.2 },
+      scenery.life.traffic.vehicles,
+      camera.position,
+      TIERS[this.governor.tier].reach * 2 + 80,
+    );
 
     // Lens: subtle on the move, generous for portraits of the car.
     const l = pipeline.lens;
@@ -961,6 +1039,7 @@ export class Game {
     const { car } = this;
     const gear = car.reversing && car.forward < 0.5 ? 'R' : String(car.gear);
     this.ui.dash(Math.abs(car.forward), gear, (car.rpm - 800) / 6000);
+    this.ui.showCruise(this.cruise.target);
     if (this.tilting) this.ui.showSteer(this.input.state.steer);
     if (this.settings.map && this.frame % 2 === 0) {
       this.minimap.draw(this.target.x, this.target.z, this.target.yaw, car.speed);
@@ -1015,6 +1094,10 @@ export class Game {
         gravel,
         grounded: car.grounded,
         enclosed: this.enclosed,
+        rain: this.atmosphere.now.rain,
+        gale: clamp01(this.atmosphere.now.wind - 1.2),
+        night: this.settings.time === 'night' ? 1 : 0,
+        wet: this.atmosphere.now.wet,
         ...this.around,
         ...this.scenery.life.murmur,
       },

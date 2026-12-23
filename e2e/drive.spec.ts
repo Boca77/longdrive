@@ -28,6 +28,26 @@ test('drives, pauses and takes a photo', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('holds a speed with cruise control until the brake is touched', async ({ page }) => {
+  const errors = await open(page);
+  await page.getByRole('combobox', { name: 'Time of day' }).first().selectOption('Night');
+  await page.getByRole('combobox', { name: 'Weather' }).first().selectOption('Rain');
+  await page.getByRole('radio', { name: 'Motorway' }).check();
+  await page.getByRole('button', { name: 'Drive' }).click();
+  const cruise = page.locator('#cruise-set');
+  await page.keyboard.press('KeyF');
+  await expect(cruise).toHaveText('Cruise 5');
+  await page.keyboard.down('KeyE');
+  await expect(cruise).toHaveText(/Cruise [3-9]\d/);
+  await page.keyboard.up('KeyE');
+  await expect.poll(() => speed(page)).toBeGreaterThan(15);
+  await expect(cruise).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.down('KeyS');
+  await expect(cruise).toHaveText('Cruise');
+  await page.keyboard.up('KeyS');
+  expect(errors).toEqual([]);
+});
+
 test('remembers settings and survives a damaged save', async ({ page }) => {
   // Loads the whole game three times.
   test.slow();
@@ -37,11 +57,13 @@ test('remembers settings and survives a damaged save', async ({ page }) => {
   await page.keyboard.press('Escape');
   await page.getByRole('combobox', { name: /Speed/ }).selectOption('mph');
   await page.getByRole('combobox', { name: /Traffic/ }).selectOption('Light');
+  await page.locator('#set-weather').selectOption('Snow');
   await page.reload();
   await expect(page.locator('#ui')).toHaveAttribute('data-mode', 'title', { timeout: 60_000 });
   await expect(page.getByRole('radio', { name: 'Lagoon' })).toBeChecked();
   await expect(page.locator('#unit')).toHaveText('mph');
   await expect(page.locator('#set-traffic')).toHaveValue('light');
+  await expect(page.locator('#pick-weather')).toHaveValue('snow');
 
   await page.evaluate(() => localStorage.setItem('longdrive:settings:v1', '{"quality":"ultra","volume":"x"'));
   const errors = await open(page);

@@ -41,6 +41,7 @@ uniform sampler2D tDepth;
 uniform vec3 uRayBL; uniform vec3 uRayX; uniform vec3 uRayY; uniform vec3 uForward;
 uniform vec3 uEye;
 uniform float uNear; uniform float uFar;
+uniform float uHaze;
 ${SKY_GLSL}
 // Scene colour behind the air in between, and how deep it lies.
 vec4 hazed() {
@@ -53,7 +54,7 @@ vec4 hazed() {
   if (d < 0.999999) {
     // Exponential haze that thins with altitude, taking on the colour of the sky behind it.
     float y = uEye.y + dir.y * dist * 0.5;
-    float density = 0.00098 * exp(-max(y, 0.0) * 0.0085);
+    float density = 0.00098 * uHaze * exp(-max(y, 0.0) * 0.0085);
     float f = 1.0 - exp(-pow(dist * density, 1.18));
     vec3 haze = skyColor(normalize(vec3(dir.x, abs(dir.y) * 0.35 + 0.015, dir.z)));
     c = mix(c, haze * vec3(0.93, 0.97, 1.05), f * 0.94);

@@ -41,7 +41,7 @@
 
       <section id="title" aria-labelledby="game-name" hidden>
         <h1 id="game-name" class="wordmark">Longdrive</h1>
-        <p class="lede">Sun’s out, tank’s full, nowhere to be.</p>
+        <p class="lede" id="lede">Sun’s out, tank’s full, nowhere to be.</p>
         <form id="start">
           <fieldset class="places">
             <legend>Start from</legend>
@@ -67,6 +67,11 @@
               ></label
             >
           </fieldset>
+          <fieldset class="skies">
+            <legend>Time and weather</legend>
+            <select id="pick-time" name="time" aria-label="Time of day"></select>
+            <select id="pick-weather" name="weather" aria-label="Weather"></select>
+          </fieldset>
           <fieldset class="paints" id="paints">
             <legend>Paint</legend>
           </fieldset>
@@ -81,6 +86,11 @@
           <span id="unit">km/h</span>
           <span id="gear" aria-label="Gear">1</span>
           <i id="revs"><b></b></i>
+        </div>
+        <div id="cruise" role="group" aria-label="Cruise control">
+          <button type="button" id="cruise-less" aria-label="Slower">−</button>
+          <button type="button" id="cruise-set" aria-pressed="false">Cruise</button>
+          <button type="button" id="cruise-more" aria-label="Faster">+</button>
         </div>
         <p id="hint"></p>
         <div class="corner">
@@ -112,6 +122,14 @@
             <button type="button" id="to-title">Change car or start</button>
           </div>
           <form id="settings">
+            <label class="row" for="set-time"
+              ><span>Time of day</span
+              ><select id="set-time"></select
+            ></label>
+            <label class="row" for="set-weather"
+              ><span>Weather</span
+              ><select id="set-weather"></select
+            ></label>
             <label class="row" for="set-quality">
               <span>Graphics</span>
               <select id="set-quality">
@@ -173,6 +191,14 @@
             <div>
               <dt><kbd>Space</kbd></dt>
               <dd>Handbrake</dd>
+            </div>
+            <div>
+              <dt><kbd>F</kbd></dt>
+              <dd>Cruise control on or off</dd>
+            </div>
+            <div>
+              <dt><kbd>Q</kbd><kbd>E</kbd></dt>
+              <dd>Cruise slower, faster</dd>
             </div>
             <div>
               <dt><kbd>C</kbd></dt>

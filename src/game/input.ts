@@ -2,20 +2,23 @@ import { clamp, damp } from '../core/math';
 import type { CarInput } from '../vehicle/car';
 import { Controller, type PadButton } from './gamepad';
 
-export type Action = 'camera' | 'reset' | 'pause' | 'photo' | 'map' | 'mute';
+export type Action = 'camera' | 'reset' | 'pause' | 'photo' | 'map' | 'mute' | 'cruise';
 
-const DRIVE_KEYS: Record<string, 'up' | 'down' | 'left' | 'right' | 'hand' | 'behind'> = {
-  KeyW: 'up',
-  ArrowUp: 'up',
-  KeyS: 'down',
-  ArrowDown: 'down',
-  KeyA: 'left',
-  ArrowLeft: 'left',
-  KeyD: 'right',
-  ArrowRight: 'right',
-  Space: 'hand',
-  KeyB: 'behind',
-};
+const DRIVE_KEYS: Record<string, 'up' | 'down' | 'left' | 'right' | 'hand' | 'behind' | 'slower' | 'faster'> =
+  {
+    KeyW: 'up',
+    ArrowUp: 'up',
+    KeyS: 'down',
+    ArrowDown: 'down',
+    KeyA: 'left',
+    ArrowLeft: 'left',
+    KeyD: 'right',
+    ArrowRight: 'right',
+    Space: 'hand',
+    KeyB: 'behind',
+    KeyQ: 'slower',
+    KeyE: 'faster',
+  };
 
 const ACTION_KEYS: Record<string, Action> = {
   KeyC: 'camera',
@@ -24,6 +27,7 @@ const ACTION_KEYS: Record<string, Action> = {
   KeyP: 'photo',
   KeyM: 'map',
   KeyN: 'mute',
+  KeyF: 'cruise',
 };
 
 /** What the driver last reached for. */
@@ -37,8 +41,10 @@ export class Input {
   readonly state: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
   /** Look behind while held. */
   behind = false;
-  /** Set by the touch controls. */
-  readonly touch = { throttle: 0, brake: 0, steer: 0, handbrake: false };
+  /** Set by the touch controls. `cruise` is -1 slower, 1 faster. */
+  readonly touch = { throttle: 0, brake: 0, steer: 0, handbrake: false, cruise: 0 };
+  /** Which way the cruise control is being adjusted. */
+  cruise = 0;
   /** Steering from turning the phone, used while no other control steers. */
   tilt = 0;
   onAction: (action: Action) => void = () => undefined;
@@ -85,7 +91,7 @@ export class Input {
   release(): void {
     this.held.clear();
     this.pad.forget();
-    Object.assign(this.touch, { throttle: 0, brake: 0, steer: 0, handbrake: false });
+    Object.assign(this.touch, { throttle: 0, brake: 0, steer: 0, handbrake: false, cruise: 0 });
   }
 
   private key(name: (typeof DRIVE_KEYS)[string]): boolean {
@@ -101,6 +107,7 @@ export class Input {
     let steer = k('right') - k('left') || this.touch.steer || this.tilt;
     let analog = this.touch.steer !== 0 || this.tilt !== 0;
     this.behind = this.key('behind');
+    this.cruise = k('faster') - k('slower') || this.touch.cruise;
 
     const pad = this.pad.now;
     if (pad) {
@@ -108,10 +115,8 @@ export class Input {
       if (left.x) {
         steer = Math.sign(left.x) * Math.abs(left.x) ** 1.35;
         analog = true;
-      } else if (held.has('left') !== held.has('right')) {
-        steer = held.has('right') ? 1 : -1;
-        analog = false;
       }
+      this.cruise ||= Number(held.has('right')) - Number(held.has('left'));
       throttle = Math.max(throttle, pad.throttle);
       brake = Math.max(brake, pad.brake);
       handbrake ||= held.has('a') || held.has('b') || held.has('rb');

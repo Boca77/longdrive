@@ -30,6 +30,8 @@ export interface TierSpec {
   /** Most vehicles on the move at once, and how far their fine models carry. */
   traffic: number;
   vehicleDistance: number;
+  /** Raindrops or snowflakes in the air around the camera. */
+  drops: number;
   /** Without either, the picture needs only a single pass. */
   bloom: boolean;
   lens: boolean;
@@ -55,6 +57,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     treeShadows: 40,
     traffic: 12,
     vehicleDistance: 14,
+    drops: 800,
     bloom: false,
     lens: false,
   },
@@ -77,6 +80,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     treeShadows: 130,
     traffic: 26,
     vehicleDistance: 45,
+    drops: 2000,
     bloom: true,
     lens: true,
   },
@@ -99,6 +103,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     treeShadows: 260,
     traffic: 34,
     vehicleDistance: 105,
+    drops: 3600,
     bloom: true,
     lens: true,
   },

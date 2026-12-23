@@ -26,6 +26,7 @@ export function createWater(height: Texture): Mesh {
       uniform float uTime;
       uniform sampler2D uHeight;
       uniform vec3 uSunColor;
+      uniform vec3 uDay;
       ${SKY_GLSL}
       ${TEXTURE_NOISE_GLSL}
       void main() {
@@ -50,6 +51,8 @@ export function createWater(height: Texture): Mesh {
         float swell = a * 0.6 + b * 0.4;
         c *= 0.9 + 0.2 * swell;
 
+        c *= uDay;
+
         vec3 view = normalize(vWorld - cameraPosition);
         vec3 n = normalize(vec3((a - 0.5) * 0.35 * calm, 1.0, (b - 0.5) * 0.35 * calm));
         vec3 r = reflect(view, n);
@@ -64,7 +67,7 @@ export function createWater(height: Texture): Mesh {
         float lap = 0.38 + 0.16 * sin(uTime * 0.8 + vnoise(p * 0.05) * 9.0);
         float foam = 1.0 - smoothstep(lap, lap + 0.12, edge);
         float line = smoothstep(0.10, 0.0, abs(edge - 1.15 - 0.2 * sin(uTime * 0.5 + p.x * 0.05)));
-        c = mix(c, vec3(1.0, 0.95, 0.86), max(foam, line * 0.4 * step(0.4, vnoise(p * 0.3))) * 0.9);
+        c = mix(c, vec3(1.0, 0.95, 0.86) * uDay, max(foam, line * 0.4 * step(0.4, vnoise(p * 0.3))) * 0.9);
         gl_FragColor = vec4(c, 1.0);
       }`,
   });

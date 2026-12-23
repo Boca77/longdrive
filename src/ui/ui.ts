@@ -1,6 +1,6 @@
 import type { Device, Input } from '../game/input';
 import { LABELS as l, type PadButton } from '../game/gamepad';
-import { PAINTS, type Settings } from '../game/settings';
+import { PAINTS, type Settings, type TimeOfDay, type Weather } from '../game/settings';
 import { clamp } from '../core/math';
 import { isTouch, stage } from './stage';
 
@@ -11,6 +11,33 @@ function el<T extends HTMLElement>(id: string): T {
   if (!node) throw new Error(`Missing element #${id}`);
   return node as T;
 }
+
+const TIME_NAMES: Record<TimeOfDay, string> = {
+  morning: 'Morning',
+  midday: 'Midday',
+  afternoon: 'Afternoon',
+  sunset: 'Sunset',
+  night: 'Night',
+};
+
+const WEATHER_NAMES: Record<Weather, string> = {
+  clear: 'Clear',
+  cloudy: 'Cloudy',
+  fog: 'Fog',
+  rain: 'Rain',
+  storm: 'Thunderstorm',
+  snow: 'Snow',
+};
+
+/** How the title line begins. */
+const OUTLOOK: Record<Weather, string> = {
+  clear: 'Sun’s out',
+  cloudy: 'Clouds are in',
+  fog: 'Fog’s down',
+  rain: 'Wipers on',
+  storm: 'Thunder’s about',
+  snow: 'Snow’s down',
+};
 
 export interface UiEvents {
   start(): void;
@@ -23,6 +50,7 @@ export interface UiEvents {
   title(): void;
   camera(): void;
   settings(): void;
+  cruise(): void;
 }
 
 /** All DOM. The game talks to this; this never reaches into the game. */
@@ -60,6 +88,7 @@ export class Ui {
     this.buildTitle();
     this.buildPause();
     this.buildPhoto();
+    this.buildCruise(input);
     if (isTouch) this.bindTouch(input);
     el('btn-pause').addEventListener('click', () => events.pause());
     el('btn-camera').addEventListener('click', () => events.camera());
@@ -87,7 +116,54 @@ export class Ui {
     if (label.textContent !== text) label.textContent = text;
   }
 
+  private buildCruise(input: Input): void {
+    el('cruise-set').addEventListener('click', () => {
+      this.events.cruise();
+      // Leave the space bar to the handbrake.
+      el('cruise-set').blur();
+    });
+    for (const [name, way] of [
+      ['cruise-less', -1],
+      ['cruise-more', 1],
+    ] as const) {
+      const b = el(name);
+      const off = (): void => void (input.touch.cruise = 0);
+      b.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        b.setPointerCapture(e.pointerId);
+        input.touch.cruise = way;
+      });
+      for (const type of ['pointerup', 'pointercancel', 'lostpointercapture'] as const)
+        b.addEventListener(type, off);
+      b.addEventListener('contextmenu', (e) => e.preventDefault());
+    }
+  }
+
+  private lastCruise: number | null = null;
+
+  /** Shows the speed the cruise control holds, in m/s, or that it is off. */
+  showCruise(speed: number | null): void {
+    const v = speed === null ? null : Math.round(speed * this.perUnit);
+    if (v === this.lastCruise) return;
+    this.lastCruise = v;
+    el('cruise').classList.toggle('on', v !== null);
+    el('cruise-set').setAttribute('aria-pressed', String(v !== null));
+    el('cruise-set').textContent = v === null ? 'Cruise' : `Cruise ${v}`;
+  }
+
+  private get perUnit(): number {
+    return this.settings.units === 'kmh' ? 3.6 : 2.23694;
+  }
+
   private buildTitle(): void {
+    for (const [ids, names] of [
+      [['pick-time', 'set-time'], TIME_NAMES],
+      [['pick-weather', 'set-weather'], WEATHER_NAMES],
+    ] as const) {
+      for (const id of ids) {
+        el(id).append(...Object.entries(names).map(([value, name]) => new Option(name, value)));
+      }
+    }
     const paints = el('paints');
     for (const p of PAINTS) {
       const label = document.createElement('label');
@@ -108,6 +184,8 @@ export class Ui {
       const data = new FormData(form);
       this.settings.paint = data.get('paint') as Settings['paint'];
       this.settings.spawn = data.get('spawn') as Settings['spawn'];
+      this.settings.time = data.get('time') as TimeOfDay;
+      this.settings.weather = data.get('weather') as Weather;
       this.events.settings();
     });
     // A plain click, because sandboxed embeds may block form submission. Submit still covers Enter.
@@ -140,6 +218,8 @@ export class Ui {
     form.addEventListener('input', (e) => {
       const s = this.settings;
       s.quality = el<HTMLSelectElement>('set-quality').value as Settings['quality'];
+      s.time = el<HTMLSelectElement>('set-time').value as TimeOfDay;
+      s.weather = el<HTMLSelectElement>('set-weather').value as Weather;
       s.units = el<HTMLSelectElement>('set-units').value as Settings['units'];
       s.traffic = el<HTMLSelectElement>('set-traffic').value as Settings['traffic'];
       s.steering = el<HTMLSelectElement>('set-steering').value as Settings['steering'];
@@ -247,6 +327,10 @@ export class Ui {
     el<HTMLInputElement>(`spawn-${s.spawn}`).checked = true;
     el<HTMLInputElement>(`paint-${s.paint}`).checked = true;
     el<HTMLSelectElement>('set-quality').value = s.quality;
+    for (const id of ['pick-time', 'set-time']) el<HTMLSelectElement>(id).value = s.time;
+    for (const id of ['pick-weather', 'set-weather']) el<HTMLSelectElement>(id).value = s.weather;
+    const night = s.time === 'night' && s.weather === 'clear';
+    el('lede').textContent = `${night ? 'Stars are out' : OUTLOOK[s.weather]}, tank’s full, nowhere to be.`;
     el<HTMLSelectElement>('set-units').value = s.units;
     el<HTMLSelectElement>('set-traffic').value = s.traffic;
     el<HTMLSelectElement>('set-steering').value = s.steering;
@@ -283,7 +367,7 @@ export class Ui {
   }
 
   dash(speed: number, gear: string, revs: number): void {
-    const v = Math.round(speed * (this.settings.units === 'kmh' ? 3.6 : 2.23694));
+    const v = Math.round(speed * this.perUnit);
     if (v !== this.lastSpeed) {
       this.lastSpeed = v;
       this.speed.textContent = String(v);
@@ -310,6 +394,8 @@ export class Ui {
       ['Handbrake', l.a, l.rb],
       ['Look around', 'Right stick'],
       ['Look behind', l.lb],
+      ['Cruise control', l.down],
+      ['Cruise slower, faster', l.left, l.right],
       ['Change camera', l.y],
       ['Back to the road', l.x],
       ['Map', l.up],

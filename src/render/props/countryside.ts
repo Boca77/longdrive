@@ -129,6 +129,11 @@ export class Countryside {
     this.herd.update(camera);
   }
 
+  /** Butterflies only come out in the sun. */
+  set sunny(yes: boolean) {
+    this.butterflies.mesh.visible = yes;
+  }
+
   /** Sails, sheep and butterflies. */
   animate(dt: number, x: number, z: number, speed: number): void {
     this.time += dt;

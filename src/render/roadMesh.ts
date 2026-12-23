@@ -68,9 +68,9 @@ export function createRoads(world: World): DetailGroup {
   for (const b of BLOCKS) if (b.kind === 'plaza') plazaPaving(deck, b);
   townLines(lines);
   roads.addLayers([
-    { chunks: deck, range: 'full', casts: false, mottle: 0.09, cell: 2.6 },
+    { chunks: deck, range: 'full', casts: false, mottle: 0.09, cell: 2.6, road: true },
     { chunks: solid, range: 'full', casts: true, mottle: 0.07, cell: 0.7 },
-    { chunks: lines, range: 'near', casts: false, mottle: 0.1 },
+    { chunks: lines, range: 'near', casts: false, mottle: 0.1, road: true },
     // Only ever seen from inside a tunnel.
     { chunks: lamplit, range: 'near', casts: false, material: new MeshBasicMaterial({ vertexColors: true }) },
   ]);

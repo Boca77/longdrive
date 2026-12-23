@@ -8,7 +8,7 @@ import {
 } from 'three';
 import { hash2 } from '../../core/math';
 import { shared } from '../materials';
-import { LIGHT } from '../light';
+import { AIR, LIGHT } from '../light';
 
 const PUFFS = 9;
 
@@ -40,7 +40,7 @@ export function createSmoke(plumes: readonly Plume[]): Mesh {
   const material = new ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uTime: shared.uTime, uSunDir: { value: LIGHT.sunDir } },
+    uniforms: { uTime: shared.uTime, uSunDir: { value: LIGHT.sunDir }, uDay: AIR.uDay },
     vertexShader: /* glsl */ `
       attribute vec4 aFrom;
       attribute vec2 aSeed;
@@ -69,13 +69,14 @@ export function createSmoke(plumes: readonly Plume[]): Mesh {
       varying vec2 vP;
       varying float vFade;
       varying vec3 vSun;
+      uniform vec3 uDay;
       void main() {
         float r2 = dot(vP, vP);
         if (r2 > 1.0) discard;
         float a = 1.0 - r2;
         vec3 n = vec3(vP, sqrt(a));
         float light = 0.7 + 0.45 * max(dot(n, normalize(vSun)), 0.0);
-        gl_FragColor = vec4(vec3(0.86, 0.8, 0.78) * light, vFade * a * a);
+        gl_FragColor = vec4(vec3(0.86, 0.8, 0.78) * uDay * light, vFade * a * a);
       }`,
   });
   const mesh = new Mesh(g, material);

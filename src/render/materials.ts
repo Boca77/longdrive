@@ -4,7 +4,8 @@ import {
   ShaderChunk,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
-import { NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
+import { openAir } from './openAir';
+import { AIR, NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
 
 /** Uniforms advanced once per frame and shared by every animated material. */
 export const shared = {
@@ -26,6 +27,9 @@ export interface SurfaceOptions extends MeshLambertMaterialParameters {
   sway?: number;
   /** Cloth flutter, driven by the vertex colour-free `uv.y` weight. */
   unflipped?: boolean;
+  /** See OpenAirOptions. */
+  snow?: number;
+  sheen?: boolean;
 }
 
 /**
@@ -33,10 +37,11 @@ export interface SurfaceOptions extends MeshLambertMaterialParameters {
  * variation so big planes never read as flat CGI.
  */
 export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMaterial {
-  const { mottle = 0.07, sway = 0, unflipped = false, ...params } = options;
+  const { mottle = 0.07, sway = 0, unflipped = false, snow = 1, sheen = false, ...params } = options;
   const material = new MeshLambertMaterial({ vertexColors: true, ...params });
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms['uNoise'] = uNoise;
+    shader.uniforms['uShade'] = AIR.uShade;
     shader.uniforms['uTime'] = shared.uTime;
     shader.uniforms['uWind'] = shared.uWind;
     shader.vertexShader = shader.vertexShader
@@ -101,5 +106,5 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
     }
   };
   material.customProgramCacheKey = () => `surface-${mottle}-${sway}-${unflipped}`;
-  return material;
+  return openAir(material, { snow, sheen, glows: true });
 }

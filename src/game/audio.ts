@@ -21,6 +21,12 @@ export interface SoundState extends Murmur {
   country: number;
   /** 0..1 nearness of grazing animals. */
   herd: number;
+  /** 0..1 how hard it rains, how wild the wind is, and how dark it is. */
+  rain: number;
+  gale: number;
+  night: number;
+  /** Water on the road. */
+  wet: number;
 }
 
 /** Fully synthesised audio: no samples to download. Created on the first user gesture. */
@@ -41,6 +47,10 @@ export class Sound {
   private sea!: GainNode;
   private stream!: GainNode;
   private cicadas!: GainNode;
+  private crickets!: GainNode;
+  private rain!: GainNode;
+  private patter!: GainNode;
+  private spray!: GainNode;
   private passing!: GainNode;
   private passingPan!: StereoPannerNode;
   private passingTone!: BiquadFilterNode;
@@ -185,6 +195,29 @@ export class Sound {
     wings.connect(chop).connect(rattle.gain);
     wings.start();
 
+    // Crickets after dark: a purer note, in short even bursts.
+    [filter, this.crickets] = chain('bandpass', 4300, 26);
+    const burst = ctx.createGain();
+    burst.gain.value = 0.5;
+    filter.disconnect();
+    filter.connect(burst).connect(this.crickets);
+    for (const [rate, depth] of [
+      [2.3, 0.35],
+      [31, 0.4],
+    ] as const) {
+      const lfo = ctx.createOscillator();
+      const by = ctx.createGain();
+      lfo.frequency.value = rate;
+      by.gain.value = depth;
+      lfo.connect(by).connect(burst.gain);
+      lfo.start();
+    }
+
+    // Rain: a bright hush in the open, drops drumming on the roof, and the hiss of wet tyres.
+    [, this.rain] = chain('bandpass', 3400, 0.35);
+    [, this.patter] = chain('bandpass', 760, 0.9);
+    [, this.spray] = chain('highpass', 2100, 0.4);
+
     // Another vehicle going by: a rough drone under a rush of tyres.
     this.passingPan = ctx.createStereoPanner();
     this.passingPan.connect(this.master);
@@ -246,7 +279,16 @@ export class Sound {
     this.intake.gain.setTargetAtTime(0.015 + s.throttle * (0.03 + revs * 0.09), t, 0.05);
     this.echo.gain.setTargetAtTime(s.enclosed * 0.55, t, 0.3);
     const rush = clamp01(s.speed / 55);
-    this.wind.gain.setTargetAtTime(rush ** 1.7 * 0.34 + 0.012, t, 0.15);
+    const open = 1 - clamp01(s.enclosed - 0.6);
+    const gust = s.gale * open * (0.1 + 0.05 * Math.sin(t * 0.7) + 0.04 * Math.sin(t * 1.9 + 2));
+    this.wind.gain.setTargetAtTime(rush ** 1.7 * 0.34 + 0.012 + gust, t, 0.15);
+    this.rain.gain.setTargetAtTime(s.rain * open * 0.12, t, 0.3);
+    this.patter.gain.setTargetAtTime(s.rain * open * 0.1, t, 0.12);
+    this.spray.gain.setTargetAtTime(
+      s.grounded ? s.wet * open * smoothstep(3, 26, s.speed) * 0.12 : 0,
+      t,
+      0.15,
+    );
     this.windTone.frequency.setTargetAtTime(280 + rush * 1500, t, 0.15);
     this.tyre.gain.setTargetAtTime(s.grounded ? s.squeal ** 1.5 * 0.42 : 0, t, 0.05);
     this.tyreTone.frequency.setTargetAtTime(840 + s.squeal * 260 + Math.min(s.speed, 30) * 7, t, 0.08);
@@ -258,9 +300,16 @@ export class Sound {
 
     const hushed = 1 - 0.75 * smoothstep(6, 34, s.speed);
     const outside = 1 - clamp01(s.enclosed);
+    // Small creatures keep quiet in bad weather.
+    const fair = 1 - clamp01(s.rain * 3 + s.gale);
     this.sea.gain.setTargetAtTime(s.sea * 0.3 * hushed, t, 0.6);
     this.stream.gain.setTargetAtTime(s.stream * 0.2 * hushed, t, 0.4);
-    this.cicadas.gain.setTargetAtTime(s.country * outside * 0.05 * hushed, t, 0.8);
+    this.cicadas.gain.setTargetAtTime(s.country * outside * 0.05 * hushed * fair * (1 - s.night), t, 0.8);
+    this.crickets.gain.setTargetAtTime(
+      (0.35 + 0.65 * s.country) * outside * 0.12 * hushed * fair * s.night,
+      t,
+      0.8,
+    );
 
     this.passing.gain.setTargetAtTime(s.passing * 0.55, t, 0.09);
     this.passingPan.pan.setTargetAtTime(s.passingPan * 0.8, t, 0.06);
@@ -285,7 +334,8 @@ export class Sound {
     this.birdTimer -= dt;
     if (this.birdTimer < 0) {
       this.birdTimer = 2.5 + Math.random() * 7;
-      const loud = 0.03 * (1 - smoothstep(8, 24, s.speed)) * (1 - clamp01(s.enclosed * 0.5));
+      const loud =
+        0.03 * (1 - smoothstep(8, 24, s.speed)) * (1 - clamp01(s.enclosed * 0.5)) * fair * (1 - s.night);
       if (loud > 0.002) this.chirp(loud);
     }
   }
@@ -397,6 +447,34 @@ export class Sound {
       o.start(t);
       o.stop(t + 0.16);
     }
+  }
+
+  /** Thunder, `delay` seconds from now: a crack if it is near, then a long roll. */
+  thunder(delay: number, near: number): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    const at = ctx.currentTime + delay;
+    const long = 3.2 + Math.random() * 2;
+    const n = ctx.createBufferSource();
+    n.buffer = this.noise;
+    n.loop = true;
+    const f = ctx.createBiquadFilter();
+    f.type = 'lowpass';
+    f.frequency.setValueAtTime(lerp(160, 900, near), at);
+    f.frequency.exponentialRampToValueAtTime(70, at + long * 0.6);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0.0001, at);
+    g.gain.exponentialRampToValueAtTime(lerp(0.25, 0.8, near), at + lerp(0.5, 0.05, near));
+    // It rolls: a few swells, each fainter.
+    for (let i = 1; i < 5; i++) {
+      const swell = lerp(0.3, 0.55, near) * 0.62 ** i;
+      g.gain.exponentialRampToValueAtTime(swell * 0.45, at + (long * (i - 0.4)) / 5);
+      g.gain.exponentialRampToValueAtTime(swell, at + (long * i) / 5);
+    }
+    g.gain.exponentialRampToValueAtTime(0.0001, at + long);
+    n.connect(f).connect(g).connect(this.master);
+    n.start(at, Math.random());
+    n.stop(at + long + 0.1);
   }
 
   /** A small cracked bell round some animal's neck. */

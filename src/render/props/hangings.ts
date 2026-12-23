@@ -4,6 +4,7 @@ import { lerp, Rng } from '../../core/math';
 import type { RoadSign } from '../../world/scatter';
 import type { World } from '../../world/world';
 import { bar, sheet, steps, unit3 } from '../curves';
+import { openAir } from '../openAir';
 import { ChunkedBuilder, frame, type GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
 
 const CLOTH = [0xfdf5e6, 0xe4694a, 0x6fa3a8, 0xf0c063, 0x7f94bd, 0xf3b6a0, 0xfdf5e6, 0xb7c27a] as const;
@@ -172,7 +173,7 @@ export function createSigns(signs: readonly RoadSign[]): Group {
       const map = new CanvasTexture(canvas);
       map.colorSpace = SRGBColorSpace;
       map.anisotropy = 8;
-      material = new MeshLambertMaterial({ map, alphaTest: 0.5 });
+      material = openAir(new MeshLambertMaterial({ map, alphaTest: 0.5 }));
       cache.set(key, material);
     }
     const mesh = new Mesh(plane, material);

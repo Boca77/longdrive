@@ -13,6 +13,7 @@ import type { GantryPanel } from '../world/dressing';
 import type { Road } from '../world/roads';
 import { PORTAL_ROOF } from '../world/terrain';
 import { TUNNEL_HEIGHT, tunnelRise, type World } from '../world/world';
+import { openAir } from './openAir';
 import { bar, ellipsoid, lathe, sheet, steps, unit3 } from './curves';
 import { blend, ChunkedBuilder, frame, type P3, type Rgb, rgb, shade } from './geo';
 
@@ -282,7 +283,9 @@ function mast(m: { x: number; y: number; z: number; angle: number }, solid: Chun
       6,
     );
     ellipsoid(g, [0, 11.6, s * 2.9], [0.16, 0.09, 0.48], rgb(0x8c8790), 10, 6);
+    g.glow = 1;
     ellipsoid(g, [0, 11.55, s * 2.9], [0.12, 0.08, 0.4], LAMP, 10, 5);
+    g.glow = 0;
   }
 }
 
@@ -325,7 +328,7 @@ export function createMotorway(world: World): Group {
   return group;
 }
 
-const backMaterial = new MeshLambertMaterial({ color: 0x9a959b });
+const backMaterial = openAir(new MeshLambertMaterial({ color: 0x9a959b }));
 
 function panelMaterial(p: GantryPanel, cache: Map<string, MeshLambertMaterial>): MeshLambertMaterial {
   const key = `${p.text}|${p.arrow}`;
@@ -367,7 +370,7 @@ function panelMaterial(p: GantryPanel, cache: Map<string, MeshLambertMaterial>):
   const map = new CanvasTexture(canvas);
   map.colorSpace = SRGBColorSpace;
   map.anisotropy = 8;
-  const material = new MeshLambertMaterial({ map, alphaTest: 0.5 });
+  const material = openAir(new MeshLambertMaterial({ map, alphaTest: 0.5 }));
   cache.set(key, material);
   return material;
 }

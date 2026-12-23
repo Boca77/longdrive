@@ -15,6 +15,7 @@ import {
 import { lerp } from '../core/math';
 import { SPEC } from '../vehicle/car';
 import { buildBody, buildInterior, type CarParts } from './car/body';
+import { openAir } from './openAir';
 import { across, AXLE_F, AXLE_R, flank } from './car/shape';
 import { caliperGeometry, kerbWheel, wheelGeometry } from './car/wheel';
 import { sheet, type Spot } from './curves';
@@ -130,6 +131,14 @@ export class CarModel {
     roughness: 0.3,
   });
 
+  private readonly headLamps = new MeshStandardMaterial({
+    color: HEADLAMP,
+    vertexColors: true,
+    emissive: 0xffe3ae,
+    emissiveIntensity: 0.2,
+    roughness: 0.2,
+  });
+
   constructor() {
     const parts: CarParts = {
       paint: new GeoBuilder(),
@@ -155,19 +164,15 @@ export class CarModel {
       transparent: true,
       opacity: 0.62,
     });
-    const headLamps = new MeshStandardMaterial({
-      color: HEADLAMP,
-      vertexColors: true,
-      emissive: 0xffe3ae,
-      emissiveIntensity: 0.2,
-      roughness: 0.2,
-    });
+    const inside = new MeshLambertMaterial({ vertexColors: true });
+    // It is on the move, so nothing settles on it.
+    for (const m of [this.paint, trim, glass, inside]) openAir(m, { snow: 0, soak: 0 });
     this.body.add(
       new Mesh(parts.paint.build(), this.paint),
       new Mesh(parts.trim.build(), trim),
-      new Mesh(cockpit.build(), new MeshLambertMaterial({ vertexColors: true })),
+      new Mesh(cockpit.build(), inside),
       new Mesh(parts.brakeLamps.build(), this.brakeLamps),
-      new Mesh(parts.headLamps.build(), headLamps),
+      new Mesh(parts.headLamps.build(), this.headLamps),
       new Mesh(parts.glass.build(), glass),
     );
 
@@ -244,7 +249,9 @@ export class CarModel {
     this.paint.color = new Color(hex);
   }
 
-  setLights(braking: boolean, reversing: boolean): void {
-    this.brakeLamps.emissiveIntensity = braking && !reversing ? 3.2 : 0.12;
+  /** `lamps` is how far the headlights are on, 0..1. */
+  setLights(braking: boolean, reversing: boolean, lamps: number): void {
+    this.brakeLamps.emissiveIntensity = braking && !reversing ? 3.2 : 0.12 + 0.75 * lamps;
+    this.headLamps.emissiveIntensity = 0.2 + 2.6 * lamps;
   }
 }

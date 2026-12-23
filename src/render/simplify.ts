@@ -51,12 +51,13 @@ export function simplify(parts: readonly { geometry: BufferGeometry; cell: numbe
     const spotOf = new Int32Array(count);
     const cornerOf = new Int32Array(count);
     const at = new Float64Array(count * 4);
-    const look = new Float64Array(count * 7);
+    const look = new Float64Array(count * 8);
     const spotOfCorner = new Int32Array(count);
     const ps = p.array;
     const ns = n.array;
     const cs = c.array;
     const nStride = n.itemSize;
+    const cStride = c.itemSize;
     const nk = n.normalized ? 1 / 127 : 1;
     const ck = c.normalized ? 1 / 65535 : 1;
     for (let i = 0; i < count; i++) {
@@ -82,14 +83,17 @@ export function simplify(parts: readonly { geometry: BufferGeometry; cell: numbe
       const k = corners.of(s * 6 + way);
       cornerOf[i] = k;
       spotOfCorner[k] = s;
-      const o = k * 7;
+      const o = k * 8;
       look[o] = look[o]! + nx;
       look[o + 1] = look[o + 1]! + ny;
       look[o + 2] = look[o + 2]! + nz;
-      look[o + 3] = look[o + 3]! + cs[i * 3]! * ck;
-      look[o + 4] = look[o + 4]! + cs[i * 3 + 1]! * ck;
-      look[o + 5] = look[o + 5]! + cs[i * 3 + 2]! * ck;
+      const q = i * cStride;
+      look[o + 3] = look[o + 3]! + cs[q]! * ck;
+      look[o + 4] = look[o + 4]! + cs[q + 1]! * ck;
+      look[o + 5] = look[o + 5]! + cs[q + 2]! * ck;
       look[o + 6] = look[o + 6]! + 1;
+      // What glows at night, see GeoBuilder.
+      look[o + 7] = look[o + 7]! + (cStride === 4 ? cs[q + 3]! * ck : 1);
     }
     const base = pos.length / 3;
     const place = new Int32Array(corners.size).fill(-1);
@@ -98,13 +102,13 @@ export function simplify(parts: readonly { geometry: BufferGeometry; cell: numbe
       const k = cornerOf[i]!;
       if (place[k] !== -1) return place[k]!;
       const s = spotOfCorner[k]! * 4;
-      const o = k * 7;
+      const o = k * 8;
       const m = at[s + 3]!;
       const l = Math.hypot(look[o]!, look[o + 1]!, look[o + 2]!) || 1;
       const w = look[o + 6]!;
       pos.push(at[s]! / m, at[s + 1]! / m, at[s + 2]! / m);
       nor.push(look[o]! / l, look[o + 1]! / l, look[o + 2]! / l);
-      col.push(look[o + 3]! / w, look[o + 4]! / w, look[o + 5]! / w);
+      col.push(look[o + 3]! / w, look[o + 4]! / w, look[o + 5]! / w, look[o + 7]! / w);
       return (place[k] = pos.length / 3 - 1);
     };
     for (let t = 0; t < tris.length; t += 3) {
@@ -123,15 +127,13 @@ export function simplify(parts: readonly { geometry: BufferGeometry; cell: numbe
   }
   const count = pos.length / 3;
   const normals = new Int8Array(count * 4);
-  const colors = new Uint16Array(count * 3);
-  for (let i = 0; i < count * 3; i++) {
-    normals[i + Math.floor(i / 3)] = Math.round(nor[i]! * 127);
-    colors[i] = Math.round(Math.max(0, Math.min(1, col[i]!)) * 65535);
-  }
+  const colors = new Uint16Array(count * 4);
+  for (let i = 0; i < count * 3; i++) normals[i + Math.floor(i / 3)] = Math.round(nor[i]! * 127);
+  for (let i = 0; i < count * 4; i++) colors[i] = Math.round(Math.max(0, Math.min(1, col[i]!)) * 65535);
   const g = new BufferGeometry();
   g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
   g.setAttribute('normal', new BufferAttribute(normals, 4, true));
-  g.setAttribute('color', new BufferAttribute(colors, 3, true));
+  g.setAttribute('color', new BufferAttribute(colors, 4, true));
   g.setIndex(new BufferAttribute(count > 65535 ? new Uint32Array(index) : new Uint16Array(index), 1));
   g.computeBoundingSphere();
   g.computeBoundingBox();

@@ -18,7 +18,8 @@ import { MAP_HALF } from '../world/nature';
 import { type GroundPaint, PAINT_SIZE } from '../world/paint';
 import { GRID_SIZE, GRID_STEP, type Terrain } from '../world/terrain';
 import { FIELD_ANGLE, ROW_SPACING } from '../world/land';
-import { NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
+import { openAir } from './openAir';
+import { AIR, NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
 import { shared } from './materials';
 
 export interface GroundTextures {
@@ -121,6 +122,7 @@ export class TerrainMesh {
     material.onBeforeCompile = (shader) => {
       shader.uniforms['uNoise'] = uNoise;
       shader.uniforms['uTime'] = shared.uTime;
+      shader.uniforms['uShade'] = AIR.uShade;
       shader.vertexShader = shader.vertexShader
         .replace(
           '#include <common>',
@@ -137,6 +139,7 @@ export class TerrainMesh {
         )
         .replace('#include <map_fragment>', GROUND_GLSL);
     };
+    openAir(material);
 
     const row = CHUNK + 1;
     const cell = (a: number): number[] =>

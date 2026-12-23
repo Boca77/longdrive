@@ -162,6 +162,7 @@ export function createStream(world: World): Mesh {
       varying vec3 vWorld;
       uniform float uTime;
       uniform vec3 uSunColor;
+      uniform vec3 uDay;
       ${SKY_GLSL}
       ${TEXTURE_NOISE_GLSL}
       void main() {
@@ -174,7 +175,7 @@ export function createStream(world: World): Mesh {
         float b = vnoise(vec2(p.x * 2.7 + 4.0, p.y * 1.3 - run * 1.9));
         float ripple = a * 0.6 + b * 0.4;
         vec3 c = mix(vec3(0.36, 0.60, 0.50), vec3(0.06, 0.32, 0.36), smoothstep(0.1, 0.9, depth));
-        c *= 0.86 + 0.28 * ripple;
+        c *= (0.86 + 0.28 * ripple) * uDay;
         vec3 view = normalize(vWorld - cameraPosition);
         vec3 n = normalize(vec3((a - 0.5) * 0.4, 1.0, (b - 0.5) * 0.4));
         vec3 r = reflect(view, n);
@@ -187,7 +188,7 @@ export function createStream(world: World): Mesh {
         float edge = 1.0 - smoothstep(0.03, 0.13 + 0.08 * a, depth);
         foam = max(foam, edge * 0.5);
         foam = max(foam, smoothstep(0.78, 0.84, ripple) * 0.4);
-        c = mix(c, vec3(1.0, 0.97, 0.9), foam);
+        c = mix(c, vec3(1.0, 0.97, 0.9) * uDay, foam);
         c *= cloudShade(p, uTime);
         gl_FragColor = vec4(c, mix(0.62 + 0.35 * smoothstep(0.0, 0.7, depth), 0.97, max(foam, fresnel)));
       }`,

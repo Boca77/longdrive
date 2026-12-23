@@ -52,6 +52,8 @@ export class GeoBuilder {
   private readonly idx: number[] = [];
   /** Current transform applied to incoming points. */
   at: Frame = IDENTITY;
+  /** How strongly incoming points shine once the lamps are on, 0..1. */
+  glow = 0;
 
   get empty(): boolean {
     return this.idx.length === 0;
@@ -59,13 +61,14 @@ export class GeoBuilder {
 
   reset(): void {
     this.at = IDENTITY;
+    this.glow = 0;
   }
 
   vertex(p: P3, n: P3, c: Rgb): number {
     const { x, y, z, cos, sin } = this.at;
     this.pos.push(x + p[0] * cos - p[2] * sin, y + p[1], z + p[0] * sin + p[2] * cos);
     this.nor.push(n[0] * cos - n[2] * sin, n[1], n[0] * sin + n[2] * cos);
-    this.col.push(c[0], c[1], c[2]);
+    this.col.push(c[0], c[1], c[2], 1 - this.glow);
     return this.pos.length / 3 - 1;
   }
 
@@ -192,27 +195,29 @@ export class GeoBuilder {
     const base = this.pos.length / 3;
     for (const v of o.pos) this.pos.push(v);
     for (const v of o.nor) this.nor.push(v);
-    o.col.forEach((v, i) => this.col.push(v * tint[(i % 3) as 0 | 1 | 2]));
+    o.col.forEach((v, i) => this.col.push(i % 4 === 3 ? v : v * tint[(i % 4) as 0 | 1 | 2]));
     for (const i of o.idx) this.idx.push(base + i);
   }
 
-  /** `packed` stores normals and colours in a third of the space; merging needs it off. */
+  /**
+   * `packed` stores normals and colours in a third of the space, and what glows in the alpha of the
+   * colours. Merging needs it off, and then nothing glows.
+   */
   build(packed = true): BufferGeometry {
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
     if (packed) {
       const n = this.pos.length / 3;
       const nor = new Int8Array(n * 4);
-      const col = new Uint16Array(n * 3);
-      for (let i = 0; i < n * 3; i++) {
-        nor[i + Math.floor(i / 3)] = Math.round(this.nor[i]! * 127);
-        col[i] = Math.round(Math.max(0, Math.min(1, this.col[i]!)) * 65535);
-      }
+      const col = new Uint16Array(n * 4);
+      for (let i = 0; i < n * 3; i++) nor[i + Math.floor(i / 3)] = Math.round(this.nor[i]! * 127);
+      for (let i = 0; i < n * 4; i++) col[i] = Math.round(Math.max(0, Math.min(1, this.col[i]!)) * 65535);
       g.setAttribute('normal', new BufferAttribute(nor, 4, true));
-      g.setAttribute('color', new BufferAttribute(col, 3, true));
+      g.setAttribute('color', new BufferAttribute(col, 4, true));
     } else {
       g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
-      g.setAttribute('color', new BufferAttribute(new Float32Array(this.col), 3));
+      const col = this.col.filter((_, i) => i % 4 < 3);
+      g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
     }
     const Index = this.pos.length / 3 > 65535 ? Uint32Array : Uint16Array;
     g.setIndex(new BufferAttribute(new Index(this.idx), 1));

@@ -22,11 +22,20 @@ describe('settings', () => {
         map: 'yes',
         traffic: 'jammed',
         steering: 'feet',
+        time: 'teatime',
+        weather: 'snow',
         tiltResponse: 9,
       },
       base,
     );
-    expect(s).toEqual({ ...base, quality: 'high', volume: 1, paint: 'plum', tiltResponse: 2 });
+    expect(s).toEqual({
+      ...base,
+      quality: 'high',
+      volume: 1,
+      paint: 'plum',
+      tiltResponse: 2,
+      weather: 'snow',
+    });
   });
 
   it('accepts any junk', () => {

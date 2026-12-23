@@ -14,7 +14,8 @@ import {
   Vector3,
 } from 'three';
 import { clamp01 } from '../core/math';
-import { LIGHT } from './light';
+import { AIR, LIGHT } from './light';
+import { openAir } from './openAir';
 
 const SMOKE = 260;
 
@@ -44,7 +45,7 @@ class Puffs {
     const material = new ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uSunDir: { value: LIGHT.sunDir } },
+      uniforms: { uSunDir: { value: LIGHT.sunDir }, uDay: AIR.uDay },
       vertexShader: /* glsl */ `
         attribute vec4 aPos;
         attribute vec4 aLook;
@@ -64,13 +65,14 @@ class Puffs {
         varying vec2 vP;
         varying vec4 vLook;
         varying vec3 vSun;
+        uniform vec3 uDay;
         void main() {
           float r2 = dot(vP, vP);
           if (r2 > 1.0) discard;
           float a = (1.0 - r2);
           vec3 n = vec3(vP, sqrt(1.0 - r2));
           float light = 0.62 + 0.55 * max(dot(n, normalize(vSun)), 0.0);
-          gl_FragColor = vec4(vLook.rgb * light, vLook.a * a * a);
+          gl_FragColor = vec4(vLook.rgb * light * uDay, vLook.a * a * a);
         }`,
     });
     this.mesh = new Mesh(g, material);
@@ -271,15 +273,18 @@ class Skids {
       idx.set([i * 4, i * 4 + 1, i * 4 + 2, i * 4, i * 4 + 2, i * 4 + 3], i * 6);
     }
     g.setIndex(new BufferAttribute(idx, 1));
-    const material = new MeshLambertMaterial({
-      vertexColors: true,
-      transparent: true,
-      depthWrite: false,
-      side: DoubleSide,
-      polygonOffset: true,
-      polygonOffsetFactor: -4,
-      polygonOffsetUnits: -4,
-    });
+    const material = openAir(
+      new MeshLambertMaterial({
+        vertexColors: true,
+        transparent: true,
+        depthWrite: false,
+        side: DoubleSide,
+        polygonOffset: true,
+        polygonOffsetFactor: -4,
+        polygonOffsetUnits: -4,
+      }),
+      { snow: 0, soak: 0 },
+    );
     this.mesh = new Mesh(g, material);
     this.mesh.frustumCulled = false;
     this.mesh.receiveShadow = true;

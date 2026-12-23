@@ -194,7 +194,9 @@ function lamps(world: World, out: Pair): void {
       14,
       IRON,
     );
+    g.glow = 1;
     ellipsoid(g, [1.04, 4.07, 0], [0.155, 0.17, 0.155], rgb(0xfff0cf), 12, 8);
+    g.glow = 0;
     // Scrollwork, collars and a finial.
     bar(
       f,

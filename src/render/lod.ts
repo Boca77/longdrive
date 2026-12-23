@@ -19,6 +19,8 @@ interface Block {
   parts: { object: Object3D; range: Range }[];
 }
 
+const ROAD = { snow: 0.45, sheen: true } as const;
+
 const still = (): void => undefined;
 
 /** The map square of a size that a point lies in. */
@@ -89,6 +91,8 @@ export class DetailGroup {
       range: Range;
       casts: boolean;
       mottle?: number;
+      /** Roads: they mirror the sky when wet, and snow does not settle on all of them. */
+      road?: boolean;
       cell?: number;
       material?: Material;
     }[],
@@ -98,8 +102,8 @@ export class DetailGroup {
       { x: number; z: number; parts: { geometry: BufferGeometry; cell: number }[] }
     >();
     const size = layers[0]!.chunks.size;
-    for (const { chunks, range, casts, mottle = 0.05, cell, material } of layers) {
-      const paint = material ?? surfaceMaterial({ mottle });
+    for (const { chunks, range, casts, mottle = 0.05, road, cell, material } of layers) {
+      const paint = material ?? surfaceMaterial({ mottle, ...(road && ROAD) });
       for (const { x, z, geometry } of chunks.buildPlaced()) {
         this.add(x, z, chunks.size, size, this.mesh(geometry, paint, casts), range);
         if (!cell) continue;
@@ -110,7 +114,7 @@ export class DetailGroup {
         simple.set(key, entry);
       }
     }
-    const plain = surfaceMaterial({ mottle: 0.05 });
+    const plain = surfaceMaterial({ mottle: 0.05, ...(layers.some((l) => l.road) && ROAD) });
     for (const { x, z, parts } of simple.values()) {
       const geometry = simplify(parts);
       if (geometry.getIndex()!.count) this.add(x, z, size, size, this.mesh(geometry, plain, false), 'simple');
