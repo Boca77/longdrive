@@ -1,4 +1,4 @@
-/** The player's car and its parked cousins: an original rounded 70s rally coupe, built from code. */
+/** The player's car, whichever it is, and the parked cousins of the coupe, built from code. */
 import {
   BufferAttribute,
   type BufferGeometry,
@@ -13,10 +13,11 @@ import {
   SRGBColorSpace,
 } from 'three';
 import { lerp } from '../core/math';
-import { SPEC } from '../vehicle/car';
+import { CARS, type CarId } from '../vehicle/specs';
 import { buildBody, buildInterior, type CarParts } from './car/body';
 import { openAir } from './openAir';
-import { across, AXLE_F, AXLE_R, flank } from './car/shape';
+import { DESIGNS } from './car/design';
+import { across, D, flank, shaped } from './car/shape';
 import { caliperGeometry, kerbWheel, wheelGeometry } from './car/wheel';
 import { sheet, type Spot } from './curves';
 import { GeoBuilder, type Rgb, rgb } from './geo';
@@ -79,7 +80,7 @@ export function parkedCarGeometry(detail: number): CarGeometry {
   buildBody(parts, { livery: false, detail });
   trim.append(parts.headLamps, rgb(HEADLAMP));
   trim.append(parts.brakeLamps, rgb(BRAKE));
-  for (const x of [AXLE_F, AXLE_R]) for (const s of [-1, 1] as const) kerbWheel(trim, x, s, detail);
+  for (const x of [D.axleF, D.axleR]) for (const s of [-1, 1] as const) kerbWheel(trim, x, s, detail);
   return { paint: parts.paint.build(), trim: trim.build() };
 }
 
@@ -139,7 +140,12 @@ export class CarModel {
     roughness: 0.2,
   });
 
-  constructor() {
+  constructor(readonly id: CarId = 'rondine') {
+    shaped(DESIGNS[id], () => this.build());
+  }
+
+  private build(): void {
+    const spec = CARS[this.id].spec;
     const parts: CarParts = {
       paint: new GeoBuilder(),
       trim: new GeoBuilder(),
@@ -170,7 +176,13 @@ export class CarModel {
     this.body.add(
       new Mesh(parts.paint.build(), this.paint),
       new Mesh(parts.trim.build(), trim),
-      new Mesh(cockpit.build(), inside),
+      new Mesh(
+        cockpit
+          .build()
+          .scale(...D.cockpit.scale)
+          .translate(...D.cockpit.at),
+        inside,
+      ),
       new Mesh(parts.brakeLamps.build(), this.brakeLamps),
       new Mesh(parts.headLamps.build(), this.headLamps),
       new Mesh(parts.glass.build(), glass),
@@ -178,7 +190,9 @@ export class CarModel {
 
     const plate = new MeshLambertMaterial({ map: plateTexture('LD·077') });
     for (const front of [true, false]) {
-      const [w, h, y, out] = front ? [0.4, 0.1, 0.385, 0.1] : [0.4, 0.1, 0.655, 0.012];
+      const w = 0.4;
+      const h = 0.1;
+      const [y, out] = front ? D.plates.front : D.plates.rear;
       const s = front ? 1 : -1;
       this.body.add(
         new Mesh(
@@ -187,28 +201,30 @@ export class CarModel {
         ),
       );
     }
-    const digits = new MeshLambertMaterial({
-      map: numberTexture('77'),
-      transparent: true,
-      polygonOffset: true,
-      polygonOffsetFactor: -2,
-    });
-    for (const s of [1, -1]) {
-      const at = (a: number, b: number): Spot =>
-        flank(0.05 + s * (a - 0.5) * 0.27, 0.583 + (b - 0.5) * 0.27, s, 0.0085);
-      const mesh = new Mesh(decal(at, 6), digits);
-      mesh.renderOrder = 1;
-      this.body.add(mesh);
+    if (this.id === 'rondine') {
+      const digits = new MeshLambertMaterial({
+        map: numberTexture('77'),
+        transparent: true,
+        polygonOffset: true,
+        polygonOffsetFactor: -2,
+      });
+      for (const s of [1, -1]) {
+        const at = (a: number, b: number): Spot =>
+          flank(0.05 + s * (a - 0.5) * 0.27, 0.583 + (b - 0.5) * 0.27, s, 0.0085);
+        const mesh = new Mesh(decal(at, 6), digits);
+        mesh.renderOrder = 1;
+        this.body.add(mesh);
+      }
     }
 
-    const tyre = wheelGeometry();
-    const caliper = caliperGeometry();
+    const tyre = wheelGeometry(spec.wheelRadius, D.wheels);
+    const caliper = caliperGeometry().scale(spec.wheelRadius / 0.315, spec.wheelRadius / 0.315, 1);
     const rubber = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, envMapIntensity: 0.5 });
     for (let i = 0; i < 4; i++) {
       const steer = new Group();
       const mesh = new Mesh(tyre, rubber);
       const clamp = new Mesh(caliper, rubber);
-      steer.position.set(i < 2 ? AXLE_F : AXLE_R, 0, i % 2 ? SPEC.halfTrack : -SPEC.halfTrack);
+      steer.position.set(i < 2 ? D.axleF : D.axleR, 0, i % 2 ? spec.halfTrack : -spec.halfTrack);
       const spin = new Group();
       if (i % 2 === 0) mesh.rotation.y = clamp.rotation.y = Math.PI;
       spin.add(mesh);
@@ -216,7 +232,7 @@ export class CarModel {
       this.wheels.push({ steer, spin });
       this.root.add(steer);
     }
-    this.body.position.y = -SPEC.ride;
+    this.body.position.y = -spec.ride;
     this.root.add(this.body);
     this.root.rotation.order = 'YZX';
     this.root.traverse((o) => {

@@ -230,6 +230,8 @@ export interface LitCar {
   pitch: number;
   /** Brake lamps on. */
   braking: boolean;
+  /** Where its lamps are, up from the body's origin. */
+  glow: { front: number; back: number; low: number; high: number; side: number };
 }
 
 export class Lamplight {
@@ -258,15 +260,16 @@ export class Lamplight {
     const c = Math.cos(car.yaw);
     const s = Math.sin(car.yaw);
     const slope = Math.sin(car.pitch);
-    for (const side of [-0.55, 0.55]) {
-      const x = car.x + c * 1.78 - s * side;
-      const z = car.z + s * 1.78 + c * side;
-      moving.add(x, car.y + 0.1 + slope * 1.78, z, 0.6, PALE, 0.55, 1.1);
-      const bx = car.x - c * 1.8 - s * side;
-      const bz = car.z - s * 1.8 + c * side;
-      moving.add(bx, car.y + 0.12 - slope * 1.8, bz, 0.62, RED, car.braking ? 1.1 : 0.32, 1.1);
+    const { front, back, low, high } = car.glow;
+    for (const side of [-car.glow.side, car.glow.side]) {
+      const x = car.x + c * front - s * side;
+      const z = car.z + s * front + c * side;
+      moving.add(x, car.y + low + slope * front, z, 0.6, PALE, 0.55, 1.1);
+      const bx = car.x - c * back - s * side;
+      const bz = car.z - s * back + c * side;
+      moving.add(bx, car.y + high - slope * back, bz, 0.62, RED, car.braking ? 1.1 : 0.32, 1.1);
     }
-    AIR.uBeamAt.value.set(car.x + c * 1.7, car.y + 0.12 + slope * 1.7, car.z + s * 1.7);
+    AIR.uBeamAt.value.set(car.x + c * front, car.y + 0.12 + slope * front, car.z + s * front);
     AIR.uBeamDir.value.set(c, slope - 0.02, s).normalize();
     for (const v of vehicles) {
       const d = Math.hypot(v.x - eye.x, v.z - eye.z);

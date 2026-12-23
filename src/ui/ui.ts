@@ -1,6 +1,7 @@
 import type { Device, Input } from '../game/input';
 import { LABELS as l, type PadButton } from '../game/gamepad';
 import { PAINTS, type Settings, type TimeOfDay, type Weather } from '../game/settings';
+import { CAR_IDS, CARS, type Rating, RATINGS, ratings } from '../vehicle/specs';
 import { clamp } from '../core/math';
 import { isTouch, stage } from './stage';
 
@@ -164,6 +165,28 @@ export class Ui {
         el(id).append(...Object.entries(names).map(([value, name]) => new Option(name, value)));
       }
     }
+    for (const id of CAR_IDS) {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'radio';
+      input.name = 'car';
+      input.value = id;
+      input.id = `car-${id}`;
+      const name = document.createElement('span');
+      name.textContent = CARS[id].name;
+      label.append(input, name);
+      el('cars').append(label);
+    }
+    for (const key of Object.keys(RATINGS) as Rating[]) {
+      const dt = document.createElement('dt');
+      dt.textContent = RATINGS[key];
+      const dd = document.createElement('dd');
+      dd.id = `bar-${key}`;
+      const bar = document.createElement('i');
+      const words = document.createElement('span');
+      dd.append(bar, words);
+      el('card-bars').append(dt, dd);
+    }
     const paints = el('paints');
     for (const p of PAINTS) {
       const label = document.createElement('label');
@@ -182,11 +205,13 @@ export class Ui {
     const form = el<HTMLFormElement>('start');
     form.addEventListener('change', () => {
       const data = new FormData(form);
+      this.settings.car = data.get('car') as Settings['car'];
       this.settings.paint = data.get('paint') as Settings['paint'];
       this.settings.spawn = data.get('spawn') as Settings['spawn'];
       this.settings.time = data.get('time') as TimeOfDay;
       this.settings.weather = data.get('weather') as Weather;
       this.events.settings();
+      this.showCar();
     });
     // A plain click, because sandboxed embeds may block form submission. Submit still covers Enter.
     el('drive').addEventListener('click', () => this.events.start());
@@ -194,6 +219,28 @@ export class Ui {
       e.preventDefault();
       this.events.start();
     });
+  }
+
+  /** Fills in the card about the chosen car. */
+  private showCar(): void {
+    const { kind, name, spec, figures } = CARS[this.settings.car];
+    const metric = this.settings.units === 'kmh';
+    el('card-name').textContent = name;
+    el('card-kind').textContent = kind;
+    const scores = ratings(figures);
+    for (const key of Object.keys(RATINGS) as Rating[]) {
+      const bar = el(`bar-${key}`);
+      const outOfTen = Math.max(1, Math.round(scores[key] * 10));
+      (bar.firstElementChild as HTMLElement).style.setProperty('--fill', String(scores[key]));
+      bar.lastElementChild!.textContent = `${outOfTen} out of 10`;
+    }
+    const top = metric ? `${figures.top} km/h` : `${Math.round(figures.top / 1.60934)} mph`;
+    const sprint = `0–${metric ? 100 : 62} in ${figures.sprint.toFixed(1)} s`;
+    const weight = metric ? `${spec.mass} kg` : `${Math.round(spec.mass * 2.20462)} lb`;
+    const facts = [top, sprint, `${Math.round(spec.power / 735.5)} hp`, weight];
+    el('card-facts').replaceChildren(
+      ...facts.map((text) => Object.assign(document.createElement('span'), { textContent: text })),
+    );
   }
 
   private buildPause(): void {
@@ -324,7 +371,8 @@ export class Ui {
   /** Writes current settings into every control. */
   refresh(): void {
     const s = this.settings;
-    el<HTMLInputElement>(`spawn-${s.spawn}`).checked = true;
+    el<HTMLInputElement>(`car-${s.car}`).checked = true;
+    el<HTMLSelectElement>('pick-spawn').value = s.spawn;
     el<HTMLInputElement>(`paint-${s.paint}`).checked = true;
     el<HTMLSelectElement>('set-quality').value = s.quality;
     for (const id of ['pick-time', 'set-time']) el<HTMLSelectElement>(id).value = s.time;
@@ -343,6 +391,7 @@ export class Ui {
     el<HTMLInputElement>('set-vibration').checked = s.vibration;
     this.unit.textContent = s.units === 'kmh' ? 'km/h' : 'mph';
     this.map.hidden = !s.map;
+    this.showCar();
   }
 
   show(mode: Mode): void {
@@ -446,7 +495,8 @@ export class Ui {
     if (b !== 'up' && b !== 'down' && b !== 'left' && b !== 'right') return;
     const sign = b === 'right' || b === 'down' ? 1 : -1;
     const across = b === 'left' || b === 'right';
-    if (across && at instanceof HTMLSelectElement) {
+    // Lists side by side are walked along, and A goes through what is in them.
+    if (across && at instanceof HTMLSelectElement && !at.closest('.picks')) {
       const i = clamp(at.selectedIndex + sign, 0, at.length - 1);
       if (i !== at.selectedIndex) {
         at.selectedIndex = i;
@@ -499,7 +549,9 @@ export class Ui {
       const aside = Math.max(0, t.c0 - o.c1, o.c0 - t.c1);
       // Sideways only along the same row, more or less.
       if (across && aside > 120) continue;
-      const score = Math.max(0, ahead) + aside * 2 + Math.abs(t.c0 + t.c1 - o.c0 - o.c1) * 0.05;
+      // Whatever is truly level comes before something nearer but off to the side.
+      const level = across && aside > 0 ? 300 : 0;
+      const score = level + Math.max(0, ahead) + aside * 2 + Math.abs(t.c0 + t.c1 - o.c0 - o.c1) * 0.05;
       if (score < least) {
         least = score;
         best = n;

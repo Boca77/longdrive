@@ -1,5 +1,6 @@
 import { clamp } from '../core/math';
-import { type CarInput, SPEC } from './car';
+import type { CarInput } from './car';
+import { CARS } from './specs';
 
 /** Seconds a button is held before the speed starts running up or down, and between its steps. */
 const HOLD = 0.45;
@@ -12,6 +13,8 @@ const STEP = 0.16;
 export class Cruise {
   /** Speed to hold in m/s, or null when off. */
   target: number | null = null;
+  /** What the car can do at most, in m/s. */
+  most = CARS.rondine.spec.topSpeed;
   /** The gas was already down when it was set, and only counts once it is pressed anew. */
   private ignoreGas = false;
   private sum = 0;
@@ -35,7 +38,7 @@ export class Cruise {
   }
 
   private whole(n: number, unit: number): number {
-    return clamp(Math.round(n), 5, Math.floor(SPEC.topSpeed / unit)) * unit;
+    return clamp(Math.round(n), 5, Math.floor(this.most / unit)) * unit;
   }
 
   /** `direction` of the faster and slower buttons: a tap is one, holding goes by fives. */

@@ -4,7 +4,7 @@ import { open, speed } from './helpers';
 test('drives, pauses and takes a photo', async ({ page }) => {
   const errors = await open(page);
   await expect(page.getByRole('heading', { name: 'Longdrive' })).toBeVisible();
-  await page.getByRole('radio', { name: 'Coast road' }).check();
+  await page.getByLabel('Start from').selectOption('Coast road');
   await page.getByRole('button', { name: 'Drive' }).click();
   await expect(page.locator('#hud')).toBeVisible();
 
@@ -32,7 +32,7 @@ test('holds a speed with cruise control until the brake is touched', async ({ pa
   const errors = await open(page);
   await page.getByRole('combobox', { name: 'Time of day' }).first().selectOption('Night');
   await page.getByRole('combobox', { name: 'Weather' }).first().selectOption('Rain');
-  await page.getByRole('radio', { name: 'Motorway' }).check();
+  await page.getByLabel('Start from').selectOption('Motorway');
   await page.getByRole('button', { name: 'Drive' }).click();
   const cruise = page.locator('#cruise-set');
   await page.keyboard.press('KeyF');
@@ -53,6 +53,14 @@ test('remembers settings and survives a damaged save', async ({ page }) => {
   test.slow();
   await open(page);
   await page.getByRole('radio', { name: 'Lagoon' }).check();
+  // Every car has a card of its own.
+  const card = page.locator('#card');
+  await expect(card).toContainText('Rondine');
+  await page.getByRole('radio', { name: 'Saetta' }).check();
+  await expect(card).toContainText('Supercar');
+  await expect(card).toContainText('291 km/h');
+  await page.getByRole('radio', { name: 'Mulo' }).check();
+  await expect(card).toContainText('Four-wheel drive');
   await page.getByRole('button', { name: 'Drive' }).click();
   await page.keyboard.press('Escape');
   await page.getByRole('combobox', { name: /Speed/ }).selectOption('mph');
@@ -61,6 +69,8 @@ test('remembers settings and survives a damaged save', async ({ page }) => {
   await page.reload();
   await expect(page.locator('#ui')).toHaveAttribute('data-mode', 'title', { timeout: 60_000 });
   await expect(page.getByRole('radio', { name: 'Lagoon' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Mulo' })).toBeChecked();
+  await expect(card).toContainText('97 mph');
   await expect(page.locator('#unit')).toHaveText('mph');
   await expect(page.locator('#set-traffic')).toHaveValue('light');
   await expect(page.locator('#pick-weather')).toHaveValue('snow');
@@ -114,13 +124,20 @@ test('is played start to finish with a controller', async ({ page }) => {
   };
   const [A, B, RT, MENU, UP, DOWN, LEFT, RIGHT] = [0, 1, 7, 9, 12, 13, 14, 15];
 
-  // From Drive to the paints, along to the second, up to the places, along to the second.
+  // From Drive to the paints and along to the second.
   await tap(LEFT);
   await tap(RIGHT);
   await expect(page.getByRole('radio', { name: 'Lagoon' })).toBeChecked();
+  // Up to the lists, along to the time of day, and on to the next one.
+  await tap(UP);
+  await expect(page.locator('#pick-spawn')).toBeFocused();
+  await tap(RIGHT);
+  await tap(A);
+  await expect(page.locator('#pick-time')).toHaveValue('sunset');
+  // Up to the cars and along to the second.
   await tap(UP);
   await tap(RIGHT);
-  await expect(page.getByRole('radio', { name: 'Old town' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Cicala' })).toBeChecked();
   await tap(A);
   await expect(page.locator('#hud')).toBeVisible();
   await expect(page.locator('#hint')).toContainText('RT to go');

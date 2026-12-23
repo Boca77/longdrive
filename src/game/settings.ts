@@ -1,3 +1,5 @@
+import { CAR_IDS, type CarId } from '../vehicle/specs';
+
 export const QUALITIES = ['auto', 'low', 'medium', 'high'] as const;
 export type Quality = (typeof QUALITIES)[number];
 export type Tier = Exclude<Quality, 'auto'>;
@@ -38,6 +40,7 @@ export interface Settings {
   steering: (typeof STEERING)[number];
   /** How eagerly tilting steers, 0.5 to 2. */
   tiltResponse: number;
+  car: CarId;
   paint: PaintId;
   spawn: (typeof SPAWNS)[number];
   time: TimeOfDay;
@@ -58,6 +61,7 @@ export const defaults = (reducedMotion = false): Settings => ({
   traffic: 'normal',
   steering: 'tilt',
   tiltResponse: 1,
+  car: 'rondine',
   paint: 'poppy',
   spawn: 'city',
   time: 'afternoon',
@@ -74,6 +78,7 @@ export function sanitise(raw: unknown, base: Settings): Settings {
   const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
   out.quality = oneOf(r['quality'], QUALITIES, base.quality);
   out.units = oneOf(r['units'], ['kmh', 'mph'] as const, base.units);
+  out.car = oneOf(r['car'], CAR_IDS, base.car);
   out.paint = oneOf(
     r['paint'],
     PAINTS.map((p) => p.id),

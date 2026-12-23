@@ -215,24 +215,24 @@ legend {
   font-size: 17px;
 }
 
-.places {
+.cars {
   display: flex;
   flex-basis: 100%;
 }
 
-.skies select {
+.picks select {
   min-height: 48px;
   padding-inline: 14px;
   font-size: 20px;
 }
 
-.places label,
+.cars label,
 .paints label {
   position: relative;
   cursor: pointer;
 }
 
-.places input,
+.cars input,
 .paints input {
   position: absolute;
   inset: 0;
@@ -243,7 +243,7 @@ legend {
   cursor: pointer;
 }
 
-.places span {
+.cars span {
   display: grid;
   place-items: center;
   height: 48px;
@@ -253,15 +253,15 @@ legend {
   background: rgb(255 243 223 / 0.16);
 }
 
-.places label:first-of-type span {
+.cars label:first-of-type span {
   border-radius: 6px 0 0 6px;
 }
 
-.places label:last-of-type span {
+.cars label:last-of-type span {
   border-radius: 0 6px 6px 0;
 }
 
-.places input:checked + span {
+.cars input:checked + span {
   background: var(--paper);
   color: var(--ink);
 }
@@ -286,11 +286,74 @@ legend {
     inset 0 0 0 8px var(--paper);
 }
 
-.places input:focus-visible + span,
+.cars input:focus-visible + span,
 .paints input:focus-visible + span,
-body.pad :is(.places, .paints) input:focus + span {
+body.pad :is(.cars, .paints) input:focus + span {
   outline: 3px solid var(--sun);
   outline-offset: 3px;
+}
+
+/* The chosen car: what it is like, in five bars and four numbers. */
+#card {
+  position: absolute;
+  /* On top of the button that drives it away. */
+  bottom: calc(var(--safe-b) + 84px);
+  right: var(--safe-r);
+  width: 330px;
+  padding: 18px 22px 20px;
+  border-radius: 6px;
+  background: rgb(42 31 51 / 0.78);
+}
+
+#card h2 {
+  font-size: 40px;
+  line-height: 0.95;
+  font-weight: 600;
+  font-style: italic;
+}
+
+#card-kind {
+  margin-top: 4px;
+}
+
+#card-bars {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 5px 14px;
+  margin-block: 14px 12px;
+  font-size: 17px;
+  line-height: 1.2;
+}
+
+#card-bars dd {
+  position: relative;
+  height: 10px;
+  border-radius: 5px;
+  overflow: hidden;
+  background: rgb(255 243 223 / 0.18);
+}
+
+#card-bars i {
+  position: absolute;
+  inset: 0;
+  border-radius: 5px;
+  background: var(--sun);
+  transform: translateX(calc((var(--fill, 0) - 1) * 100%));
+  transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+/* For screen readers; the bar says it to everyone else. */
+#card-bars span {
+  position: absolute;
+  opacity: 0;
+}
+
+#card-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 2px 14px;
+  font-variant-numeric: tabular-nums;
 }
 
 #drive {
@@ -854,7 +917,7 @@ kbd {
     width: 100%;
   }
 
-  .places span {
+  .cars span {
     padding-inline: 14px;
   }
 
@@ -867,6 +930,46 @@ kbd {
 @container stage (max-height: 480px) {
   .wordmark {
     font-size: 72px;
+  }
+
+  .cars span {
+    padding-inline: 13px;
+  }
+
+  /* The paints go next to the button, which leaves the right to the card and the middle to the car. */
+  .picks {
+    flex-basis: 100%;
+  }
+
+  #card {
+    top: var(--safe-t);
+    bottom: auto;
+    width: 226px;
+    padding: 10px 14px 12px;
+  }
+
+  #card h2 {
+    font-size: 28px;
+  }
+
+  #card-kind,
+  #card-bars,
+  #card-facts {
+    font-size: 15px;
+    line-height: 1.15;
+  }
+
+  #card-kind {
+    margin-top: 0;
+  }
+
+  #card-bars {
+    gap: 3px 10px;
+    margin-block: 7px;
+  }
+
+  #card-bars dd {
+    height: 7px;
   }
 
   #drive {
@@ -883,27 +986,69 @@ kbd {
   }
 }
 
-/* Five places do not fit side by side on a phone held upright. */
+/* Six cars do not fit side by side on a phone held upright. */
 @container stage (max-width: 520px) {
-  .places {
+  .cars {
     flex-wrap: wrap;
     gap: 6px;
   }
 
-  .places legend {
+  .cars legend {
     flex-basis: 100%;
   }
 
-  .places label:first-of-type span,
-  .places label:last-of-type span,
-  .places span {
+  .cars label:first-of-type span,
+  .cars label:last-of-type span,
+  .cars span {
     border-radius: 6px;
+  }
+
+  /* The card joins the queue, and the car has the top to itself. */
+  #title {
+    gap: 12px;
+  }
+
+  .wordmark {
+    font-size: 60px;
+  }
+
+  .lede,
+  #card-kind {
+    display: none;
+  }
+
+  #start {
+    order: 1;
+  }
+
+  #card {
+    position: static;
+    width: 100%;
+    padding: 10px 14px;
+  }
+
+  #card h2 {
+    font-size: 28px;
+  }
+
+  #card-bars {
+    margin-block: 8px 6px;
+    gap: 2px 14px;
+  }
+
+  #card-facts {
+    display: flex;
+    justify-content: space-between;
   }
 }
 
 @container stage (max-height: 385px) {
   .wordmark {
     font-size: 56px;
+  }
+
+  #title .lede {
+    display: none;
   }
 
   #title {

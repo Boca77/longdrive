@@ -1,25 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { Car, type CarInput, FIXED_DT } from '../src/vehicle/car';
 import { Cruise } from '../src/vehicle/cruise';
-import { boxCollider, ColliderGrid } from '../src/world/colliders';
+import { boxCollider } from '../src/world/colliders';
 import { Surface } from '../src/world/surfaces';
 import type { DrivingWorld } from '../src/world/world';
+import { coast, flat } from './figures';
 
-const flat = (surface: Surface = Surface.Asphalt, height: (x: number, z: number) => number = () => 0) => {
-  const colliders = new ColliderGrid();
-  const world: DrivingWorld = {
-    colliders,
-    movers: [],
-    ground(x, _y, z, out) {
-      out.y = height(x, z);
-      out.surface = surface;
-      return out;
-    },
-  };
-  return world;
-};
-
-const coast: CarInput = { throttle: 0, brake: 0, steer: 0, handbrake: false };
 const drive = (car: Car, world: DrivingWorld, seconds: number, input: Partial<CarInput>): void => {
   const full = { ...coast, ...input };
   for (let i = 0; i < seconds / FIXED_DT; i++) car.step(full, world);

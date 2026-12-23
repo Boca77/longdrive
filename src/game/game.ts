@@ -4,6 +4,7 @@ import { Buildings } from '../render/buildingMesh';
 import { Suburbs } from '../render/city/homes';
 import { Signals } from '../render/city/signals';
 import { Towers } from '../render/city/towers';
+import { DESIGNS } from '../render/car/design';
 import { CarModel, parkedCarGeometry } from '../render/carModel';
 import { Effects, PALETTE } from '../render/effects';
 import type { DetailGroup } from '../render/lod';
@@ -29,8 +30,9 @@ import { createGroundTextures, TerrainMesh } from '../render/terrainMesh';
 import { createWater } from '../render/water';
 import { Minimap } from '../ui/minimap';
 import { type Mode, Ui } from '../ui/ui';
-import { Car, FIXED_DT, SPEC } from '../vehicle/car';
+import { Car, FIXED_DT } from '../vehicle/car';
 import { Cruise } from '../vehicle/cruise';
+import { type CarId, CARS } from '../vehicle/specs';
 import { Surface, SURFACES } from '../world/surfaces';
 import { type GroundSample, type Pose, World } from '../world/world';
 import { gorgeX, shoreDistance, STREAM } from '../world/nature';
@@ -93,7 +95,8 @@ export class Game {
   private readonly car = new Car();
   private readonly cruise = new Cruise();
   private readonly before = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
-  private readonly model = new CarModel();
+  private model: CarModel;
+  private readonly models = new Map<CarId, CarModel>();
   private readonly effects = new Effects();
   private readonly lamplight: Lamplight;
   private readonly precipitation = new Precipitation(shared.uTime);
@@ -152,7 +155,8 @@ export class Game {
     this.lamplight = new Lamplight(world);
     this.scene.add(this.lamplight.group, this.precipitation.group);
     atmosphere.onThunder = (delay, near) => this.mode === 'drive' && this.sound.thunder(delay, near);
-    this.scene.add(this.model.root, this.effects.group, this.props.group);
+    this.scene.add(this.effects.group, this.props.group);
+    this.model = this.take(settings.car);
     const gpu = this.gpuName();
     this.governor = this.createGovernor(gpu);
     this.ui = new Ui(
@@ -358,7 +362,7 @@ export class Game {
       const o = this.rig.orbit;
       o.yaw = Math.atan2(c.z - this.target.z, c.x - this.target.x);
       o.pitch = 0.16;
-      o.distance = 6.6;
+      o.distance = 6.6 * this.rig.size;
       o.height = 0.72;
       o.fov = 36;
       o.panX = o.panY = 0;
@@ -411,18 +415,19 @@ export class Game {
     const o = this.rig.orbit;
     o.yaw = this.car.yaw + shot.yaw;
     o.pitch = shot.pitch;
-    o.distance = shot.distance;
     o.fov = shot.fov;
     o.height = 0.62;
     this.composeTitle();
   }
 
-  /** Leaves the lower left clear for the title; phones get the car above it instead. */
+  /** Finds the car a place among the controls: above them, and beside the title if there is room. */
   private composeTitle(): void {
     const { orbit, camera } = this.rig;
     const wide = camera.aspect > 1.15;
-    orbit.panX = wide ? 0.3 : 0;
-    orbit.panY = wide ? 0.12 : 0.34;
+    const short = wide && this.canvas.clientHeight <= 480;
+    orbit.panX = short ? 0.02 : wide ? 0.32 : 0;
+    orbit.panY = short ? 0.5 : wide ? 0.36 : 0.66;
+    orbit.distance = TITLE_SHOTS[this.settings.spawn].distance * this.rig.size * (short ? 1.2 : 1);
   }
 
   /** A button on the controller. */
@@ -522,6 +527,12 @@ export class Game {
     }
     if (this.appliedQuality !== s.quality) this.applyTier();
     this.appliedQuality = s.quality;
+    if (this.model.id !== s.car) {
+      this.model = this.take(s.car);
+      const { x, y, z, yaw } = this.car;
+      this.placeCar({ x, y: y + 1, z, yaw });
+      if (this.mode === 'title') this.frameTitle();
+    }
     this.model.setPaint(PAINTS.find((p) => p.id === s.paint)!.hex);
     this.rig.calm = s.calm;
     this.input.vibration = s.vibration;
@@ -539,6 +550,28 @@ export class Game {
         this.frameTitle();
       }
     }
+  }
+
+  /** Gets into one of the cars. Those driven before are kept, so going back to them is instant. */
+  private take(id: CarId): CarModel {
+    let model = this.models.get(id);
+    if (!model) {
+      model = new CarModel(id);
+      this.models.set(id, model);
+    }
+    if (this.model) this.scene.remove(this.model.root);
+    this.scene.add(model.root);
+    const { spec, voice } = CARS[id];
+    const { eye, chase } = DESIGNS[id];
+    this.car.spec = spec;
+    this.cruise.most = spec.topSpeed;
+    this.sound.setVoice(voice);
+    this.rig.size = chase;
+    this.rig.eye.x = eye[0];
+    this.rig.eye.y = eye[1] - spec.ride;
+    const { front, back, low, high, side } = DESIGNS[id].glow;
+    this.glow = { front, back, side, low: low - spec.ride, high: high - spec.ride };
+    return model;
   }
 
   private applyTier(): void {
@@ -815,8 +848,8 @@ export class Game {
     let paved = 0;
     let loose = 0;
     car.wheels.forEach((w, i) => {
-      const f = i < 2 ? SPEC.front : -SPEC.rear;
-      const r = i % 2 ? SPEC.halfTrack : -SPEC.halfTrack;
+      const f = i < 2 ? car.spec.front : -car.spec.rear;
+      const r = i % 2 ? car.spec.halfTrack : -car.spec.halfTrack;
       const x = car.x + cos * f - sin * r;
       const z = car.z + sin * f + cos * r;
       const hard = SURFACES[w.surface].paved;
@@ -838,8 +871,8 @@ export class Game {
       this.emitSmoke--;
       const side = Math.random() < 0.5 ? -1 : 1;
       const wheel = car.wheels[side > 0 ? 3 : 2];
-      const x = car.x - cos * SPEC.rear - sin * SPEC.halfTrack * side;
-      const z = car.z - sin * SPEC.rear + cos * SPEC.halfTrack * side;
+      const x = car.x - cos * car.spec.rear - sin * car.spec.halfTrack * side;
+      const z = car.z - sin * car.spec.rear + cos * car.spec.halfTrack * side;
       const dusty = !SURFACES[wheel.surface].paved;
       const color = !dusty ? PALETTE.smoke : wheel.surface === Surface.Sand ? PALETTE.sand : PALETTE.dust;
       effects.puffs.emit(
@@ -866,9 +899,9 @@ export class Game {
         const wheel = car.wheels[side > 0 ? 3 : 2];
         if (!wheel.grounded) continue;
         effects.puffs.emit(
-          car.x - cos * (SPEC.rear + 0.3) - sin * SPEC.halfTrack * side,
+          car.x - cos * (car.spec.rear + 0.3) - sin * car.spec.halfTrack * side,
           wheel.ground + 0.12,
-          car.z - sin * (SPEC.rear + 0.3) + cos * SPEC.halfTrack * side,
+          car.z - sin * (car.spec.rear + 0.3) + cos * car.spec.halfTrack * side,
           car.vx * 0.42 + (Math.random() - 0.5) * 1.8,
           0.7 + Math.random() * 1.1,
           car.vz * 0.42 + (Math.random() - 0.5) * 1.8,
@@ -1033,7 +1066,7 @@ export class Game {
     this.precipitation.update(dt, now, camera, this.enclosed > 1);
     const { car, scenery } = this;
     this.lamplight.update(
-      { ...target, braking: car.braking && !car.reversing && car.speed > 0.2 },
+      { ...target, glow: this.glow, braking: car.braking && !car.reversing && car.speed > 0.2 },
       scenery.life.traffic.vehicles,
       camera.position,
       TIERS[this.governor.tier].reach * 2 + 80,
@@ -1144,6 +1177,7 @@ export class Game {
   }
 
   private squeal = 0;
+  private glow = DESIGNS.rondine.glow;
 
   /** Development hook: jump somewhere and look at it. Only exposed by the dev server. */
   debug(): Record<string, unknown> {

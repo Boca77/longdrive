@@ -12,40 +12,12 @@ import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math
 import { circleContact, type Mover } from '../world/colliders';
 import { Surface, SURFACES } from '../world/surfaces';
 import type { DrivingWorld, GroundSample, Pose } from '../world/world';
+import { CARS, type CarSpec } from './specs';
 
 export const FIXED_DT = 1 / 120;
 const G = 9.81;
 
-export const SPEC = {
-  mass: 1040,
-  yawInertia: 1480,
-  /** Centre of mass to front/rear axle. */
-  front: 1.26,
-  rear: 1.26,
-  halfTrack: 0.71,
-  wheelRadius: 0.315,
-  cgHeight: 0.5,
-  /** Ride height of the body origin above the ground at rest. */
-  ride: 0.315,
-  springRate: 34000,
-  damping: 3300,
-  travel: 0.17,
-  pitchInertia: 1350,
-  rollInertia: 430,
-  power: 128_000,
-  maxDriveForce: 7600,
-  brakeForce: 12500,
-  dragArea: 0.42,
-  topSpeed: 58,
-  /** Peak friction coefficients. */
-  gripFront: 1.24,
-  gripRear: 1.2,
-  collisionRadius: 0.8,
-  collisionOffsets: [1.28, 0, -1.28],
-} as const;
-
 const GEARS = [3.4, 2.1, 1.48, 1.12, 0.88] as const;
-const FINAL_DRIVE = 4.05;
 const IDLE_RPM = 900;
 const REDLINE = 7000;
 
@@ -86,6 +58,13 @@ const tyre = (slip: number, stiffness: number, shape: number): number =>
   Math.sin(shape * Math.atan(stiffness * slip));
 
 export class Car {
+  /** Which car this is. Change it only just before placing it. */
+  spec: CarSpec;
+
+  constructor(spec: CarSpec = CARS.rondine.spec) {
+    this.spec = spec;
+  }
+
   x = 0;
   y = 0;
   z = 0;
@@ -160,13 +139,13 @@ export class Car {
     // Look from high up so a car placed on a bridge lands on the deck.
     const at = (f: number, r: number): number =>
       world.ground(pose.x + c * f - s * r, pose.y ?? 1e4, pose.z + s * f + c * r, this.sample).y;
-    const front = at(SPEC.front, 0);
-    const back = at(-SPEC.rear, 0);
-    const right = at(0, SPEC.halfTrack);
-    const left = at(0, -SPEC.halfTrack);
-    this.y = (front + back) / 2 + SPEC.ride;
-    this.pitch = Math.atan2(front - back, SPEC.front + SPEC.rear);
-    this.roll = Math.atan2(right - left, 2 * SPEC.halfTrack);
+    const front = at(this.spec.front, 0);
+    const back = at(-this.spec.rear, 0);
+    const right = at(0, this.spec.halfTrack);
+    const left = at(0, -this.spec.halfTrack);
+    this.y = (front + back) / 2 + this.spec.ride;
+    this.pitch = Math.atan2(front - back, this.spec.front + this.spec.rear);
+    this.roll = Math.atan2(right - left, 2 * this.spec.halfTrack);
     this.vx = this.vy = this.vz = 0;
     this.yawRate = this.pitchRate = this.rollRate = 0;
     this.forward = this.lateral = this.accelForward = this.accelLateral = 0;
@@ -202,18 +181,20 @@ export class Car {
       if (!w.grounded) return;
       const p = SURFACES[w.surface];
       contacts++;
-      drag += p.drag;
+      const firm = p.paved ? 0 : this.spec.offroad;
+      drag += p.drag * (1 - 0.75 * firm);
+      const bite = lerp(p.grip, 1, firm) * this.traction;
       if (i < 2) {
         frontContacts++;
-        grip += p.grip * this.traction;
+        grip += bite;
       } else {
         rearContacts++;
-        gripRear += p.grip * this.traction;
+        gripRear += bite;
       }
     });
     drag = contacts ? drag / contacts : 0;
-    const muFront = frontContacts ? (grip / frontContacts) * SPEC.gripFront : 0;
-    const muRear = rearContacts ? (gripRear / rearContacts) * SPEC.gripRear : 0;
+    const muFront = frontContacts ? (grip / frontContacts) * this.spec.gripFront : 0;
+    const muRear = rearContacts ? (gripRear / rearContacts) * this.spec.gripRear : 0;
     const contact = contacts / 4;
 
     // --- Pedals ---
@@ -229,7 +210,7 @@ export class Car {
     this.handbrakeTime = input.handbrake ? this.handbrakeTime + dt : 0;
 
     // --- Steering: speed-sensitive, with the wheels self-aligning into a slide ---
-    const maxSteer = 0.62 / (1 + Math.pow(speed / 17, 1.35));
+    const maxSteer = (0.62 * this.spec.steering) / (1 + Math.pow(speed / 17, 1.35));
     let target = clamp(input.steer, -1, 1) * maxSteer;
     if (vf > 4) {
       const slide = Math.atan2(vr, vf);
@@ -244,24 +225,25 @@ export class Car {
     const drive = this.powertrain(throttle, vf, dt);
 
     // --- Axle loads with longitudinal transfer ---
-    const base = SPEC.front + SPEC.rear;
-    const transfer = clamp((SPEC.mass * this.accelForward * SPEC.cgHeight) / base, -3200, 3200);
-    const weight = SPEC.mass * G;
-    const loadFront = Math.max(600, (weight * SPEC.rear) / base - transfer);
-    const loadRear = Math.max(600, (weight * SPEC.front) / base + transfer);
+    const base = this.spec.front + this.spec.rear;
+    const transfer = clamp((this.spec.mass * this.accelForward * this.spec.cgHeight) / base, -3200, 3200);
+    const weight = this.spec.mass * G;
+    const loadFront = Math.max(600, (weight * this.spec.rear) / base - transfer);
+    const loadRear = Math.max(600, (weight * this.spec.front) / base + transfer);
 
     // --- Tyres ---
     const absVf = Math.max(Math.abs(vf), 1.2);
     const direction = vf < -0.2 ? -1 : 1;
-    const alphaFront = Math.atan2(vr + SPEC.front * this.yawRate, absVf) - this.steerAngle * direction;
-    const alphaRear = Math.atan2(vr - SPEC.rear * this.yawRate, absVf);
+    const alphaFront = Math.atan2(vr + this.spec.front * this.yawRate, absVf) - this.steerAngle * direction;
+    const alphaRear = Math.atan2(vr - this.spec.rear * this.yawRate, absVf);
 
     const maxFront = muFront * loadFront;
     let maxRear = muRear * loadRear;
-    const brakeTotal = brake * SPEC.brakeForce;
+    const brakeTotal = brake * this.spec.brakeForce;
     const rolling = Math.sign(vf) * Math.min(1, Math.abs(vf) * 2);
-    let fxFront = -rolling * Math.min(brakeTotal * 0.62, maxFront * 0.94);
-    let fxRear = drive - rolling * Math.min(brakeTotal * 0.38, maxRear * 0.86);
+    const driveFront = drive * this.spec.driveFront;
+    let fxFront = driveFront - rolling * Math.min(brakeTotal * 0.62, maxFront * 0.94);
+    let fxRear = drive - driveFront - rolling * Math.min(brakeTotal * 0.38, maxRear * 0.86);
     let handbrakeSlip = 0;
     if (input.handbrake) {
       // Locked rears: they still slow the car but barely resist sideways motion.
@@ -282,16 +264,17 @@ export class Car {
     // --- Accelerations in the car frame ---
     const cs = Math.cos(this.steerAngle);
     const ss = Math.sin(this.steerAngle);
-    const resist = SPEC.dragArea * vf * Math.abs(vf) + SPEC.mass * drag * contact * clamp(vf / 3, -1, 1);
-    let ax = (fxFront * cs - fyFront * ss + fxRear - resist) / SPEC.mass;
-    let ay = (fyFront * cs + fxFront * ss + fyRear) / SPEC.mass;
+    const resist =
+      this.spec.dragArea * vf * Math.abs(vf) + this.spec.mass * drag * contact * clamp(vf / 3, -1, 1);
+    let ax = (fxFront * cs - fyFront * ss + fxRear - resist) / this.spec.mass;
+    let ay = (fyFront * cs + fxFront * ss + fyRear) / this.spec.mass;
     if (contacts) {
       // Gravity along the slope the car sits on.
       ax -= G * Math.sin(this.pitch) * contact;
       ay -= G * Math.sin(this.roll) * contact * 0.6;
     }
-    const torque = SPEC.front * (fyFront * cs + fxFront * ss) - SPEC.rear * fyRear;
-    let yawAccel = torque / SPEC.yawInertia;
+    const torque = this.spec.front * (fyFront * cs + fxFront * ss) - this.spec.rear * fyRear;
+    let yawAccel = torque / this.spec.yawInertia;
     // A little yaw damping makes catching a slide feel natural on a keyboard.
     yawAccel -= this.yawRate * (0.55 + 0.9 * smoothstep(0.35, 1.0, Math.abs(Math.atan2(vr, absVf))));
 
@@ -303,7 +286,7 @@ export class Car {
     if (contacts > 1 && dyn < 1) {
       const kinematicYaw = (vf * Math.tan(this.steerAngle)) / base;
       const settle = 1 - Math.exp(-14 * dt);
-      const kvr = lerp(vr, kinematicYaw * SPEC.rear, settle);
+      const kvr = lerp(vr, kinematicYaw * this.spec.rear, settle);
       const kyaw = lerp(this.yawRate, kinematicYaw, settle);
       nvr = lerp(kvr, nvr, dyn);
       nyaw = lerp(kyaw, nyaw, dyn);
@@ -346,14 +329,14 @@ export class Car {
       w.slip = damp(w.slip, slip, 16, dt);
       const locked = i >= 2 ? handbrakeSlip : 0;
       const wheelspin = i >= 2 ? spinning * throttle * 14 * (1 - smoothstep(8, 18, speed)) : 0;
-      w.spin += ((vf * (1 - locked)) / SPEC.wheelRadius + wheelspin) * dt;
+      w.spin += ((vf * (1 - locked)) / this.spec.wheelRadius + wheelspin) * dt;
     });
   }
 
   private powertrain(throttle: number, vf: number, dt: number): number {
     const v = Math.abs(vf);
-    const rpmAt = (gear: number): number =>
-      (v / SPEC.wheelRadius) * GEARS[gear - 1]! * FINAL_DRIVE * (60 / (2 * Math.PI));
+    // Geared to reach the same revs at the limiter, whatever speed that is.
+    const rpmAt = (gear: number): number => (v / this.spec.topSpeed) * (GEARS[gear - 1]! / GEARS[4]) * 6270;
     this.shiftTimer = Math.max(0, this.shiftTimer - dt);
     if (this.reversing) {
       this.gear = 1;
@@ -376,11 +359,11 @@ export class Car {
 
     const cut = this.shiftTimer > 0.12 ? 0.35 : 1;
     if (this.reversing) {
-      return v > 9 ? 0 : -throttle * 4300;
+      return v > 9 ? 0 : -throttle * Math.min(4300, this.spec.mass * 4.1);
     }
-    const force = Math.min(SPEC.maxDriveForce, SPEC.power / Math.max(v, 4));
-    const limiter = 1 - smoothstep(SPEC.topSpeed - 4, SPEC.topSpeed, v);
-    const engineBrake = throttle < 0.05 ? -Math.sign(vf) * Math.min(520, v * 90) : 0;
+    const force = Math.min(this.spec.maxDriveForce, this.spec.power / Math.max(v, 4));
+    const limiter = 1 - smoothstep(this.spec.topSpeed - 4, this.spec.topSpeed, v);
+    const engineBrake = throttle < 0.05 ? -Math.sign(vf) * Math.min(this.spec.mass / 2, v * 90) : 0;
     return throttle * force * cut * limiter + engineBrake;
   }
 
@@ -390,45 +373,45 @@ export class Car {
     let lift = 0;
     let pitchTorque = 0;
     let rollTorque = 0;
-    const rest = (SPEC.mass * G) / 4 / SPEC.springRate;
+    const rest = (this.spec.mass * G) / 4 / this.spec.springRate;
     this.wheels.forEach((w, i) => {
-      const f = i < 2 ? SPEC.front : -SPEC.rear;
-      const r = i % 2 ? SPEC.halfTrack : -SPEC.halfTrack;
+      const f = i < 2 ? this.spec.front : -this.spec.rear;
+      const r = i % 2 ? this.spec.halfTrack : -this.spec.halfTrack;
       const wx = this.x + cos * f - sin * r;
       const wz = this.z + sin * f + cos * r;
       const mount = this.y + f * sp + r * sr;
       world.ground(wx, mount, wz, this.sample);
       w.ground = this.sample.y;
       // Compression relative to the static ride height.
-      let c = this.sample.y + SPEC.ride - mount;
-      if (c > SPEC.travel) {
+      let c = this.sample.y + this.spec.ride - mount;
+      if (c > this.spec.travel) {
         // Bottomed out: carry the body up rather than letting it sink through.
-        this.y += (c - SPEC.travel) * 0.5;
+        this.y += (c - this.spec.travel) * 0.5;
         if (this.vy < 0) this.vy *= 0.6;
-        c = SPEC.travel;
+        c = this.spec.travel;
       }
       const extend = rest + 0.07;
       w.grounded = c > -extend;
-      w.compression = clamp(c, -extend, SPEC.travel);
+      w.compression = clamp(c, -extend, this.spec.travel);
       if (!w.grounded) return;
       w.surface = this.sample.surface;
       const velocity = this.vy + f * this.pitchRate + r * this.rollRate;
       // The road rises to meet a moving car: damp relative to the slope being climbed.
       const climb = this.speed > 0.5 ? this.groundRate(world, wx, mount, wz, w.ground) : 0;
-      const force = Math.max(0, SPEC.springRate * (c + rest) - SPEC.damping * (velocity - climb));
+      const force = Math.max(0, this.spec.springRate * (c + rest) - this.spec.damping * (velocity - climb));
       lift += force;
       pitchTorque += force * f;
       rollTorque += force * r;
     });
 
-    this.vy += (lift / SPEC.mass - G) * dt;
+    this.vy += (lift / this.spec.mass - G) * dt;
     // Weight transfer: squat, dive and body roll.
     if (this.grounded) {
-      pitchTorque += SPEC.mass * clamp(this.accelForward, -11, 9) * SPEC.cgHeight * 0.62;
-      rollTorque += SPEC.mass * clamp(this.accelLateral, -12, 12) * SPEC.cgHeight * 0.55;
+      pitchTorque += this.spec.mass * clamp(this.accelForward, -11, 9) * this.spec.cgHeight * 0.62;
+      rollTorque += this.spec.mass * clamp(this.accelLateral, -12, 12) * this.spec.cgHeight * 0.55;
     }
-    this.pitchRate += (pitchTorque / SPEC.pitchInertia) * dt;
-    this.rollRate += (rollTorque / SPEC.rollInertia) * dt;
+    this.pitchRate += (pitchTorque / this.spec.pitchInertia) * dt;
+    this.rollRate += (rollTorque / this.spec.rollInertia) * dt;
     if (!this.grounded) {
       this.pitchRate *= Math.exp(-0.8 * dt);
       this.rollRate *= Math.exp(-0.8 * dt);
@@ -448,12 +431,12 @@ export class Car {
   }
 
   private collide(world: DrivingWorld): void {
-    for (const offset of SPEC.collisionOffsets) {
+    for (const offset of this.spec.collisionOffsets) {
       const px = Math.cos(this.yaw) * offset;
       const pz = Math.sin(this.yaw) * offset;
-      world.colliders.query(this.x + px, this.z + pz, SPEC.collisionRadius, (c) => {
+      world.colliders.query(this.x + px, this.z + pz, this.spec.collisionRadius, (c) => {
         if (this.y > c.y1 || this.y + 1.2 < c.y0) return;
-        const hit = circleContact(c, this.x + px, this.z + pz, SPEC.collisionRadius);
+        const hit = circleContact(c, this.x + px, this.z + pz, this.spec.collisionRadius);
         if (!hit) return;
         this.x += hit.nx * hit.depth;
         this.z += hit.nz * hit.depth;
@@ -462,7 +445,7 @@ export class Car {
       for (const m of world.movers) {
         if (Math.abs(m.x - this.x) > 9 || Math.abs(m.z - this.z) > 9) continue;
         if (this.y > m.y1 || this.y + 1.2 < m.y0) continue;
-        const hit = circleContact(m, this.x + px, this.z + pz, SPEC.collisionRadius);
+        const hit = circleContact(m, this.x + px, this.z + pz, this.spec.collisionRadius);
         if (!hit) continue;
         this.x += hit.nx * hit.depth;
         this.z += hit.nz * hit.depth;
@@ -477,8 +460,8 @@ export class Car {
     const cvz = this.vz + this.yawRate * px - (other?.vz ?? 0);
     const vn = cvx * nx + cvz * nz;
     if (vn >= 0) return;
-    const invM = 1 / SPEC.mass;
-    const invI = 1 / SPEC.yawInertia;
+    const invM = 1 / this.spec.mass;
+    const invI = 1 / this.spec.yawInertia;
     const arm = px * nz - pz * nx;
     const bounce = 0.18;
     const give = other ? 1 / other.mass : 0;
@@ -497,7 +480,7 @@ export class Car {
     this.yawRate += armT * jt * invI * 0.5;
     this.impact = Math.max(this.impact, -vn);
     if (!other) return;
-    const reach = SPEC.collisionRadius;
+    const reach = this.spec.collisionRadius;
     other.struck(-jn * nx, -jn * nz, this.x + px - nx * reach, this.z + pz - nz * reach);
   }
 }

@@ -1,0 +1,684 @@
+/**
+ * What each car looks like, as numbers. The bodywork in shape.ts and the fittings in body.ts read
+ * whichever design is in use, so every car is made of the same smooth, rounded surfaces.
+ *
+ * Metres, with x forward, y up from the road and z to the right.
+ */
+import { CARS, type CarId } from '../../vehicle/specs';
+import { curve } from '../curves';
+import { type P3, type Rgb, rgb, shade } from '../geo';
+
+export const BLACK = rgb(0x262330);
+export const CHROME = rgb(0xf1ebe0);
+export const CREAM = rgb(0xfaf0dc);
+export const GOLD = rgb(0xf0dfba);
+const STEEL = rgb(0xc9c6cb);
+const SATIN = shade(BLACK, 1.35);
+
+type Pair = readonly [number, number];
+type Triple = readonly [number, number, number];
+
+export interface WheelStyle {
+  color: Rgb;
+  spokes: number;
+  /** Of the spokes, 1 for the coupe's. */
+  thick: number;
+  /** Of the whole wheel, 1 for the coupe's. */
+  wide: number;
+  /** A bright cap over the middle, this big. */
+  cap: number;
+  /** Blocks on the tread. */
+  knobbly: boolean;
+}
+
+export interface Design {
+  id: CarId;
+  /** Ends of the car, and of the straight stretch of its flanks. */
+  nose: number;
+  tail: number;
+  front: number;
+  rear: number;
+  /** How square the nose and tail are, seen from above: 2 is round. */
+  squareF: number;
+  squareR: number;
+  axleF: number;
+  axleR: number;
+  archR: number;
+  archY: number;
+  /** Top of the wings, seen from the side. */
+  belt: (x: number) => number;
+  /** Half width at its widest, how high up that is, and how fast it falls away under and over it. */
+  waist: number;
+  waistY: number;
+  under: number;
+  tumble: number;
+  /** Swelling of the flanks at the front and rear wheels. */
+  haunch: Pair;
+  /** Lip around the wheels: how far out, and how far round. */
+  flare: Pair;
+  /** Height of the lower edge, and how much it rises to the nose and the tail. */
+  sill: Triple;
+  /** Roll from the flank to the deck, along the sides and at the ends. */
+  shoulderIn: Pair;
+  shoulderUp: Pair;
+  /** Upright of nose and tail: height of the foremost point, and how it falls away over and under. */
+  leanF: Triple;
+  leanR: Triple;
+  /** Bonnet and boot: arch from side to side, ridges over the wings, power bulge, and hollow between. */
+  crown: number;
+  crest: number;
+  bulge: number;
+  hollow: number;
+  cabin: {
+    /** Each at the belt and at the roof. */
+    front: Pair;
+    rear: Pair;
+    z: Pair;
+    y: Pair;
+    /** Rounding of the corners from above. */
+    cornerF: number;
+    cornerR: number;
+    square: number;
+    /** Swelling of the glass forwards, backwards and sideways. */
+    bow: Triple;
+    /** How much the belt line climbs per metre towards the front. */
+    rake: number;
+    roof: { y: number; mid: number; half: number; drop: number; side: number };
+    /** Side windows from the rear: rear edge at the belt and roof, then front edge. */
+    windows: readonly (readonly [number, number, number, number])[];
+    /** Share of the width that is glass at the front and rear. */
+    screens: Pair;
+    /** Divider in the rearmost window. */
+    divided: boolean;
+  };
+  /** The roof and pillars, when they are not in the paint colour. */
+  upper: Rgb | null;
+  /** Bumpers, rims and mouldings. */
+  bright: Rgb;
+  door: { front: number; rear: number; low: number; handle: Pair; second: Pair | null };
+  repeater: Pair | null;
+  vents: boolean;
+  /** Rain gutter over the doors; flaps behind the rear wheels. */
+  gutter: boolean;
+  flaps: boolean;
+  mirror: P3;
+  moulding: number | null;
+  /** Mouth between the lamps: half width, bottom and top. */
+  grille: { half: number; low: number; high: number; bars: number; upright: boolean } | null;
+  /** Round lamps: distance from the middle, height and radius. */
+  headLamps: readonly Triple[];
+  /** Lamps under glass on top of the wings: x and z ranges. */
+  faired: { x: Pair; z: Pair } | null;
+  indicator: { z: Pair; y: number };
+  ducts: Pair | null;
+  bumpers: { front: Bumper | null; rear: Bumper | null };
+  /** Lip under the nose: height and half width. */
+  chin: Pair | null;
+  /** Dark panel between the tail lamps, as `grille`. */
+  panel: { half: number; low: number; high: number } | null;
+  tailLamps: readonly Triple[];
+  /** Square tail lamps: ranges of distance from the middle and of height. */
+  tailBlocks: readonly { z: Pair; y: Pair }[];
+  reverse: Pair | null;
+  /** Height and distance from the middle. */
+  pipes: readonly Pair[];
+  /** The boot sweeping up at its end, 1 for the coupe's. */
+  lip: number;
+  /** Height and distance from the bodywork. */
+  plates: { front: Pair; rear: Pair };
+  crestY: number;
+  /** Solid middle that keeps the arches from being seen through: from, to and top. */
+  core: Triple;
+  /** Where the seats and driver go, and how they are scaled. */
+  cockpit: { at: P3; scale: P3 };
+  wheels: WheelStyle;
+  /** Where lamps shine from at night: how far forward, back and up from the road, and out to the side. */
+  glow: { front: number; back: number; low: number; high: number; side: number };
+  /** Where the driver's eye is in the bonnet view, and how much further off the chase view stays. */
+  eye: P3;
+  chase: number;
+}
+
+export interface Bumper {
+  y: number;
+  /** How far along the flank it wraps. */
+  reach: number;
+  size: number;
+  /** Overriders, this far from the middle. */
+  posts: number | null;
+}
+
+const axles = (id: CarId, gap: number): Pick<Design, 'id' | 'axleF' | 'axleR' | 'archR' | 'archY'> => {
+  const { front, rear, wheelRadius } = CARS[id].spec;
+  return { id, axleF: front, axleR: -rear, archR: wheelRadius + gap, archY: wheelRadius + 0.003 };
+};
+
+const RONDINE: Design = {
+  ...axles('rondine', 0.047),
+  nose: 2.07,
+  tail: -2.05,
+  front: 1.22,
+  rear: -1.2,
+  squareF: 3.3,
+  squareR: 3.1,
+  belt: curve([
+    [-2.05, 0.822],
+    [-1.72, 0.862],
+    [-1.25, 0.888],
+    [-0.65, 0.872],
+    [0.05, 0.858],
+    [0.7, 0.868],
+    [1.2, 0.852],
+    [1.65, 0.8],
+    [2.07, 0.72],
+  ]),
+  waist: 0.786,
+  waistY: 0.6,
+  under: 0.52,
+  tumble: 0.55,
+  haunch: [0.024, 0.034],
+  flare: [0.052, 0.27],
+  sill: [0.232, 0.05, 0.1],
+  shoulderIn: [0.105, 0.2],
+  shoulderUp: [0.105, 0.135],
+  leanF: [0.55, -0.5, -0.95],
+  leanR: [0.6, 0.35, 1.1],
+  crown: 0.03,
+  crest: 0.016,
+  bulge: 0.026,
+  hollow: 0,
+  cabin: {
+    front: [0.83, 0.17],
+    rear: [-1.4, -0.8],
+    z: [0.728, 0.572],
+    y: [0.86, 1.262],
+    cornerF: 0.42,
+    cornerR: 0.4,
+    square: 2.7,
+    bow: [0.035, 0.045, 0.03],
+    rake: 0,
+    roof: { y: 1.338, mid: -0.3, half: 0.62, drop: 0.0465, side: 0.52 },
+    windows: [
+      [-1.07, -0.735, -0.545, -0.5],
+      [-0.46, -0.425, 0.605, 0.06],
+    ],
+    screens: [0.87, 0.8],
+    divided: true,
+  },
+  upper: null,
+  bright: CHROME,
+  door: { front: 0.62, rear: -0.52, low: 0.29, handle: [-0.33, 0.74], second: null },
+  repeater: [0.92, 0.66],
+  vents: true,
+  gutter: true,
+  flaps: true,
+  mirror: [0.6, 0.985, 0.875],
+  moulding: 0.3,
+  grille: { half: 0.68, low: 0.515, high: 0.685, bars: 4, upright: false },
+  headLamps: [
+    [0.555, 0.6, 0.106],
+    [0.33, 0.6, 0.083],
+  ],
+  faired: null,
+  indicator: { z: [0.5, 0.69], y: 0.448 },
+  ducts: [0.42, 0.315],
+  bumpers: {
+    front: { y: 0.385, reach: 1.8, size: 1, posts: 0.26 },
+    rear: { y: 0.45, reach: -1.8, size: 1, posts: 0.36 },
+  },
+  chin: [0.285, 0.76],
+  panel: { half: 0.7, low: 0.565, high: 0.745 },
+  tailLamps: [
+    [0.585, 0.655, 0.07],
+    [0.42, 0.655, 0.07],
+  ],
+  tailBlocks: [],
+  reverse: [0.275, 0.655],
+  pipes: [
+    [0.292, 0.36],
+    [0.292, 0.45],
+  ],
+  lip: 1,
+  plates: { front: [0.385, 0.1], rear: [0.655, 0.012] },
+  crestY: 0.735,
+  core: [-1.72, 1.74, 0.66],
+  cockpit: { at: [0, 0, 0], scale: [1, 1, 1] },
+  wheels: { color: GOLD, spokes: 8, thick: 1, wide: 1, cap: 0, knobbly: false },
+  glow: { front: 1.78, back: 1.8, low: 0.55, high: 0.6, side: 0.55 },
+  eye: [0.42, 1.245, 0],
+  chase: 1,
+};
+
+/** Small, round and cheerful, with the engine turning the front wheels and no boot to speak of. */
+const CICALA: Design = {
+  ...RONDINE,
+  ...axles('cicala', 0.04),
+  nose: 1.53,
+  tail: -1.52,
+  front: 0.78,
+  rear: -0.92,
+  squareF: 2.7,
+  squareR: 3,
+  belt: curve([
+    [-1.52, 0.8],
+    [-1.2, 0.85],
+    [-0.7, 0.862],
+    [0, 0.852],
+    [0.6, 0.842],
+    [1, 0.812],
+    [1.3, 0.755],
+    [1.53, 0.68],
+  ]),
+  waist: 0.7,
+  waistY: 0.55,
+  haunch: [0.02, 0.02],
+  flare: [0.04, 0.2],
+  sill: [0.215, 0.05, 0.07],
+  leanF: [0.5, -0.9, -0.8],
+  leanR: [0.52, 0.5, 0.9],
+  crown: 0.05,
+  crest: 0.02,
+  bulge: 0,
+  cabin: {
+    front: [0.66, 0.2],
+    rear: [-1.4, -1.0],
+    z: [0.645, 0.53],
+    y: [0.845, 1.3],
+    cornerF: 0.38,
+    cornerR: 0.42,
+    square: 2.8,
+    bow: [0.04, 0.05, 0.035],
+    rake: 0,
+    roof: { y: 1.4, mid: -0.38, half: 0.7, drop: 0.055, side: 0.5 },
+    windows: [
+      [-1.08, -0.93, -0.53, -0.51],
+      [-0.44, -0.42, 0.45, 0.1],
+    ],
+    screens: [0.86, 0.78],
+    divided: false,
+  },
+  door: { front: 0.5, rear: -0.5, low: 0.28, handle: [-0.33, 0.73], second: null },
+  repeater: [0.62, 0.66],
+  vents: false,
+  flaps: false,
+  mirror: [0.46, 0.97, 0.79],
+  moulding: 0.3,
+  grille: null,
+  headLamps: [[0.45, 0.585, 0.112]],
+  indicator: { z: [0.4, 0.5], y: 0.415 },
+  ducts: null,
+  bumpers: {
+    front: { y: 0.34, reach: 1.26, size: 0.82, posts: 0.24 },
+    rear: { y: 0.38, reach: -1.26, size: 0.82, posts: 0.28 },
+  },
+  chin: null,
+  panel: null,
+  tailLamps: [
+    [0.5, 0.66, 0.06],
+    [0.5, 0.535, 0.048],
+  ],
+  reverse: null,
+  pipes: [[0.24, 0.32]],
+  lip: 0,
+  plates: { front: [0.34, 0.082], rear: [0.56, 0.012] },
+  crestY: 0.6,
+  core: [-1.22, 1.2, 0.62],
+  cockpit: { at: [-0.15, 0.045, 0], scale: [0.86, 0.98, 0.86] },
+  wheels: { color: CREAM, spokes: 0, thick: 1, wide: 0.86, cap: 0.13, knobbly: false },
+  glow: { front: 1.36, back: 1.38, low: 0.56, high: 0.6, side: 0.45 },
+  eye: [0.4, 1.2, 0],
+  chase: 0.9,
+};
+
+/** Long bonnet, fast back and hips. */
+const TORO: Design = {
+  ...RONDINE,
+  ...axles('toro', 0.05),
+  nose: 2.46,
+  tail: -2.4,
+  front: 1.86,
+  rear: -1.86,
+  squareF: 5,
+  squareR: 5,
+  belt: curve([
+    [-2.4, 0.93],
+    [-2.0, 0.965],
+    [-1.4, 0.975],
+    [-0.75, 0.925],
+    [0, 0.9],
+    [0.8, 0.905],
+    [1.45, 0.905],
+    [2.05, 0.87],
+    [2.46, 0.81],
+  ]),
+  waist: 0.862,
+  waistY: 0.64,
+  under: 0.5,
+  tumble: 0.5,
+  haunch: [0.018, 0.05],
+  flare: [0.048, 0.2],
+  sill: [0.25, 0.05, 0.08],
+  shoulderIn: [0.09, 0.13],
+  shoulderUp: [0.085, 0.09],
+  leanF: [0.74, -0.6, -0.55],
+  leanR: [0.86, 0.3, 0.5],
+  crown: 0.022,
+  crest: 0.022,
+  bulge: 0.05,
+  cabin: {
+    front: [0.72, 0.06],
+    rear: [-1.98, -0.86],
+    z: [0.795, 0.61],
+    y: [0.905, 1.285],
+    cornerF: 0.36,
+    cornerR: 0.5,
+    square: 3,
+    bow: [0.035, 0.03, 0.03],
+    rake: 0,
+    roof: { y: 1.355, mid: -0.38, half: 0.6, drop: 0.045, side: 0.55 },
+    windows: [
+      [-1.12, -0.86, -0.72, -0.66],
+      [-0.6, -0.56, 0.5, -0.03],
+    ],
+    screens: [0.88, 0.76],
+    divided: false,
+  },
+  door: { front: 0.56, rear: -0.68, low: 0.32, handle: [-0.46, 0.79], second: null },
+  repeater: [1.98, 0.66],
+  vents: false,
+  flaps: false,
+  mirror: [0.5, 1.03, 0.93],
+  moulding: 0.33,
+  grille: { half: 0.79, low: 0.575, high: 0.765, bars: 5, upright: false },
+  headLamps: [[0.665, 0.67, 0.088]],
+  indicator: { z: [0.56, 0.72], y: 0.39 },
+  ducts: null,
+  bumpers: {
+    front: { y: 0.49, reach: 2.24, size: 0.95, posts: null },
+    rear: { y: 0.55, reach: -2.2, size: 0.95, posts: null },
+  },
+  chin: [0.31, 0.82],
+  panel: { half: 0.79, low: 0.665, high: 0.835 },
+  tailLamps: [],
+  tailBlocks: [
+    { z: [0.3, 0.42], y: [0.69, 0.81] },
+    { z: [0.45, 0.57], y: [0.69, 0.81] },
+    { z: [0.6, 0.72], y: [0.69, 0.81] },
+  ],
+  reverse: null,
+  pipes: [
+    [0.3, 0.52],
+    [0.3, 0.62],
+  ],
+  lip: 1.15,
+  plates: { front: [0.49, 0.1], rear: [0.745, 0.012] },
+  crestY: 0.795,
+  core: [-2.08, 2.12, 0.72],
+  cockpit: { at: [-0.18, 0.025, 0], scale: [1, 1, 1.06] },
+  wheels: { color: STEEL, spokes: 5, thick: 2, wide: 1.18, cap: 0.055, knobbly: false },
+  glow: { front: 2.24, back: 2.22, low: 0.64, high: 0.75, side: 0.62 },
+  eye: [0.32, 1.27, 0],
+  chase: 1.07,
+};
+
+/** Barely taller than a table: cabin far forward, engine behind it, wings crowning the wheels. */
+const SAETTA: Design = {
+  ...RONDINE,
+  ...axles('saetta', 0.036),
+  nose: 2.2,
+  tail: -1.98,
+  front: 1.2,
+  rear: -1.35,
+  squareF: 2.7,
+  squareR: 4.4,
+  belt: curve([
+    [-1.98, 0.845],
+    [-1.6, 0.885],
+    [-1.2, 0.9],
+    [-0.62, 0.815],
+    [0.05, 0.75],
+    [0.65, 0.765],
+    [1.2, 0.812],
+    [1.65, 0.715],
+    [2.2, 0.47],
+  ]),
+  waist: 0.88,
+  waistY: 0.5,
+  under: 0.6,
+  tumble: 0.65,
+  haunch: [0.03, 0.07],
+  flare: [0.03, 0.2],
+  sill: [0.165, 0.03, 0.1],
+  shoulderIn: [0.13, 0.2],
+  shoulderUp: [0.075, 0.09],
+  leanF: [0.32, -1.6, -0.9],
+  leanR: [0.8, 0.3, 0.35],
+  crown: 0.02,
+  crest: 0,
+  bulge: 0,
+  hollow: 0.085,
+  cabin: {
+    front: [1.12, 0.2],
+    rear: [-1.42, -0.42],
+    z: [0.735, 0.5],
+    y: [0.755, 1.045],
+    cornerF: 0.62,
+    cornerR: 0.5,
+    square: 2.5,
+    bow: [0.05, 0.02, 0.05],
+    rake: -0.03,
+    roof: { y: 1.112, mid: -0.12, half: 0.5, drop: 0.035, side: 0.5 },
+    windows: [[-0.42, -0.36, 0.72, 0.08]],
+    screens: [0.9, 0.62],
+    divided: false,
+  },
+  bright: SATIN,
+  door: { front: 0.72, rear: -0.44, low: 0.25, handle: [-0.28, 0.66], second: null },
+  repeater: [1.72, 0.5],
+  vents: false,
+  gutter: false,
+  flaps: false,
+  mirror: [0.66, 0.9, 0.94],
+  moulding: null,
+  grille: { half: 0.42, low: 0.225, high: 0.315, bars: 0, upright: false },
+  headLamps: [],
+  faired: { x: [1.5, 1.86], z: [0.5, 0.71] },
+  indicator: { z: [0.52, 0.68], y: 0.335 },
+  ducts: null,
+  bumpers: { front: null, rear: null },
+  chin: [0.185, 0.86],
+  panel: { half: 0.8, low: 0.565, high: 0.755 },
+  tailLamps: [
+    [0.68, 0.66, 0.068],
+    [0.5, 0.66, 0.068],
+  ],
+  reverse: null,
+  pipes: [
+    [0.42, 0.08],
+    [0.42, 0.19],
+  ],
+  lip: 0,
+  plates: { front: [0.27, 0.014], rear: [0.66, 0.012] },
+  crestY: 0.44,
+  core: [-1.68, 1.5, 0.5],
+  cockpit: { at: [0.28, -0.17, 0], scale: [1, 0.92, 1] },
+  wheels: { color: GOLD, spokes: 5, thick: 2.5, wide: 1.32, cap: 0, knobbly: false },
+  glow: { front: 1.74, back: 1.86, low: 0.68, high: 0.66, side: 0.6 },
+  eye: [0.75, 1.02, 0],
+  chase: 0.98,
+};
+
+/** A box with a wheel at each corner and one to spare. */
+const MULO: Design = {
+  ...RONDINE,
+  ...axles('mulo', 0.075),
+  nose: 1.86,
+  tail: -1.8,
+  front: 1.68,
+  rear: -1.66,
+  squareF: 5,
+  squareR: 6,
+  belt: curve([
+    [-1.8, 1.1],
+    [-1, 1.1],
+    [0, 1.1],
+    [0.8, 1.1],
+    [1.4, 1.085],
+    [1.86, 1.055],
+  ]),
+  waist: 0.8,
+  waistY: 0.8,
+  under: 0.1,
+  tumble: 0.25,
+  haunch: [0, 0],
+  flare: [0.07, 0.2],
+  sill: [0.44, 0.04, 0.06],
+  shoulderIn: [0.07, 0.08],
+  shoulderUp: [0.065, 0.07],
+  leanF: [0.7, -0.12, -0.15],
+  leanR: [0.7, 0.08, 0.15],
+  crown: 0.018,
+  crest: 0,
+  bulge: 0.03,
+  cabin: {
+    front: [0.7, 0.5],
+    rear: [-1.74, -1.68],
+    z: [0.765, 0.71],
+    y: [1.1, 1.66],
+    cornerF: 0.18,
+    cornerR: 0.16,
+    square: 3,
+    bow: [0.01, 0.01, 0.01],
+    rake: 0,
+    roof: { y: 1.735, mid: -0.6, half: 1.1, drop: 0.02, side: 0.68 },
+    windows: [
+      [-1.56, -1.53, -0.62, -0.61],
+      [-0.5, -0.49, 0.5, 0.35],
+    ],
+    screens: [0.9, 0.84],
+    divided: false,
+  },
+  upper: CREAM,
+  bright: SATIN,
+  door: { front: 0.58, rear: -0.56, low: 0.5, handle: [-0.42, 0.98], second: null },
+  repeater: [0.72, 0.98],
+  vents: false,
+  mirror: [0.6, 1.26, 0.96],
+  moulding: null,
+  grille: { half: 0.42, low: 0.72, high: 0.94, bars: 9, upright: true },
+  headLamps: [[0.6, 0.83, 0.098]],
+  indicator: { z: [0.55, 0.65], y: 0.67 },
+  ducts: null,
+  bumpers: {
+    front: { y: 0.56, reach: 1.7, size: 1.35, posts: null },
+    rear: { y: 0.56, reach: -1.66, size: 1.2, posts: null },
+  },
+  chin: null,
+  panel: null,
+  tailLamps: [
+    [0.68, 0.93, 0.05],
+    [0.68, 0.81, 0.05],
+  ],
+  reverse: null,
+  pipes: [[0.42, 0.55]],
+  lip: 0,
+  plates: { front: [0.56, 0.11], rear: [0.56, 0.1] },
+  crestY: 1.0,
+  core: [-1.62, 1.66, 0.95],
+  cockpit: { at: [-0.17, 0.27, 0], scale: [0.9, 1.06, 1.04] },
+  wheels: { color: CREAM, spokes: 6, thick: 1.8, wide: 1.28, cap: 0.06, knobbly: true },
+  glow: { front: 1.78, back: 1.74, low: 0.8, high: 0.87, side: 0.6 },
+  eye: [0.64, 1.58, 0],
+  chase: 1.12,
+};
+
+/** One round-shouldered box, cream on top, with room for the surfboards. */
+const NONNA: Design = {
+  ...RONDINE,
+  ...axles('nonna', 0.045),
+  nose: 2.0,
+  tail: -2.08,
+  front: 1.5,
+  rear: -1.72,
+  squareF: 2.9,
+  squareR: 3.4,
+  belt: curve([
+    [-2.08, 1.02],
+    [-1, 1.02],
+    [0, 1.02],
+    [1, 1.02],
+    [2.0, 1.02],
+  ]),
+  waist: 0.85,
+  waistY: 0.72,
+  under: 0.42,
+  tumble: 0.2,
+  haunch: [0, 0],
+  flare: [0.03, 0.2],
+  sill: [0.27, 0.05, 0.06],
+  shoulderIn: [0.045, 0.045],
+  shoulderUp: [0.04, 0.04],
+  leanF: [0.75, -0.2, -0.45],
+  leanR: [0.75, 0.2, 0.4],
+  crown: 0,
+  crest: 0,
+  bulge: 0,
+  cabin: {
+    front: [1.93, 1.5],
+    rear: [-2.02, -1.84],
+    z: [0.812, 0.7],
+    y: [1.02, 1.68],
+    cornerF: 0.44,
+    cornerR: 0.34,
+    square: 2.9,
+    bow: [0.03, 0.03, 0.03],
+    rake: 0,
+    roof: { y: 1.83, mid: -0.2, half: 1.9, drop: 0.035, side: 0.68 },
+    windows: [
+      [-1.62, -1.55, -0.92, -0.91],
+      [-0.8, -0.79, -0.08, -0.08],
+      [0.04, 0.04, 0.72, 0.71],
+      [0.86, 0.85, 1.6, 1.3],
+    ],
+    screens: [0.9, 0.8],
+    divided: false,
+  },
+  upper: CREAM,
+  door: { front: 1.46, rear: 0.78, low: 0.62, handle: [0.92, 0.9], second: [0.7, -0.4] },
+  repeater: [1.62, 0.92],
+  vents: false,
+  flaps: false,
+  mirror: [1.62, 1.28, 0.97],
+  moulding: 0.36,
+  grille: null,
+  headLamps: [[0.55, 0.7, 0.118]],
+  indicator: { z: [0.5, 0.6], y: 0.9 },
+  ducts: null,
+  bumpers: {
+    front: { y: 0.42, reach: 1.76, size: 1.05, posts: 0.34 },
+    rear: { y: 0.42, reach: -1.84, size: 1.05, posts: 0.34 },
+  },
+  chin: null,
+  panel: null,
+  tailLamps: [[0.66, 0.76, 0.066]],
+  reverse: null,
+  pipes: [[0.27, 0.5]],
+  lip: 0,
+  plates: { front: [0.42, 0.105], rear: [0.62, 0.012] },
+  crestY: 0.84,
+  core: [-1.78, 1.68, 0.72],
+  cockpit: { at: [1.0, 0.24, 0], scale: [0.85, 1.04, 1.05] },
+  wheels: { color: CREAM, spokes: 0, thick: 1, wide: 0.95, cap: 0.14, knobbly: false },
+  glow: { front: 1.94, back: 1.98, low: 0.68, high: 0.75, side: 0.58 },
+  eye: [1.72, 1.56, 0],
+  chase: 1.16,
+};
+
+export const DESIGNS: Record<CarId, Design> = {
+  rondine: RONDINE,
+  cicala: CICALA,
+  toro: TORO,
+  saetta: SAETTA,
+  mulo: MULO,
+  nonna: NONNA,
+};

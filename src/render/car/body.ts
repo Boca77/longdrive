@@ -1,4 +1,4 @@
-/** Panels, glasshouse, brightwork and markings of the coupe. */
+/** Panels, glasshouse, brightwork and markings, wherever the design in use puts them. */
 import { lerp, smoothstep } from '../../core/math';
 import {
   add3,
@@ -18,37 +18,29 @@ import {
   unit3,
 } from '../curves';
 import { type GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
+import { BLACK, type Bumper, CHROME, CREAM } from './design';
+import { fit } from './fittings';
 import {
   across,
-  ARCH_R,
-  ARCH_Y,
-  AXLE_F,
-  AXLE_R,
-  beltLine,
   cabin,
   cabinAcross,
   cabinAlong,
+  D,
   deck,
   edgeY,
   flank,
   lowerEdge,
-  NOSE,
   outlineX,
   roof,
   skin,
-  TAIL,
-  uAcross,
   uAt,
 } from './shape';
 
-export const BLACK = rgb(0x262330);
 export const RUBBER = rgb(0x2d2935);
-export const CHROME = rgb(0xf1ebe0);
-export const CREAM = rgb(0xfaf0dc);
-const AMBER = rgb(0xf39a35);
+export const AMBER = rgb(0xf39a35);
 const GLASS = rgb(0x26364a);
 const WHITE: Rgb = [1, 1, 1];
-const SIDES = [1, -1] as const;
+export const SIDES = [1, -1] as const;
 
 export interface CarParts {
   /** White vertex colours, tinted by the paint colour. */
@@ -66,16 +58,6 @@ export interface CarStyle {
   detail: number;
 }
 
-/** Where each round lamp sits: [distance from the centre line, height, radius]. */
-const HEAD_LAMPS = [
-  [0.555, 0.6, 0.106],
-  [0.33, 0.6, 0.083],
-] as const;
-const TAIL_LAMPS = [
-  [0.585, 0.655, 0.07],
-  [0.42, 0.655, 0.07],
-] as const;
-
 export function buildBody(c: CarParts, style: CarStyle): void {
   // Seen from far down the street, only the shape, the glass and the lamps matter.
   const distant = style.detail < 0.25;
@@ -87,17 +69,27 @@ export function buildBody(c: CarParts, style: CarStyle): void {
   nose(c, style, n);
   tail(c, style, n);
   if (!distant) deckTrim(c, style, n);
+  if (!distant) fit(c, n);
   // Shell innards: nothing should be see-through under the arches.
-  c.trim.box(-1.72, 0.2, -0.5, 1.74, 0.66, 0.5, shade(BLACK, 0.6), { bottom: true });
-  c.trim.box(AXLE_R + ARCH_R + 0.04, 0.215, -0.69, AXLE_F - ARCH_R - 0.04, 0.3, 0.69, shade(BLACK, 0.7), {
-    bottom: true,
-  });
+  const [x0, x1, top] = D.core;
+  c.trim.box(x0, D.sill[0] - 0.032, -0.5, x1, top, 0.5, shade(BLACK, 0.6), { bottom: true });
+  const wide = D.waist - 0.096;
+  c.trim.box(
+    D.axleR + D.archR + 0.04,
+    D.sill[0] - 0.017,
+    -wide,
+    D.axleF - D.archR - 0.04,
+    D.sill[0] + 0.068,
+    wide,
+    shade(BLACK, 0.7),
+    { bottom: true },
+  );
 }
 
-type Count = (count: number, least?: number) => number;
+export type Count = (count: number, least?: number) => number;
 
 /** Rounds the corners of an open or closed 2D path. */
-function fillet(
+export function fillet(
   points: readonly (readonly [number, number])[],
   r: number,
   closed = false,
@@ -142,7 +134,7 @@ function fillet(
 }
 
 /** Fills a rounded rectangle in surface coordinates. Rows run along the second coordinate. */
-function pane(
+export function pane(
   g: GeoBuilder,
   at: (a: number, b: number) => Spot,
   edge: (b: number) => [number, number],
@@ -176,16 +168,16 @@ function pane(
 function shell({ paint, trim }: CarParts, n: Count): void {
   const xs = new Set<number>();
   const arc = n(13, 6);
-  for (const a of [AXLE_F, AXLE_R]) {
-    for (let i = 0; i <= arc; i++) xs.add(a + Math.cos((i / arc) * Math.PI) * ARCH_R);
+  for (const a of [D.axleF, D.axleR]) {
+    for (let i = 0; i <= arc; i++) xs.add(a + Math.cos((i / arc) * Math.PI) * D.archR);
     for (const s of SIDES) {
-      xs.add(a + s * (ARCH_R + 0.001));
-      xs.add(a + s * (ARCH_R + 0.13));
-      if (n(2, 1) > 1) xs.add(a + s * (ARCH_R + 0.06));
+      xs.add(a + s * (D.archR + 0.001));
+      xs.add(a + s * (D.archR + 0.13));
+      if (n(2, 1) > 1) xs.add(a + s * (D.archR + 0.06));
     }
   }
-  for (const x of steps(-0.74, 0.74, n(18, 2))) xs.add(x);
-  const us = [...xs].map(uAt);
+  for (const x of steps(D.axleR + D.archR + 0.158, D.axleF - D.archR - 0.158, n(18, 2))) xs.add(x);
+  const us = [...xs].filter((x) => x > D.tail + 0.05 && x < D.nose - 0.05).map(uAt);
   const reach = Math.max(...us);
   const back = Math.min(...us);
   const caps = n(12, 5);
@@ -213,14 +205,14 @@ function shell({ paint, trim }: CarParts, n: Count): void {
         const e = skin(us[j]!, low[j]!, s);
         const inward = i * 0.045;
         const x = outlineX(us[j]!);
-        const a = Math.abs(x - AXLE_F) < Math.abs(x - AXLE_R) ? AXLE_F : AXLE_R;
-        const inArch = Math.abs(x - a) < ARCH_R;
-        const n1: P3 = inArch ? unit3([a - x, ARCH_Y - e.p[1], 0]) : [0, -1, 0];
+        const a = Math.abs(x - D.axleF) < Math.abs(x - D.axleR) ? D.axleF : D.axleR;
+        const inArch = Math.abs(x - a) < D.archR;
+        const n1: P3 = inArch ? unit3([a - x, D.archY - e.p[1], 0]) : [0, -1, 0];
         return { p: [e.p[0] - e.n[0] * inward, e.p[1], e.p[2] - e.n[2] * inward], n: n1 };
       },
       shade(WHITE, 0.8),
     );
-    for (const a of [AXLE_F, AXLE_R]) {
+    for (const a of [D.axleF, D.axleR]) {
       const m = n(14, 8);
       sheet(
         trim,
@@ -228,9 +220,9 @@ function shell({ paint, trim }: CarParts, n: Count): void {
         m + 1,
         (i, j) => {
           const t = lerp(-0.25, Math.PI + 0.25, j / m);
-          const x = a + Math.cos(t) * (ARCH_R + 0.004);
-          const y = ARCH_Y + Math.sin(t) * (ARCH_R + 0.004);
-          const e = flank(x, Math.max(0.24, y), s);
+          const x = a + Math.cos(t) * (D.archR + 0.004);
+          const y = D.archY + Math.sin(t) * (D.archR + 0.004);
+          const e = flank(x, Math.max(D.sill[0] + 0.008, y), s);
           return { p: [x, y, i ? s * 0.5 : e.p[2] - s * 0.03], n: [-Math.cos(t), -Math.sin(t), 0] };
         },
         shade(BLACK, 0.6),
@@ -247,15 +239,19 @@ function shell({ paint, trim }: CarParts, n: Count): void {
       wide + 1,
       (i, j) => {
         const e = skin(u[i]!, 1, 1);
-        return deck(e.p[0], lerp(-1, 1, j / wide) * e.p[2]);
+        // Tucked a little under the shoulder, so no light shows between them.
+        return deck(e.p[0], lerp(-1, 1, j / wide) * (e.p[2] + 0.006));
       },
       WHITE,
     );
   };
-  lid(uAt(0.55), 1, n(4));
-  lid(1, 2, n(20, 8));
-  lid(uAt(-1.05), 0, n(2));
-  lid(0, -1, n(16, 7));
+  // From just under the screens, which may reach past the straight part of the flanks.
+  const front = uAt(D.cabin.front[0] - 0.28);
+  const rear = uAt(D.cabin.rear[0] + 0.35);
+  if (front < 1) lid(front, 1, n(4));
+  lid(Math.max(front, 1), 2, n(20, 8));
+  if (rear > 0) lid(rear, 0, n(2));
+  lid(Math.min(rear, 0), -1, n(16, 7));
 }
 
 // --- Cabin and glass ---------------------------------------------------------------------------
@@ -263,13 +259,18 @@ function shell({ paint, trim }: CarParts, n: Count): void {
 /** Windows as [rear edge, front edge] along the car (sides) or across it (screens). */
 const SIDE_T = [0.1, 0.885] as const;
 const SCREEN_T = [0.075, 0.915] as const;
-const quarter = (t: number): [number, number] => [lerp(-1.07, -0.735, t), lerp(-0.545, -0.5, t)];
-const door = (t: number): [number, number] => [lerp(-0.46, -0.425, t), lerp(0.605, 0.06, t)];
-const SCREEN_Q = { front: 0.87, rear: 0.8 } as const;
 
-const gradient = (p: P3): Rgb => shade(GLASS, 0.85 + 1.4 * smoothstep(1.0, 1.28, p[1]));
+const gradient = (p: P3): Rgb => {
+  const [low, high] = D.cabin.y;
+  return shade(GLASS, 0.85 + 1.4 * smoothstep(lerp(low, high, 0.35), high + 0.018, p[1]));
+};
 
 function glasshouse({ paint, trim, glass }: CarParts, { livery }: CarStyle, n: Count): void {
+  const rally = livery && D.id === 'rondine';
+  const { windows, divided, screens } = D.cabin;
+  const [glassF, glassR] = screens;
+  const upper = D.upper ? trim : paint;
+  const tone = D.upper ?? WHITE;
   const rows = n(10, 4);
   for (const s of SIDES) {
     /** Strip of bodywork between two edges given as cabin parameters. */
@@ -282,27 +283,30 @@ function glasshouse({ paint, trim, glass }: CarParts, { livery }: CarStyle, n: C
       count = rows,
     ): void =>
       sheet(
-        paint,
+        upper,
         count + 1,
         cols + 1,
         (i, j) => {
           const t = lerp(t0, t1, i / count);
           return cabin(lerp(lo(t), hi(t), j / cols), t, s);
         },
-        WHITE,
+        tone,
       );
     const [s0, s1] = SIDE_T;
     const [c0, c1] = SCREEN_T;
-    const tail1 = (): number => cabinAcross(SCREEN_Q.rear, false);
-    const nose0 = (): number => cabinAcross(SCREEN_Q.front, true);
-    const q0 = (t: number): number => cabinAlong(quarter(t)[0], t);
-    const q1 = (t: number): number => cabinAlong(quarter(t)[1], t);
-    const d0 = (t: number): number => cabinAlong(door(t)[0], t);
-    const d1 = (t: number): number => cabinAlong(door(t)[1], t);
-    // Pillars: C, B, A. Then the bands above and below the glass.
-    fill(tail1, q0, s0, s1, n(8, 4));
-    fill(q1, d0, s0, s1, 1);
-    fill(d1, nose0, s0, s1, n(4, 2));
+    const tail1 = (): number => cabinAcross(glassR, false);
+    const nose0 = (): number => cabinAcross(glassF, true);
+    const edges = windows.map(([r0, r1, f0, f1]) => (t: number): [number, number] => [
+      lerp(r0, r1, t),
+      lerp(f0, f1, t),
+    ]);
+    // Pillars, from the back to the front. Then the bands above and below the glass.
+    let behind: (t: number) => number = tail1;
+    edges.forEach((edge, i) => {
+      fill(behind, (t) => cabinAlong(edge(t)[0], t), s0, s1, i ? 1 : n(8, 4));
+      behind = (t) => cabinAlong(edge(t)[1], t);
+    });
+    fill(behind, nose0, s0, s1, n(4, 2));
     const all = n(34, 14);
     fill(tail1, nose0, -0.02, s0, all, 1);
     fill(tail1, nose0, s1, 1, all, 1);
@@ -313,10 +317,7 @@ function glasshouse({ paint, trim, glass }: CarParts, { livery }: CarStyle, n: C
 
     // Side windows with rubber seals and a bright bead.
     const side = (a: number, t: number): Spot => cabin(cabinAlong(a, t), t, s);
-    for (const [edge, r] of [
-      [quarter, 0.055],
-      [door, 0.055],
-    ] as const) {
+    for (const edge of edges) {
       pane(glass, side, edge, s0, s1, 0.1, gradient, n(8, 4), n(6, 3));
       const loop = fillet(
         [
@@ -325,32 +326,34 @@ function glasshouse({ paint, trim, glass }: CarParts, { livery }: CarStyle, n: C
           [edge(s1)[1], s1],
           [edge(s1)[0], s1],
         ],
-        r,
+        0.055,
         true,
         n(5, 2),
         n(100) > 25 ? 0.09 : 0.8,
       ).map(([a, t]) => side(a, t));
       ribbon(trim, loop, 0.034, shade(BLACK, 1.1), 0.003, true);
       if (n(4, 1) > 2) {
-        bar(trim, outside(loop, 0.02), 0.0055, CHROME, 5, true);
+        bar(trim, outside(loop, 0.02), 0.0055, D.bright, 5, true);
       }
     }
     if (n(100) <= 25) continue;
     // Quarter-light divider.
-    ribbon(
-      trim,
-      steps(s0, s1 - 0.08, 6).map((t) => side(lerp(0.36, 0.1, t), t)),
-      0.018,
-      shade(BLACK, 1.2),
-      0.004,
-    );
+    if (divided)
+      ribbon(
+        trim,
+        steps(s0, s1 - 0.08, 6).map((t) => side(lerp(0.36, 0.1, t), t)),
+        0.018,
+        shade(BLACK, 1.2),
+        0.004,
+      );
+    if (!D.gutter) continue;
     // Rain gutter.
-    const gutter = steps(-0.36, 1.3, n(26, 10)).map((u) => cabin(u, 1.0, s));
+    const gutter = steps(-0.36, 1.3, n(26, 10)).map((u) => cabin(u, 1, s));
     bar(
       trim,
       gutter.map((e) => add3(e.p, e.n, 0.004)),
       0.0075,
-      CHROME,
+      D.bright,
       n(5, 3),
     );
   }
@@ -358,7 +361,7 @@ function glasshouse({ paint, trim, glass }: CarParts, { livery }: CarStyle, n: C
   // Windscreen and rear window, wrapping round towards the pillars.
   const [c0, c1] = SCREEN_T;
   for (const front of [true, false]) {
-    const q = front ? SCREEN_Q.front : SCREEN_Q.rear;
+    const q = front ? glassF : glassR;
     const at = (a: number, t: number, out = 0): Spot =>
       cabin(cabinAcross(Math.abs(a), front), t, a < 0 ? -1 : 1, out);
     pane(glass, at, () => [-q, q], c0, c1, 0.09, gradient, n(20, 8), n(6, 3));
@@ -375,8 +378,8 @@ function glasshouse({ paint, trim, glass }: CarParts, { livery }: CarStyle, n: C
       n(100) > 25 ? 0.1 : 0.45,
     ).map(([a, t]) => at(a, t));
     ribbon(trim, loop, 0.045, shade(BLACK, 1.1), 0.003, true);
-    if (n(4, 1) > 2) bar(trim, outside(loop, 0.026), 0.006, CHROME, 5, true);
-    if (front && livery) {
+    if (n(4, 1) > 2) bar(trim, outside(loop, 0.026), 0.006, D.bright, 5, true);
+    if (front && rally) {
       const m = 20;
       sheet(trim, 3, m + 1, (i, j) => at(lerp(-0.845, 0.845, j / m), lerp(0.73, 0.885, i / 2), 0.004), CREAM);
     }
@@ -398,20 +401,20 @@ function glasshouse({ paint, trim, glass }: CarParts, { livery }: CarStyle, n: C
   const us = steps(-1, 2, n(48, 20));
   const roll = n(5, 3);
   for (const s of SIDES) {
-    sheet(paint, roll + 1, us.length, (i, j) => cabin(us[j]!, 1 + i / roll, s), WHITE);
+    sheet(upper, roll + 1, us.length, (i, j) => cabin(us[j]!, 1 + i / roll, s), tone);
   }
   const wide = n(14, 6);
   sheet(
-    paint,
+    upper,
     us.length,
     wide + 1,
     (i, j) => {
       const e = cabin(us[i]!, 2, 1);
-      return roof(e.p[0], lerp(-1, 1, j / wide) * e.p[2]);
+      return roof(e.p[0], lerp(-1, 1, j / wide) * (e.p[2] + 0.004));
     },
-    WHITE,
+    tone,
   );
-  if (!livery) return;
+  if (!rally) return;
   for (const s of SIDES) {
     for (const [a, b] of [
       [0.055, 0.225],
@@ -457,7 +460,7 @@ function outside(loop: readonly Spot[], d: number): P3[] {
 }
 
 /** Painted band on a horizontal surface. */
-function stripe(
+export function stripe(
   g: GeoBuilder,
   at: (x: number, z: number) => Spot,
   x0: number,
@@ -465,13 +468,15 @@ function stripe(
   z0: number,
   z1: number,
   n: number,
+  color = CREAM,
 ): void {
-  sheet(g, n + 1, 4, (i, j) => at(lerp(x0, x1, i / n), lerp(z0, z1, j / 3)), CREAM);
+  sheet(g, n + 1, 4, (i, j) => at(lerp(x0, x1, i / n), lerp(z0, z1, j / 3)), color);
 }
 
 // --- Flanks ------------------------------------------------------------------------------------
 
 function sideTrim({ paint, trim }: CarParts, { livery }: CarStyle, s: 1 | -1, n: Count): void {
+  const rally = livery && D.id === 'rondine';
   const seam = shade(BLACK, 0.9);
   const line = (points: readonly (readonly [number, number])[], r: number): Spot[] =>
     fillet(points, r, false, n(5, 2), 0.1).map(([x, y]) => flank(x, y, s));
@@ -493,63 +498,70 @@ function sideTrim({ paint, trim }: CarParts, { livery }: CarStyle, s: 1 | -1, n:
     );
   };
 
-  // Door: a rounded panel gap down from the glass and back up.
-  ribbon(
-    trim,
-    [
-      ...over(0.62).reverse(),
-      ...line(
-        [
-          [0.62, top(0.62)],
-          [0.63, 0.29],
-          [-0.47, 0.29],
-          [-0.55, 0.55],
-          [-0.52, top(-0.52)],
-        ],
-        0.12,
-      ),
-      ...over(-0.52),
-    ],
-    0.011,
-    seam,
-    0.0025,
-  );
-  // Front wing joint.
-  ribbon(
-    trim,
-    line(
+  // Doors: rounded panel gaps down from the glass and back up.
+  const { front, rear, low, handle, second } = D.door;
+  const gap = (from: number, to: number, bottom: number, swept: number): void =>
+    ribbon(
+      trim,
       [
-        [0.74, 0.27],
-        [0.77, 0.6],
-        [0.74, top(0.74)],
+        ...over(from).reverse(),
+        ...line(
+          [
+            [from, top(from)],
+            [from + swept / 3, bottom],
+            [to + 0.05, bottom],
+            [to - swept, bottom + 0.26],
+            [to, top(to)],
+          ],
+          0.12,
+        ),
+        ...over(to),
       ],
-      0.1,
-    ),
-    0.008,
-    seam,
-    0.0025,
-  );
-  const x0 = AXLE_R + ARCH_R + 0.09;
-  const x1 = AXLE_F - ARCH_R - 0.09;
-  if (livery) {
+      0.011,
+      seam,
+      0.0025,
+    );
+  gap(front, rear, low, 0.03);
+  if (second) gap(second[0], second[1], D.sill[0] + 0.12, 0);
+  // Front wing joint.
+  const joint = front + 0.12;
+  if (joint < D.axleF - D.archR - 0.1)
+    ribbon(
+      trim,
+      line(
+        [
+          [joint, D.sill[0] + 0.038],
+          [joint + 0.03, 0.6],
+          [joint, top(joint)],
+        ],
+        0.1,
+      ),
+      0.008,
+      seam,
+      0.0025,
+    );
+  const x0 = D.axleR + D.archR + 0.09;
+  const x1 = D.axleF - D.archR - 0.09;
+  if (rally) {
     band(x0, x1, 0.4, 0.5, CREAM);
     band(x0, x1, 0.355, 0.376, CREAM);
     band(x0, x1, 0.524, 0.534, CREAM);
   }
   // Sill moulding with rolled ends.
-  moulding(
-    trim,
-    steps(x0 + 0.02, x1 - 0.02, n(14, 4)).map((x) => flank(x, 0.3, s)),
-    [
-      [0, -0.016],
-      [0.012, -0.011],
-      [0.016, 0],
-      [0.012, 0.011],
-      [0, 0.016],
-    ],
-    CHROME,
-    (t) => Math.min(1, Math.sqrt(Math.max(0, Math.min(t, 1 - t) * 24))),
-  );
+  if (D.moulding)
+    moulding(
+      trim,
+      steps(x0 + 0.02, x1 - 0.02, n(14, 4)).map((x) => flank(x, D.moulding!, s)),
+      [
+        [0, -0.016],
+        [0.012, -0.011],
+        [0.016, 0],
+        [0.012, 0.011],
+        [0, 0.016],
+      ],
+      D.bright,
+      (t) => Math.min(1, Math.sqrt(Math.max(0, Math.min(t, 1 - t) * 24))),
+    );
   // Waist chrome along the base of the glass.
   bar(
     trim,
@@ -558,46 +570,50 @@ function sideTrim({ paint, trim }: CarParts, { livery }: CarStyle, s: 1 | -1, n:
       return add3(e.p, e.n, 0.004);
     }),
     0.008,
-    CHROME,
+    D.bright,
     n(5, 3),
   );
 
   // Handle: a little bridge over a dished recess.
-  const lock = flank(-0.33, 0.74, s);
+  const [hx, hy] = handle;
+  const lock = flank(hx, hy, s);
   ellipsoid(trim, add3(lock.p, lock.n, -0.004), [0.085, 0.024, 0.009], shade(BLACK, 0.8), n(12, 6), n(4, 2));
   bar(
     trim,
     [
-      [-0.415, 0.002],
-      [-0.4, 0.02],
-      [-0.33, 0.026],
-      [-0.26, 0.02],
-      [-0.245, 0.002],
-    ].map(([x, o]) => flank(x!, 0.748, s, o).p),
+      [-0.085, 0.002],
+      [-0.07, 0.02],
+      [0, 0.026],
+      [0.07, 0.02],
+      [0.085, 0.002],
+    ].map(([x, o]) => flank(hx + x!, hy + 0.008, s, o).p),
     0.0095,
-    CHROME,
+    D.bright,
     n(6, 4),
   );
-  const key = flank(-0.44, 0.735, s, 0.002);
-  lens(trim, key.p, key.n, 0.012, 0.006, CHROME, 8, 2);
+  const key = flank(hx - 0.11, hy - 0.005, s, 0.002);
+  lens(trim, key.p, key.n, 0.012, 0.006, D.bright, 8, 2);
   // Round side repeater.
-  const rep = flank(0.92, 0.66, s);
-  torus(trim, rep.p, rep.n, 0.026, 0.006, CHROME, n(14, 6), n(5, 3));
-  lens(trim, rep.p, rep.n, 0.025, 0.014, AMBER, n(12, 6), 2);
+  if (D.repeater) {
+    const rep = flank(...D.repeater, s);
+    torus(trim, rep.p, rep.n, 0.026, 0.006, D.bright, n(14, 6), n(5, 3));
+    lens(trim, rep.p, rep.n, 0.025, 0.014, AMBER, n(12, 6), 2);
+  }
 
   // Bullet mirror on a curved stalk.
-  const foot = skin(uAt(0.56), 0.72, s);
-  const head: P3 = [0.6, 0.985, s * 0.875];
+  const [mx, my, mz] = D.mirror;
+  const foot = skin(uAt(mx - 0.04), 0.72, s);
+  const head: P3 = [mx, my, s * mz];
   bar(
     trim,
-    [foot.p, add3(mix3(foot.p, head, 0.45), [0, 0.02, 0]), [0.6, 0.955, s * 0.855]],
+    [foot.p, add3(mix3(foot.p, head, 0.45), [0, 0.02, 0]), [mx, my - 0.03, s * (mz - 0.02)]],
     0.0105,
-    CHROME,
+    D.bright,
     n(6, 4),
   );
   lathe(
     paint,
-    [0.545, 0.985, s * 0.875],
+    [mx - 0.055, my, s * mz],
     [1, 0.05, s * 0.04],
     [
       [0.066, 0],
@@ -610,11 +626,11 @@ function sideTrim({ paint, trim }: CarParts, { livery }: CarStyle, s: 1 | -1, n:
     n(18, 8),
     WHITE,
   );
-  torus(trim, [0.545, 0.985, s * 0.875], [1, 0.05, s * 0.04], 0.064, 0.006, CHROME, n(18, 8), n(5, 3));
-  lens(trim, [0.548, 0.985, s * 0.875], [-1, 0, 0], 0.062, 0.008, rgb(0xb7cbd6), n(16, 8), 2);
+  torus(trim, [mx - 0.055, my, s * mz], [1, 0.05, s * 0.04], 0.064, 0.006, D.bright, n(18, 8), n(5, 3));
+  lens(trim, [mx - 0.052, my, s * mz], [-1, 0, 0], 0.062, 0.008, rgb(0xb7cbd6), n(16, 8), 2);
 
   // Wing vents: three slots behind the front wheel.
-  if (n(3, 0) > 2) {
+  if (D.vents && n(3, 0) > 2) {
     for (let i = 0; i < 3; i++) {
       ribbon(
         trim,
@@ -625,7 +641,7 @@ function sideTrim({ paint, trim }: CarParts, { livery }: CarStyle, s: 1 | -1, n:
       );
     }
   }
-  if (livery) {
+  if (rally) {
     roundel(trim, s);
     // Fuel filler, off-side only.
     if (s > 0) {
@@ -647,15 +663,20 @@ function sideTrim({ paint, trim }: CarParts, { livery }: CarStyle, s: 1 | -1, n:
       );
     }
   }
+  if (!D.flaps) return;
   // Mud flap, softly curved.
   sheet(
     trim,
     4,
     5,
     (i, j) => {
-      const y = lerp(0.36, 0.13, i / 3);
+      const y = lerp(D.archY + 0.042, D.sill[0] - 0.102, i / 3);
       return {
-        p: [AXLE_R - ARCH_R - 0.035 - 0.03 * (i / 3) ** 2, y, s * lerp(0.58, 0.8, j / 4)],
+        p: [
+          D.axleR - D.archR - 0.035 - 0.03 * (i / 3) ** 2,
+          y,
+          s * lerp(D.waist - 0.206, D.waist + 0.014, j / 4),
+        ],
         n: [-1, 0.1, 0],
       };
     },
@@ -695,59 +716,113 @@ const fluted =
   };
 
 function nose(c: CarParts, { livery }: CarStyle, n: Count): void {
+  const rally = livery && D.id === 'rondine';
   const { paint, trim, headLamps } = c;
   const face = (z: number, y: number): Spot => across(z, y, true);
-  // Grille: a dark, round-ended mouth between the outer lamps, with a bright rim.
-  const w = 0.68;
-  const y0 = 0.515;
-  const y1 = 0.685;
-  pane(
-    trim,
-    (z, y) => lift(face(z, y), 0.003),
-    () => [-w, w],
-    y0,
-    y1,
-    0.084,
-    shade(BLACK, 0.75),
-    n(28, 12),
-    n(4, 2),
-  );
   const distant = n(100) <= 25;
-  const rim = fillet(
-    [
-      [-w, y0],
-      [w, y0],
-      [w, y1],
-      [-w, y1],
-    ],
-    0.085,
-    true,
-    n(8, 4),
-    distant ? 0.4 : 0.07,
-  ).map(([z, y]) => face(z, y));
-  bar(
-    trim,
-    rim.map((s) => add3(s.p, s.n, 0.006)),
-    0.0105,
-    CHROME,
-    n(6, 4),
-    true,
-  );
-  for (const y of distant ? [] : steps(0.545, 0.655, n(4, 2))) {
+  // Grille: a dark, round-ended mouth between the outer lamps, with a bright rim.
+  if (D.grille) {
+    const { half: w, low: y0, high: y1, bars, upright } = D.grille;
+    const round = Math.min(0.085, (y1 - y0) * 0.5);
+    pane(
+      trim,
+      (z, y) => lift(face(z, y), 0.003),
+      () => [-w, w],
+      y0,
+      y1,
+      round - 0.001,
+      shade(BLACK, 0.75),
+      n(28, 12),
+      n(4, 2),
+    );
+    const rim = fillet(
+      [
+        [-w, y0],
+        [w, y0],
+        [w, y1],
+        [-w, y1],
+      ],
+      round,
+      true,
+      n(8, 4),
+      distant ? 0.4 : 0.07,
+    ).map(([z, y]) => face(z, y));
     bar(
       trim,
-      steps(-0.62, 0.62, n(22, 8)).map((z) => {
-        const s = face(z, y);
-        return add3(s.p, s.n, 0.008);
-      }),
-      0.0052,
-      shade(BLACK, 2.4),
-      n(5, 3),
+      rim.map((s) => add3(s.p, s.n, 0.006)),
+      0.0105,
+      D.bright,
+      n(6, 4),
+      true,
     );
+    const slat = (path: Spot[], r: number, color: Rgb): void =>
+      bar(
+        trim,
+        path.map((s) => add3(s.p, s.n, 0.008)),
+        r,
+        color,
+        n(5, 3),
+      );
+    if (!distant && bars && upright) {
+      for (const z of steps(0.06 - w, w - 0.06, n(bars, 3)))
+        slat(
+          steps(y0 + 0.02, y1 - 0.02, 3).map((y) => face(z, y)),
+          0.011,
+          CREAM,
+        );
+    } else if (!distant && bars) {
+      for (const y of steps(y0 + 0.03, y1 - 0.03, n(bars, 2)))
+        slat(
+          steps(0.06 - w, w - 0.06, n(22, 8)).map((z) => face(z, y)),
+          0.0052,
+          shade(BLACK, 2.4),
+        );
+    }
+  }
+  // Lamps sunk into the wings under clear covers.
+  if (D.faired) {
+    const { x, z } = D.faired;
+    for (const s of SIDES) {
+      const at = (a: number, b: number, out: number): Spot => deck(b - 0.35 * (a - z[0]), s * a, out);
+      const mid = at((z[0] + z[1]) / 2, (x[0] + x[1]) / 2, 0);
+      pane(
+        headLamps,
+        (a, b) => at(a, b, 0.006),
+        () => [z[0], z[1]],
+        x[0],
+        x[1],
+        0.09,
+        (p) => {
+          const d = Math.hypot((p[0] - mid.p[0]) / 0.75, p[2] - mid.p[2]) / 0.1;
+          const k = 1 - 0.45 * smoothstep(0.75, 1.15, d);
+          return [k, k * 0.98, k * 0.94];
+        },
+        n(10, 4),
+        n(8, 3),
+      );
+      bar(
+        trim,
+        fillet(
+          [
+            [z[0], x[0]],
+            [z[1], x[0]],
+            [z[1], x[1]],
+            [z[0], x[1]],
+          ],
+          0.09,
+          true,
+          n(7, 3),
+        ).map(([a, b]) => at(a, b, 0.006).p),
+        0.008,
+        D.bright,
+        n(5, 3),
+        true,
+      );
+    }
   }
 
   for (const s of SIDES) {
-    for (const [z, y, r] of livery ? HEAD_LAMPS.slice(0, 1) : HEAD_LAMPS) {
+    for (const [z, y, r] of rally ? D.headLamps.slice(0, 1) : D.headLamps) {
       const e = face(s * z, y);
       const dir = aim(e, 1, 0.3);
       const base = add3(e.p, dir, -0.042);
@@ -757,6 +832,8 @@ function nose(c: CarParts, { livery }: CarStyle, n: Count): void {
         base,
         dir,
         [
+          // Deeper where the nose is round and falls away from the lamp.
+          ...(D.squareF < 3 ? ([[r + 0.1, -0.2]] as const) : []),
           [r + 0.085, -0.075],
           [r + 0.05, -0.035],
           [r + 0.028, 0.01],
@@ -794,7 +871,7 @@ function nose(c: CarParts, { livery }: CarStyle, n: Count): void {
     }
     if (distant) continue;
     // Indicator, wrapped round the corner under the bumper line.
-    const mark = steps(0.5, 0.69, n(6, 3)).map((z) => face(s * z, 0.448));
+    const mark = steps(...D.indicator.z, n(6, 3)).map((z) => face(s * z, D.indicator.y));
     moulding(
       trim,
       mark,
@@ -809,35 +886,39 @@ function nose(c: CarParts, { livery }: CarStyle, n: Count): void {
       (t) => Math.min(1, Math.sqrt(Math.max(0, Math.min(t, 1 - t) * 10))),
     );
     // Brake cooling ducts in the valance.
-    const duct = face(s * 0.42, 0.315);
+    if (!D.ducts) continue;
+    const duct = face(s * D.ducts[0], D.ducts[1]);
     torus(trim, add3(duct.p, duct.n, 0.002), [1, 0, 0], 0.044, 0.008, shade(BLACK, 1.4), n(16, 8), n(5, 3));
     lens(trim, add3(duct.p, duct.n, 0.003), [1, 0, 0], 0.044, 0.002, shade(BLACK, 0.5), n(14, 8), 1);
   }
 
-  bumper(trim, true, n);
+  if (D.bumpers.front) bumper(trim, D.bumpers.front, n);
   // Chin spoiler: a soft lip under the valance.
-  moulding(
-    livery ? trim : paint,
-    steps(-0.94, 0.94, n(26, 10)).map((q) => {
-      const s = face(q * 0.76, 0.285);
-      return { p: s.p, n: unit3([s.n[0], 0, s.n[2]]) };
-    }),
-    [
-      [-0.02, 0.03],
-      [0.018, 0.012],
-      [0.052, -0.035],
-      [0.055, -0.052],
-      [0.045, -0.062],
-      [-0.03, -0.05],
-    ],
-    livery ? shade(BLACK, 1.2) : WHITE,
-    (t) => 0.35 + 0.65 * Math.min(1, Math.sqrt(Math.min(t, 1 - t) * 6)),
-  );
+  if (D.chin) {
+    const [y, w] = D.chin;
+    moulding(
+      livery ? trim : paint,
+      steps(-0.94, 0.94, n(26, 10)).map((q) => {
+        const s = face(q * w, y);
+        return { p: s.p, n: unit3([s.n[0], 0, s.n[2]]) };
+      }),
+      [
+        [-0.02, 0.03],
+        [0.018, 0.012],
+        [0.052, -0.035],
+        [0.055, -0.052],
+        [0.045, -0.062],
+        [-0.03, -0.05],
+      ],
+      livery ? shade(BLACK, 1.2) : WHITE,
+      (t) => 0.35 + 0.65 * Math.min(1, Math.sqrt(Math.min(t, 1 - t) * 6)),
+    );
+  }
 
-  if (!livery) return;
+  if (!rally) return;
   // Four round spot lamps on a curved bar.
   const spots = [0.118, 0.315] as const;
-  const at = (z: number): P3 => [NOSE + 0.115 - 0.16 * z * z, 0.565, z];
+  const at = (z: number): P3 => [D.nose + 0.115 - 0.16 * z * z, 0.565, z];
   bar(
     trim,
     steps(-0.5, 0.5, 18).map((z) => {
@@ -872,14 +953,13 @@ function nose(c: CarParts, { livery }: CarStyle, n: Count): void {
       bar(trim, [add3(p, [-0.03, -0.085, 0]), add3(p, [-0.03, -r * 0.8, 0])], 0.016, BLACK, 8);
     }
     // Towing eye.
-    torus(trim, [NOSE - 0.0, 0.3, s * 0.2], [0, 0, 1], 0.028, 0.008, rgb(0xd9543f), 14, 6);
+    torus(trim, [D.nose - 0.0, 0.3, s * 0.2], [0, 0, 1], 0.028, 0.008, rgb(0xd9543f), 14, 6);
   }
 }
 
 /** Slim round bumper that wraps the corners, with a rubber strip and overriders. */
-function bumper(trim: GeoBuilder, front: boolean, n: Count): void {
-  const y = front ? 0.385 : 0.45;
-  const reach = front ? 1.8 : -1.8;
+function bumper(trim: GeoBuilder, { y, reach, size, posts }: Bumper, n: Count): void {
+  const front = reach > 0;
   const end = uAt(reach);
   const mid = front ? 2 : -1;
   const m = n(22, 9);
@@ -904,9 +984,9 @@ function bumper(trim: GeoBuilder, front: boolean, n: Count): void {
     path,
     Array.from({ length: ring + 1 }, (_, i) => {
       const a = lerp(-2.5, 2.5, i / ring);
-      return [0.045 + 0.034 * Math.cos(a), 0.05 * Math.sin(a)] as const;
+      return [0.045 + 0.034 * size * Math.cos(a), 0.05 * size * Math.sin(a)] as const;
     }),
-    CHROME,
+    D.bright,
     taper,
   );
   moulding(
@@ -918,12 +998,13 @@ function bumper(trim: GeoBuilder, front: boolean, n: Count): void {
       [0.086, 0],
       [0.084, 0.011],
       [0.074, 0.017],
-    ],
+    ].map(([out, up]) => [out! + 0.034 * (size - 1), up! * size] as const),
     shade(BLACK, 1.2),
     taper,
   );
+  if (posts === null) return;
   for (const s of SIDES) {
-    const e = across(s * (front ? 0.26 : 0.36), y, front);
+    const e = across(s * posts, y, front);
     const p = add3(e.p, [front ? 1 : -1, 0, 0], 0.062);
     ellipsoid(trim, p, [0.042, 0.075, 0.03], shade(BLACK, 1.35), n(12, 6), n(8, 4));
   }
@@ -932,41 +1013,77 @@ function bumper(trim: GeoBuilder, front: boolean, n: Count): void {
 // --- Tail --------------------------------------------------------------------------------------
 
 function tail(c: CarParts, { livery }: CarStyle, n: Count): void {
+  const rally = livery && D.id === 'rondine';
   const { paint, trim, brakeLamps } = c;
   const face = (z: number, y: number): Spot => across(z, y, false);
-  pane(
-    trim,
-    (z, y) => lift(face(z, y), 0.003),
-    () => [-0.7, 0.7],
-    0.565,
-    0.745,
-    0.088,
-    shade(BLACK, 0.95),
-    n(24, 10),
-    n(4, 2),
-  );
-  bar(
-    trim,
-    fillet(
-      [
-        [-0.7, 0.565],
-        [0.7, 0.565],
-        [0.7, 0.745],
-        [-0.7, 0.745],
-      ],
-      0.088,
+  if (D.panel) {
+    const { half: w, low, high } = D.panel;
+    const round = Math.min(0.088, (high - low) * 0.49);
+    pane(
+      trim,
+      (z, y) => lift(face(z, y), 0.003),
+      () => [-w, w],
+      low,
+      high,
+      round,
+      shade(BLACK, 0.95),
+      n(24, 10),
+      n(4, 2),
+    );
+    bar(
+      trim,
+      fillet(
+        [
+          [-w, low],
+          [w, low],
+          [w, high],
+          [-w, high],
+        ],
+        round,
+        true,
+        n(8, 4),
+        n(100) > 25 ? 0.07 : 0.4,
+      ).map(([z, y]) => lift(face(z, y), 0.005).p),
+      0.0075,
+      D.bright,
+      n(6, 4),
       true,
-      n(8, 4),
-      n(100) > 25 ? 0.07 : 0.4,
-    ).map(([z, y]) => lift(face(z, y), 0.005).p),
-    0.0075,
-    CHROME,
-    n(6, 4),
-    true,
-  );
+    );
+  }
   for (const s of SIDES) {
+    for (const { z, y } of D.tailBlocks) {
+      pane(
+        brakeLamps,
+        (a, b) => lift(face(s * a, b), 0.012),
+        () => [z[0], z[1]],
+        y[0],
+        y[1],
+        0.02,
+        WHITE,
+        n(5, 2),
+        n(4, 2),
+      );
+      bar(
+        trim,
+        fillet(
+          [
+            [z[0], y[0]],
+            [z[1], y[0]],
+            [z[1], y[1]],
+            [z[0], y[1]],
+          ],
+          0.02,
+          true,
+          n(4, 2),
+        ).map(([a, b]) => lift(face(s * a, b), 0.01).p),
+        0.007,
+        D.bright,
+        n(5, 3),
+        true,
+      );
+    }
     // Two round red lamps a side, amber in the ring of the outer one.
-    for (const [i, [z, y, r]] of TAIL_LAMPS.entries()) {
+    for (const [i, [z, y, r]] of D.tailLamps.entries()) {
       const e = face(s * z, y);
       const dir = aim(e, -1, 0.22);
       const base = add3(e.p, dir, -0.02);
@@ -1001,31 +1118,38 @@ function tail(c: CarParts, { livery }: CarStyle, n: Count): void {
       }
     }
     if (n(100) <= 25) continue;
-    const back = face(s * 0.275, 0.655);
-    lens(trim, add3(back.p, back.n, 0.004), aim(back, -1, 0.4), 0.038, 0.016, rgb(0xf3ece0), n(16, 8), 3);
-    torus(trim, add3(back.p, back.n, 0.005), aim(back, -1, 0.4), 0.039, 0.006, CHROME, n(16, 8), n(5, 3));
-    // Twin tailpipes, rolled at the tips.
-    const pz = s > 0 ? 0.36 : 0.45;
-    lathe(
-      trim,
-      [TAIL + 0.14, 0.292, pz],
-      [-1, 0.03, 0],
-      [
-        [0.03, 0],
-        [0.034, 0.19],
-        [0.038, 0.225],
-        [0.034, 0.232],
-        [0.028, 0.225],
-        [0.027, 0.12],
-      ],
-      n(16, 8),
-      CHROME,
-    );
-    lens(trim, [TAIL + 0.0, 0.295, pz], [-1, 0, 0], 0.03, 0.001, shade(BLACK, 0.4), 10, 1);
+    if (D.reverse) {
+      const back = face(s * D.reverse[0], D.reverse[1]);
+      lens(trim, add3(back.p, back.n, 0.004), aim(back, -1, 0.4), 0.038, 0.016, rgb(0xf3ece0), n(16, 8), 3);
+      torus(trim, add3(back.p, back.n, 0.005), aim(back, -1, 0.4), 0.039, 0.006, CHROME, n(16, 8), n(5, 3));
+    }
   }
-  bumper(trim, false, n);
-  trim.box(TAIL + 0.16, 0.27, -0.5, TAIL + 0.3, 0.42, 0.5, shade(BLACK, 0.8), { bottom: true });
+  // Tailpipes, rolled at the tips.
+  if (n(100) > 25) {
+    for (const [y, z] of D.pipes) {
+      lathe(
+        trim,
+        [D.tail + 0.14, y, z],
+        [-1, 0.03, 0],
+        [
+          [0.03, 0],
+          [0.034, 0.19],
+          [0.038, 0.225],
+          [0.034, 0.232],
+          [0.028, 0.225],
+          [0.027, 0.12],
+        ],
+        n(16, 8),
+        CHROME,
+      );
+      lens(trim, [D.tail, y + 0.003, z], [-1, 0, 0], 0.03, 0.001, shade(BLACK, 0.4), 10, 1);
+    }
+  }
+  if (D.bumpers.rear) bumper(trim, D.bumpers.rear, n);
+  const under = D.sill[0] + 0.038;
+  trim.box(D.tail + 0.16, under, -0.5, D.tail + 0.3, under + 0.15, 0.5, shade(BLACK, 0.8), { bottom: true });
 
+  if (!D.lip) return;
   // Ducktail: the boot sweeps up into a lip that fades out at the corners.
   const rows = [
     [-0.26, -0.03],
@@ -1050,10 +1174,10 @@ function tail(c: CarParts, { livery }: CarStyle, n: Count): void {
     const x = e.p[0] + out[0] * b;
     const z = e.p[2] + out[2] * b;
     const floor = b < 0 ? deck(x, z).p[1] + 0.001 : e.p[1];
-    return [x, lerp(floor, floor + h, fade) + (b >= 0 ? 0.0 : 0), z];
+    return [x, lerp(floor, floor + h * D.lip, fade), z];
   };
   gridded(paint, rows.length, m + 1, point, WHITE);
-  if (livery) {
+  if (rally) {
     bar(
       trim,
       Array.from({ length: m + 1 }, (_, j) => point(5, j)),
@@ -1065,7 +1189,7 @@ function tail(c: CarParts, { livery }: CarStyle, n: Count): void {
 }
 
 /** Smooth sheet through given points, with normals taken from their neighbours. */
-function gridded(
+export function gridded(
   g: GeoBuilder,
   rows: number,
   cols: number,
@@ -1097,58 +1221,69 @@ function gridded(
 // --- Bonnet, scuttle and boot ------------------------------------------------------------------
 
 function deckTrim({ trim }: CarParts, { livery }: CarStyle, n: Count): void {
+  const rally = livery && D.id === 'rondine';
+  const { nose, tail, waist } = D;
+  const [screen] = D.cabin.front;
+  const [back] = D.cabin.rear;
   const seam = shade(BLACK, 0.9);
   const top = (points: readonly (readonly [number, number])[], r: number): Spot[] =>
     fillet(points, r, false, n(6, 2), 0.08).map(([x, z]) => deck(x, z));
-  ribbon(
-    trim,
-    top(
-      [
-        [0.86, -0.6],
-        [1.35, -0.59],
-        [1.8, -0.47],
-        [1.86, 0],
-        [1.8, 0.47],
-        [1.35, 0.59],
-        [0.86, 0.6],
-      ],
-      0.16,
-    ),
-    0.01,
-    seam,
-    0.002,
-  );
-  ribbon(
-    trim,
-    top(
-      [
-        [-1.42, -0.58],
-        [-1.78, -0.54],
-        [-1.82, 0],
-        [-1.78, 0.54],
-        [-1.42, 0.58],
-      ],
-      0.14,
-    ),
-    0.01,
-    seam,
-    0.002,
-  );
+  // Bonnet and boot lid, where there is room for them.
+  if (nose - screen > 0.6)
+    ribbon(
+      trim,
+      top(
+        [
+          [screen + 0.03, 0.186 - waist],
+          [lerp(screen + 0.03, nose - 0.21, 0.49), 0.196 - waist],
+          [nose - 0.27, 0.316 - waist],
+          [nose - 0.21, 0],
+          [nose - 0.27, waist - 0.316],
+          [lerp(screen + 0.03, nose - 0.21, 0.49), waist - 0.196],
+          [screen + 0.03, waist - 0.186],
+        ],
+        0.16,
+      ),
+      0.01,
+      seam,
+      0.002,
+    );
+  if (back - tail > 0.6)
+    ribbon(
+      trim,
+      top(
+        [
+          [back - 0.02, 0.206 - waist],
+          [tail + 0.27, 0.246 - waist],
+          [tail + 0.23, 0],
+          [tail + 0.27, waist - 0.246],
+          [back - 0.02, waist - 0.206],
+        ],
+        0.14,
+      ),
+      0.01,
+      seam,
+      0.002,
+    );
   // Scuttle grille under the windscreen.
-  pane(
-    trim,
-    (z, x) => deck(x - 0.1 * z * z, z, 0.003),
-    () => [-0.52, 0.52],
-    0.855,
-    0.905,
-    0.024,
-    shade(BLACK, 0.8),
-    n(16, 6),
-    2,
-  );
+  if (nose - screen > 0.6)
+    pane(
+      trim,
+      (z, x) => deck(x - 0.1 * z * z, z, 0.003),
+      () => [-0.52, 0.52],
+      screen + 0.025,
+      screen + 0.075,
+      0.024,
+      shade(BLACK, 0.8),
+      n(16, 6),
+      2,
+    );
   // Wipers with curved arms.
   for (const z of [-0.4, 0.1]) {
-    const pivot = deck(0.9, z, 0.01).p;
+    const pivot =
+      nose - screen > 0.6
+        ? deck(screen + 0.07, z, 0.01).p
+        : cabin(cabinAcross(Math.abs(z) / 0.8, true), 0.01, z < 0 ? -1 : 1, 0.02).p;
     const tip = (k: number, t: number): P3 =>
       cabin(cabinAcross(Math.abs(k), true), t, k < 0 ? -1 : 1, 0.014).p;
     const a = z / 0.7 + 0.42;
@@ -1163,9 +1298,9 @@ function deckTrim({ trim }: CarParts, { livery }: CarStyle, n: Count): void {
     );
   }
   // Marque badges, round at the front, a bar at the back.
-  const crest = across(0, 0.735, true, 0.001);
+  const crest = across(0, D.crestY, true, 0.001);
   lens(trim, crest.p, crest.n, 0.026, 0.006, CHROME, n(16, 8), 2);
-  if (!livery) return;
+  if (!rally) return;
   lens(trim, add3(crest.p, crest.n, 0.003), crest.n, 0.019, 0.006, rgb(0xd9543f), 14, 2);
   for (const s of SIDES) {
     for (const [a, b] of [
@@ -1200,6 +1335,7 @@ function deckTrim({ trim }: CarParts, { livery }: CarStyle, n: Count): void {
 
 /** Seats, wheel, dash, cage and someone to drive, seen through the glass. */
 export function buildInterior(g: GeoBuilder): void {
+  const rally = D.id === 'rondine';
   const dark = shade(BLACK, 1.1);
   const seat = rgb(0x8c3a32);
   const pipe = shade(CREAM, 0.9);
@@ -1269,7 +1405,8 @@ export function buildInterior(g: GeoBuilder): void {
   bar(g, [hub, [0.5, 0.8, -0.35]], 0.02, BLACK, 7);
   // Roll cage.
   const tube = shade(CREAM, 0.92);
-  for (const x of [-0.62]) {
+  if (rally) {
+    const x = -0.62;
     bar(
       g,
       [
@@ -1287,39 +1424,52 @@ export function buildInterior(g: GeoBuilder): void {
       tube,
       8,
     );
+    for (const s of SIDES)
+      bar(
+        g,
+        [
+          [-0.62, 1.2, s * 0.48],
+          [-1.15, 0.88, s * 0.45],
+        ],
+        0.014,
+        tube,
+        7,
+      );
   }
-  bar(
-    g,
-    [
-      [-0.62, 1.2, -0.48],
-      [-1.15, 0.88, -0.45],
-    ],
-    0.014,
-    tube,
-    7,
+  // Driver: a round helmet or a hat, shoulders, arms on the wheel.
+  const racing = rally || D.id === 'saetta';
+  const suit = rgb(
+    {
+      rondine: 0xe9e0cf,
+      saetta: 0xe9e0cf,
+      cicala: 0xe6b34a,
+      toro: 0x4d6a8f,
+      mulo: 0x7f8f5a,
+      nonna: 0xd98a6a,
+    }[D.id],
   );
-  bar(
-    g,
-    [
-      [-0.62, 1.2, 0.48],
-      [-1.15, 0.88, 0.45],
-    ],
-    0.014,
-    tube,
-    7,
-  );
-  // Driver: round helmet, shoulders, arms on the wheel.
-  const suit = rgb(0xe9e0cf);
   ellipsoid(g, [-0.34, 0.86, -0.35], [0.12, 0.2, 0.19], suit, 14, 9);
-  ellipsoid(g, [-0.335, 1.12, -0.35], [0.108, 0.115, 0.098], CREAM, 18, 12);
-  ellipsoid(g, [-0.32, 1.123, -0.35], [0.102, 0.045, 0.094], shade(BLACK, 1.2), 16, 6);
-  bar(
-    g,
-    steps(-1.25, 1.25, 10).map((a) => [-0.335 + 0.11 * Math.sin(a), 1.12 + 0.117 * Math.cos(a), -0.35]),
-    0.007,
-    rgb(0xd9543f),
-    5,
-  );
+  if (racing) {
+    ellipsoid(g, [-0.335, 1.12, -0.35], [0.108, 0.115, 0.098], CREAM, 18, 12);
+    ellipsoid(g, [-0.32, 1.123, -0.35], [0.102, 0.045, 0.094], shade(BLACK, 1.2), 16, 6);
+    bar(
+      g,
+      steps(-1.25, 1.25, 10).map((a) => [-0.335 + 0.11 * Math.sin(a), 1.12 + 0.117 * Math.cos(a), -0.35]),
+      0.007,
+      rgb(0xd9543f),
+      5,
+    );
+  } else {
+    ellipsoid(g, [-0.33, 1.1, -0.35], [0.085, 0.105, 0.08], rgb(0xd9a07a), 16, 10);
+    ellipsoid(g, [-0.35, 1.115, -0.35], [0.092, 0.1, 0.09], shade(BLACK, 1.5), 14, 5, 0, Math.PI * 0.55);
+    // A straw hat for the slow lane, sunglasses for everyone.
+    ellipsoid(g, [-0.255, 1.115, -0.35], [0.016, 0.018, 0.07], shade(BLACK, 0.8), 10, 5);
+    if (D.id === 'nonna' || D.id === 'mulo') {
+      const straw = rgb(0xe6c98a);
+      ellipsoid(g, [-0.34, 1.16, -0.35], [0.17, 0.014, 0.16], straw, 18, 4);
+      ellipsoid(g, [-0.34, 1.165, -0.35], [0.095, 0.07, 0.09], straw, 14, 6);
+    }
+  }
   for (const s of SIDES) {
     bar(
       g,
@@ -1336,5 +1486,3 @@ export function buildInterior(g: GeoBuilder): void {
     ellipsoid(g, [0.255, 0.945, -0.35 + s * 0.147], [0.03, 0.036, 0.024], shade(BLACK, 1.6), 8, 6);
   }
 }
-
-export { beltLine, uAcross };

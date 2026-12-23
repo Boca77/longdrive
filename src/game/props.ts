@@ -1,7 +1,7 @@
 import { Group, InstancedMesh, Matrix4, Quaternion, Vector3 } from 'three';
 import { propGeometry } from '../render/props/loose';
 import { surfaceMaterial } from '../render/materials';
-import { type Car, SPEC } from '../vehicle/car';
+import type { Car } from '../vehicle/car';
 import { PROP_KINDS, type PropKind, type PropSpot } from '../world/scatter';
 import type { GroundSample, World } from '../world/world';
 import { Surface } from '../world/surfaces';
@@ -153,7 +153,7 @@ export class Props {
           const r = -dx * sin + dz * cos;
           const pad = RADIUS[p.spot.kind];
           if (Math.abs(f) > 2.12 + pad || Math.abs(r) > 0.84 + pad) continue;
-          if (Math.abs(p.position.y - (car.y - SPEC.ride)) > 1.4) continue;
+          if (Math.abs(p.position.y - (car.y - car.spec.ride)) > 1.4) continue;
           this.knock(p, car, f, r, cos, sin);
           onHit(p.spot.kind, p.position.x, p.position.y, p.position.z, car.speed);
         }

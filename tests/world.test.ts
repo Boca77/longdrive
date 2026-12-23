@@ -1,12 +1,13 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { angleDelta, clamp, Rng } from '../src/core/math';
-import { Car, FIXED_DT, SPEC } from '../src/vehicle/car';
+import { Car, FIXED_DT } from '../src/vehicle/car';
 import { ChunkedBuilder } from '../src/render/geo';
 import { beach } from '../src/render/props/beach';
 import { farmyard } from '../src/render/props/farm';
 import { landmarks } from '../src/render/props/landmarks';
 import { woodlandFloor } from '../src/render/props/wild';
 import { DISTRICTS, districtAt, SUBURBS } from '../src/world/city';
+import { CARS } from '../src/vehicle/specs';
 import { circleContact } from '../src/world/colliders';
 import { MAP, STREAM } from '../src/world/nature';
 import type { Road } from '../src/world/roads';
@@ -403,7 +404,7 @@ describe('driving the map', () => {
       );
       const g = world.ground(pose.x, pose.y ?? 1e4, pose.z, sample);
       expect(g.surface).toBe(Surface.Asphalt);
-      expect(blockers(pose.x, pose.z, g.y, SPEC.collisionRadius + 0.2)).toEqual([]);
+      expect(blockers(pose.x, pose.z, g.y, CARS.rondine.spec.collisionRadius + 0.2)).toEqual([]);
     }
   });
 });

@@ -27,6 +27,9 @@ export class CameraRig {
   view: View = 'chase';
   /** Disables shake, roll and speed-driven field of view. */
   calm = false;
+  /** Where the driver's eye is, up from the body's origin, and how the car compares to the coupe in size. */
+  readonly eye = { x: 0.42, y: 0.93 };
+  size = 1;
   private yaw = 0;
   private height = 0;
   private distance = 6;
@@ -107,9 +110,9 @@ export class CameraRig {
       const c = Math.cos(t.yaw);
       const s = Math.sin(t.yaw);
       const back = reverseLook ? -1 : 1;
-      const px = t.x + c * 0.42 * back;
-      const pz = t.z + s * 0.42 * back;
-      cam.position.set(px, t.y + 0.93 + Math.sin(t.pitch) * 0.42 + n(1), pz);
+      const px = t.x + c * this.eye.x * back;
+      const pz = t.z + s * this.eye.x * back;
+      cam.position.set(px, t.y + this.eye.y + Math.sin(t.pitch) * this.eye.x + n(1), pz);
       const turned = t.yaw + this.swing * 0.55;
       this.look.set(
         px + Math.cos(turned) * 10 * back,
@@ -136,14 +139,16 @@ export class CameraRig {
 
     const high = this.view === 'high';
     const portrait = this.camera.aspect < 1 ? lerp(1.6, 1, this.camera.aspect) : 1;
-    const want = (high ? lerp(15.5, 21, fast) : lerp(6.3, 7.3, fast)) * portrait;
+    const want = (high ? lerp(15.5, 21, fast) : lerp(6.3, 7.3, fast) * this.size) * portrait;
+    // Look over a tall car rather than at its back door.
+    const tall = Math.max(0, this.size - 1) * 3;
     const pitch = clamp((high ? 0.6 : lerp(0.185, 0.15, fast)) + this.tip * 0.4, 0.02, 1.2);
     const yaw = this.yaw + this.swing + (this.lookBehind > 0.5 ? Math.PI : 0);
     const cp = Math.cos(pitch);
     const dx = -Math.cos(yaw) * cp;
     const dy = Math.sin(pitch);
     const dz = -Math.sin(yaw) * cp;
-    const py = this.height + 0.72;
+    const py = this.height + 0.72 + tall;
     const free = this.clearance(t.x, py, t.z, dx, dy, dz, want);
     // Pull in at once, ease back out.
     this.distance = free < this.distance ? free : damp(this.distance, free, 2.6, dt);
@@ -161,7 +166,7 @@ export class CameraRig {
     const lead = high ? 3.5 : 1.7;
     const lx = Math.cos(yaw);
     const lz = Math.sin(yaw);
-    this.look.set(t.x + lx * lead, this.height + (high ? 0.2 : 0.8), t.z + lz * lead);
+    this.look.set(t.x + lx * lead, this.height + (high ? 0.2 : 0.8 + tall), t.z + lz * lead);
     cam.up.set(0, 1, 0);
     cam.lookAt(this.look);
     if (!this.calm && !high) {

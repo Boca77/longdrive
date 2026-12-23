@@ -1,4 +1,5 @@
 import { clamp, clamp01, lerp, smoothstep } from '../core/math';
+import { CARS, type Voice } from '../vehicle/specs';
 import type { Call, Murmur } from './life';
 
 /** Everything the soundscape reacts to, once per frame. */
@@ -33,7 +34,8 @@ export interface SoundState extends Murmur {
 export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
-  private engine: { osc: OscillatorNode; ratio: number }[] = [];
+  private engine: { osc: OscillatorNode; ratio: number; loud: GainNode }[] = [];
+  private voice: Voice = CARS.rondine.voice;
   private engineGain!: GainNode;
   private engineTone!: BiquadFilterNode;
   private intake!: GainNode;
@@ -114,7 +116,7 @@ export class Sound {
       return [f, g];
     };
 
-    // Four-cylinder voice: half-order lope, firing order and an octave, softly clipped.
+    // The engine: half-order lope, firing order and an octave, softly clipped.
     this.engineGain = ctx.createGain();
     this.engineGain.gain.value = 0;
     this.engineTone = ctx.createBiquadFilter();
@@ -124,21 +126,21 @@ export class Sound {
     const curve = new Float32Array(512);
     for (let i = 0; i < curve.length; i++) curve[i] = Math.tanh((i / 255.5 - 1) * 2.2);
     shaper.curve = curve;
-    for (const [type, ratio, gain, detune] of [
-      ['triangle', 0.5, 0.42, 0],
-      ['sawtooth', 1, 0.3, -5],
-      ['sawtooth', 1, 0.24, 6],
-      ['square', 2, 0.07, 3],
-      ['sine', 0.25, 0.22, 0],
+    for (const [type, ratio, detune] of [
+      ['triangle', 0.5, 0],
+      ['sawtooth', 1, -5],
+      ['sawtooth', 1, 6],
+      ['square', 2, 3],
+      ['sine', 0.25, 0],
     ] as const) {
       const osc = ctx.createOscillator();
       osc.type = type;
       osc.detune.value = detune;
       const g = ctx.createGain();
-      g.gain.value = gain;
+      g.gain.value = this.voice.mix[this.engine.length]!;
       osc.connect(g).connect(shaper);
       osc.start();
-      this.engine.push({ osc, ratio });
+      this.engine.push({ osc, ratio, loud: g });
     }
     shaper.connect(this.engineTone).connect(this.engineGain).connect(this.master);
 
@@ -252,6 +254,12 @@ export class Sound {
     if (this.ctx) this.master.gain.setTargetAtTime(level * 0.85, this.ctx.currentTime, 0.08);
   }
 
+  /** Gives the engine another character. */
+  setVoice(voice: Voice): void {
+    this.voice = voice;
+    this.engine.forEach(({ loud }, i) => (loud.gain.value = voice.mix[i]!));
+  }
+
   /** Fades everything while paused, without tearing the graph down. */
   hush(quiet: boolean): void {
     if (!this.ctx) return;
@@ -266,11 +274,11 @@ export class Sound {
     const ctx = this.ctx;
     if (!ctx || ctx.state !== 'running') return;
     const t = ctx.currentTime;
-    const firing = (s.rpm / 60) * 2;
+    const firing = (s.rpm / 60) * 2 * this.voice.pitch;
     for (const { osc, ratio } of this.engine) osc.frequency.setTargetAtTime(firing * ratio, t, 0.018);
     const revs = clamp01((s.rpm - 900) / 6000);
     this.engineTone.frequency.setTargetAtTime(
-      lerp(280, 900, revs) + s.throttle * lerp(300, 1700, revs),
+      (lerp(280, 900, revs) + s.throttle * lerp(300, 1700, revs)) * this.voice.bright,
       t,
       0.04,
     );
