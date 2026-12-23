@@ -122,6 +122,21 @@ describe('Car', () => {
     expect(car.y).toBeCloseTo(0.315, 1);
   });
 
+  it('knows when it is hung up at an angle, but not when it is parked or in flight', () => {
+    // A deck that ends under its right-hand wheels, with something to hold it there.
+    const ledge = flat(Surface.Asphalt, (_x, z) => (z > 0.3 ? -20 : 0));
+    const car = fresh(flat());
+    for (let i = 0; i < 360; i++) {
+      car.x = car.z = car.vx = car.vz = 0;
+      car.step(coast, ledge);
+    }
+    expect(car.stranded).toBe(true);
+    car.place({ x: 0, z: -5, yaw: 0 }, ledge);
+    expect(car.stranded).toBe(false);
+    drive(car, flat(), 3, {});
+    expect(car.stranded).toBe(false);
+  });
+
   it('stays finite under erratic input', () => {
     const world = flat(Surface.Cobble, (x, z) => Math.sin(x * 0.2) * 0.6 + Math.cos(z * 0.17) * 0.5);
     const car = fresh(world);

@@ -20,6 +20,9 @@ const G = 9.81;
 const GEARS = [3.4, 2.1, 1.48, 1.12, 0.88] as const;
 const IDLE_RPM = 900;
 const REDLINE = 7000;
+/** How far the body can tip, in radians. */
+const MAX_PITCH = 0.9;
+const MAX_ROLL = 0.7;
 
 export interface CarInput {
   /** 0..1 */
@@ -108,6 +111,8 @@ export class Car {
 
   /** Impulse strength of the hardest hit since last read (m/s). */
   private impact = 0;
+  /** Seconds it has been hanging on something. */
+  private hung = 0;
   /** Metres travelled since spawning. */
   odometer = 0;
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
@@ -118,6 +123,11 @@ export class Car {
 
   get grounded(): boolean {
     return this.wheels.some((w) => w.grounded);
+  }
+
+  /** Hung up at an angle with its wheels in the air, and not about to come down by itself. */
+  get stranded(): boolean {
+    return this.hung > 1.2;
   }
 
   /** Angle between where the car points and where it goes. */
@@ -157,6 +167,7 @@ export class Car {
     this.reversing = false;
     this.loose = 0;
     this.impact = 0;
+    this.hung = 0;
     for (const w of this.wheels) {
       w.slip = 0;
       w.compression = 0;
@@ -442,8 +453,20 @@ export class Car {
       this.rollRate *= Math.exp(-0.8 * dt);
     }
     this.y += this.vy * dt;
-    this.pitch = clamp(this.pitch + this.pitchRate * dt, -0.9, 0.9);
-    this.roll = clamp(this.roll + this.rollRate * dt, -0.7, 0.7);
+    this.pitch += this.pitchRate * dt;
+    this.roll += this.rollRate * dt;
+    // At the limit it stops turning too, or it would take as long again to come back.
+    if (Math.abs(this.pitch) > MAX_PITCH) {
+      this.pitch = clamp(this.pitch, -MAX_PITCH, MAX_PITCH);
+      this.pitchRate = 0;
+    }
+    if (Math.abs(this.roll) > MAX_ROLL) {
+      this.roll = clamp(this.roll, -MAX_ROLL, MAX_ROLL);
+      this.rollRate = 0;
+    }
+    const tipped = Math.abs(this.pitch) > 0.35 || Math.abs(this.roll) > 0.35;
+    const footing = this.wheels.filter((w) => w.grounded).length;
+    this.hung = tipped && footing < 3 && this.speed < 3 ? this.hung + dt : 0;
   }
 
   /** Vertical speed of the ground under a wheel as the car moves over it. */

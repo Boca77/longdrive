@@ -58,6 +58,10 @@ export type SpawnId = 'city' | 'town' | 'coast' | 'fields' | 'motorway' | 'mount
 
 /** How high above the lower ground a bridge deck starts to count as "above you". */
 const DECK_CLEARANCE = 2.2;
+/** The most that a wheel climbs from one road straight onto another. */
+const STEP = 0.6;
+/** How far a bridge deck runs on past the edge of the road, to carry the parapet. */
+export const DECK_LEDGE = 0.95;
 /** Clear height in the middle of a tunnel. */
 export const TUNNEL_HEIGHT = 7.4;
 
@@ -184,17 +188,15 @@ export class World implements DrivingWorld {
     if (hit) {
       const edge = hit.dist - hit.road.half;
       const tunnel = hit.road.isTunnel(hit.t);
-      if (edge < 0.25 || tunnel) {
+      if (edge < 0.25 || tunnel || hit.road.isBridge(hit.t)) {
         out.y = hit.y;
         out.surface = Surface.Asphalt;
         return out;
       }
       // Dirt shoulder easing down to the verge.
-      if (!hit.road.isBridge(hit.t)) {
-        out.y = Math.max(low, hit.y - 0.3 * smoothstep(0.25, 1.5, edge));
-        out.surface = Surface.Dirt;
-        return out;
-      }
+      out.y = Math.max(low, hit.y - 0.3 * smoothstep(0.25, 1.5, edge));
+      out.surface = Surface.Dirt;
+      return out;
     }
     out.y = low;
     if (low < -0.15 || low < this.river.over(x, z) - 0.15) {
@@ -214,7 +216,7 @@ export class World implements DrivingWorld {
   private roadUnder(x: number, y: number, z: number, low: number): RoadHit | null {
     let best: RoadHit | null = null;
     let bestEdge = 0;
-    for (const h of this.roads.around(x, z)) {
+    for (const h of this.roads.levels(x, z)) {
       const edge = h.dist - h.road.half;
       if (h.road.isTunnel(h.t)) {
         // Inside, nothing above matters; up on the hill, the tunnel does not.
@@ -224,9 +226,13 @@ export class World implements DrivingWorld {
       if (edge >= 1.5) continue;
       // Down below a deck.
       if (h.y - low >= DECK_CLEARANCE && y <= h.y - DECK_CLEARANCE) continue;
-      if (edge >= 0.25 && h.road.isBridge(h.t)) continue;
-      const level = best !== null && Math.abs(h.y - best.y) < DECK_CLEARANCE;
-      if (!best || (level ? edge < bestEdge : h.y > best.y)) {
+      // Wheels reach in under the parapet, and must find the deck there.
+      if (edge >= DECK_LEDGE && h.road.isBridge(h.t)) continue;
+      const step = best ? h.y - best.y : 0;
+      // Of two that are no more than a step apart, the one that is closer; or else the upper one, unless
+      // the wheel is still down on the lower.
+      const upper = Math.abs(step) >= DECK_CLEARANCE || y > Math.max(h.y, best?.y ?? 0) - STEP / 2;
+      if (!best || (Math.abs(step) < STEP ? edge < bestEdge : upper === step > 0)) {
         best = h;
         bestEdge = edge;
       }
@@ -339,14 +345,15 @@ export class World implements DrivingWorld {
         let from = -1;
         let bridge = false;
         const wants = (i: number): boolean => {
-          if (i < 8 || i > road.n - 9) return false;
+          const deckNear = road.isBridge(i - 1) || road.isBridge(i) || road.isBridge(i + 1);
+          if (!deckNear && (i < 8 || i > road.n - 9)) return false;
           const p = road.offset(i, side * (road.half + 0.7));
-          // Leave gaps where another road joins.
+          // Leave gaps where another road joins. Between two decks side by side, the parapet belongs to
+          // whichever reaches further out, so that neither leaves it to the other.
           const other = this.roads.beside(road, p.x, p.y, p.z);
-          const deckNear = road.isBridge(i - 1) || road.isBridge(i + 1);
-          if (other && other.dist < other.road.half + (deckNear ? 1.4 : 5)) return false;
+          if (other && other.dist < other.road.half + (deckNear ? 0.45 : 5)) return false;
           if (road.isTunnel(i) || this.sites.trackDistance(p.x, p.z) < 2.5) return false;
-          if (road.isBridge(i - 1) || road.isBridge(i) || road.isBridge(i + 1)) return true;
+          if (deckNear) return true;
           if (road.id === 'cypress') return false;
           // Outside of a real bend, or a steep drop just past the verge.
           if (road.curvature[i]! * side < -0.0042) return true;

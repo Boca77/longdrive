@@ -19,6 +19,8 @@ export interface RoadHit {
 
 export const SAMPLE_STEP = 4;
 const CELL = 40;
+/** Two stretches of road further apart in height than this pass over one another. */
+const LEVEL = 3;
 
 /** Centripetal-ish Catmull-Rom through control points, resampled to an even spacing. */
 function resample(points: readonly Vec2[], step: number): Vec2[] {
@@ -434,6 +436,8 @@ export class Road {
 
 export class RoadNetwork {
   private readonly cells = new Map<number, number[]>();
+  /** Roads that pass over themselves, once anyone has asked. */
+  private crossers: Set<Road> | null = null;
 
   constructor(readonly roads: readonly Road[]) {
     roads.forEach((road, r) => {
@@ -479,6 +483,24 @@ export class RoadNetwork {
     return out.length > 1 ? out.sort((a, b) => b.dist - b.road.half - (a.dist - a.road.half)) : out;
   }
 
+  /** As {@link around}, and also where a road that passes over itself, as loops do, is close by twice. */
+  levels(x: number, z: number): RoadHit[] {
+    const out = this.around(x, z);
+    const crossers = (this.crossers ??= new Set(this.roads.filter(crossesItself)));
+    if (!out.some((h) => crossers.has(h.road))) return out;
+    const over: RoadHit[] = [];
+    this.scan(x, z, (road, i, f, dist, lat) => {
+      if (dist > road.half + 6 || !crossers.has(road)) return;
+      const hit = levelled({ road, t: i + f, lat, dist, y: 0 });
+      if (Math.abs(out.find((h) => h.road === road)!.y - hit.y) < LEVEL) return;
+      const k = over.findIndex((h) => h.road === road);
+      if (k < 0) over.push(hit);
+      else if (dist < over[k]!.dist) over[k] = hit;
+    });
+    if (!over.length) return out;
+    return out.concat(over).sort((a, b) => b.dist - b.road.half - (a.dist - a.road.half));
+  }
+
   /** Closest road that is open to the sky here, tunnel mouths included. */
   open(x: number, z: number): RoadHit | null {
     const hits = this.around(x, z);
@@ -493,7 +515,7 @@ export class RoadNetwork {
   /** Closest other road at about the same level: one you could drive onto. */
   beside(road: Road, x: number, y: number, z: number): RoadHit | null {
     let best: RoadHit | null = null;
-    for (const h of this.around(x, z)) if (h.road !== road && Math.abs(h.y - y) < 2.6) best = h;
+    for (const h of this.levels(x, z)) if (h.road !== road && Math.abs(h.y - y) < 2.6) best = h;
     return best;
   }
 
@@ -525,6 +547,17 @@ export class RoadNetwork {
       }
     }
   }
+}
+
+function crossesItself(road: Road): boolean {
+  const reach = 2 * road.half + 12;
+  for (let i = 0; i < road.n; i++) {
+    for (let j = i + 1; j < road.n; j++) {
+      if (Math.abs(road.y[i]! - road.y[j]!) < LEVEL) continue;
+      if (Math.hypot(road.x[i]! - road.x[j]!, road.z[i]! - road.z[j]!) < reach) return true;
+    }
+  }
+  return false;
 }
 
 function levelled(hit: RoadHit): RoadHit {

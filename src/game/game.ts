@@ -1083,6 +1083,7 @@ export class Game {
       if (car.y < 1) this.splash();
       this.recover();
     }
+    if (car.stranded) this.recover();
     this.input.purr(this.target.rough * smoothstep(2, 16, car.speed) * 0.5);
     this.trail(dt, car, this.owed, 1);
     this.petals(dt);

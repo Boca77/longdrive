@@ -7,7 +7,7 @@ import { DISTRICTS } from '../world/city';
 import { type Block, type Corner, CURB, type District, surfaceLift } from '../world/district';
 import { JUNCTIONS, junctionOf, stopShort, zebraAt } from '../world/signals';
 import { AVENUE, BLOCKS, OLD_TOWN, pavingTint, planToWorld, townHeight } from '../world/town';
-import type { World } from '../world/world';
+import { DECK_LEDGE, type World } from '../world/world';
 import { lathe, roundBox } from './curves';
 import { blend, ChunkedBuilder, type GeoBuilder, type P3, type Rgb, rgb, shade } from './geo';
 import { DetailGroup } from './lod';
@@ -136,7 +136,7 @@ function roadSurface(
     if (road.isBridge(i) || road.isBridge(i + 1)) {
       // Concrete deck with a parapet kerb on each side.
       const s = solid.for(road.x[i]!, road.z[i]!);
-      const o = h + 0.95;
+      const o = h + DECK_LEDGE;
       for (const side of [-1, 1]) {
         if (joined(side)) continue;
         const A = (t: number, l: number, dy: number): P3 => at(t, side * l, dy);

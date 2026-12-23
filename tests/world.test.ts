@@ -205,6 +205,20 @@ describe('roads', () => {
     expect(bad).toEqual([]);
   });
 
+  it('carry a wheel right up to the parapet, also where a loop passes over itself', () => {
+    const holes: string[] = [];
+    for (const { road, side, from, to, bridge } of world.rails) {
+      if (!bridge) continue;
+      for (let i = from; i <= to; i += 0.5) {
+        if (!road.isBridge(Math.floor(i)) || !road.isBridge(Math.ceil(i))) continue;
+        const p = road.offset(i, side * (road.half + 0.6));
+        const { y } = world.ground(p.x, p.y + 0.3, p.z, sample);
+        if (Math.abs(y - p.y) > 0.6) holes.push(`${road.id}@${i} side ${side}: ${(y - p.y).toFixed(1)}`);
+      }
+    }
+    expect(holes).toEqual([]);
+  });
+
   it('can be driven under the bridges as well as over them', () => {
     const road = world.road('highway');
     let i = 0;
@@ -393,6 +407,27 @@ describe('driving the map', () => {
       expect(car.wheels.every((w) => w.grounded)).toBe(true);
     },
   );
+
+  it('along every parapet, leaning on it, without tipping over', () => {
+    const tipped: string[] = [];
+    for (const { road, side, from, to, bridge } of world.rails) {
+      if (!bridge || to - from < 8) continue;
+      const car = new Car();
+      const p = road.offset(from + 2, side * (road.half - 1.6));
+      car.place({ x: p.x, y: p.y + 1, z: p.z, yaw: Math.atan2(p.tz, p.tx) }, world);
+      car.vx = p.tx * 9;
+      car.vz = p.tz * 9;
+      // As far as the parapet goes.
+      const far = (to - from - 5) * road.step;
+      for (let i = 0; i < 480 && car.odometer < far; i++) {
+        car.step({ throttle: car.speed < 9 ? 0.5 : 0, brake: 0, steer: side * 0.5, handbrake: false }, world);
+        if (Math.abs(car.roll) < 0.3 && Math.abs(car.pitch) < 0.3) continue;
+        tipped.push(`${road.id} ${from}-${to} side ${side}`);
+        break;
+      }
+    }
+    expect(tipped).toEqual([]);
+  });
 
   it('recovers from anywhere to a clear spot on a road', () => {
     const rng = new Rng(77);

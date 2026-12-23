@@ -36,6 +36,8 @@ const LABELS: readonly (Vec2 & { text: string; big: boolean })[] = [
 const SLOP = 9;
 /** Closest view, in pixels per metre. */
 const CLOSEST = 1.1;
+/** How much of the view may lie beyond the edge of the land. */
+const SLACK = 0.25;
 
 export class Atlas {
   /** What to draw over the map; its spots can be picked by their index. */
@@ -93,11 +95,13 @@ export class Atlas {
     this.pointers.clear();
     this.keys.clear();
     this.overview();
-    Object.assign(this.view, this.goal);
+    this.jump();
   }
 
   overview(): void {
-    this.goal = this.bound({ x: MAP.x0 + MAP_W / 2, z: -140, scale: this.widest });
+    const scale = this.widest;
+    const z = Math.max(-140, MAP.z0 + this.free.h / 2 / scale);
+    this.goal = this.bound({ x: MAP.x0 + MAP_W / 2, z, scale });
   }
 
   /** Moves to where all the points can be seen. */
@@ -126,15 +130,22 @@ export class Atlas {
   pan(dx: number, dy: number, now = false): void {
     const g = this.goal;
     this.goal = this.bound({ x: g.x + dx / g.scale, z: g.z + dy / g.scale, scale: g.scale });
-    if (now) Object.assign(this.view, this.goal);
+    if (now) this.jump();
+  }
+
+  /** Goes to where it should be at once. */
+  private jump(): void {
+    Object.assign(this.view, this.goal);
+    this.stale = true;
   }
 
   private bound(g: { x: number; z: number; scale: number }): { x: number; z: number; scale: number } {
     const scale = clamp(g.scale, this.least, CLOSEST);
     const { w, h } = this.free;
-    // Never past the edge of the land. Beyond the coast there is only more sea.
-    const x = clamp(g.x, MAP.x0 + w / 2 / scale, MAP.x1 - w / 2 / scale);
-    const top = MAP.z0 + h / 2 / scale;
+    // A little past the edge of the land, so that it can be dragged even with all of it in view.
+    const [across, down] = [(w * (0.5 - SLACK)) / scale, (h * (0.5 - SLACK)) / scale];
+    const x = clamp(g.x, MAP.x0 + across, MAP.x1 - across);
+    const top = MAP.z0 + down;
     return { x, z: clamp(g.z, top, Math.max(top, MAP.z1)), scale };
   }
 
@@ -174,7 +185,7 @@ export class Atlas {
       this.pan(was.x - now.x, was.y - now.y, true);
       if (was.spread && now.spread) {
         this.zoom(now.spread / was.spread, now);
-        Object.assign(this.view, this.goal);
+        this.jump();
       }
     });
     const drop = (e: PointerEvent): void => {
@@ -254,10 +265,13 @@ export class Atlas {
     const f = this.free;
     const k = view.scale;
     c.setTransform(1, 0, 0, 1, 0, 0);
-    c.fillStyle = '#2c6a8a';
+    c.fillStyle = '#382c44';
     c.fillRect(0, 0, canvas.width, canvas.height);
     const ox = (f.x - view.x * k) * ratio;
     const oy = (f.y - view.z * k) * ratio;
+    // The sea goes on to the south.
+    c.fillStyle = '#2c6a8a';
+    c.fillRect(ox + MAP.x0 * k * ratio, oy, MAP_W * k * ratio, Math.max(0, canvas.height - oy));
     const s = (k * ratio) / SHEET;
     c.imageSmoothingQuality = 'high';
     c.setTransform(s, 0, 0, s, ox + MAP.x0 * k * ratio, oy + MAP.z0 * k * ratio);

@@ -111,6 +111,22 @@ test('finds a race on the map and starts it', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('drags the map about', async ({ page }) => {
+  const errors = await open(page);
+  await page.getByRole('button', { name: 'Drive' }).click();
+  await page.keyboard.press('KeyM');
+  const map = page.locator('#atlas-map');
+  await expect(map).toBeVisible();
+  const picture = (): Promise<string> => map.evaluate((c) => (c as HTMLCanvasElement).toDataURL());
+  const before = await picture();
+  await page.mouse.move(450, 200);
+  await page.mouse.down();
+  await page.mouse.move(520, 200, { steps: 4 });
+  await page.mouse.up();
+  await expect.poll(picture).not.toBe(before);
+  expect(errors).toEqual([]);
+});
+
 test('explains itself when WebGL is missing', async ({ page }) => {
   await page.addInitScript(() => {
     HTMLCanvasElement.prototype.getContext = () => null;
