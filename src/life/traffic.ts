@@ -292,7 +292,7 @@ export class Traffic {
     this.rng = new Rng(seed);
     this.lanes = buildLanes(world);
     for (const lane of this.lanes) {
-      if (!SPACING[lane.kind]) continue;
+      if (!SPACING[lane.kind] || lane.quiet) continue;
       for (let s = 6; s < lane.length - 6; s += SPOT) {
         const p = lane.pose(s, 0, this.pose);
         this.spots.push({ lane, s, x: p.x, z: p.z });

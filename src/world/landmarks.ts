@@ -69,6 +69,19 @@ export const BELVEDERE = {
   cross: { x: 17.6, z: -9.5 },
 } as const;
 
+/** The old airfield; its front looks out over the apron to the runway. */
+export const AIRFIELD = {
+  hangar: { x: -10, z: -15, width: 21, depth: 15, height: 7.6 },
+  hut: { x: 14, z: -15, width: 8, depth: 6 },
+  plane: { x: -13, z: 6, angle: 0.42 },
+  sock: { x: 24, z: 10 },
+  barrels: [
+    [3.4, -9],
+    [4.3, -8.6],
+    [3.7, -7.9],
+  ],
+} as const;
+
 /** Posts of the railing, from one end to the other. */
 export const railPosts = (): { x: number; z: number }[] => {
   const { r, from, to, posts } = BELVEDERE.rail;
@@ -185,6 +198,21 @@ export function landmarkColliders(sites: Sites, terrain: Terrain): Collider[] {
         round(scope.x, scope.z, 0.2, 1.5);
         box(board.x, board.z, 0.9, 0.12, board.angle, 1.9);
         round(cross.x, cross.z, 0.9, 5);
+        break;
+      }
+      case 'airfield': {
+        const { hangar, hut, plane, sock, barrels } = AIRFIELD;
+        // Three walls, open at the front.
+        const { x, z, width, depth, height } = hangar;
+        for (const side of [-1, 1]) box(x + side * (width / 2 - 0.3), z, 0.3, depth / 2, 0, height * 0.6);
+        box(x, z - depth / 2 + 0.3, width / 2, 0.3, 0, height);
+        box(hut.x, hut.z, hut.width / 2, hut.depth / 2, 0, 6);
+        box(plane.x, plane.z, 3, 0.6, plane.angle, 1.8, false);
+        const c = Math.cos(plane.angle);
+        const s = Math.sin(plane.angle);
+        box(plane.x + 0.7 * c, plane.z + 0.7 * s, 0.75, 4.9, plane.angle, 1.9, false);
+        round(sock.x, sock.z, 0.14, 6);
+        for (const [bx, bz] of barrels) round(bx, bz, 0.34, 1);
         break;
       }
       case 'flock':

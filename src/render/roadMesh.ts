@@ -16,6 +16,7 @@ import { motorwayWorks, underLamps } from './motorway';
 const ASPHALT = rgb(0x746c66);
 const ASPHALT_WORN = rgb(0x877d76);
 const COUNTRY = rgb(0x877b73);
+const RUNWAY = rgb(0x9a9088);
 const LINE = rgb(0xf7ecd8);
 const COBBLE = rgb(0xb08f7f);
 const COBBLE_DARK = rgb(0x94786f);
@@ -40,6 +41,8 @@ const LIFT: Record<Road['kind'], number> = {
   pass: 0.007,
   ramp: 0,
   trail: -0.02,
+  straight: 0.021,
+  runway: 0.032,
 };
 
 /** Every road and its works, with markings and railings left out of the distance. */
@@ -87,7 +90,8 @@ function roadSurface(
 ): void {
   const light = underLamps(road);
   const lift = LIFT[road.kind];
-  const base = road.kind === 'country' || road.kind === 'pass' ? COUNTRY : ASPHALT;
+  const base =
+    road.kind === 'runway' ? RUNWAY : road.kind === 'motorway' || road.kind === 'highway' ? ASPHALT : COUNTRY;
   // Cross-section from left to right, with subtly polished wheel tracks.
   const h = road.half;
   const lanes = {
@@ -97,6 +101,8 @@ function roadSurface(
     pass: [-h * 0.5, h * 0.5],
     ramp: [0],
     trail: [0],
+    straight: [-h * 0.5, h * 0.5],
+    runway: [-9, -4, 0, 4, 9],
   }[road.kind];
   const cuts = new Set<number>([-h, h, 0]);
   for (const l of lanes) for (const o of [-1.25, -0.8, -0.4, 0.4, 0.8, 1.25]) cuts.add(l + o);
@@ -285,10 +291,62 @@ function roadLines(road: Road, world: World, lines: ChunkedBuilder, lamplit: Chu
     for (const side of [-1, 1]) stripe(0, end, side * (road.half - 0.35), 0.075);
     for (const side of [-0.16, 0.16]) stripe(0, end, side, 0.06);
     for (let i = 1; i < end - 2; i += 3) for (const s of [-3.42, 3.42]) stripe(i, i + 1, s, 0.07);
+  } else if (road.kind === 'runway') {
+    runwayLines(road, stripe, lines);
+  } else if (road.kind === 'straight') {
+    for (const side of [-1, 1]) stripe(0, end, side * (road.half - 0.5), 0.07);
+    for (let i = 3; i < end - 2; i += 3) stripe(i, i + 1.1, 0, 0.07);
   } else {
     for (const side of [-1, 1]) stripe(0, end, side * (road.half - 0.28), 0.05);
     for (let i = 2; i < end - 2; i += 2.5) stripe(i, i + 0.9, 0, 0.055);
   }
+}
+
+/** Paint of the runway: keys at both ends, the number it goes by, a broken middle line and its edges. */
+function runwayLines(
+  road: Road,
+  stripe: (from: number, to: number, lat: number, half: number) => void,
+  lines: ChunkedBuilder,
+): void {
+  const end = road.n - 1;
+  const m = (metres: number): number => metres / road.step;
+  for (const side of [-1, 1]) {
+    stripe(m(4), end - m(4), side * (road.half - 1.1), 0.22);
+    for (let k = 0; k < 6; k++) {
+      const lat = side * (1.7 + k * 2);
+      stripe(m(8), m(34), lat, 0.55);
+      stripe(end - m(34), end - m(8), lat, 0.55);
+    }
+  }
+  for (let t = m(80); t < end - m(90); t += m(44)) stripe(t, t + m(24), 0, 0.22);
+  // Seven bars make any figure: across the top, the middle and the foot, and the four uprights.
+  const BARS: Record<string, string> = { '0': 'tfabcd', '9': 'tmfabd', '2': 'tmfbc', '7': 'tbd' };
+  const figure = (text: string, at: number, ahead: 1 | -1, lat0: number): void => {
+    const w = 1.5;
+    const h = 4.4;
+    const quad = (u0: number, u1: number, v0: number, v1: number): void => {
+      const p = (u: number, v: number): P3 => {
+        const q = road.offset(at + ahead * m(v), ahead * (lat0 + u));
+        return [q.x, q.y + 0.062, q.z];
+      };
+      const a = p(0, 0);
+      lines.for(a[0], a[2]).quad(p(u0, v0), p(u1, v0), p(u1, v1), p(u0, v1), LINE);
+    };
+    for (const bar of BARS[text]!) {
+      if (bar === 't') quad(-w, w, 2 * h - 0.9, 2 * h);
+      else if (bar === 'm') quad(-w, w, h - 0.45, h + 0.45);
+      else if (bar === 'f') quad(-w, w, 0, 0.9);
+      else {
+        const left = bar === 'a' || bar === 'c';
+        const high = bar === 'a' || bar === 'b';
+        quad(left ? -w : w - 0.7, left ? -w + 0.7 : w, high ? h : 0, high ? 2 * h : h);
+      }
+    }
+  };
+  figure('0', m(44), 1, -2.6);
+  figure('9', m(44), 1, 2.6);
+  figure('2', end - m(44), -1, -2.6);
+  figure('7', end - m(44), -1, 2.6);
 }
 
 function railings(world: World, solid: ChunkedBuilder): void {

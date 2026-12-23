@@ -61,7 +61,9 @@ const isOpen = (l: Lane): boolean =>
   l.kind === 'highway' ||
   l.kind === 'country' ||
   l.kind === 'pass' ||
-  l.kind === 'trail';
+  l.kind === 'trail' ||
+  l.kind === 'straight' ||
+  l.kind === 'runway';
 
 /** Smallest first. */
 class Queue {

@@ -3,6 +3,7 @@ import { townDistance } from './city';
 import { clamp, clamp01, hash2, lerp, noise2, Rng } from '../core/math';
 import { inMap, Land, landAt, type LandInfo } from './land';
 import { shoreDistance } from './nature';
+import { HEADING, onStraight, RUNWAY_FROM } from './plain';
 import type { Road, RoadNetwork } from './roads';
 import type { Terrain } from './terrain';
 import { SUMMIT } from './vale';
@@ -22,7 +23,8 @@ export type PlaceKind =
   | 'hives'
   | 'scarecrow'
   | 'haystacks'
-  | 'belvedere';
+  | 'belvedere'
+  | 'airfield';
 
 export interface Place {
   kind: PlaceKind;
@@ -90,6 +92,8 @@ export class Sites {
     this.placeAqueduct();
     this.placeFarmLife();
     this.placeBelvedere();
+    this.placeAirfield();
+    this.furnishPlain();
   }
 
   add(kind: PlaceKind, x: number, z: number, angle: number, r: number): void {
@@ -162,8 +166,8 @@ export class Sites {
   private closest(x: number, z: number): { road: Road; i: number; x: number; z: number; d: number } {
     let best = { road: this.roads.roads[0]!, i: 0, x: 0, z: 0, d: Infinity };
     for (const road of this.roads.roads) {
-      // Tracks turn off ordinary roads, not slip roads, trails or the motorway.
-      if (road.kind === 'ramp' || road.kind === 'motorway' || road.kind === 'trail') continue;
+      // Tracks turn off ordinary roads, not slip roads, trails, runways or the motorway.
+      if (['ramp', 'motorway', 'trail', 'runway'].includes(road.kind)) continue;
       for (let i = 4; i < road.n - 4; i++) {
         const d = Math.hypot(road.x[i]! - x, road.z[i]! - z);
         if (d < best.d) best = { road, i, x: road.x[i]!, z: road.z[i]!, d };
@@ -285,6 +289,37 @@ export class Sites {
     });
   }
 
+  /** A hangar and a hut beside the old runway, with an apron out to it. */
+  private placeAirfield(): void {
+    const s = RUNWAY_FROM + 520;
+    const p = onStraight(s, -50);
+    this.add('airfield', p.x, p.z, HEADING, 31);
+    const points = [onStraight(s, -14), onStraight(s, -40)];
+    this.tracks.push({
+      points,
+      half: 11,
+      x0: Math.min(...points.map((q) => q.x)),
+      x1: Math.max(...points.map((q) => q.x)),
+      z0: Math.min(...points.map((q) => q.z)),
+      z1: Math.max(...points.map((q) => q.z)),
+    });
+  }
+
+  /** Grazing on the plain, and an old watchtower among the dunes. */
+  private furnishPlain(): void {
+    for (const [kind, s, lat, r] of [
+      ['herd', 620, -66, 13],
+      ['flock', 1420, -74, 13],
+      ['herd', 2560, -72, 13],
+      ['haystacks', 1900, -48, 8],
+      ['watchtower', 1720, 104, 8],
+    ] as const) {
+      const p = onStraight(s, lat);
+      this.add(kind, p.x, p.z, HEADING + (kind === 'watchtower' ? Math.PI : 0), r);
+      if (kind === 'watchtower') this.lead(p.x, p.z, r * 0.62);
+    }
+  }
+
   /** Animals and machinery in fields you can see from the road. */
   private placeFarmLife(): void {
     const rng = new Rng(7788);
@@ -299,7 +334,7 @@ export class Sites {
     for (const [kind, lands, count, r] of want) {
       let left = count;
       for (let attempt = 0; attempt < 2500 && left > 0; attempt++) {
-        const road = rng.pick(this.roads.roads.filter((r) => r.kind !== 'ramp' && r.kind !== 'trail'));
+        const road = rng.pick(this.roads.roads.filter((r) => r.kind !== 'ramp' && !r.quiet));
         const i = rng.range(10, road.n - 10);
         const p = road.offset(i, (rng.chance(0.5) ? 1 : -1) * (road.half + r + rng.range(7, 48)));
         if (!inMap(p.x, p.z) || townDistance(p.x, p.z, this.plan) < 24 + r) continue;

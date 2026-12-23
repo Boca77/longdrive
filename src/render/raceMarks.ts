@@ -150,7 +150,9 @@ class Column {
     const { uniforms: u } = light.material;
     u['uColor']!.value = b.kind === 'spot' ? SUN : b.kind === 'finish' ? PAPER : POPPY;
     const dim = b.kind === 'later' ? 0.4 : 1;
-    u['uStrength']!.value = dim * (0.3 + 0.7 * smoothstep(8, 38, away)) + far * 0.8;
+    // Gone by the time it is stood in, or its near side would split the view.
+    const outside = smoothstep(b.radius, b.radius + 7, away);
+    u['uStrength']!.value = dim * (0.3 * outside + 0.7 * smoothstep(b.radius + 2, 38, away)) + far * 0.8;
     u['uChequer']!.value = b.kind === 'finish' ? 1 : 0;
     // Out of the way of whoever stands there.
     flag.visible = b.kind === 'spot' && away > 13;

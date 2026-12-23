@@ -30,6 +30,8 @@ const LABELS: readonly (Vec2 & { text: string; big: boolean })[] = [
   { x: -840, z: -1130, text: 'Mountain Pass', big: true },
   { x: 1000, z: -670, text: 'Forest Valley', big: true },
   { x: 937, z: -540, text: 'Belvedere', big: false },
+  { x: -1560, z: 940, text: 'Long Straight', big: true },
+  { x: 700, z: 990, text: 'Airfield', big: false },
   { x: -150, z: 520, text: 'Coast Road', big: false },
   { x: 560, z: -60, text: 'River', big: false },
 ];

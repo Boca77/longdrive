@@ -5,6 +5,7 @@ import { hash2, lerp, noise2, Rng, smoothstep, TAU } from '../core/math';
 import { FIELD_ANGLE, inMap, Land, landAt, type LandInfo } from './land';
 import { BELVEDERE, toWorld } from './landmarks';
 import { MAP, shoreDistance } from './nature';
+import { onStraight, plainDistance, RUNWAY_FROM } from './plain';
 import { SUMMIT, VALE_BOX } from './vale';
 import type { River } from './river';
 import { CITY_ROADS, type Road, SAMPLE_STEP, type RoadNetwork } from './roads';
@@ -199,7 +200,7 @@ function clearOf(farms: readonly Building[], x: number, z: number, pad: number):
 }
 
 function placeFarms(s: Scatter, terrain: Terrain, roads: RoadNetwork, sites: Sites): void {
-  const open = roads.roads.filter((r) => r.kind === 'highway' || r.kind === 'country');
+  const open = roads.roads.filter((r) => (r.kind === 'highway' || r.kind === 'country') && !r.quiet);
   const old = open.filter(
     (r) => !CITY_ROADS.has(r.id) && !r.gates.some((g) => g && g.district.id !== 'town'),
   );
@@ -337,6 +338,9 @@ function placeCountryTrees(
     const low = kind === 'vine' || kind === 'bush' || kind === 'oleander';
     // The woods close in on a trail.
     const pad = road?.road.kind === 'trail' ? (low ? 1.3 : 2.3) : low ? 4 : kind === 'oak' ? 7 : 5.5;
+    // Room to run wide on the straight, and nothing at all beside the runway.
+    const swift = road?.road.kind === 'straight' ? 3 : road?.road.kind === 'runway' ? 14 : 0;
+    if (road && road.dist < road.road.half + pad + swift) return;
     if (road && road.dist < road.road.half + pad) return;
     if (sites.taken(x, z, kind === 'vine' || kind === 'bush' ? 0.8 : 1.6)) return;
     if (townDistance(x, z, plan) < 6) return;
@@ -382,13 +386,27 @@ function placeCountryTrees(
     }
   }
 
+  /** Rows of umbrella pines here and there along the straight, standing well back from it. */
+  function plantStraight(): void {
+    for (let s = 60; s < RUNWAY_FROM - 160; s += 21) {
+      if (noise2(s * 0.0034, 4.2, 81) < 0.06) continue;
+      for (const side of [-1, 1]) {
+        const h = (k: number): number => hash2(Math.round(s), side, 760 + k);
+        if (h(0) < 0.12) continue;
+        const p = onStraight(s + (h(1) - 0.5) * 5, side * (17.5 + h(2) * 2.5));
+        put('pine', p.x, p.z, 1.15 + h(3) * 0.35, h(4) * TAU, h(5));
+      }
+    }
+  }
+
   // Jittered scatter for wild land, hedgerows and lone trees.
   const step = 9;
   for (let gx = Math.ceil(MAP.x0 / step); gx <= Math.floor(MAP.x1 / step); gx++) {
-    for (let gz = Math.ceil(MAP.z0 / step); gz <= Math.ceil(600 / step); gz++) {
+    for (let gz = Math.ceil(MAP.z0 / step); gz <= Math.floor(MAP.z1 / step); gz++) {
       const h = (k: number): number => hash2(gx, gz, 700 + k);
       const x = (gx + h(0) * 0.9) * step;
       const z = (gz + h(1) * 0.9) * step;
+      if (z > 600 && plainDistance(x, z) > 0) continue;
       const { land, edge } = landAt(x, z, info);
       const roll = h(2);
       const pick = h(3);
@@ -457,6 +475,18 @@ function placeCountryTrees(
             );
           }
           break;
+        case Land.Plain:
+          // Umbrella pines in loose groves, with thickets between them and wide open grass around.
+          if (roll < 0.012 + smoothstep(0.18, 0.62, grove) * 0.34)
+            put(
+              pick < 0.52 ? 'pine' : pick < 0.8 ? 'bush' : pick < 0.93 ? 'oleander' : 'oak',
+              x,
+              z,
+              size * (pick < 0.52 ? 1.15 : 1),
+              rot,
+              tint,
+            );
+          break;
         case Land.Shore:
           if (roll < 0.07 + smoothstep(0.1, 0.6, grove) * 0.2)
             put(pick < 0.7 ? 'pine' : 'bush', x, z, size * 1.05, rot, tint);
@@ -500,6 +530,7 @@ function placeCountryTrees(
   }
 
   plantForest();
+  plantStraight();
 
   // Planted rows, aligned with the field grid.
   const plant = (want: Land, kind: TreeKind | null, du: number, dv: number, margin: number): void => {
@@ -574,9 +605,9 @@ function placeRoadside(s: Scatter, terrain: Terrain, roads: RoadNetwork, sites: 
   };
 
   for (const road of roads.roads) {
-    if (road.kind === 'ramp' || road.kind === 'trail') continue;
+    if (road.kind === 'ramp' || road.kind === 'trail' || road.kind === 'runway') continue;
     // Painted marker posts, as on old mountain roads.
-    const gap = road.kind === 'highway' ? 7 : road.kind === 'motorway' ? 9 : 5;
+    const gap = road.kind === 'highway' ? 7 : road.kind === 'motorway' || road.kind === 'straight' ? 9 : 5;
     for (let i = 6; i < road.n - 6; i += gap) {
       if (road.isBridge(i) || road.isTunnel(i) || road.id === 'cypress') continue;
       for (const side of [-1, 1]) {
@@ -922,7 +953,7 @@ function placeSigns(s: Scatter, roads: RoadNetwork): void {
   link(hills, pass.x[last(pass)]!, pass.z[last(pass)]!, 'Passo', 'blue');
   signCity(roads, add);
 
-  // Every trail is signed from the roads it leaves, and the way to the top all along.
+  // Every trail and every road on the plain is signed from the roads it leaves, and the way to the top all along.
   const NAMES: Record<string, readonly [string, string]> = {
     bosco: ['Belvedere', 'Belvedere'],
     levanto: ['', 'Belvedere'],
@@ -931,6 +962,11 @@ function placeSigns(s: Scatter, roads: RoadNetwork): void {
     bassa: ['Bosco', 'Bosco'],
     dorsale: ['Cresta', 'Cresta'],
     pineta: ['Pineta', 'Pineta'],
+    rettilineo: ['Rettilineo', ''],
+    saline: ['Rettilineo', 'Città'],
+    laguna: ['Rettilineo', 'Costa'],
+    faro: ['Rettilineo', 'Costa'],
+    aeroporto: ['Aeroporto', 'Costa'],
   };
   for (const trail of roads.roads) {
     const names = NAMES[trail.id];
@@ -943,8 +979,9 @@ function placeSigns(s: Scatter, roads: RoadNetwork): void {
       const h = hit.road.at(hit.t);
       const p = trail.at(end ? t - m(24) : m(24));
       const right = (p.x - h.x) * -h.tz + (p.z - h.z) * h.tx > 0;
-      add(hit.road, hit.t - m(30), 1, text, right ? 'right' : 'left', 'white');
-      add(hit.road, hit.t + m(30), -1, text, right ? 'left' : 'right', 'white');
+      const color = trail.kind === 'trail' ? 'white' : 'blue';
+      add(hit.road, hit.t - m(30), 1, text, right ? 'right' : 'left', color);
+      add(hit.road, hit.t + m(30), -1, text, right ? 'left' : 'right', color);
     }
   }
 }

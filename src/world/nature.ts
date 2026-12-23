@@ -1,5 +1,6 @@
 /** Untouched landscape: the height the land would have if nobody had built on it. */
 import { clamp01, fbm, lerp, noise2, smoothstep, swirl2 } from '../core/math';
+import { PLAIN_NORTH, plainDistance, plainHeight } from './plain';
 import { carveVale } from './vale';
 
 /** The playable map, in metres. Both sides are whole numbers of 128 m squares. */
@@ -16,6 +17,12 @@ export const gorgeX = (z: number): number => 596 + 34 * Math.sin(z * 0.0072 + 0.
 /** Signed distance past the shoreline (positive is out to sea). */
 export const shoreDistance = (x: number, z: number): number =>
   z - (492 + 30 * noise2(x * 0.0045, 3.7, 11) + 9 * noise2(x * 0.021, 8.1, 12));
+
+/** Metres out to sea, or on the lagoon, from whichever land is closest; negative on dry land. */
+export const offshore = (x: number, z: number): number => Math.min(shoreDistance(x, z), plainDistance(x, z));
+
+/** Eases the slope near the waterline into a beach. */
+const beach = (h: number): number => h * (0.34 + 0.66 * clamp01(Math.abs(h) / BEACH));
 
 /** 0 on the plain to 1 in the high mountains. */
 export function mountain(x: number, z: number): number {
@@ -96,10 +103,12 @@ export function naturalHeight(x: number, z: number, gorge = true): number {
   // Sea to the south.
   const shore = shoreDistance(x, z);
   if (shore > -70) {
-    h = lerp(h, -11, smoothstep(-52, 62, shore));
-    // Ease the slope near the waterline into a beach.
-    const t = clamp01(Math.abs(h) / BEACH);
-    h *= 0.34 + 0.66 * t;
+    h = beach(lerp(h, -11, smoothstep(-52, 62, shore)));
+  }
+  // And the plain beyond the lagoon.
+  if (z > PLAIN_NORTH) {
+    const d = plainDistance(x, z);
+    if (d < 90) h = Math.max(h, beach(plainHeight(x, z, d)));
   }
   return h;
 }

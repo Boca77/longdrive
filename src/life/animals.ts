@@ -2,6 +2,7 @@
 import { townDistance } from '../world/city';
 import { angleDelta, clamp, damp, hash2, Rng, TAU } from '../core/math';
 import { Land, landAt, type LandInfo } from '../world/land';
+import { onStraight } from '../world/plain';
 import { Surface } from '../world/surfaces';
 import { BLOCKS, planToWorld } from '../world/town';
 import type { GroundSample, World } from '../world/world';
@@ -118,6 +119,13 @@ export class Animals {
     this.settle('deer', [Land.Wood], 9, 3, [9, 26], 5);
     this.settle('goat', [Land.Mountain, Land.Scrub], 7, 5, [6, 18], 5);
     this.settle('deer', [Land.Forest], 8, 3, [7, 22], 5, true);
+    // Horses run loose on the plain.
+    for (const s of [330, 1130, 2060, 2840, 4230]) {
+      for (let i = 0; i < 6; i++) {
+        const p = onStraight(s + rng.range(-16, 16), -rng.range(48, 78));
+        if (this.open(p.x, p.z, 0.9)) this.add('horse', p.x, p.z, i === 5 ? 0.7 : rng.range(0.92, 1.06));
+      }
+    }
   }
 
   private open(x: number, z: number, r: number): boolean {
@@ -161,7 +169,7 @@ export class Animals {
     const info: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
     const taken: { x: number; z: number }[] = [];
     const roads = world.roads.roads.filter((r) =>
-      trails ? r.kind === 'trail' : r.kind !== 'ramp' && r.kind !== 'trail',
+      trails ? r.kind === 'trail' : r.kind !== 'ramp' && !r.quiet,
     );
     const plan = { u: 0, v: 0 };
     for (let tries = 0; tries < 3000 && taken.length < groups; tries++) {

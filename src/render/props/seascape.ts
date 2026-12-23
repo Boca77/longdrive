@@ -71,10 +71,11 @@ export function createSeascape(): Group {
     });
   };
   islet(-250, 640, 20, 5, 3);
-  islet(330, 800, 34, 12, 5);
-  islet(372, 838, 20, 8, 6);
-  islet(-700, 860, 46, 20, 8);
-  islet(120, 1120, 60, 26, 9);
+  islet(330, 756, 30, 11, 5);
+  islet(370, 786, 18, 7, 6);
+  islet(-560, 690, 30, 11, 8);
+  islet(-700, 1590, 60, 26, 9);
+  islet(640, 1660, 46, 20, 10);
 
   // Lighthouse on the nearest islet.
   g.at = frame(-250, 4.6, 640);
@@ -366,6 +367,18 @@ function fishingBoat(): GeoBuilder {
   return g;
 }
 
+/** Where there is room to sail: the lagoon between one bridge and the next, and the open sea. */
+const WATERS = [
+  { x: [-760, -640], z: [640, 740] },
+  { x: [-430, -400], z: [690, 740] },
+  { x: [80, 110], z: [650, 760] },
+  { x: [-1800, -1200], z: [640, 740] },
+  { x: [-2700, 1200], z: [1430, 1660] },
+  { x: [-1600, 900], z: [1430, 1560] },
+] as const;
+/** The fishing boats keep closer in. */
+const GROUNDS = [-1850, -1450, -520, 250] as const;
+
 interface Vessel {
   mesh: Mesh;
   x: number;
@@ -393,11 +406,12 @@ export class Fleet {
       const mesh = new Mesh(working ? trawler : sails[i % sails.length], material);
       mesh.receiveShadow = true;
       this.group.add(mesh);
+      const water = WATERS[i % WATERS.length]!;
       const rx = working ? rng.range(90, 170) : rng.range(50, 130);
       this.vessels.push({
         mesh,
-        x: working ? -520 + (i - 11) * 330 : rng.range(-800, 800),
-        z: working ? rng.range(600, 625) : rng.range(660, 940),
+        x: working ? GROUNDS[i - 11]! : rng.range(water.x[0], water.x[1]),
+        z: working ? rng.range(600, 625) : rng.range(water.z[0], water.z[1]),
         rx,
         rz: working ? rng.range(12, 24) : rng.range(18, 40),
         rate: ((working ? 3.2 : 2.3) / rx) * (rng.chance(0.5) ? 1 : -1),

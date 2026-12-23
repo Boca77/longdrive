@@ -204,6 +204,16 @@ export class GroundPaint {
         flower = clamp01(n2) * 0.25;
         hue = 230;
         break;
+      case Land.Plain:
+        // Dry grass, bleached and golden by turns, tall enough to ripple where nothing has grazed it.
+        set(PALETTE.meadowDry);
+        mix(PALETTE.wheat, clamp01(n2 * 1.1 + 0.25) * 0.7);
+        mix(PALETTE.meadow, clamp01(n1 * 0.9 - 0.05) * 0.55);
+        tuft = 0.8;
+        tall = smoothstep(0.02, 0.4, n2 + n1 * 0.3) * 0.75;
+        flower = clamp01(0.3 - n2 + n1 * 0.4) * 0.45;
+        hue = n1 > 0 ? 30 : 215;
+        break;
       case Land.Shore:
         set(PALETTE.meadowDry);
         mix(PALETTE.cliff, 0.3 + n1 * 0.3);

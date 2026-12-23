@@ -1,5 +1,6 @@
 /** Tunnels, the central barrier, sign bridges and tall lamps of the motorway. */
 import {
+  type BufferGeometry,
   CanvasTexture,
   Group,
   Mesh,
@@ -289,13 +290,18 @@ function mast(m: { x: number; y: number; z: number; angle: number }, solid: Chun
   }
 }
 
+/** What every tunnel is lined with. */
+export function createLinings(world: World): BufferGeometry[] {
+  const tube = new ChunkedBuilder(180);
+  for (const road of world.roads.roads) lining(road, tube);
+  return tube.build();
+}
+
 /** The tunnel lining, lit by its own lamps rather than the sun, plus the faces of the sign bridges. */
 export function createMotorway(world: World): Group {
   const group = new Group();
-  const tube = new ChunkedBuilder(180);
-  for (const road of world.roads.roads) lining(road, tube);
   const glow = new MeshBasicMaterial({ vertexColors: true });
-  for (const geometry of tube.build()) {
+  for (const geometry of createLinings(world)) {
     const mesh = new Mesh(geometry, glow);
     // Seen from within; its outside keeps the sun off the road.
     mesh.castShadow = true;

@@ -14,6 +14,7 @@ import { CHURCH, FOUNTAIN, generateScatter, type Scatter } from './scatter';
 import { Sites } from './sites';
 import { Surface } from './surfaces';
 import { GRID_H, Terrain } from './terrain';
+import { onStraight } from './plain';
 import { buildWays } from './trails';
 import {
   type Building,
@@ -55,7 +56,7 @@ export interface Rail {
   bridge: boolean;
 }
 
-export type SpawnId = 'city' | 'town' | 'coast' | 'fields' | 'motorway' | 'mountain' | 'forest';
+export type SpawnId = 'city' | 'town' | 'coast' | 'fields' | 'motorway' | 'mountain' | 'forest' | 'straight';
 
 /** How high above the lower ground a bridge deck starts to count as "above you". */
 const DECK_CLEARANCE = 2.2;
@@ -274,6 +275,12 @@ export class World implements DrivingWorld {
       // In among the trees, with the climb to the belvedere ahead.
       const road = this.road('bosco');
       return this.poseOn(road, this.roads.nearest(880, -884, (r) => r === road)!.t, 1);
+    }
+    if (id === 'straight') {
+      // Just past the bend, with nothing ahead but road.
+      const p = onStraight(70);
+      const road = this.road('rettilineo');
+      return this.poseOn(road, this.roads.nearest(p.x, p.z, (r) => r === road)!.t, 1);
     }
     const road = this.road('cypress');
     return this.poseOn(road, 12, -1);

@@ -47,7 +47,7 @@ import { planToWorld } from '../world/town';
 import { Surface, SURFACES } from '../world/surfaces';
 import { type Bit, BIT_MAKES, type Cloud, CLOUD_MAKES, kickedUp, type Stuff, trackTone } from './tyres';
 import { type GroundSample, type Pose, World } from '../world/world';
-import { gorgeX, shoreDistance, STREAM } from '../world/nature';
+import { gorgeX, offshore, STREAM } from '../world/nature';
 import { Sound } from './audio';
 import { isTouch, stage } from '../ui/stage';
 import { Life } from './life';
@@ -78,6 +78,7 @@ const TITLE_SHOTS = {
   fields: { yaw: 0.7, pitch: 0.07, distance: 7.6, fov: 36 },
   forest: { yaw: 2.5, pitch: 0.1, distance: 8.4, fov: 44 },
   mountain: { yaw: 2.5, pitch: 0.16, distance: 8.6, fov: 42 },
+  straight: { yaw: 2.75, pitch: 0.12, distance: 8.8, fov: 46 },
   motorway: { yaw: 2.7, pitch: 0.2, distance: 9.4, fov: 44 },
 } as const;
 
@@ -1506,7 +1507,7 @@ export class Game {
       this.enclosed = tunnel ? 1.6 : walls;
       const near = (d: number, from: number, to: number): number =>
         tunnel ? 0 : 1 - smoothstep(from, to, Math.max(0, d));
-      const inland = -shoreDistance(car.x, car.z);
+      const inland = -offshore(car.x, car.z);
       const { around } = this;
       around.sea = near(inland, 25, 170);
       const along = car.z > STREAM.from && car.z < STREAM.to;

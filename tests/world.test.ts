@@ -329,7 +329,7 @@ function autopilot(
 describe('landmarks and animals', () => {
   it('are all on the map, on dry land and off the road', () => {
     const kinds = new Set(world.sites.places.map((p) => p.kind));
-    expect(kinds.size).toBe(14);
+    expect(kinds.size).toBe(15);
     const wrong = world.sites.places.filter((p) => {
       // The aqueduct strides over a road on purpose.
       const near = p.kind === 'aqueduct' ? null : world.roads.nearest(p.x, p.z);
@@ -364,6 +364,77 @@ describe('landmarks and animals', () => {
     for (let z: number = STREAM.from; z < STREAM.to - 1; z++) {
       expect(world.river.level(z + 1)).toBeLessThanOrEqual(world.river.level(z) + 1e-6);
     }
+  });
+});
+
+describe('the long straight', () => {
+  const road = (): Road => world.road('rettilineo');
+  /** From the end of the bend to where it runs out on to the runway. */
+  const from = (): number => world.roads.nearest(-2960, 963, (r) => r === road())!.t;
+
+  it('is three kilometres long without a bend, a rise or a car on it', () => {
+    const r = road();
+    expect((r.n - from()) * r.step).toBeGreaterThan(3000);
+    expect(r.quiet).toBe(true);
+    for (let i = Math.ceil(from()); i < r.n - 3; i++) {
+      expect(Math.abs(r.curvature[i]!), `${i}`).toBeLessThan(1e-4);
+      expect(Math.abs(r.y[i + 1]! - r.y[i]!) / r.step, `${i}`).toBeLessThan(0.002);
+      expect(r.isBridge(i) || r.isTunnel(i)).toBe(false);
+    }
+  });
+
+  it('has room to run wide, beside it and all along the runway', () => {
+    const hit: string[] = [];
+    for (const [r, wide] of [
+      [road(), 5],
+      [world.road('pista'), 10],
+    ] as const) {
+      for (let i = r === road() ? Math.ceil(from()) : 2; i < r.n - 2; i++) {
+        for (const lat of [-r.half - wide, -r.half, 0, r.half, r.half + wide]) {
+          const p = r.offset(i, lat);
+          const near = world.roads.nearest(p.x, p.z, (q) => q !== r);
+          // Signs stand at the junctions.
+          if (near && near.dist < 60) continue;
+          if (blockers(p.x, p.z, p.y + 0.3, 0.8).length) hit.push(`${r.id}@${i},${lat}`);
+        }
+      }
+    }
+    expect(hit).toEqual([]);
+  });
+
+  it('is reached from the mainland by four side roads', () => {
+    for (const id of ['saline', 'laguna', 'faro', 'aeroporto']) {
+      const r = world.road(id);
+      const joins = (t: number): string => world.roads.nearest(r.x[t]!, r.z[t]!, (q) => q !== r)!.road.id;
+      expect(['riviera', 'highway'], id).toContain(joins(0));
+      expect(['rettilineo', 'pista'], id).toContain(joins(r.n - 1));
+    }
+  });
+
+  it('takes the fastest car up to its top speed, and stops it before the sea', () => {
+    const car = new Car(CARS.saetta.spec);
+    const { x, z, yaw } = world.spawn('straight');
+    car.place({ x, z, yaw }, world);
+    const end = world.road('pista').at(world.road('pista').n - 1);
+    let top = 0;
+    let hits = 0;
+    for (let i = 0; i < 90 / FIXED_DT && car.x < end.x - 420; i++) {
+      const steer = clamp(
+        angleDelta(car.yaw, yaw) * 3 - (car.z - (z + (car.x - x) * Math.tan(yaw))) * 0.02,
+        -1,
+        1,
+      );
+      car.step({ throttle: 1, brake: 0, steer, handbrake: false }, world);
+      top = Math.max(top, car.speed);
+      if (car.takeImpact() > 0.5) hits++;
+    }
+    expect(top * 3.6).toBeGreaterThan(270);
+    for (let i = 0; i < 30 / FIXED_DT && car.speed > 0.5; i++) {
+      car.step({ throttle: 0, brake: 1, steer: 0, handbrake: false }, world);
+    }
+    expect(car.x).toBeLessThan(end.x);
+    expect(Math.abs(world.roads.nearest(car.x, car.z)!.lat)).toBeLessThan(14);
+    expect(hits).toBe(0);
   });
 });
 
@@ -494,7 +565,7 @@ describe('driving the map', () => {
     }
   });
 
-  it.each(['city', 'town', 'coast', 'fields', 'motorway', 'mountain', 'forest'] as const)(
+  it.each(['city', 'town', 'coast', 'fields', 'motorway', 'mountain', 'forest', 'straight'] as const)(
     'starts cleanly at %s',
     (id) => {
       const car = new Car();

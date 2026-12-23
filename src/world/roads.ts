@@ -4,7 +4,7 @@ import { CENTRE, SUBURBS } from './city';
 import type { District, Street, Vec2 } from './district';
 import { AVENUE, OLD_TOWN, STREETS } from './town';
 
-export type RoadKind = 'motorway' | 'highway' | 'country' | 'pass' | 'ramp' | 'trail';
+export type RoadKind = 'motorway' | 'highway' | 'country' | 'pass' | 'ramp' | 'trail' | 'straight' | 'runway';
 
 export interface RoadHit {
   road: Road;
@@ -156,10 +156,15 @@ const BUILD: Record<RoadKind, Build> = {
   pass: { radius: 13, ease: 130, camber: 2.2, cap: Infinity, grade: 0.118 },
   ramp: { radius: 4, ease: 0, camber: 2, cap: Infinity, grade: 1 },
   trail: { radius: 5, ease: 130, camber: 1.2, cap: Infinity, grade: 0.18 },
+  straight: { radius: 30, ease: 200, camber: 9, cap: Infinity, grade: 0.05 },
+  runway: { radius: 60, ease: 1, camber: 0, cap: Infinity, grade: 0.02 },
 };
 
 /** Cover needed over the carriageway before tunnelling beats a cutting. */
 const TUNNEL_COVER = 12.5;
+
+/** The side roads across the lagoon to the straight; see spit.ts. */
+export const PLAIN_ROADS: ReadonlySet<string> = new Set(['saline', 'laguna', 'faro', 'aeroporto']);
 
 /** Calls back with every run of set samples. */
 function runs(flags: Uint8Array, visit: (from: number, to: number) => void): void {
@@ -190,6 +195,8 @@ export class Road {
   readonly tunnel: Uint8Array;
   readonly length: number;
   readonly step: number;
+  /** Whether there is never any traffic on it but the player. */
+  readonly quiet: boolean;
   /** The streets it carries on from, at its start and its end. */
   readonly gates: readonly [Gate | null, Gate | null];
 
@@ -203,6 +210,7 @@ export class Road {
     over: readonly Crossing[] = [],
   ) {
     this.gates = [start.gate ?? null, end.gate ?? null];
+    this.quiet = kind === 'trail' || kind === 'straight' || kind === 'runway' || PLAIN_ROADS.has(id);
     const pts = resample(points, SAMPLE_STEP);
     const n = (this.n = pts.length);
     const build = BUILD[kind];

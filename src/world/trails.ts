@@ -6,6 +6,7 @@
  */
 import type { Vec2 } from './district';
 import { attach, buildRoads, resample, Road, RoadNetwork } from './roads';
+import { addSpit } from './spit';
 
 const HALF = 2.7;
 /** Tightest bend, in metres: any tighter and the inside of a climbing hairpin would be a step. */
@@ -299,5 +300,6 @@ export function buildWays(): RoadNetwork {
     [-2214, -710],
     [-2200, -632],
   ]);
+  addSpit(roads);
   return new RoadNetwork(roads);
 }
