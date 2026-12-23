@@ -1,0 +1,167 @@
+/** Everything placed beyond the town walls, gathered up and drawn as far as it matters. */
+import { Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
+import { damp, hash2, TAU } from '../../core/math';
+import { cowSpots, toWorld } from '../../world/landmarks';
+import type { World } from '../../world/world';
+import { ChunkedBuilder } from '../geo';
+import { DetailGroup } from '../lod';
+import { surfaceMaterial } from '../materials';
+import { beach } from './beach';
+import { cowGeometry, farmyard, sheepGeometry } from './farm';
+import { landmarks, sailsGeometry } from './landmarks';
+import { Butterflies, createStream, woodlandFloor } from './wild';
+
+interface Sheep {
+  hx: number;
+  hz: number;
+  x: number;
+  z: number;
+  yaw: number;
+  phase: number;
+  /** Seconds of running left. */
+  fright: number;
+}
+
+const FLOCK = 11;
+
+export class Countryside {
+  readonly group = new Group();
+  private readonly detail = new DetailGroup(64, 80, 220);
+  private readonly sails: Mesh[] = [];
+  private readonly sheep: Sheep[] = [];
+  private readonly flock: InstancedMesh;
+  private readonly butterflies: Butterflies;
+  private readonly m = new Matrix4();
+  private readonly q = new Quaternion();
+  private readonly tilt = new Quaternion();
+  private readonly v = new Vector3();
+  private readonly s = new Vector3();
+  private time = 0;
+
+  constructor(private readonly world: World) {
+    const lasting = new ChunkedBuilder(128);
+    const solid = new ChunkedBuilder(64);
+    const fine = new ChunkedBuilder(64);
+    landmarks(world, lasting, fine);
+    farmyard(world, solid, fine);
+    beach(world, solid, fine);
+    woodlandFloor(world, solid, fine);
+    this.detail.addLayer(lasting, 'always', true, 0.09);
+    this.detail.addLayer(solid, 'mid', true, 0.08);
+    this.detail.addLayer(fine, 'near', false, 0.06);
+
+    const material = surfaceMaterial({ mottle: 0.05 });
+    const turning = sailsGeometry().build();
+    for (const p of world.sites.of('windmill')) {
+      const mast = new Group();
+      mast.position.set(p.x, p.y, p.z);
+      mast.rotation.y = -p.angle;
+      const sails = new Mesh(turning, material);
+      sails.position.set(0, 7.8, 3.7);
+      sails.castShadow = sails.receiveShadow = true;
+      mast.add(sails);
+      this.sails.push(sails);
+      this.group.add(mast);
+    }
+
+    for (let tint = 0; tint < 3; tint++) {
+      const cows = world.sites.of('herd').flatMap((p) =>
+        cowSpots(p)
+          .filter((c) => c.kind % 3 === tint)
+          .map((c) => {
+            const w = toWorld(p, c.x, c.z);
+            return new Matrix4().compose(
+              new Vector3(w.x, world.terrain.height(w.x, w.z), w.z),
+              new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -c.yaw),
+              new Vector3(1, 1, 1).multiplyScalar(0.92 + 0.16 * hash2(c.kind, p.seed % 997, 3)),
+            );
+          }),
+      );
+      if (!cows.length) continue;
+      const g = cowGeometry(tint).build();
+      this.detail.addInstances(
+        cows.map((matrix) => ({ matrix })),
+        g,
+        g,
+        material,
+      );
+    }
+
+    for (const p of world.sites.of('flock')) {
+      for (let i = 0; i < FLOCK; i++) {
+        const a = hash2(p.seed % 9973, i, 11) * TAU;
+        const d = Math.sqrt(hash2(p.seed % 9973, i, 12)) * p.r * 0.9;
+        const w = toWorld(p, Math.cos(a) * d, Math.sin(a) * d);
+        this.sheep.push({
+          hx: w.x,
+          hz: w.z,
+          x: w.x,
+          z: w.z,
+          yaw: hash2(p.seed % 9973, i, 13) * TAU,
+          phase: hash2(p.seed % 9973, i, 14) * 50,
+          fright: 0,
+        });
+      }
+    }
+    this.flock = new InstancedMesh(sheepGeometry().build(), material, Math.max(1, this.sheep.length));
+    this.flock.frustumCulled = false;
+    this.flock.castShadow = this.flock.receiveShadow = true;
+    this.butterflies = new Butterflies(world);
+    this.group.add(this.detail.group, this.flock, this.butterflies.mesh, createStream(world));
+    this.animate(0, 1e6, 1e6, 0);
+  }
+
+  setDistances(detail: number, reach: number, shadows: number): void {
+    this.detail.distance = detail;
+    this.detail.reach = reach;
+    this.detail.shadowReach = shadows;
+  }
+
+  update(x: number, z: number): void {
+    this.detail.update(x, z);
+  }
+
+  /** Sails, sheep and butterflies. */
+  animate(dt: number, x: number, z: number, speed: number): void {
+    this.time += dt;
+    this.sails.forEach((s, i) => (s.rotation.z = -this.time * (0.42 + 0.06 * i) - i));
+    let shown = 0;
+    this.sheep.forEach((b) => {
+      const away = Math.hypot(b.x - x, b.z - z);
+      if (away > 330) return;
+      if (away < 9 + speed * 0.5 && speed > 2) b.fright = 1.6;
+      let gait = 0;
+      if (b.fright > 0) {
+        b.fright -= dt;
+        // Bolt, but never far from the fold.
+        const home = Math.hypot(b.x - b.hx, b.z - b.hz) > 7;
+        const to = home
+          ? Math.atan2(b.hz - b.z, b.hx - b.x)
+          : Math.atan2(b.z - z, b.x - x) + Math.sin(b.phase) * 0.5;
+        b.yaw += Math.atan2(Math.sin(to - b.yaw), Math.cos(to - b.yaw)) * Math.min(1, dt * 7);
+        gait = 3.4;
+      } else {
+        // Graze, wandering a step or two at a time.
+        const step = Math.sin(this.time * 0.23 + b.phase);
+        if (step > 0.72) gait = 0.35;
+        const to = Math.atan2(b.hz - b.z, b.hx - b.x);
+        const pull = Math.min(1, Math.hypot(b.x - b.hx, b.z - b.hz) / 5) * gait;
+        b.yaw += Math.sin(to - b.yaw) * pull * dt * 2 + Math.sin(this.time * 0.1 + b.phase) * dt * 0.12;
+      }
+      b.x += Math.cos(b.yaw) * gait * dt;
+      b.z += Math.sin(b.yaw) * gait * dt;
+      const hop = gait > 1 ? Math.abs(Math.sin(this.time * 9 + b.phase)) * 0.12 : 0;
+      const nod = gait > 1 ? 0 : 0.1 * damp(0, 1, 1, Math.max(0, Math.sin(this.time * 0.4 + b.phase)) * 3);
+      this.v.set(b.x, this.world.terrain.height(b.x, b.z) + hop, b.z);
+      this.q.setFromAxisAngle(this.s.set(0, 1, 0), -b.yaw);
+      this.tilt.setFromAxisAngle(this.s.set(0, 0, 1), -nod);
+      this.m.compose(this.v, this.q.multiply(this.tilt), this.s.setScalar(0.92 + 0.2 * (b.phase % 1)));
+      this.flock.setMatrixAt(shown++, this.m);
+    });
+    // Only the flocks near enough to see are drawn at all.
+    this.flock.count = shown;
+    this.flock.visible = shown > 0;
+    this.flock.instanceMatrix.needsUpdate = shown > 0;
+    this.butterflies.update(dt, x, z);
+  }
+}

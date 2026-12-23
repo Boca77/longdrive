@@ -157,7 +157,7 @@ export class Car {
     const s = Math.sin(pose.yaw);
     // Look from high up so a car placed on a bridge lands on the deck.
     const at = (f: number, r: number): number =>
-      world.ground(pose.x + c * f - s * r, 1e4, pose.z + s * f + c * r, this.sample).y;
+      world.ground(pose.x + c * f - s * r, pose.y ?? 1e4, pose.z + s * f + c * r, this.sample).y;
     const front = at(SPEC.front, 0);
     const back = at(-SPEC.rear, 0);
     const right = at(0, SPEC.halfTrack);

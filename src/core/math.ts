@@ -94,3 +94,18 @@ export const fbm = (x: number, z: number, octaves: number, seed = 0): number => 
   }
   return sum / norm;
 };
+
+/** Smooth gradient noise in about [-1, 1]. Rounder than `noise2`, with no trace of its grid. */
+export const swirl2 = (x: number, z: number, seed = 0): number => {
+  const ix = Math.floor(x);
+  const iz = Math.floor(z);
+  const fx = x - ix;
+  const fz = z - iz;
+  const corner = (cx: number, cz: number): number => {
+    const a = hash2(ix + cx, iz + cz, seed) * TAU;
+    return Math.cos(a) * (fx - cx) + Math.sin(a) * (fz - cz);
+  };
+  const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
+  const uz = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
+  return lerp(lerp(corner(0, 0), corner(1, 0), ux), lerp(corner(0, 1), corner(1, 1), ux), uz) * 1.5;
+};

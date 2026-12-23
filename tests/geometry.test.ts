@@ -4,6 +4,8 @@ import { parkedCarGeometry } from '../src/render/carModel';
 import { ellipsoid, lathe, roundBox, torus } from '../src/render/curves';
 import { GeoBuilder } from '../src/render/geo';
 import { boulderGeometry } from '../src/render/props/country';
+import { cowGeometry, sheepGeometry } from '../src/render/props/farm';
+import { sailsGeometry } from '../src/render/props/landmarks';
 import { propGeometry } from '../src/render/props/loose';
 import { scooterGeometry } from '../src/render/props/scooter';
 import { addChurch, addFountain } from '../src/render/town/landmarks';
@@ -67,6 +69,9 @@ describe('models', () => {
     addFountain(landmarks);
     const all = [
       landmarks.build(),
+      sailsGeometry().build(),
+      sheepGeometry().build(),
+      ...[0, 1, 2].map((tint) => cowGeometry(tint).build()),
       ...PROP_KINDS.map(propGeometry),
       ...[0, 1, 2].map((s) => boulderGeometry(s, 2)),
       ...[0.28, 0.72].flatMap((d) => Object.values(scooterGeometry(d))),

@@ -1,6 +1,6 @@
 /** Land use: which crop, meadow, wood or shore covers each patch of countryside. */
 import { hash2, noise2, smoothstep } from '../core/math';
-import { gorgeX, MAP_HALF, shoreDistance } from './nature';
+import { gorgeX, MAP_HALF, mountain, shoreDistance } from './nature';
 
 export const Land = {
   Wheat: 0,
@@ -14,6 +14,8 @@ export const Land = {
   Scrub: 8,
   Shore: 9,
   Mountain: 10,
+  Sunflowers: 11,
+  Orchard: 12,
 } as const;
 export type Land = (typeof Land)[keyof typeof Land];
 
@@ -30,10 +32,25 @@ export interface LandInfo {
 
 /** Rotation of the field grid relative to the world. */
 export const FIELD_ANGLE = 0.33;
+/** Spacing of drilled crop rows, metres. */
+export const ROW_SPACING = 2.4;
 const C = Math.cos(FIELD_ANGLE);
 const S = Math.sin(FIELD_ANGLE);
 const FIELD_W = 124;
 const FIELD_H = 94;
+
+/** What a field grows, by the upper bound of its random value. */
+const FIELDS: readonly (readonly [Land, number])[] = [
+  [Land.Wheat, 0.34],
+  [Land.Sunflowers, 0.45],
+  [Land.Poppies, 0.57],
+  [Land.Meadow, 0.68],
+  [Land.Lavender, 0.78],
+  [Land.Olives, 0.85],
+  [Land.Vines, 0.92],
+  [Land.Orchard, 0.97],
+  [Land.Fallow, 1.01],
+];
 
 export function landAt(x: number, z: number, out: LandInfo): LandInfo {
   const wx = x + 13 * noise2(x * 0.006, z * 0.006, 51);
@@ -45,8 +62,7 @@ export function landAt(x: number, z: number, out: LandInfo): LandInfo {
   out.edge = 99;
   out.id = 0;
 
-  const ring = Math.max(Math.abs(x) * 0.99, -z * 0.97 + 40, Math.hypot(x, Math.min(z, 0)) * 0.9);
-  if (ring > 862 + 26 * noise2(x * 0.012, z * 0.012, 53)) {
+  if (mountain(x, z) > 0.13 + 0.07 * noise2(x * 0.012, z * 0.012, 53)) {
     out.land = Land.Mountain;
     return out;
   }
@@ -58,7 +74,7 @@ export function landAt(x: number, z: number, out: LandInfo): LandInfo {
     out.land = Land.Scrub;
     return out;
   }
-  const wild = noise2(x * 0.0042, z * 0.0042, 55) + smoothstep(-420, -820, z) * 0.95;
+  const wild = noise2(x * 0.0042, z * 0.0042, 55) + smoothstep(-420, -700, z) * 0.95;
   if (wild > 0.42) {
     out.land = wild > 0.52 ? Land.Wood : Land.Scrub;
     return out;
@@ -71,20 +87,7 @@ export function landAt(x: number, z: number, out: LandInfo): LandInfo {
   const lv = fv - row * FIELD_H;
   out.edge = Math.min(lu, FIELD_W - lu, lv, FIELD_H - lv);
   const r = (out.id = hash2(col, row, 57));
-  out.land =
-    r < 0.42
-      ? Land.Wheat
-      : r < 0.57
-        ? Land.Poppies
-        : r < 0.68
-          ? Land.Meadow
-          : r < 0.78
-            ? Land.Lavender
-            : r < 0.87
-              ? Land.Olives
-              : r < 0.95
-                ? Land.Vines
-                : Land.Fallow;
+  out.land = FIELDS.find(([, upTo]) => r < upTo)![0];
   return out;
 }
 

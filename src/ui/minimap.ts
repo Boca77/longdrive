@@ -3,7 +3,7 @@ import { PAINT_SIZE } from '../world/paint';
 import type { World } from '../world/world';
 import { BLOCKS, planToWorld, STREETS, TOWN } from '../world/town';
 
-const SIZE = 1024;
+const SIZE = 1408;
 const SCALE = SIZE / (MAP_HALF * 2);
 
 /** Round, north-up map centred on the car. The world is painted once and then only panned. */
@@ -31,16 +31,19 @@ export class Minimap {
         const x = (i + 0.5) * step - MAP_HALF;
         const z = (j + 0.5) * step - MAP_HALF;
         const h = world.terrain.height(x, z);
-        if (h < 0) {
+        if (h < 0 || h < world.river.over(x, z)) {
           image.data.set(h < -3 ? [44, 106, 138, 255] : [78, 158, 160, 255], k);
           continue;
         }
-        const lit = 1 + (world.terrain.height(x - 5, z + 5) - h) * -0.045;
+        const lit = Math.max(0.55, Math.min(1.35, 1 + (world.terrain.height(x - 5, z + 5) - h) * -0.045));
         for (let a = 0; a < 3; a++) image.data[k + a] = src[k + a]! * lit;
         image.data[k + 3] = 255;
       }
     }
-    c.putImageData(image, 0, 0);
+    const base = document.createElement('canvas');
+    base.width = base.height = PAINT_SIZE;
+    base.getContext('2d')!.putImageData(image, 0, 0);
+    c.drawImage(base, 0, 0, SIZE, SIZE);
 
     c.save();
     c.scale(SCALE, SCALE);
@@ -92,9 +95,19 @@ export class Minimap {
     ] as const) {
       for (const r of world.roads.roads) {
         stroke(r.half * 2 + grow, color, () => {
-          c.beginPath();
-          for (let i = 0; i < r.n; i++) c.lineTo(r.x[i]!, r.z[i]!);
-          c.stroke();
+          // Dashed where it runs underground.
+          for (let i = 0; i < r.n - 1;) {
+            const under = r.isTunnel(i);
+            c.setLineDash(under ? [2, 26] : []);
+            c.beginPath();
+            c.moveTo(r.x[i]!, r.z[i]!);
+            while (i < r.n - 1 && r.isTunnel(i) === under) {
+              i++;
+              c.lineTo(r.x[i]!, r.z[i]!);
+            }
+            if (!under || grow === 0) c.stroke();
+          }
+          c.setLineDash([]);
         });
       }
     }

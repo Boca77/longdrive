@@ -1,0 +1,156 @@
+/** Plans of the landmarks, shared by their models and their colliders. */
+import { hash2, TAU } from '../core/math';
+import { boxCollider, circleCollider, type Collider } from './colliders';
+import type { Place, Sites } from './sites';
+import type { Terrain } from './terrain';
+
+/** Local (x, z) of a place to world. */
+export const toWorld = (p: Place, x: number, z: number): { x: number; z: number } => {
+  const c = Math.cos(p.angle);
+  const s = Math.sin(p.angle);
+  return { x: p.x + x * c - z * s, z: p.z + x * s + z * c };
+};
+
+/** Aqueduct: arches `pitch` apart, the middle one over the road. */
+export const AQUEDUCT = {
+  pitch: 12.5,
+  pier: 1.3,
+  deep: 1.35,
+  arches: 6,
+  rise: 11.4,
+  broken: [4, -6],
+} as const;
+
+/** Curtain wall corners of the ruined castle, and which stretches still stand. */
+export const CASTLE = {
+  keep: { x: -3, z: -6, r: 5.2, height: 19 },
+  corners: [
+    [-17, 13],
+    [15, 14],
+    [18, -12],
+    [-4, -20],
+    [-20, -9],
+  ] as const,
+  /** Height of the wall from each corner to the next; 0 has fallen. */
+  walls: [0, 6.2, 3.1, 6.8, 5],
+  towers: [6.5, 9.5, 5, 10.5, 8],
+  towerRadius: 2.7,
+  gate: { x: -1, z: 13.6, width: 5 },
+} as const;
+
+export const CHAPEL = { width: 6.4, depth: 10 } as const;
+export const STATION = {
+  kiosk: { x: 0, z: -7, width: 11, depth: 5 },
+  canopy: { x: 0, z: 1.2, width: 13, depth: 7.4, height: 4.3 },
+  pumps: [-2.6, 2.6],
+} as const;
+export const CAMP = {
+  van: { x: -7, z: -3, angle: 0.35 },
+  tents: [
+    { x: 5, z: -6, angle: 0.5, color: 0 },
+    { x: 9.5, z: 1, angle: 1.5, color: 1 },
+    { x: -2, z: -10, angle: -0.2, color: 2 },
+  ],
+  fire: { x: 2, z: 1 },
+} as const;
+
+export const hiveSpots = (): { x: number; z: number; color: number }[] =>
+  Array.from({ length: 7 }, (_, i) => ({ x: (i - 3) * 1.15, z: i % 2 ? 0.25 : -0.15, color: i }));
+
+export const stackSpots = (p: Place): { x: number; z: number; k: number }[] =>
+  Array.from({ length: 4 }, (_, i) => {
+    const a = (i / 4) * TAU + hash2(p.seed, i, 3);
+    const d = 3.4 + hash2(p.seed, i, 4) * 3.6;
+    return { x: Math.cos(a) * d, z: Math.sin(a) * d, k: 0.8 + hash2(p.seed, i, 5) * 0.4 };
+  });
+
+export const cowSpots = (p: Place): { x: number; z: number; yaw: number; kind: number }[] =>
+  Array.from({ length: 6 }, (_, i) => {
+    const a = (i / 6) * TAU + hash2(p.seed, i, 6) * 0.8;
+    const d = 2.5 + hash2(p.seed, i, 7) * (p.r - 4);
+    return { x: Math.cos(a) * d, z: Math.sin(a) * d, yaw: hash2(p.seed, i, 8) * TAU, kind: i };
+  });
+
+export function landmarkColliders(sites: Sites, terrain: Terrain): Collider[] {
+  const out: Collider[] = [];
+  for (const p of sites.places) {
+    const round = (x: number, z: number, r: number, tall: number): void => {
+      const w = toWorld(p, x, z);
+      const y = terrain.height(w.x, w.z);
+      out.push(circleCollider(w.x, w.z, r, y - 2, y + tall));
+    };
+    const box = (
+      x: number,
+      z: number,
+      hx: number,
+      hz: number,
+      angle: number,
+      tall: number,
+      solid = true,
+    ): void => {
+      const w = toWorld(p, x, z);
+      const y = terrain.height(w.x, w.z);
+      out.push(boxCollider(w.x, w.z, hx, hz, p.angle + angle, y - 3, y + tall, solid));
+    };
+    switch (p.kind) {
+      case 'windmill':
+        box(0, 0, 2.6, 2.6, 0, 9);
+        round(0, 0, 3.3, 9);
+        break;
+      case 'watchtower':
+        round(0, 0, 3.5, 12);
+        break;
+      case 'castle': {
+        const { corners, walls, keep, towerRadius } = CASTLE;
+        round(keep.x, keep.z, keep.r, 19);
+        corners.forEach(([x, z], i) => {
+          round(x, z, towerRadius, 6);
+          const [x1, z1] = corners[(i + 1) % corners.length]!;
+          if (!walls[i]) return;
+          const len = Math.hypot(x1 - x, z1 - z);
+          box((x + x1) / 2, (z + z1) / 2, len / 2, 0.6, Math.atan2(z1 - z, x1 - x), walls[i]!);
+        });
+        break;
+      }
+      case 'chapel':
+        box(0, 0, CHAPEL.width / 2, CHAPEL.depth / 2, 0, 5);
+        break;
+      case 'station': {
+        const { kiosk, canopy, pumps } = STATION;
+        box(kiosk.x, kiosk.z, kiosk.width / 2, kiosk.depth / 2, 0, 4);
+        for (const x of pumps) box(x, canopy.z, 0.75, 0.4, 0, 1.8, false);
+        for (const x of [-1, 1]) round(canopy.x + x * (canopy.width / 2 - 1), canopy.z, 0.16, 4);
+        break;
+      }
+      case 'camp':
+        box(CAMP.van.x, CAMP.van.z, 2.2, 0.95, CAMP.van.angle, 2.1);
+        for (const t of CAMP.tents) round(t.x, t.z, 1.4, 1.3);
+        round(CAMP.fire.x, CAMP.fire.z, 0.6, 0.5);
+        break;
+      case 'aqueduct': {
+        const { pitch, pier, deep, arches } = AQUEDUCT;
+        for (let i = -arches; i <= arches + 1; i++) box((i - 0.5) * pitch, 0, pier, deep, 0, 14);
+        break;
+      }
+      case 'tractor':
+        box(0, 0, 1.7, 0.85, 0, 2, false);
+        box(-4, 0, 1.6, 0.95, 0, 1.4, false);
+        break;
+      case 'hives':
+        for (const h of hiveSpots()) round(h.x, h.z, 0.32, 1);
+        break;
+      case 'scarecrow':
+        round(0, 0, 0.12, 1.8);
+        break;
+      case 'haystacks':
+        for (const h of stackSpots(p)) round(h.x, h.z, 1.35 * h.k, 2);
+        break;
+      case 'herd':
+        for (const c of cowSpots(p)) round(c.x, c.z, 0.62, 1.4);
+        break;
+      case 'flock':
+        break;
+    }
+  }
+  return out;
+}

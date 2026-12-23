@@ -1,8 +1,11 @@
 /** Second pass over the finished map: the small things that make a place feel lived in. */
 import { hash2, noise2, Rng, TAU } from '../core/math';
 import { inMap, Land, landAt, type LandInfo } from './land';
+import { cowSpots, toWorld } from './landmarks';
+import { MAP_HALF } from './nature';
 import type { Road, RoadNetwork } from './roads';
 import type { Scatter } from './scatter';
+import type { Sites } from './sites';
 import { Surface } from './surfaces';
 import type { Terrain } from './terrain';
 import {
@@ -33,6 +36,19 @@ interface Span {
   seed: number;
 }
 
+export interface GantryPanel {
+  text: string;
+  arrow: 'up' | 'right';
+  exit?: boolean;
+}
+
+export type BeachKind = 'parasol' | 'lounger' | 'hut' | 'boat' | 'jetty';
+export interface BeachThing extends Spot {
+  kind: BeachKind;
+  angle: number;
+  tint: number;
+}
+
 export interface Dressing {
   /** Masonry arches between the walls of an alley. */
   arches: Span[];
@@ -47,6 +63,15 @@ export interface Dressing {
   /** Dry-stone walls beside a road, in sample indices. */
   walls: { road: Road; lat: number; from: number; to: number }[];
   balloons: (Spot & { tint: number })[];
+  /** Tall double lamps down the middle of the motorway. */
+  masts: (Spot & { angle: number })[];
+  /** Sign bridges: the way they face and what each panel says. */
+  gantries: { road: Road; t: number; ahead: 1 | -1; panels: readonly GantryPanel[] }[];
+  /** Woodland floor: 0 logs, 1 stumps, 2 toadstools. */
+  litter: (Spot & { kind: number; rot: number; k: number })[];
+  /** Post-and-rail runs. */
+  fences: Spot[][];
+  beach: BeachThing[];
 }
 
 const SCOOTERS = [0x8fc4b7, 0xf2e8d5, 0xd9593f, 0xe8b84a, 0x7f9fc0, 0xe9a7a0] as const;
@@ -56,7 +81,7 @@ const onTown = (u: number, v: number): Spot & { angle: number } => {
   return { ...p, y: townHeight(p.x, p.z), angle: planFrame(u, v).angle };
 };
 
-export function dress(terrain: Terrain, roads: RoadNetwork, s: Scatter): Dressing {
+export function dress(terrain: Terrain, roads: RoadNetwork, s: Scatter, sites: Sites): Dressing {
   const out: Dressing = {
     arches: [],
     bunting: [],
@@ -68,11 +93,19 @@ export function dress(terrain: Terrain, roads: RoadNetwork, s: Scatter): Dressin
     boulders: [],
     walls: [],
     balloons: [],
+    masts: [],
+    gantries: [],
+    litter: [],
+    fences: [],
+    beach: [],
   };
   dressAlleys(out, s);
   dressStreets(out, s);
   dressPlaza(out);
-  dressCountry(out, terrain, roads, s);
+  dressCountry(out, terrain, roads, s, sites);
+  dressMotorway(out, roads);
+  dressBeach(out, terrain, roads, s, sites);
+  fencePaddocks(out, terrain, roads, sites);
   for (const [x, y, z, tint] of [
     [250, 92, -430, 0],
     [-330, 118, -380, 1],
@@ -224,29 +257,57 @@ function dressPlaza(out: Dressing): void {
   }
 }
 
-function dressCountry(out: Dressing, terrain: Terrain, roads: RoadNetwork, s: Scatter): void {
+function dressCountry(out: Dressing, terrain: Terrain, roads: RoadNetwork, s: Scatter, sites: Sites): void {
   const plan: PlanPoint = { u: 0, v: 0 };
   const info: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
+  const trunks = new Map<number, { x: number; z: number }[]>();
+  const cell = (x: number, z: number): number => Math.floor(x / 8 + 512) * 4096 + Math.floor(z / 8 + 512);
+  for (const t of s.trees) {
+    if (t.kind === 'vine') continue;
+    const k = cell(t.x, t.z);
+    const list = trunks.get(k);
+    if (list) list.push(t);
+    else trunks.set(k, [t]);
+  }
+  const open = (x: number, z: number, pad: number): boolean => {
+    for (const dx of [-8, 0, 8]) {
+      for (const dz of [-8, 0, 8]) {
+        for (const t of trunks.get(cell(x + dx, z + dz)) ?? []) {
+          if (Math.abs(t.x - x) <= pad && Math.abs(t.z - z) <= pad) return false;
+        }
+      }
+    }
+    return true;
+  };
   const clear = (x: number, z: number, pad: number): boolean =>
-    s.trees.every((t) => t.kind === 'vine' || Math.abs(t.x - x) > pad || Math.abs(t.z - z) > pad) &&
+    open(x, z, pad) &&
+    !sites.taken(x, z, pad) &&
     s.farms.every((f) => Math.hypot(f.x - x, f.z - z) > Math.max(f.width, f.depth) * 0.6 + 3) &&
     s.signs.every((g) => Math.hypot(g.x - x, g.z - z) > 2.5) &&
     s.poles.every((g) => Math.hypot(g.x - x, g.z - z) > 1.5);
 
   const step = 13;
-  for (let gx = -72; gx <= 72; gx++) {
-    for (let gz = -72; gz <= 72; gz++) {
+  const span = Math.floor(MAP_HALF / step);
+  for (let gx = -span; gx <= span; gx++) {
+    for (let gz = -span; gz <= Math.ceil(560 / step); gz++) {
       const h = (k: number): number => hash2(gx, gz, 900 + k);
       const x = (gx + h(0)) * step;
       const z = (gz + h(1)) * step;
       if (!inMap(x, z)) continue;
       const { land } = landAt(x, z, info);
       const wild =
-        land === Land.Mountain ? 0.2 : land === Land.Shore ? 0.16 : land === Land.Scrub ? 0.13 : 0.01;
-      if (h(2) > wild + noise2(x * 0.03, z * 0.03, 91) * wild) continue;
+        land === Land.Mountain ? 0.2 : land === Land.Shore ? 0.16 : land === Land.Scrub ? 0.17 : 0.01;
+      // Fallen wood, stumps and toadstools under the trees.
+      const shade = land === Land.Wood || (land === Land.Mountain && terrain.height(x, z) < 110);
       const near = roads.nearest(x, z);
       if (near && near.dist < near.road.half + 5) continue;
+      if (shade && near && h(21) < 0.5 && clear(x, z, 1.4) && terrain.slope(x, z) < 0.5) {
+        const y = terrain.height(x, z);
+        out.litter.push({ kind: Math.floor(h(22) * 3), x, y, z, rot: h(23) * TAU, k: 0.8 + h(24) * 0.5 });
+        continue;
+      }
       const y = terrain.height(x, z);
+      if (h(2) > wild + noise2(x * 0.03, z * 0.03, 91) * wild) continue;
       if (y < 0.3 || townDistance(x, z, plan) < 10 || !clear(x, z, 2)) continue;
       const count = 1 + Math.floor(h(3) * 3);
       for (let i = 0; i < count; i++) {
@@ -258,7 +319,7 @@ function dressCountry(out: Dressing, terrain: Terrain, roads: RoadNetwork, s: Sc
           x: px,
           y: terrain.height(px, pz),
           z: pz,
-          r: (i ? 0.35 : 0.6) + h(12 + i) * (land === Land.Mountain ? 1.1 : 0.6),
+          r: ((i ? 0.35 : 0.6) + h(12 + i) * 0.6) * (land === Land.Mountain && !near ? 2.6 : 1),
           rot: a,
           shape: Math.floor(h(15 + i) * 3),
           tint: h(18 + i),
@@ -270,7 +331,7 @@ function dressCountry(out: Dressing, terrain: Terrain, roads: RoadNetwork, s: Sc
   // Dry-stone walls in runs along the country roads.
   const rng = new Rng(3535);
   for (const road of roads.roads) {
-    if (road.kind === 'highway' || road.id === 'cypress') continue;
+    if ((road.kind !== 'country' && road.kind !== 'pass') || road.id === 'cypress') continue;
     for (const side of [-1, 1]) {
       let i = Math.floor(rng.range(12, 40));
       while (i < road.n - 24) {
@@ -282,6 +343,7 @@ function dressCountry(out: Dressing, terrain: Terrain, roads: RoadNetwork, s: Sc
           const other = roads.nearest(p.x, p.z);
           ok =
             !road.isBridge(k) &&
+            !road.isTunnel(k) &&
             !!other &&
             other.dist > other.road.half + 1.9 &&
             Math.abs(terrain.height(p.x, p.z) - road.y[k]!) < 1.6 &&
@@ -292,5 +354,83 @@ function dressCountry(out: Dressing, terrain: Terrain, roads: RoadNetwork, s: Sc
         i += length + Math.floor(rng.range(ok ? 14 : 2, ok ? 50 : 6));
       }
     }
+  }
+}
+
+function dressMotorway(out: Dressing, roads: RoadNetwork): void {
+  const road = roads.roads.find((r) => r.id === 'motorway')!;
+  const at = (x: number, z: number): number => roads.nearest(x, z, (r) => r === road)!.t;
+  for (let i = 20; i < road.n - 20; i += 9) {
+    // Lit around the interchanges and the tunnel mouths.
+    const lit = road.z[i]! > -680 && road.x[i]! > 0;
+    if (!lit || road.isTunnel(i)) continue;
+    const p = road.offset(i, 0);
+    out.masts.push({ x: p.x, y: p.y, z: p.z, angle: Math.atan2(p.tz, p.tx) });
+  }
+  const town = at(386, 12);
+  const hills = at(384, -506);
+  const m = (metres: number): number => metres / road.step;
+  const add = (t: number, ahead: 1 | -1, ...panels: GantryPanel[]): void => {
+    out.gantries.push({ road, t, ahead, panels });
+  };
+  add(town - m(250), 1, { text: 'Montagne', arrow: 'up' }, { text: 'Centro', arrow: 'right', exit: true });
+  add(town + m(210), -1, { text: 'Mare', arrow: 'up' }, { text: 'Centro', arrow: 'right', exit: true });
+  add(hills - m(215), 1, { text: 'Tunnel', arrow: 'up' }, { text: 'Colline', arrow: 'right', exit: true });
+  add(hills + m(150), -1, { text: 'Mare', arrow: 'up' }, { text: 'Colline', arrow: 'right', exit: true });
+  add(at(-1008, -240), 1, { text: 'Costa', arrow: 'up' }, { text: 'Mare', arrow: 'up' });
+  add(at(-1008, -200), -1, { text: 'Montagne', arrow: 'up' }, { text: 'Tunnel', arrow: 'up' });
+}
+
+/** A bathing beach below the coast road, and boats drawn up along the rest of the shore. */
+function dressBeach(out: Dressing, terrain: Terrain, roads: RoadNetwork, s: Scatter, sites: Sites): void {
+  const rng = new Rng(8181);
+  /** Where the beach at a given x first drops to a height, walking out to sea. */
+  const reach = (x: number, h: number): number => {
+    let z = 440;
+    while (z < 560 && terrain.height(x, z) > h) z += 0.5;
+    return z;
+  };
+  const put = (kind: BeachKind, x: number, z: number, angle: number): boolean => {
+    const near = roads.nearest(x, z);
+    if (near && near.dist < near.road.half + 6) return false;
+    if (sites.taken(x, z, 2) || s.trees.some((t) => Math.hypot(t.x - x, t.z - z) < 1.6)) return false;
+    out.beach.push({ kind, x, y: terrain.height(x, z), z, angle, tint: rng.int(0, 1000) });
+    return true;
+  };
+  for (let x = 96; x < 356; x += rng.range(5.2, 7)) {
+    const row = rng.int(0, 2);
+    const z = reach(x, 2.3 - row * 0.55);
+    if (!rng.chance(0.86) || !put('parasol', x, z, rng.range(-0.2, 0.2))) continue;
+    for (const side of [-1, 1]) {
+      if (rng.chance(0.85)) put('lounger', x + side * 1.15, z + 0.5, rng.range(-0.15, 0.15));
+    }
+  }
+  for (let i = 0; i < 12; i++) put('hut', 128 + i * 3.1, reach(128 + i * 3.1, 3.7), 0);
+  for (let i = 0; i < 9; i++) put('hut', 268 + i * 3.1, reach(268 + i * 3.1, 3.7), 0);
+  for (const x of [60, 232]) put('jetty', x, reach(x, 0.7), 0);
+  for (let x = -640; x < 470; x += rng.range(34, 90)) {
+    if (x < 90 || x > 360) put('boat', x, reach(x, 0.9), rng.range(0.7, 2.4));
+  }
+}
+
+/** Fences round the grazing, broken by a gateway. */
+function fencePaddocks(out: Dressing, terrain: Terrain, roads: RoadNetwork, sites: Sites): void {
+  const posts = 26;
+  for (const p of [...sites.of('flock'), ...sites.of('herd')]) {
+    let run: Spot[] = [];
+    const flush = (): void => {
+      if (run.length > 2) out.fences.push(run);
+      run = [];
+    };
+    const cows = p.kind === 'herd' ? cowSpots(p) : [];
+    const span = Math.max(p.r, ...cows.map((c) => Math.hypot(c.x, c.z))) + 2.5;
+    for (let i = 0; i <= posts - 2; i++) {
+      const a = (i / posts) * TAU;
+      const w = toWorld(p, Math.cos(a) * span, Math.sin(a) * span * 0.92);
+      const near = roads.nearest(w.x, w.z);
+      if ((near && near.dist < near.road.half + 2.5) || sites.trackDistance(w.x, w.z) < 1) flush();
+      else run.push({ x: w.x, y: terrain.height(w.x, w.z), z: w.z });
+    }
+    flush();
   }
 }

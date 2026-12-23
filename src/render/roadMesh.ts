@@ -1,4 +1,4 @@
-import { type BufferGeometry, Group, Mesh } from 'three';
+import { type BufferGeometry, Group, Mesh, MeshBasicMaterial } from 'three';
 import { clamp, hash2, lerp, TAU } from '../core/math';
 import type { Road } from '../world/roads';
 import { FOUNTAIN } from '../world/scatter';
@@ -22,6 +22,7 @@ import type { World } from '../world/world';
 import { lathe, roundBox } from './curves';
 import { blend, ChunkedBuilder, type GeoBuilder, type P3, type Rgb, rgb, shade } from './geo';
 import { surfaceMaterial } from './materials';
+import { motorwayWorks, underLamps } from './motorway';
 
 const ASPHALT = rgb(0x5d5568);
 const ASPHALT_WORN = rgb(0x746a78);
@@ -41,6 +42,15 @@ const STEEL_DARK = rgb(0x8c8790);
 
 const LINE_LIFT = 0.025;
 
+/** Where surfaces overlap, the more important road is laid a touch higher and wins. */
+const LIFT: Record<Road['kind'], number> = {
+  motorway: 0.04,
+  highway: 0.028,
+  country: 0.014,
+  pass: 0.007,
+  ramp: 0,
+};
+
 function asMeshes(geometries: BufferGeometry[], casts: boolean, group: Group, mottle = 0.07): void {
   const material = surfaceMaterial({ mottle });
   for (const g of geometries) {
@@ -57,11 +67,12 @@ export function createRoads(world: World): Group {
   const deck = new ChunkedBuilder(180);
   const lines = new ChunkedBuilder(180);
   const solid = new ChunkedBuilder(180);
-  // Main road last, so its surface wins where side roads overlap it.
-  const roads = [...world.roads.roads].reverse();
-  roads.forEach((road, order) => roadSurface(road, world, deck, solid, order * 0.012));
-  for (const road of roads) roadLines(road, world, lines);
+  // Road and markings underground take the light of the lamps instead of the sun.
+  const lamplit = new ChunkedBuilder(180);
+  for (const road of world.roads.roads) roadSurface(road, world, deck, solid, lamplit);
+  for (const road of world.roads.roads) roadLines(road, world, lines, lamplit);
   railings(world, solid);
+  motorwayWorks(world, solid, lamplit);
   piers(world, solid);
   townGround(deck);
   for (const b of BLOCKS) if (b.kind === 'plaza') plazaPaving(deck, b);
@@ -69,6 +80,12 @@ export function createRoads(world: World): Group {
   asMeshes(deck.build(), false, group, 0.09);
   asMeshes(lines.build(), false, group, 0.1);
   asMeshes(solid.build(), true, group);
+  const glow = new MeshBasicMaterial({ vertexColors: true });
+  for (const g of lamplit.build()) {
+    const mesh = new Mesh(g, glow);
+    mesh.matrixAutoUpdate = false;
+    group.add(mesh);
+  }
   return group;
 }
 
@@ -77,13 +94,20 @@ function roadSurface(
   world: World,
   deck: ChunkedBuilder,
   solid: ChunkedBuilder,
-  lift: number,
+  lamplit: ChunkedBuilder,
 ): void {
-  const highway = road.kind === 'highway';
-  const base = highway ? ASPHALT : COUNTRY;
+  const light = underLamps(road);
+  const lift = LIFT[road.kind];
+  const base = road.kind === 'country' || road.kind === 'pass' ? COUNTRY : ASPHALT;
   // Cross-section from left to right, with subtly polished wheel tracks.
   const h = road.half;
-  const lanes = highway ? [-5.1, -1.75, 1.75, 5.1] : [-h * 0.5, h * 0.5];
+  const lanes = {
+    motorway: [-6.65, -2.93, 2.93, 6.65],
+    highway: [-5.1, -1.75, 1.75, 5.1],
+    country: [-h * 0.5, h * 0.5],
+    pass: [-h * 0.5, h * 0.5],
+    ramp: [0],
+  }[road.kind];
   const cuts = new Set<number>([-h, h, 0]);
   for (const l of lanes) for (const o of [-1.25, -0.8, -0.4, 0.4, 0.8, 1.25]) cuts.add(l + o);
   const lats = [...cuts].filter((l) => l >= -h && l <= h).sort((a, b) => a - b);
@@ -99,7 +123,11 @@ function roadSurface(
   const edge = shade(base, 1.12);
 
   for (let i = 0; i < road.n - 1; i++) {
-    const g = deck.for(road.x[i]!, road.z[i]!);
+    const glow = light(i + 0.5);
+    const g = (glow ? lamplit : deck).for(road.x[i]!, road.z[i]!);
+    const plain = (c: Rgb): Rgb => c;
+    const near = glow ? (light(i) ?? glow) : plain;
+    const next = glow ? (light(i + 1) ?? glow) : plain;
     const at = (s: number, lat: number, dy = 0): P3 => {
       const p = road.offset(Math.min(s, road.n - 1), lat);
       return [p.x, p.y + dy + lift, p.z];
@@ -110,18 +138,25 @@ function roadSurface(
       const n = upAt(road, i);
       const c0 = k === 0 ? edge : colors[k]!;
       const c1 = k === lats.length - 2 ? edge : colors[k + 1]!;
-      const v0 = g.vertex(at(i, a), n, c0);
-      g.vertex(at(i, b), n, c1);
-      g.vertex(at(i + 1, b), n, c1);
-      g.vertex(at(i + 1, a), n, c0);
+      const v0 = g.vertex(at(i, a), n, near(c0));
+      g.vertex(at(i, b), n, near(c1));
+      g.vertex(at(i + 1, b), n, next(c1));
+      g.vertex(at(i + 1, a), n, next(c0));
       g.face(v0, v0 + 1, v0 + 2);
       g.face(v0, v0 + 2, v0 + 3);
     }
+    /** Whether another carriageway carries on from this one on a side. */
+    const joined = (side: number): boolean => {
+      const p = road.offset(i + 0.5, side * (h + 0.7));
+      const other = world.roads.beside(road, p.x, p.y, p.z);
+      return other !== null && other.dist < other.road.half + 0.3 && Math.abs(other.y - p.y) < 0.6;
+    };
     if (road.isBridge(i) || road.isBridge(i + 1)) {
       // Concrete deck with a parapet kerb on each side.
       const s = solid.for(road.x[i]!, road.z[i]!);
       const o = h + 0.95;
       for (const side of [-1, 1]) {
+        if (joined(side)) continue;
         const A = (t: number, l: number, dy: number): P3 => at(t, side * l, dy);
         const q = (a: P3, b: P3, c: P3, d: P3, col: Rgb): void =>
           side > 0 ? s.quad(a, b, c, d, col) : s.quad(b, a, d, c, col);
@@ -130,12 +165,11 @@ function roadSurface(
         q(A(i, h, -0.02), A(i, h, 0.26), A(i + 1, h, 0.26), A(i + 1, h, -0.02), CONCRETE_DARK);
       }
       s.quad(at(i, o, -1.1), at(i, -o, -1.1), at(i + 1, -o, -1.1), at(i + 1, o, -1.1), CONCRETE_DARK);
-    } else {
+    } else if (!road.isTunnel(i)) {
       // Skirts tuck the road edge into the verge.
-      const hit = world.roads.nearest(road.x[i]!, road.z[i]!, (r) => r !== road);
-      if (hit && hit.dist < hit.road.half + 1) continue;
       const dirt = rgb(0xcdb083);
       for (const side of [-1, 1]) {
+        if (joined(side)) continue;
         const a = at(i, side * h);
         const b = at(i + 1, side * h);
         const c = at(i + 1, side * (h + 1.5), -0.42);
@@ -156,7 +190,8 @@ function upAt(road: Road, i: number): P3 {
   return [nx / l, 1 / l, nz / l];
 }
 
-function roadLines(road: Road, world: World, lines: ChunkedBuilder): void {
+function roadLines(road: Road, world: World, lines: ChunkedBuilder, lamplit: ChunkedBuilder): void {
+  const light = underLamps(road);
   const stripe = (from: number, to: number, lat: number, half: number): void => {
     // Follow the road's own segments so paint never sinks into the surface.
     let t = from;
@@ -166,19 +201,40 @@ function roadLines(road: Road, world: World, lines: ChunkedBuilder): void {
       const b = road.offset(t, lat + half);
       const c = road.offset(next, lat + half);
       const d = road.offset(next, lat - half);
-      const other = world.roads.nearest(a.x, a.z, (r) => r !== road);
-      const crossing = other && other.dist < other.road.half + (road.kind === 'highway' ? -0.6 : 0.6);
+      const other = world.roads.beside(road, a.x, a.y, a.z);
+      const main = LIFT[road.kind];
+      const gives = other !== null && LIFT[other.road.kind] > main;
+      const crossing =
+        other !== null &&
+        other.dist < other.road.half + (gives ? 0.6 : -0.6) &&
+        // Slip roads do not interrupt the main carriageway, only break its edge line.
+        !(other.road.kind === 'ramp' && road.kind !== 'ramp' && Math.floor(t) % 2 === 0);
       if (!crossing) {
-        const y = LINE_LIFT + 0.024;
-        lines
+        const y = LINE_LIFT + main * 0.7 + 0.004;
+        const glow = light((t + next) / 2);
+        (glow ? lamplit : lines)
           .for(a.x, a.z)
-          .quad([a.x, a.y + y, a.z], [b.x, b.y + y, b.z], [c.x, c.y + y, c.z], [d.x, d.y + y, d.z], LINE);
+          .quad(
+            [a.x, a.y + y, a.z],
+            [b.x, b.y + y, b.z],
+            [c.x, c.y + y, c.z],
+            [d.x, d.y + y, d.z],
+            glow ? glow(LINE) : LINE,
+          );
       }
       t = next;
     }
   };
   const end = road.n - 1;
-  if (road.kind === 'highway') {
+  if (road.kind === 'motorway') {
+    for (const s of [-1, 1]) {
+      stripe(0, end, s * 8.55, 0.1);
+      stripe(10, end - 10, s * 1.05, 0.09);
+    }
+    for (let i = 1; i < end - 2; i += 3) for (const s of [-4.8, 4.8]) stripe(i, i + 1, s, 0.07);
+  } else if (road.kind === 'ramp') {
+    for (const side of [-1, 1]) stripe(0, end, side * (road.half - 0.3), 0.07);
+  } else if (road.kind === 'highway') {
     for (const side of [-1, 1]) stripe(0, end, side * (road.half - 0.35), 0.075);
     for (const side of [-0.16, 0.16]) stripe(0, end, side, 0.06);
     for (let i = 1; i < end - 2; i += 3) for (const s of [-3.42, 3.42]) stripe(i, i + 1, s, 0.07);
@@ -252,7 +308,7 @@ function piers(world: World, solid: ChunkedBuilder): void {
     const w = p.half * 0.62;
     const top = p.top - 0.9;
     // Two round columns flaring into the crosshead.
-    for (const z of [-w, w]) {
+    for (const z of p.half < 4 ? [0] : [-w, w]) {
       lathe(
         g,
         [0, 0, z],

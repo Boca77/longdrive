@@ -674,3 +674,21 @@ kbd {
     transition: none !important;
   }
 }
+
+/* Five places do not fit side by side on a phone held upright. */
+@media (max-width: 520px) {
+  .places {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .places legend {
+    flex-basis: 100%;
+  }
+
+  .places label:first-of-type span,
+  .places label:last-of-type span,
+  .places span {
+    border-radius: 6px;
+  }
+}

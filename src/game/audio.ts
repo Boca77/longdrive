@@ -10,8 +10,16 @@ export interface SoundState {
   /** 0..1 loose-surface or cobble rumble. */
   gravel: number;
   grounded: boolean;
-  /** 0..1 closeness to town walls, for reflections. */
+  /** 0..1 closeness to town walls, for reflections; above 1 in a tunnel. */
   enclosed: number;
+  /** 0..1 nearness of the shore. */
+  sea: number;
+  /** 0..1 nearness of the mountain stream. */
+  stream: number;
+  /** 0..1 how open and dry the country is, for cicadas. */
+  country: number;
+  /** 0..1 nearness of grazing animals. */
+  herd: number;
 }
 
 /** Fully synthesised audio: no samples to download. Created on the first user gesture. */
@@ -29,6 +37,10 @@ export class Sound {
   private tyreTone!: BiquadFilterNode;
   private gravelGain!: GainNode;
   private echo!: GainNode;
+  private sea!: GainNode;
+  private stream!: GainNode;
+  private cicadas!: GainNode;
+  private bellTimer = 1;
   private noise!: AudioBuffer;
   private birdTimer = 2;
   private level = 0.7;
@@ -127,6 +139,40 @@ export class Sound {
     [this.windTone, this.wind] = chain('lowpass', 500, 0.3);
     [this.tyreTone, this.tyre] = chain('bandpass', 1050, 7);
     [, this.gravelGain] = chain('lowpass', 260, 0.8);
+
+    // Surf that swells and draws back, and the brighter rush of the stream.
+    [, this.sea] = chain('lowpass', 620, 0.4);
+    const swell = ctx.createGain();
+    swell.gain.value = 0.6;
+    this.sea.disconnect();
+    this.sea.connect(swell).connect(this.master);
+    for (const [rate, depth] of [
+      [0.11, 0.28],
+      [0.073, 0.18],
+    ] as const) {
+      const lfo = ctx.createOscillator();
+      const by = ctx.createGain();
+      lfo.frequency.value = rate;
+      by.gain.value = depth;
+      lfo.connect(by).connect(swell.gain);
+      lfo.start();
+    }
+    [, this.stream] = chain('bandpass', 1500, 0.5);
+
+    // Cicadas: a thin hiss chopped into a rattle.
+    let filter: BiquadFilterNode;
+    [filter, this.cicadas] = chain('bandpass', 5200, 5);
+    const rattle = ctx.createGain();
+    rattle.gain.value = 0.5;
+    filter.disconnect();
+    filter.connect(rattle).connect(this.cicadas);
+    const wings = ctx.createOscillator();
+    const chop = ctx.createGain();
+    wings.type = 'triangle';
+    wings.frequency.value = 17;
+    chop.gain.value = 0.5;
+    wings.connect(chop).connect(rattle.gain);
+    wings.start();
     this.setLevel(this.level);
   }
 
@@ -172,11 +218,23 @@ export class Sound {
       0.06,
     );
 
+    const hushed = 1 - 0.75 * smoothstep(6, 34, s.speed);
+    const outside = 1 - clamp01(s.enclosed);
+    this.sea.gain.setTargetAtTime(s.sea * 0.3 * hushed, t, 0.6);
+    this.stream.gain.setTargetAtTime(s.stream * 0.2 * hushed, t, 0.4);
+    this.cicadas.gain.setTargetAtTime(s.country * outside * 0.05 * hushed, t, 0.8);
+
+    this.bellTimer -= dt;
+    if (this.bellTimer < 0) {
+      this.bellTimer = 0.35 + Math.random() * 1.6;
+      if (s.herd > 0.05) this.bell(0.035 * s.herd * hushed);
+    }
+
     // A bird now and then, mostly heard when driving slowly.
     this.birdTimer -= dt;
     if (this.birdTimer < 0) {
       this.birdTimer = 2.5 + Math.random() * 7;
-      const loud = 0.03 * (1 - smoothstep(8, 24, s.speed)) * (1 - s.enclosed * 0.5);
+      const loud = 0.03 * (1 - smoothstep(8, 24, s.speed)) * (1 - clamp01(s.enclosed * 0.5));
       if (loud > 0.002) this.chirp(loud);
     }
   }
@@ -201,6 +259,29 @@ export class Sound {
       o.connect(g).connect(pan);
       o.start(at);
       o.stop(at + 0.1);
+    }
+  }
+
+  /** A small cracked bell round some animal's neck. */
+  private bell(volume: number): void {
+    const ctx = this.ctx!;
+    const pan = ctx.createStereoPanner();
+    pan.pan.value = Math.random() * 1.4 - 0.7;
+    pan.connect(this.master);
+    const base = 620 + Math.random() * 420;
+    for (const [ratio, gain, ring] of [
+      [1, 1, 0.5],
+      [1.52, 0.5, 0.3],
+      [2.74, 0.35, 0.16],
+    ] as const) {
+      const o = ctx.createOscillator();
+      const g = ctx.createGain();
+      o.frequency.value = base * ratio;
+      g.gain.setValueAtTime(volume * gain, ctx.currentTime);
+      g.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + ring);
+      o.connect(g).connect(pan);
+      o.start();
+      o.stop(ctx.currentTime + ring);
     }
   }
 

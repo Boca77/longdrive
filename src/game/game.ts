@@ -10,18 +10,21 @@ import { LIGHT } from '../render/light';
 import { shared } from '../render/materials';
 import { Pipeline } from '../render/pipeline';
 import { Balloons, Birds } from '../render/props/country';
+import { Countryside } from '../render/props/countryside';
 import { createSigns } from '../render/props/hangings';
 import { createSeascape } from '../render/props/seascape';
 import { StreetFurniture } from '../render/props/street';
 import { createRoads } from '../render/roadMesh';
 import { createSky } from '../render/sky';
-import { createGroundTextures, createTerrain } from '../render/terrainMesh';
+import { createMotorway } from '../render/motorway';
+import { createGroundTextures, TerrainMesh } from '../render/terrainMesh';
 import { createWater } from '../render/water';
 import { Minimap } from '../ui/minimap';
 import { type Mode, Ui } from '../ui/ui';
 import { Car, FIXED_DT, SPEC } from '../vehicle/car';
 import { Surface, SURFACES } from '../world/surfaces';
 import { type GroundSample, type Pose, World } from '../world/world';
+import { gorgeX, shoreDistance, STREAM } from '../world/nature';
 import { Sound } from './audio';
 import { CameraRig, type Target, VIEWS } from './camera';
 import { type Action, Input } from './input';
@@ -34,6 +37,8 @@ const TITLE_SHOTS = {
   town: { yaw: 0.62, pitch: 0.1, distance: 7.4, fov: 38 },
   coast: { yaw: -0.75, pitch: 0.11, distance: 8.2, fov: 38 },
   fields: { yaw: 0.7, pitch: 0.07, distance: 7.6, fov: 36 },
+  mountain: { yaw: 2.5, pitch: 0.16, distance: 8.6, fov: 42 },
+  motorway: { yaw: 2.7, pitch: 0.2, distance: 9.4, fov: 44 },
 } as const;
 
 /** Lets the browser paint while the world is being built. */
@@ -43,12 +48,14 @@ export class Unsupported extends Error {}
 
 /** Parts of the landscape that react to the camera, the car or the clock. */
 interface Scenery {
+  terrain: TerrainMesh;
   buildings: Buildings;
   foliage: Foliage;
   cover: GroundCover;
   street: StreetFurniture;
   balloons: Balloons;
   birds: Birds;
+  country: Countryside;
 }
 
 export class Game {
@@ -74,6 +81,7 @@ export class Game {
   private emitSmoke = 0;
   private emitFleck = 0;
   private enclosed = 0;
+  private readonly around = { sea: 0, stream: 0, country: 0, herd: 0 };
   private teleport: { pose: Pose; phase: 'out' | 'in' } | null = null;
   private photoBlur = 0.6;
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
@@ -178,15 +186,17 @@ export class Game {
     scene.add(sun, new HemisphereLight(LIGHT.skyFill, LIGHT.groundFill, LIGHT.fillIntensity));
 
     const textures = createGroundTextures(world.terrain, world.paint);
+    let terrain!: TerrainMesh;
     let buildings!: Buildings;
     let foliage!: Foliage;
     let cover!: GroundCover;
     let street!: StreetFurniture;
     let balloons!: Balloons;
     let birds!: Birds;
+    let country!: Countryside;
     parts.push(
-      ['Rolling out the hills', () => scene.add(createTerrain(world.terrain, textures))],
-      ['Laying tarmac', () => scene.add(createRoads(world))],
+      ['Rolling out the hills', () => scene.add((terrain = new TerrainMesh(world.terrain, textures)).group)],
+      ['Laying tarmac', () => scene.add(createRoads(world), createMotorway(world))],
       ['Building the old town', () => scene.add((buildings = new Buildings(world)).group)],
       ['Planting cypresses', () => scene.add((foliage = new Foliage(world.scatter.trees)).group)],
       [
@@ -201,6 +211,7 @@ export class Game {
           scene.add(street.group);
         },
       ],
+      ['Counting the sheep', () => scene.add((country = new Countryside(world)).group)],
       [
         'Feeding the pigeons',
         () => {
@@ -228,12 +239,14 @@ export class Game {
     progress(0.9, 'Warming up the engine');
     await breathe();
     const game = new Game(canvas, renderer, world, settings, sun, {
+      terrain,
       buildings,
       foliage,
       cover,
       street,
       balloons,
       birds,
+      country,
     });
     game.scene.add(...scene.children);
     game.scene.environment = scene.environment;
@@ -409,10 +422,11 @@ export class Game {
       shadow.map = null;
     }
     shadow.camera.far = t.shadowDistance;
-    const { buildings, foliage, cover, street } = this.scenery;
+    const { buildings, foliage, cover, street, country } = this.scenery;
     foliage.detailDistance = t.leafDistance;
     buildings.setDistances(t.windowDistance, t.reach, t.smallShadows);
     street.setDistances(t.propDistance, t.reach, t.smallShadows);
+    country.setDistances(t.propDistance, t.reach, t.smallShadows);
     this.props.reach = t.reach * 0.7;
     cover.setDensity(t.plants);
     this.pipeline.configure({ samples: t.samples, bloom: t.bloom, lens: t.lens });
@@ -536,8 +550,8 @@ export class Game {
   /** Fades out, moves the car to the nearest road, fades back in. */
   private recover(): void {
     if (this.teleport) return;
-    const { x, z, yaw } = this.car;
-    this.teleport = { pose: this.world.recover(x, z, yaw), phase: 'out' };
+    const { x, y, z, yaw } = this.car;
+    this.teleport = { pose: this.world.recover(x, z, yaw, y), phase: 'out' };
   }
 
   private updateTeleport(dt: number): void {
@@ -768,6 +782,12 @@ export class Game {
       this.effects.update(dt, (x, y, z) => this.world.ground(x, y, z, this.sample).y);
       this.scenery.balloons.update(this.settings.calm ? 0 : dt);
       this.scenery.birds.update(dt, this.car.x, this.car.z, mode === 'drive' ? this.car.speed : 0);
+      this.scenery.country.animate(
+        this.settings.calm ? 0 : dt,
+        this.car.x,
+        this.car.z,
+        mode === 'drive' ? this.car.speed : 0,
+      );
     }
     this.draw(live ? dt : 0);
     if (live && this.governor.sample(ms, dt)) this.applyGovernor();
@@ -792,7 +812,14 @@ export class Game {
     const { x, z } = camera.position;
     this.props.cull(x, z);
     this.scenery.cover.update(camera, target);
-    for (const s of [this.scenery.foliage, this.scenery.buildings, this.scenery.street]) s.update(x, z);
+    for (const s of [
+      this.scenery.terrain,
+      this.scenery.foliage,
+      this.scenery.buildings,
+      this.scenery.street,
+      this.scenery.country,
+    ])
+      s.update(x, z);
 
     // Lens: subtle on the move, generous for portraits of the car.
     const l = pipeline.lens;
@@ -847,7 +874,21 @@ export class Game {
           }
         }
       }
-      this.enclosed = walls;
+      const tunnel = Number.isFinite(world.ceiling(car.x, car.y + 1, car.z));
+      this.enclosed = tunnel ? 1.6 : walls;
+      const near = (d: number, from: number, to: number): number =>
+        tunnel ? 0 : 1 - smoothstep(from, to, Math.max(0, d));
+      const inland = -shoreDistance(car.x, car.z);
+      const { around } = this;
+      around.sea = near(inland, 25, 170);
+      const along = car.z > STREAM.from && car.z < STREAM.to;
+      around.stream = along ? near(Math.abs(car.x - gorgeX(car.z)), 12, 90) : 0;
+      around.country = tunnel ? 0 : smoothstep(230, 330, Math.hypot(car.x, car.z)) * (1 - 0.6 * around.sea);
+      around.herd = 0;
+      for (const p of world.sites.places) {
+        if (p.kind !== 'flock' && p.kind !== 'herd') continue;
+        around.herd = Math.max(around.herd, near(Math.hypot(p.x - car.x, p.z - car.z), 15, 90));
+      }
     }
     let squeal = 0;
     let gravel = 0;
@@ -867,6 +908,7 @@ export class Game {
         gravel,
         grounded: car.grounded,
         enclosed: this.enclosed,
+        ...this.around,
       },
       dt,
     );

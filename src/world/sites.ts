@@ -1,0 +1,333 @@
+/** Landmarks off the road and the dirt tracks that lead to them. Planned before anything is planted. */
+import { clamp, clamp01, hash2, lerp, noise2, Rng } from '../core/math';
+import { inMap, Land, landAt, type LandInfo } from './land';
+import { shoreDistance } from './nature';
+import type { Road, RoadNetwork } from './roads';
+import type { Terrain } from './terrain';
+import { type PlanPoint, townDistance } from './town';
+
+export type PlaceKind =
+  | 'windmill'
+  | 'castle'
+  | 'watchtower'
+  | 'chapel'
+  | 'station'
+  | 'camp'
+  | 'aqueduct'
+  | 'flock'
+  | 'herd'
+  | 'tractor'
+  | 'hives'
+  | 'scarecrow'
+  | 'haystacks';
+
+export interface Place {
+  kind: PlaceKind;
+  x: number;
+  y: number;
+  z: number;
+  /** Direction of the place's own +x axis; its front looks along +z. */
+  angle: number;
+  /** Radius kept free of trees, crops and boulders. */
+  r: number;
+  seed: number;
+}
+
+export interface Track {
+  points: { x: number; z: number }[];
+  half: number;
+  x0: number;
+  z0: number;
+  x1: number;
+  z1: number;
+}
+
+/** Hand-picked spots, nudged to the most level ground nearby. */
+const FIXED: readonly {
+  kind: PlaceKind;
+  x: number;
+  z: number;
+  r: number;
+  track?: boolean;
+  slack?: number;
+}[] = [
+  { kind: 'castle', x: 640, z: -195, r: 25, track: true, slack: 14 },
+  { kind: 'windmill', x: -258, z: 30, r: 9, track: true },
+  { kind: 'windmill', x: 376, z: 352, r: 9, track: true },
+  { kind: 'windmill', x: -528, z: -345, r: 9, track: true },
+  { kind: 'watchtower', x: 42, z: 447, r: 8, track: true, slack: 6 },
+  { kind: 'watchtower', x: -470, z: 446, r: 8, track: true, slack: 6 },
+  { kind: 'chapel', x: -90, z: -422, r: 10, track: true },
+  { kind: 'chapel', x: 742, z: 44, r: 10, track: true },
+  { kind: 'camp', x: 272, z: 292, r: 17, track: true },
+];
+
+export class Sites {
+  readonly places: Place[] = [];
+  readonly tracks: Track[] = [];
+  private readonly plan: PlanPoint = { u: 0, v: 0 };
+  private readonly land: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
+
+  constructor(
+    private readonly terrain: Terrain,
+    private readonly roads: RoadNetwork,
+  ) {
+    for (const f of FIXED) {
+      const p = this.settle(f.x, f.z, f.slack ?? 22, f.r);
+      const near = this.closest(p.x, p.z);
+      // Fronts look towards the road.
+      const angle = Math.atan2(near.z - p.z, near.x - p.x) - Math.PI / 2;
+      this.add(f.kind, p.x, p.z, angle, f.r);
+      if (f.track) this.lead(p.x, p.z, f.r * 0.62);
+    }
+    this.placeStation();
+    this.placeAqueduct();
+    this.placeFarmLife();
+  }
+
+  add(kind: PlaceKind, x: number, z: number, angle: number, r: number): void {
+    const seed = Math.floor(hash2(Math.round(x), Math.round(z), 401) * 1e9);
+    this.places.push({ kind, x, y: this.terrain.height(x, z), z, angle, r, seed });
+  }
+
+  of(kind: PlaceKind): Place[] {
+    return this.places.filter((p) => p.kind === kind);
+  }
+
+  /** Whether a spot is on a track or inside a landmark's grounds, give or take `pad` metres. */
+  taken(x: number, z: number, pad: number): boolean {
+    return this.placeDistance(x, z) < pad || this.trackDistance(x, z, pad) < pad;
+  }
+
+  placeDistance(x: number, z: number): number {
+    let best = Infinity;
+    for (const p of this.places) best = Math.min(best, Math.hypot(p.x - x, p.z - z) - p.r);
+    return best;
+  }
+
+  /** Distance past the edge of the nearest track; exact only within `range`. */
+  trackDistance(x: number, z: number, range = 6): number {
+    let best = Infinity;
+    for (const t of this.tracks) {
+      const pad = t.half + range;
+      if (x < t.x0 - pad || x > t.x1 + pad || z < t.z0 - pad || z > t.z1 + pad) continue;
+      for (let i = 1; i < t.points.length; i++) {
+        const a = t.points[i - 1]!;
+        const b = t.points[i]!;
+        const dx = b.x - a.x;
+        const dz = b.z - a.z;
+        const k = clamp01(((x - a.x) * dx + (z - a.z) * dz) / (dx * dx + dz * dz || 1));
+        best = Math.min(best, Math.hypot(a.x + dx * k - x, a.z + dz * k - z) - t.half);
+      }
+    }
+    return best;
+  }
+
+  /** Lays a gently bending track from a place to the nearest road. */
+  lead(x: number, z: number, stop: number): void {
+    const near = this.closest(x, z);
+    const { road, i } = near;
+    const dx = x - near.x;
+    const dz = z - near.z;
+    const d = Math.hypot(dx, dz);
+    if (road.isBridge(i) || road.isTunnel(i) || d < road.half + stop + 2) return;
+    const bend = clamp(d * 0.13, 0, 11) * (hash2(Math.round(x), Math.round(z), 402) < 0.5 ? 1 : -1);
+    const from = (road.half - 0.4) / d;
+    const to = 1 - stop / d;
+    const n = Math.max(3, Math.ceil(d / 7));
+    const points = Array.from({ length: n + 1 }, (_, k) => {
+      const t = lerp(from, to, k / n);
+      const off = Math.sin((k / n) * Math.PI) * bend;
+      return { x: near.x + dx * t - (dz / d) * off, z: near.z + dz * t + (dx / d) * off };
+    });
+    const xs = points.map((p) => p.x);
+    const zs = points.map((p) => p.z);
+    this.tracks.push({
+      points,
+      half: 1.75,
+      x0: Math.min(...xs),
+      x1: Math.max(...xs),
+      z0: Math.min(...zs),
+      z1: Math.max(...zs),
+    });
+  }
+
+  private closest(x: number, z: number): { road: Road; i: number; x: number; z: number; d: number } {
+    let best = { road: this.roads.roads[0]!, i: 0, x: 0, z: 0, d: Infinity };
+    for (const road of this.roads.roads) {
+      // Tracks turn off ordinary roads, not slip roads or the motorway.
+      if (road.kind === 'ramp' || road.kind === 'motorway') continue;
+      for (let i = 4; i < road.n - 4; i++) {
+        const d = Math.hypot(road.x[i]! - x, road.z[i]! - z);
+        if (d < best.d) best = { road, i, x: road.x[i]!, z: road.z[i]!, d };
+      }
+    }
+    return best;
+  }
+
+  /** Difference between the highest and lowest ground on a circle. */
+  private tilt(x: number, z: number, r: number): number {
+    let lo = Infinity;
+    let hi = -Infinity;
+    for (let a = 0; a < 8; a++) {
+      const h = this.terrain.height(x + Math.cos(a * 0.785) * r, z + Math.sin(a * 0.785) * r);
+      lo = Math.min(lo, h);
+      hi = Math.max(hi, h);
+    }
+    return hi - lo;
+  }
+
+  private settle(x: number, z: number, slack: number, r: number): { x: number; z: number } {
+    let best = { x, z };
+    let score = Infinity;
+    for (let dx = -slack; dx <= slack; dx += 4) {
+      for (let dz = -slack; dz <= slack; dz += 4) {
+        const px = x + dx;
+        const pz = z + dz;
+        const near = this.closest(px, pz);
+        const any = this.roads.nearest(px, pz);
+        if (near.d < near.road.half + r + 5 || (any && any.dist < any.road.half + r + 5)) continue;
+        const s = this.tilt(px, pz, r * 0.7) + Math.hypot(dx, dz) * 0.02;
+        if (s < score) {
+          score = s;
+          best = { x: px, z: pz };
+        }
+      }
+    }
+    return best;
+  }
+
+  /** A filling station on the highway: the most level lay-by east of town. */
+  private placeStation(): void {
+    const road = this.roads.roads.find((r) => r.id === 'highway')!;
+    let best: { i: number; side: number; s: number } | null = null;
+    // Either side of the crossing is all slip roads; look for a clear stretch.
+    for (let i = 12; i < road.n - 12; i++) {
+      if (road.isBridge(i - 6) || road.isBridge(i + 6) || road.isBridge(i)) continue;
+      for (const side of [-1, 1]) {
+        const p = road.offset(i, side * (road.half + 14));
+        if (townDistance(p.x, p.z, this.plan) < 40 || shoreDistance(p.x, p.z) > -45) continue;
+        if (this.taken(p.x, p.z, 14)) continue;
+        const other = this.roads.nearest(p.x, p.z, (r) => r !== road);
+        if (other && other.dist < other.road.half + 20) continue;
+        const s =
+          this.tilt(p.x, p.z, 11) +
+          Math.abs(road.y[i]! - this.terrain.height(p.x, p.z)) +
+          Math.abs(road.curvature[i]!) * 120 +
+          // Preferably not far out of town.
+          Math.min(i, road.n - i) * 0.004;
+        if (!best || s < best.s) best = { i, side, s };
+      }
+    }
+    if (!best) return;
+    const p = road.offset(best.i, best.side * (road.half + 13));
+    const angle = Math.atan2(p.tz, p.tx) + (best.side > 0 ? Math.PI : 0);
+    this.add('station', p.x, p.z, angle, 11.5);
+    // Drive in at one end and out at the other.
+    for (const k of [-1, 1]) {
+      const a = road.offset(best.i + (k * 21) / road.step, best.side * (road.half - 0.4));
+      const b = road.offset(best.i + (k * 8) / road.step, best.side * (road.half + 8.5));
+      this.tracks.push({
+        points: [a, b],
+        half: 3,
+        x0: Math.min(a.x, b.x),
+        x1: Math.max(a.x, b.x),
+        z0: Math.min(a.z, b.z),
+        z1: Math.max(a.z, b.z),
+      });
+    }
+  }
+
+  /** Roman arches striding across the hill road, one of them over the tarmac. */
+  private placeAqueduct(): void {
+    const road = this.roads.roads.find((r) => r.id === 'hills')!;
+    let best: { i: number; s: number } | null = null;
+    for (let i = Math.floor(road.n * 0.12); i < road.n * 0.6; i++) {
+      if (road.isBridge(i)) continue;
+      const p = road.offset(i, 0);
+      if (p.x > 470 || this.placeDistance(p.x, p.z) < 70) continue;
+      let s = Math.abs(road.curvature[i]!) * 900;
+      for (const lat of [-60, -48, -36, -24, -12, 12, 24, 36, 48, 60]) {
+        const q = road.offset(i, lat);
+        s += Math.abs(this.terrain.height(q.x, q.z) - road.y[i]!) * 0.35;
+        const other = this.roads.nearest(q.x, q.z, (r) => r !== road);
+        if (other && other.dist < 30) s += 50;
+        if (landAt(q.x, q.z, this.land).land === Land.Wood) s += 2;
+      }
+      if (!best || s < best.s) best = { i, s };
+    }
+    const p = road.offset(best!.i, 0);
+    // The arches run along the place's +x axis, across the road.
+    this.add('aqueduct', p.x, p.z, Math.atan2(p.tz, p.tx) + Math.PI / 2, 0);
+  }
+
+  /** Animals and machinery in fields you can see from the road. */
+  private placeFarmLife(): void {
+    const rng = new Rng(7788);
+    const want: [PlaceKind, readonly Land[], number, number][] = [
+      ['flock', [Land.Meadow, Land.Scrub], 6, 13],
+      ['herd', [Land.Meadow, Land.Poppies], 5, 13],
+      ['tractor', [Land.Fallow, Land.Wheat], 3, 6],
+      ['hives', [Land.Lavender, Land.Sunflowers], 5, 4],
+      ['scarecrow', [Land.Sunflowers, Land.Wheat, Land.Vines], 8, 1.2],
+      ['haystacks', [Land.Fallow, Land.Wheat], 7, 8],
+    ];
+    for (const [kind, lands, count, r] of want) {
+      let left = count;
+      for (let attempt = 0; attempt < 2500 && left > 0; attempt++) {
+        const road = rng.pick(this.roads.roads.filter((r) => r.kind !== 'ramp'));
+        const i = rng.range(10, road.n - 10);
+        const p = road.offset(i, (rng.chance(0.5) ? 1 : -1) * (road.half + r + rng.range(7, 48)));
+        if (!inMap(p.x, p.z) || townDistance(p.x, p.z, this.plan) < 24 + r) continue;
+        const info = landAt(p.x, p.z, this.land);
+        if (!lands.includes(info.land) || info.edge < Math.min(r, 9) + 2) continue;
+        const near = this.closest(p.x, p.z);
+        const any = this.roads.nearest(p.x, p.z);
+        if (any && any.dist < any.road.half + r + 5) continue;
+        if (near.d < near.road.half + r + 5 || this.tilt(p.x, p.z, r) > r * 0.32) continue;
+        if (this.terrain.height(p.x, p.z) < 6 || this.taken(p.x, p.z, r + 6)) continue;
+        if (this.of(kind).some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 150)) continue;
+        const angle =
+          kind === 'hives' || kind === 'scarecrow'
+            ? Math.atan2(near.z - p.z, near.x - p.x) - Math.PI / 2
+            : rng.range(0, Math.PI * 2);
+        this.add(kind, p.x, p.z, angle, r);
+        left--;
+      }
+    }
+  }
+
+  /** How bare the ground is worn, 0..1. */
+  worn(x: number, z: number): number {
+    if (!this.nearby(x, z)) return 0;
+    const rough = noise2(x * 0.4, z * 0.4, 403) * 0.5;
+    let w = clamp01(0.6 - (this.trackDistance(x, z, 3) + rough) * 0.8);
+    for (const p of this.places) {
+      if (p.kind === 'flock' || p.kind === 'herd' || p.kind === 'aqueduct') continue;
+      const d = Math.hypot(p.x - x, p.z - z);
+      if (d < p.r + 3) w = Math.max(w, clamp01((p.r * 0.8 - d) * 0.35 + 0.5 + rough));
+    }
+    return w;
+  }
+
+  /** Coarse squares holding any place or track, so open country costs nothing to ask about. */
+  private busy: { cells: Set<number>; count: number } | null = null;
+
+  private nearby(x: number, z: number): boolean {
+    const size = 32;
+    const key = (i: number, j: number): number => (i + 512) * 1024 + j + 512;
+    const count = this.places.length + this.tracks.length;
+    if (this.busy?.count !== count) {
+      const cells = new Set<number>();
+      const mark = (x0: number, z0: number, x1: number, z1: number): void => {
+        for (let i = Math.floor(x0 / size); i <= Math.floor(x1 / size); i++) {
+          for (let j = Math.floor(z0 / size); j <= Math.floor(z1 / size); j++) cells.add(key(i, j));
+        }
+      };
+      for (const p of this.places) mark(p.x - p.r - 4, p.z - p.r - 4, p.x + p.r + 4, p.z + p.r + 4);
+      for (const t of this.tracks) mark(t.x0 - 7, t.z0 - 7, t.x1 + 7, t.z1 + 7);
+      this.busy = { cells, count };
+    }
+    return this.busy.cells.has(key(Math.floor(x / size), Math.floor(z / size)));
+  }
+}

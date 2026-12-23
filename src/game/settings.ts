@@ -11,7 +11,7 @@ export const PAINTS = [
 ] as const;
 export type PaintId = (typeof PAINTS)[number]['id'];
 
-export const SPAWNS = ['town', 'coast', 'fields'] as const;
+export const SPAWNS = ['town', 'coast', 'fields', 'mountain', 'motorway'] as const;
 
 export interface Settings {
   quality: Quality;

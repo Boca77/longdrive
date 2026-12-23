@@ -67,14 +67,26 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
         vSurfacePos = (modelMatrix * surfacePos).xyz;`,
       );
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <common>', `#include <common>\nvarying vec3 vSurfacePos;\n${NOISE_GLSL}`)
+      .replace(
+        '#include <common>',
+        `#include <common>\nvarying vec3 vSurfacePos;\nuniform float uTime;\n${NOISE_GLSL}`,
+      )
       .replace(
         '#include <color_fragment>',
         `#include <color_fragment>
+        ${
+          sway > 0
+            ? `{
+          // Branches that brush the lens dissolve instead of blocking the view.
+          float near = smoothstep(2.4, 5.2, distance(cameraPosition, vSurfacePos));
+          if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= near) discard;
+        }`
+            : ''
+        }
         {
           vec2 q = vSurfacePos.xz + vSurfacePos.y * vec2(0.71, -0.53);
           float n = vnoise(q * 0.23) * 0.6 + vnoise(q * 1.1 + 7.0) * 0.4;
-          diffuseColor.rgb *= 1.0 + (n - 0.5) * ${(mottle * 2).toFixed(3)};
+          diffuseColor.rgb *= (1.0 + (n - 0.5) * ${(mottle * 2).toFixed(3)}) * cloudShade(vSurfacePos.xz, uTime);
         }`,
       );
     if (unflipped) {

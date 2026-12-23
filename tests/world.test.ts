@@ -1,11 +1,18 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { angleDelta, clamp, Rng } from '../src/core/math';
 import { Car, FIXED_DT, SPEC } from '../src/vehicle/car';
+import { ChunkedBuilder } from '../src/render/geo';
+import { beach } from '../src/render/props/beach';
+import { farmyard } from '../src/render/props/farm';
+import { landmarks } from '../src/render/props/landmarks';
+import { woodlandFloor } from '../src/render/props/wild';
 import { circleContact } from '../src/world/colliders';
+import { MAP_HALF, STREAM } from '../src/world/nature';
 import type { Road } from '../src/world/roads';
 import { Surface } from '../src/world/surfaces';
+import { GRID_SIZE, GRID_STEP } from '../src/world/terrain';
 import { BLOCKS, classifyPlan, cornerAt, planToWorld, STREETS, TOWN, worldToPlan } from '../src/world/town';
-import { type GroundSample, World } from '../src/world/world';
+import { type GroundSample, laneOf, World } from '../src/world/world';
 
 let world: World;
 beforeAll(() => {
@@ -70,7 +77,8 @@ describe('roads', () => {
     const blocked: string[] = [];
     for (const road of world.roads.roads) {
       for (let i = 0; i < road.n; i++) {
-        for (const lat of [-road.half + 0.6, 0, road.half - 0.6]) {
+        // The motorway has a barrier down the middle.
+        for (const lat of [-road.half + 0.6, road.kind === 'motorway' ? 1.8 : 0, road.half - 0.6]) {
           const p = road.offset(i, lat);
           blocked.push(...blockers(p.x, p.z, p.y, 0.6).map((b) => `${road.id}@${i}: ${b}`));
         }
@@ -83,8 +91,14 @@ describe('roads', () => {
     const bad: string[] = [];
     for (const road of world.roads.roads) {
       for (let i = 6; i < road.n - 6; i += 0.5) {
+        if (road.isTunnel(Math.floor(i)) || road.isTunnel(Math.ceil(i))) continue;
+        const open = (x: number, z: number): boolean => {
+          const cell = (v: number): number => Math.floor((v + MAP_HALF) / GRID_STEP);
+          return world.terrain.holes.has(cell(z) * GRID_SIZE + cell(x));
+        };
         for (const lat of [-road.half, 0, road.half]) {
           const p = road.offset(i, lat);
+          if (open(p.x, p.z)) continue;
           const over = world.terrain.height(p.x, p.z) - p.y;
           if (over > 0) bad.push(`${road.id}@${i} lat ${lat}: ${over.toFixed(2)}`);
         }
@@ -121,18 +135,72 @@ describe('roads', () => {
   });
 });
 
+describe('roads at several levels', () => {
+  it('keep every crossing apart, with room to drive under', () => {
+    const tight: string[] = [];
+    for (const road of world.roads.roads) {
+      for (let i = 0; i < road.n; i++) {
+        const p = road.at(i);
+        for (const h of world.roads.around(p.x, p.z)) {
+          if (h.road === road || h.dist > h.road.half) continue;
+          const gap = Math.abs(h.y - p.y);
+          // Either the same surface, at a junction, or well clear.
+          if (gap > 0.35 && gap < 5) tight.push(`${road.id}@${i} ${h.road.id} ${gap.toFixed(2)}`);
+        }
+      }
+    }
+    expect(tight).toEqual([]);
+  });
+
+  it('stay within a gradient a small car can climb', () => {
+    for (const road of world.roads.roads) {
+      for (let i = 1; i < road.n; i++) {
+        const grade = Math.abs(road.y[i]! - road.y[i - 1]!) / road.step;
+        expect(grade, `${road.id}@${i}`).toBeLessThan(0.135);
+      }
+    }
+  });
+
+  it('put the car on the road inside a tunnel, and on the hill above it', () => {
+    const road = world.road('motorway');
+    let i = 0;
+    while (!road.isTunnel(i)) i++;
+    const p = road.offset(i + 20, 4);
+    expect(world.ground(p.x, p.y + 0.4, p.z, sample).y).toBeCloseTo(p.y, 1);
+    expect(world.ground(p.x, 1e4, p.z, sample).y).toBeGreaterThan(p.y + 8);
+    expect(world.ceiling(p.x, p.y + 2, p.z)).toBeGreaterThan(p.y + 5);
+    expect(world.ceiling(p.x, p.y + 60, p.z)).toBe(Infinity);
+  });
+});
+
+/** Closest point on a road, looking only near sample `t`. */
+function follow(road: Road, t: number, x: number, z: number): { t: number; lat: number } {
+  let best = { t, lat: Infinity };
+  for (let i = Math.max(0, Math.floor(t) - 6); i < Math.min(road.n - 1, t + 7); i++) {
+    const dx = road.x[i + 1]! - road.x[i]!;
+    const dz = road.z[i + 1]! - road.z[i]!;
+    const px = x - road.x[i]!;
+    const pz = z - road.z[i]!;
+    const f = clamp((px * dx + pz * dz) / (dx * dx + dz * dz), 0, 1);
+    const d = Math.hypot(px - dx * f, pz - dz * f);
+    if (d < Math.abs(best.lat)) best = { t: i + f, lat: px * -dz + pz * dx > 0 ? d : -d };
+  }
+  return best;
+}
+
 /** Pure-pursuit driver, used to prove the map is actually drivable. */
 function autopilot(road: Road, direction: 1 | -1, cruise: number): { hits: number; worst: number } {
   const car = new Car();
   car.place(world.poseOn(road, direction > 0 ? 4 : road.n - 5, direction), world);
   const goal = direction > 0 ? road.n - 8 : 8;
-  const lane = road.kind === 'highway' ? 3.4 : road.half * 0.48;
+  const lane = laneOf(road);
   let hits = 0;
   let worst = 0;
   let t = direction > 0 ? 4 : road.n - 5;
   for (let step = 0; step < 400 / FIXED_DT; step++) {
-    const near = world.roads.nearest(car.x, car.z, (r) => r === road);
-    if (!near) throw new Error(`left ${road.id} near sample ${t.toFixed(0)}`);
+    // Follow on from the last sample: a loop passes under its own beginning.
+    const near = follow(road, t, car.x, car.z);
+    if (Math.abs(near.lat) > 30) throw new Error(`left ${road.id} near sample ${t.toFixed(0)}`);
     t = near.t;
     if (direction > 0 ? t >= goal : t <= goal) return { hits, worst };
     worst = Math.max(worst, Math.abs(near.lat - direction * lane));
@@ -152,6 +220,47 @@ function autopilot(road: Road, direction: 1 | -1, cruise: number): { hits: numbe
   throw new Error(`never finished ${road.id}, stuck near sample ${t.toFixed(0)}`);
 }
 
+describe('landmarks and animals', () => {
+  it('are all on the map, on dry land and off the road', () => {
+    const kinds = new Set(world.sites.places.map((p) => p.kind));
+    expect(kinds.size).toBe(13);
+    const wrong = world.sites.places.filter((p) => {
+      // The aqueduct strides over a road on purpose.
+      const near = p.kind === 'aqueduct' ? null : world.roads.nearest(p.x, p.z);
+      return p.y < 2 || (near && Math.abs(near.lat) < near.road.half + 2);
+    });
+    expect(wrong.map((p) => p.kind)).toEqual([]);
+  });
+
+  it('leave every road clear', () => {
+    const blocked: string[] = [];
+    for (const road of world.roads.roads) {
+      for (let i = 4; i < road.n - 4; i++) {
+        const p = road.offset(i, laneOf(road));
+        if (blockers(p.x, p.z, p.y + 0.2, 0.9).length) blocked.push(`${road.id}@${i}`);
+      }
+    }
+    expect(blocked).toEqual([]);
+  });
+
+  it('have models that contain only finite numbers', () => {
+    const solid = new ChunkedBuilder(128);
+    const fine = new ChunkedBuilder(128);
+    for (const add of [landmarks, farmyard, beach, woodlandFloor]) add(world, solid, fine);
+    for (const g of [...solid.build(), ...fine.build()]) {
+      for (const name of ['position', 'normal', 'color']) {
+        expect(g.getAttribute(name).array.every(Number.isFinite)).toBe(true);
+      }
+    }
+  });
+
+  it('sit beside a stream that only ever runs downhill', () => {
+    for (let z: number = STREAM.from; z < STREAM.to - 1; z++) {
+      expect(world.river.level(z + 1)).toBeLessThanOrEqual(world.river.level(z) + 1e-6);
+    }
+  });
+});
+
 describe('driving the map', () => {
   it.each([
     ['highway', 1, 40],
@@ -160,13 +269,27 @@ describe('driving the map', () => {
     ['hills', -1, 26],
     ['cypress', 1, 18],
     ['cypress', -1, 18],
+    ['motorway', 1, 44],
+    ['motorway', -1, 44],
+    ['pass', 1, 20],
+    ['pass', -1, 20],
   ] as const)('%s, direction %i, at up to %i m/s', (id, direction, cruise) => {
     const { hits, worst } = autopilot(world.road(id), direction, cruise);
     expect(hits).toBe(0);
     expect(worst).toBeLessThan(2.4);
   });
 
-  it.each(['town', 'coast', 'fields'] as const)('starts cleanly at %s', (id) => {
+  it('every slip road, at up to 18 m/s', () => {
+    const slips = world.roads.roads.filter((r) => r.kind === 'ramp');
+    expect(slips.length).toBe(16);
+    for (const road of slips) {
+      const { hits, worst } = autopilot(road, 1, 18);
+      expect([road.id, hits]).toEqual([road.id, 0]);
+      expect(worst).toBeLessThan(2.4);
+    }
+  });
+
+  it.each(['town', 'coast', 'fields', 'motorway', 'mountain'] as const)('starts cleanly at %s', (id) => {
     const car = new Car();
     const pose = world.spawn(id);
     car.place(pose, world);
@@ -181,8 +304,8 @@ describe('driving the map', () => {
   it('recovers from anywhere to a clear spot on a road', () => {
     const rng = new Rng(77);
     for (let i = 0; i < 300; i++) {
-      const pose = world.recover(rng.range(-1000, 1000), rng.range(-1000, 1000), rng.range(-3, 3));
-      const g = world.ground(pose.x, 1e4, pose.z, sample);
+      const pose = world.recover(rng.range(-1380, 1380), rng.range(-1380, 1380), rng.range(-3, 3));
+      const g = world.ground(pose.x, pose.y ?? 1e4, pose.z, sample);
       expect(g.surface).toBe(Surface.Asphalt);
       expect(blockers(pose.x, pose.z, g.y, SPEC.collisionRadius + 0.2)).toEqual([]);
     }

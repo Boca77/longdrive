@@ -145,7 +145,11 @@ export class CameraRig {
     const lift = high ? 0 : (1 - d / want) * 1.1;
     const x = t.x + dx * d + n(1);
     const z = t.z + dz * d + n(3);
-    const y = Math.max(py + dy * d + lift + n(2), this.ground(x, py + dy * d, z) + 0.5);
+    // Above the ground, but under the roof of a tunnel.
+    const y = Math.min(
+      Math.max(py + dy * d + lift + n(2), this.ground(x, py + dy * d, z) + 0.5),
+      this.world.ceiling(x, t.y + 1, z) - 0.4,
+    );
     cam.position.set(x, y, z);
     const lead = high ? 3.5 : 1.7;
     const lx = Math.cos(yaw);
@@ -194,7 +198,10 @@ export class CameraRig {
     const d = this.clearance(t.x, py, t.z, dx, dy, dz, want);
     const x = t.x + dx * d;
     const z = t.z + dz * d;
-    const y = Math.max(py + dy * d, this.ground(x, py + dy * d, z) + 0.28);
+    const y = Math.min(
+      Math.max(py + dy * d, this.ground(x, py + dy * d, z) + 0.28),
+      this.world.ceiling(x, t.y + 1, z) - 0.35,
+    );
     this.camera.position.set(x, y, z);
     this.look.set(t.x, py, t.z);
     this.camera.up.set(0, 1, 0);

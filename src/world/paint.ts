@@ -1,11 +1,13 @@
 import { clamp, clamp01, hash2, noise2, smoothstep } from '../core/math';
 import { Land, landAt, type LandInfo } from './land';
 import { MAP_HALF } from './nature';
+import type { River } from './river';
 import type { RoadNetwork } from './roads';
+import type { Sites } from './sites';
 import type { Terrain } from './terrain';
 import { type PlanPoint, townDistance } from './town';
 
-export const PAINT_SIZE = 1024;
+export const PAINT_SIZE = MAP_HALF;
 
 type Rgb = readonly [number, number, number];
 const hex = (h: number): Rgb => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
@@ -19,8 +21,18 @@ const PALETTE = {
   lavender: hex(0xa088c0),
   olives: hex(0xc8a45a),
   vines: hex(0xc99a5c),
+  wheatPale: hex(0xeec764),
+  wheatGreen: hex(0xc9b04a),
+  sunflowers: hex(0xd9b43a),
+  orchard: hex(0x9fae4b),
+  hedge: hex(0x7c9040),
   fallow: hex(0xc58b56),
   wood: hex(0x7f9145),
+  floor: hex(0x8a7d46),
+  alpine: hex(0x9aa953),
+  limestone: hex(0xdcc7ae),
+  snow: hex(0xf6efe6),
+  gravel: hex(0xcdbba4),
   scrub: hex(0xb8ab55),
   rock: hex(0xbb9b86),
   rockDark: hex(0x9d8280),
@@ -33,14 +45,20 @@ const PALETTE = {
 
 /** Colour and vegetation-density maps covering the whole playable area. */
 export class GroundPaint {
-  /** sRGB ground colour. */
+  /** sRGB ground colour, with the strength of drilled crop rows in alpha. */
   readonly color = new Uint8Array(PAINT_SIZE * PAINT_SIZE * 4);
   /** R: tall crops, G: grass tufts, B: flowers, A: flower hue (0 poppy .. 255 daisy). */
   readonly mask = new Uint8Array(PAINT_SIZE * PAINT_SIZE * 4);
+  /** R: lavender, G: sunflowers, B: ferns, A: reeds and dune grass. */
+  readonly flora = new Uint8Array(PAINT_SIZE * PAINT_SIZE * 4);
+
+  private readonly wear = new Uint8Array(PAINT_SIZE * PAINT_SIZE);
 
   constructor(
     private readonly terrain: Terrain,
     private readonly roads: RoadNetwork,
+    private readonly sites: Sites,
+    private readonly river: River,
   ) {}
 
   buildRows(from: number, to: number): void {
@@ -58,6 +76,10 @@ export class GroundPaint {
 
   private texel(k: number, x: number, z: number, info: LandInfo, plan: PlanPoint): void {
     const h = this.terrain.height(x, z);
+    if (h < -8) {
+      this.color.set([...PALETTE.seabed, 0], k);
+      return;
+    }
     const slope = this.terrain.slope(x, z);
     const n1 = noise2(x * 0.035, z * 0.035, 61);
     const n2 = noise2(x * 0.011, z * 0.011, 62);
@@ -83,12 +105,19 @@ export class GroundPaint {
     let tuft = 0;
     let flower = 0;
     let hue = 0;
+    let rows = 0;
+    let lavender = 0;
+    let sunflower = 0;
+    let fern = 0;
+    let reed = 0;
     const inField = smoothstep(1.5, 5, info.edge);
     switch (info.land) {
       case Land.Wheat:
         set(PALETTE.wheat);
+        mix(info.id < 0.1 ? PALETTE.wheatPale : info.id > 0.27 ? PALETTE.wheatGreen : PALETTE.wheat, 0.7);
         mix(PALETTE.wheatDeep, clamp01(n1 * 0.6 + 0.2));
         tall = inField;
+        rows = 0.35 * inField;
         flower = 0.05 + clamp01(n2 * 2 - 0.5) * 0.35;
         break;
       case Land.Poppies:
@@ -106,8 +135,22 @@ export class GroundPaint {
         break;
       case Land.Lavender:
         set(PALETTE.lavender);
-        mix(PALETTE.fallow, clamp01(0.25 + n1 * 0.2));
-        tall = inField;
+        mix(PALETTE.fallow, clamp01(0.2 + n1 * 0.2));
+        lavender = inField;
+        rows = inField;
+        break;
+      case Land.Sunflowers:
+        set(PALETTE.sunflowers);
+        mix(PALETTE.meadow, clamp01(0.3 + n1 * 0.3));
+        sunflower = inField;
+        rows = 0.6 * inField;
+        break;
+      case Land.Orchard:
+        set(PALETTE.orchard);
+        mix(PALETTE.meadowDry, clamp01(n1 * 0.6 + 0.15));
+        tuft = 0.75;
+        flower = clamp01(n2 + 0.3) * 0.35;
+        hue = 220;
         break;
       case Land.Olives:
         set(PALETTE.olives);
@@ -122,11 +165,16 @@ export class GroundPaint {
         set(PALETTE.fallow);
         mix(PALETTE.wheatDeep, clamp01(n1 * 0.5));
         tuft = 0.08;
+        rows = inField;
         break;
       case Land.Wood:
         set(PALETTE.wood);
-        mix(PALETTE.meadow, clamp01(n1 * 0.7 + 0.2));
-        tuft = 0.5;
+        mix(PALETTE.floor, clamp01(n2 * 0.8 + 0.3));
+        mix(PALETTE.meadow, clamp01(n1 * 0.7));
+        tuft = 0.42;
+        fern = clamp01(0.5 + n1 * 0.7);
+        flower = clamp01(n2 - 0.1) * 0.3;
+        hue = 240;
         break;
       case Land.Scrub:
         set(PALETTE.scrub);
@@ -139,28 +187,41 @@ export class GroundPaint {
         set(PALETTE.meadowDry);
         mix(PALETTE.cliff, 0.3 + n1 * 0.3);
         tuft = 0.4 * smoothstep(3, 7, h);
+        flower = clamp01(n2) * 0.2 * smoothstep(4, 8, h);
+        hue = 210;
+        reed = clamp01(0.35 + n1 * 0.6) * smoothstep(1.3, 2.4, h) * smoothstep(7.5, 4.5, h);
         break;
       default:
-        set(PALETTE.scrub);
-        mix(PALETTE.rock, smoothstep(60, 110, h + n1 * 14));
-        tuft = 0.3 * smoothstep(70, 40, h);
+        // Meadows and ferny woods low down, then thin pasture, bare stone and old snow.
+        set(PALETTE.alpine);
+        mix(PALETTE.meadowDry, clamp01(n1 * 0.6 + n2 * 0.4 + 0.1));
+        mix(PALETTE.scrub, smoothstep(70, 130, h));
+        mix(PALETTE.limestone, smoothstep(150, 205, h + n1 * 22) * 0.8);
+        mix(PALETTE.snow, smoothstep(214, 236, h + n1 * 16 - slope * 14));
+        tuft = 0.6 * smoothstep(190, 90, h);
+        flower = clamp01(n2 + 0.15) * 0.5 * smoothstep(180, 110, h);
+        hue = 205;
+        fern = clamp01(n1) * 0.6 * smoothstep(120, 70, h);
     }
 
     // Grassy strips between fields.
     if (info.edge < 5) {
       const w = 1 - inField;
       mix(PALETTE.meadow, w * 0.85);
+      mix(PALETTE.hedge, smoothstep(2.6, 0.6, info.edge) * 0.55);
       tuft = Math.max(tuft, w * 0.9);
       flower = Math.max(flower * inField, w * 0.4 * clamp01(n2 + 0.5));
     }
 
-    const steep = smoothstep(0.42, 0.75, slope + n1 * 0.08);
+    const wall = info.land === Land.Mountain ? 0.3 : 0;
+    const steep = smoothstep(0.42 + wall, 0.75 + wall * 1.4, slope + n1 * 0.08);
     if (steep > 0) {
       mix(info.land === Land.Mountain ? PALETTE.rock : PALETTE.cliff, steep);
       mix(PALETTE.rockDark, steep * clamp01(n1 * 0.7));
       tuft *= 1 - steep;
       flower *= 1 - steep;
       tall *= 1 - steep;
+      fern *= 1 - steep;
     }
     const beach = smoothstep(3.4, 1.6, h + n1 * 0.5);
     if (beach > 0) {
@@ -171,25 +232,64 @@ export class GroundPaint {
       tall *= 1 - beach;
     }
 
-    const road = this.roads.nearest(x, z);
-    if (road && !(road.road.isBridge(road.t) && road.y - h > 2)) {
+    // Shingle, then reeds, along the stream.
+    const wet = this.river.over(x, z);
+    if (wet > -Infinity) {
+      mix(PALETTE.gravel, smoothstep(1.5, 0.3, h - wet + n1 * 0.4));
+      const bank = smoothstep(-0.25, 0.1, h - wet) * smoothstep(1.9, 0.9, h - wet);
+      reed = Math.max(reed, bank * clamp01(0.7 + n1));
+      tuft *= smoothstep(-0.1, 0.5, h - wet);
+      fern *= smoothstep(0.1, 0.8, h - wet);
+      flower *= smoothstep(0.1, 0.8, h - wet);
+    }
+
+    let clear = 1;
+    for (const road of this.roads.around(x, z)) {
       const e = road.dist - road.road.half + n1 * 0.5;
+      if (e > 9) continue;
+      if (road.road.isTunnel(road.t)) {
+        // Nothing grows where the hillside is opened up for a tunnel mouth.
+        const mouth = !road.road.isTunnel(Math.max(0, road.t - 5)) || !road.road.isTunnel(road.t + 5);
+        if (mouth && e < 7) clear = 0;
+        continue;
+      }
+      if (road.road.isBridge(road.t) && road.y - h > 2) continue;
       const verge = smoothstep(9, 4.5, e);
       mix(PALETTE.verge, verge * 0.7);
       mix(PALETTE.dust, smoothstep(3.4, 1.6, e));
-      const clear = smoothstep(3.2, 5.6, e);
-      tall *= clear;
+      const open = smoothstep(3.2, 5.6, e);
+      clear = Math.min(clear, open);
       tuft = tuft * smoothstep(1.6, 3.4, e) + verge * smoothstep(1.4, 3, e) * 0.35;
-      flower = flower * smoothstep(1.8, 3.6, e) + verge * clear * 0.25 * clamp01(n2 + 0.4);
+      flower = flower * smoothstep(1.8, 3.6, e) + verge * open * 0.25 * clamp01(n2 + 0.4);
     }
+    const bare = this.sites.worn(x, z);
+    if (bare > 0) {
+      mix(PALETTE.dust, bare * 0.95);
+      const left = 1 - smoothstep(0.1, 0.6, bare);
+      clear = Math.min(clear, left);
+      tuft *= left;
+      flower *= left;
+      this.wear[k / 4] = Math.round(bare * 255);
+    }
+    tall *= clear;
+    if (clear === 0) tuft = flower = 0;
+    lavender *= clear;
+    sunflower *= clear;
+    fern *= clear;
+    reed *= clear;
+    rows *= clear;
 
     const town = townDistance(x, z, plan);
     if (town < 12) {
       mix(PALETTE.dust, smoothstep(5, 0.5, town + n1));
-      const clear = smoothstep(1.5, 5, town);
-      tall *= smoothstep(4, 9, town);
-      tuft *= clear;
-      flower *= clear;
+      const open = smoothstep(1.5, 5, town);
+      const far = smoothstep(4, 9, town);
+      tall *= far;
+      lavender *= far;
+      sunflower *= far;
+      rows *= far;
+      tuft *= open;
+      flower *= open;
     }
 
     // Fine value jitter keeps big flat areas from looking computer-perfect.
@@ -198,11 +298,15 @@ export class GroundPaint {
     this.color[k] = byte(r);
     this.color[k + 1] = byte(g);
     this.color[k + 2] = byte(b);
-    this.color[k + 3] = 255;
+    this.color[k + 3] = Math.round(rows * 255);
     this.mask[k] = Math.round(clamp01(tall) * 255);
     this.mask[k + 1] = Math.round(clamp01(tuft) * 255);
     this.mask[k + 2] = Math.round(clamp01(flower) * 255);
     this.mask[k + 3] = hue;
+    this.flora[k] = Math.round(clamp01(lavender) * 255);
+    this.flora[k + 1] = Math.round(clamp01(sunflower) * 255);
+    this.flora[k + 2] = Math.round(clamp01(fern) * 255);
+    this.flora[k + 3] = Math.round(clamp01(reed) * 255);
   }
 
   private index(x: number, z: number): number {
@@ -217,11 +321,16 @@ export class GroundPaint {
     return { r: this.color[k]!, g: this.color[k + 1]!, b: this.color[k + 2]! };
   }
 
+  /** How worn the ground is by feet and tyres, 0..1. */
+  worn(x: number, z: number): number {
+    return this.wear[this.index(x, z) / 4]! / 255;
+  }
+
   /** Vegetation densities at a world position, nearest texel. */
   sample(x: number, z: number): { tall: number; tuft: number; flower: number } {
     const k = this.index(x, z);
     return {
-      tall: this.mask[k]! / 255,
+      tall: Math.max(this.mask[k]!, this.flora[k]!, this.flora[k + 1]!) / 255,
       tuft: this.mask[k + 1]! / 255,
       flower: this.mask[k + 2]! / 255,
     };

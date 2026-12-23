@@ -1,8 +1,10 @@
 /** Placement of everything that stands on the ground: trees, lamps, props, parked cars. */
 import { hash2, lerp, noise2, Rng, smoothstep, TAU } from '../core/math';
 import { FIELD_ANGLE, inMap, Land, landAt, type LandInfo } from './land';
-import { shoreDistance } from './nature';
-import { SAMPLE_STEP, type RoadNetwork } from './roads';
+import { MAP_HALF, shoreDistance } from './nature';
+import type { River } from './river';
+import { type Road, SAMPLE_STEP, type RoadNetwork } from './roads';
+import type { Sites } from './sites';
 import type { Terrain } from './terrain';
 import { Surface } from './surfaces';
 import {
@@ -23,7 +25,21 @@ import {
   WALLS,
 } from './town';
 
-export const TREE_KINDS = ['round', 'cypress', 'pine', 'olive', 'bush', 'vine'] as const;
+export const TREE_KINDS = [
+  'round',
+  'cypress',
+  'pine',
+  'olive',
+  'bush',
+  'vine',
+  'oak',
+  'poplar',
+  'fir',
+  'citrus',
+  'almond',
+  'palm',
+  'oleander',
+] as const;
 export type TreeKind = (typeof TREE_KINDS)[number];
 
 export interface Tree {
@@ -143,7 +159,7 @@ const onTown = (u: number, v: number): { x: number; y: number; z: number; angle:
   return { ...p, y: townHeight(p.x, p.z), angle: planFrame(u, v).angle };
 };
 
-export function generateScatter(terrain: Terrain, roads: RoadNetwork): Scatter {
+export function generateScatter(terrain: Terrain, roads: RoadNetwork, sites: Sites, river: River): Scatter {
   const s: Scatter = {
     trees: [],
     props: [],
@@ -157,11 +173,12 @@ export function generateScatter(terrain: Terrain, roads: RoadNetwork): Scatter {
     signs: [],
     farms: [],
   };
-  placeFarms(s, terrain, roads);
-  placeCountryTrees(s, terrain, roads);
-  placeRoadside(s, terrain, roads);
+  placeFarms(s, terrain, roads, sites);
+  placeCountryTrees(s, terrain, roads, sites, river);
+  placeRoadside(s, terrain, roads, sites);
   placeTown(s);
   placeSigns(s, roads);
+  s.trees = s.trees.filter((t) => s.signs.every((g) => Math.hypot(g.x - t.x, g.z - t.z) > 3));
   return s;
 }
 
@@ -169,12 +186,12 @@ function clearOf(farms: readonly Building[], x: number, z: number, pad: number):
   return farms.every((f) => Math.hypot(f.x - x, f.z - z) > Math.max(f.width, f.depth) * 0.6 + pad);
 }
 
-function placeFarms(s: Scatter, terrain: Terrain, roads: RoadNetwork): void {
+function placeFarms(s: Scatter, terrain: Terrain, roads: RoadNetwork, sites: Sites): void {
   const rng = new Rng(4242);
   const plan: PlanPoint = { u: 0, v: 0 };
   const info: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
-  for (let attempt = 0; attempt < 900 && s.farms.length < 22; attempt++) {
-    const road = rng.pick(roads.roads);
+  for (let attempt = 0; attempt < 1600 && s.farms.length < 34; attempt++) {
+    const road = rng.pick(roads.roads.filter((r) => r.kind === 'highway' || r.kind === 'country'));
     const t = rng.range(20, road.n - 20);
     const side = rng.chance(0.5) ? 1 : -1;
     const lat = side * (road.half + rng.range(20, 62));
@@ -184,7 +201,7 @@ function placeFarms(s: Scatter, terrain: Terrain, roads: RoadNetwork): void {
     if (near && near.dist < near.road.half + 17) continue;
     if (road.isBridge(t) || terrain.slope(p.x, p.z) > 0.13) continue;
     const { land } = landAt(p.x, p.z, info);
-    if (land === Land.Mountain || shoreDistance(p.x, p.z) > -24) continue;
+    if (land === Land.Mountain || shoreDistance(p.x, p.z) > -24 || sites.taken(p.x, p.z, 14)) continue;
     if (!s.farms.every((f) => Math.hypot(f.x - p.x, f.z - p.z) > 88)) continue;
     // Facade towards the road.
     const angle = Math.atan2(p.tz, p.tx) + (side > 0 ? Math.PI : 0);
@@ -206,6 +223,7 @@ function placeFarms(s: Scatter, terrain: Terrain, roads: RoadNetwork): void {
       roofTint: rng.pick(ROOFS),
       seed: rng.int(1, 1e9),
     });
+    sites.lead(p.x, p.z, 7);
     // Attached barn, stepped down.
     if (rng.chance(0.65)) {
       const w = rng.range(6, 9);
@@ -231,8 +249,8 @@ function placeFarms(s: Scatter, terrain: Terrain, roads: RoadNetwork): void {
       const d = rng.range(12, 17);
       const x = p.x - Math.sin(a) * -d;
       const z = p.z + Math.cos(a) * -d;
-      const hit = roads.nearest(x, z);
-      if (hit && hit.dist < hit.road.half + 6) continue;
+      const hit = roads.open(x, z);
+      if ((hit && hit.dist < hit.road.half + 6) || sites.taken(x, z, 2)) continue;
       s.trees.push({
         kind: rng.chance(0.6) ? 'cypress' : 'round',
         x,
@@ -246,7 +264,32 @@ function placeFarms(s: Scatter, terrain: Terrain, roads: RoadNetwork): void {
   }
 }
 
-function placeCountryTrees(s: Scatter, terrain: Terrain, roads: RoadNetwork): void {
+/** Whether anywhere is within a few hundred metres of a road, on a coarse grid. */
+function withinSight(roads: RoadNetwork, reach: number): (x: number, z: number) => boolean {
+  const cell = 64;
+  const near = new Set<number>();
+  const key = (i: number, j: number): number => (i + 512) * 1024 + j + 512;
+  const span = Math.ceil(reach / cell);
+  for (const road of roads.roads) {
+    for (let i = 0; i < road.n; i += 12) {
+      const ci = Math.floor(road.x[i]! / cell);
+      const cj = Math.floor(road.z[i]! / cell);
+      for (let a = -span; a <= span; a++) {
+        for (let b = -span; b <= span; b++) if (a * a + b * b <= span * span) near.add(key(ci + a, cj + b));
+      }
+    }
+  }
+  return (x, z) => near.has(key(Math.floor(x / cell), Math.floor(z / cell)));
+}
+
+function placeCountryTrees(
+  s: Scatter,
+  terrain: Terrain,
+  roads: RoadNetwork,
+  sites: Sites,
+  river: River,
+): void {
+  const seen = withinSight(roads, 330);
   const plan: PlanPoint = { u: 0, v: 0 };
   const info: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
   const cos = Math.cos(FIELD_ANGLE);
@@ -254,20 +297,22 @@ function placeCountryTrees(s: Scatter, terrain: Terrain, roads: RoadNetwork): vo
 
   const put = (kind: TreeKind, x: number, z: number, scale: number, rot: number, tint: number) => {
     if (!inMap(x, z)) return;
-    const road = roads.nearest(x, z);
-    const pad = kind === 'vine' || kind === 'bush' ? 4 : 5.5;
+    const road = roads.open(x, z);
+    const pad = kind === 'vine' || kind === 'bush' || kind === 'oleander' ? 4 : kind === 'oak' ? 7 : 5.5;
     if (road && road.dist < road.road.half + pad) return;
+    if (sites.taken(x, z, kind === 'vine' || kind === 'bush' ? 0.8 : 1.6)) return;
     if (townDistance(x, z, plan) < 6) return;
     if (!clearOf(s.farms, x, z, kind === 'round' || kind === 'pine' ? 4 : 2)) return;
     const y = terrain.height(x, z);
-    if (y < 2.4) return;
+    if (y < 2.4 || y < river.over(x, z) + 0.5) return;
     s.trees.push({ kind, x, y, z, scale, rot, tint });
   };
 
   // Jittered scatter for wild land, hedgerows and lone trees.
   const step = 9;
-  for (let gx = -110; gx <= 110; gx++) {
-    for (let gz = -110; gz <= 110; gz++) {
+  const span = Math.floor(MAP_HALF / step);
+  for (let gx = -span; gx <= span; gx++) {
+    for (let gz = -span; gz <= Math.ceil(600 / step); gz++) {
       const h = (k: number): number => hash2(gx, gz, 700 + k);
       const x = (gx + h(0) * 0.9) * step;
       const z = (gz + h(1) * 0.9) * step;
@@ -280,30 +325,99 @@ function placeCountryTrees(s: Scatter, terrain: Terrain, roads: RoadNetwork): vo
       const grove = noise2(x * 0.02, z * 0.02, 71);
       switch (land) {
         case Land.Wood:
-          if (roll < 0.34 + grove * 0.3)
-            put(pick < 0.66 ? 'round' : pick < 0.86 ? 'pine' : 'cypress', x, z, size, rot, tint);
+          if (roll < 0.6 + grove * 0.3)
+            put(
+              pick < 0.42 ? 'round' : pick < 0.6 ? 'oak' : pick < 0.78 ? 'pine' : pick < 0.9 ? 'fir' : 'bush',
+              x,
+              z,
+              size,
+              rot,
+              tint,
+            );
           break;
         case Land.Mountain:
-          if (roll < 0.14 + grove * 0.16 && terrain.height(x, z) < 96)
-            put(pick < 0.5 ? 'round' : pick < 0.8 ? 'cypress' : 'pine', x, z, size, rot, tint);
+          {
+            const h0 = terrain.height(x, z);
+            // Broadleaves on the lower slopes, firs above, nothing on the tops or the cliffs.
+            const thick =
+              (0.34 + smoothstep(-0.2, 0.5, grove) * 0.42) *
+              smoothstep(196, 140, h0) *
+              smoothstep(1.15, 0.7, terrain.slope(x, z)) *
+              (seen(x, z) ? 1 : 0.4);
+            if (roll > thick) break;
+            const high = h0 + h(7) * 40 > 74;
+            put(
+              high
+                ? pick < 0.86
+                  ? 'fir'
+                  : 'bush'
+                : pick < 0.36
+                  ? 'round'
+                  : pick < 0.56
+                    ? 'fir'
+                    : pick < 0.72
+                      ? 'pine'
+                      : pick < 0.86
+                        ? 'oak'
+                        : 'bush',
+              x,
+              z,
+              size * (high ? 1.1 : 1),
+              rot,
+              tint,
+            );
+          }
           break;
         case Land.Scrub:
-          if (roll < 0.13 + grove * 0.1) put(pick < 0.6 ? 'bush' : 'round', x, z, size, rot, tint);
+          if (river.over(x, z) > -Infinity && roll < 0.55) {
+            put(pick < 0.4 ? 'poplar' : pick < 0.75 ? 'bush' : 'round', x, z, size, rot, tint);
+          } else if (roll < 0.22 + grove * 0.16) {
+            put(
+              pick < 0.5 ? 'bush' : pick < 0.68 ? 'oleander' : pick < 0.88 ? 'round' : 'pine',
+              x,
+              z,
+              size,
+              rot,
+              tint,
+            );
+          }
           break;
         case Land.Shore:
           if (roll < 0.07 + smoothstep(0.1, 0.6, grove) * 0.2)
             put(pick < 0.7 ? 'pine' : 'bush', x, z, size * 1.05, rot, tint);
           break;
         case Land.Meadow:
-          if (roll < 0.035) put('round', x, z, size * 1.15, rot, tint);
+          if (roll < 0.03) put('oak', x, z, size * 1.15, rot, tint);
+          else if (edge < 5 && roll < 0.55) put(pick < 0.7 ? 'bush' : 'poplar', x, z, size, rot, tint);
           break;
         default:
-          if (edge < 5.5 && roll < 0.34)
-            put(pick < 0.42 ? 'bush' : pick < 0.78 ? 'round' : 'cypress', x, z, size, rot, tint);
+          if (edge < 5 && roll < 0.55)
+            put(
+              pick < 0.5
+                ? 'bush'
+                : pick < 0.68
+                  ? 'round'
+                  : pick < 0.78
+                    ? 'oak'
+                    : pick < 0.88
+                      ? 'poplar'
+                      : pick < 0.95
+                        ? 'cypress'
+                        : 'oleander',
+              x,
+              z,
+              size,
+              rot,
+              tint,
+            );
       }
       if (land === Land.Wheat && edge > 14 && roll > 0.978) {
-        const road = roads.nearest(x, z);
-        if ((!road || road.dist > road.road.half + 7) && townDistance(x, z, plan) > 12) {
+        const road = roads.open(x, z);
+        if (
+          (!road || road.dist > road.road.half + 7) &&
+          townDistance(x, z, plan) > 12 &&
+          !sites.taken(x, z, 2)
+        ) {
           s.bales.push({ x, y: terrain.height(x, z), z, rot });
         }
       }
@@ -311,19 +425,19 @@ function placeCountryTrees(s: Scatter, terrain: Terrain, roads: RoadNetwork): vo
   }
 
   // Planted rows, aligned with the field grid.
-  const plant = (want: Land, kind: TreeKind, du: number, dv: number, margin: number): void => {
-    const span = 1000;
+  const plant = (want: Land, kind: TreeKind | null, du: number, dv: number, margin: number): void => {
+    const span = 1300;
     for (let a = -span; a <= span; a += du) {
       for (let b = -span; b <= span; b += dv) {
         const x = a * cos - b * sin;
         const z = a * sin + b * cos;
-        if (Math.abs(x) > 880 || Math.abs(z) > 880) continue;
+        if (Math.abs(x) > 1180 || z > 480 || z < -760) continue;
         const { land, edge } = landAt(x, z, info);
         if (land !== want || edge < margin) continue;
         const h = hash2(Math.round(a * 4), Math.round(b * 4), 72);
         const jitter = kind === 'olive' ? 0.9 : 0.12;
         put(
-          kind,
+          kind ?? ((info.id * 1000) % 2 < 1 ? 'citrus' : 'almond'),
           x + (h - 0.5) * jitter,
           z + (hash2(Math.round(a * 4), Math.round(b * 4), 73) - 0.5) * jitter,
           0.85 + h * 0.3,
@@ -335,21 +449,59 @@ function placeCountryTrees(s: Scatter, terrain: Terrain, roads: RoadNetwork): vo
   };
   plant(Land.Olives, 'olive', 10, 10, 6);
   plant(Land.Vines, 'vine', 3.3, 5, 6);
+  plant(Land.Orchard, null, 7, 7, 6);
+
+  // Avenues up the longer tracks.
+  for (const t of sites.tracks) {
+    if (t.half > 2 || t.points.length < 5) continue;
+    const kind: TreeKind = hash2(Math.round(t.x0), Math.round(t.z0), 74) < 0.5 ? 'poplar' : 'cypress';
+    for (let i = 1; i < t.points.length - 1; i++) {
+      const a = t.points[i]!;
+      const b = t.points[i + 1]!;
+      const d = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+      for (const side of [-1, 1]) {
+        const off = side * (t.half + 2.1);
+        const h = hash2(i, side, 75);
+        put(kind, a.x - ((b.z - a.z) / d) * off, a.z + ((b.x - a.x) / d) * off, 0.8 + h * 0.2, h * TAU, h);
+      }
+    }
+  }
+  // Palms along the front, between the road and the sea.
+  const coast = roads.roads.find((r) => r.id === 'highway')!;
+  for (let i = 0; i < coast.n; i += 4) {
+    if (coast.z[i]! < 380 || Math.abs(coast.x[i]!) > 440 || coast.isBridge(i)) continue;
+    const seaward = coast.offset(i, 1).z > coast.z[i]! ? 1 : -1;
+    const p = coast.offset(i, seaward * (coast.half + 5.8));
+    const h = hash2(i, 9, 76);
+    put('palm', p.x, p.z, 0.85 + h * 0.35, h * TAU, h);
+  }
+  // Oleanders in flower on the way into town.
+  for (let i = 4; i < coast.n; i += 1.5) {
+    if (i > 18 && i < coast.n - 40) continue;
+    for (const side of [-1, 1]) {
+      const p = coast.offset(i, side * (coast.half + 4.4 + hash2(Math.round(i * 2), side, 77)));
+      const h = hash2(Math.round(i * 2), side, 78);
+      put('oleander', p.x, p.z, 0.8 + h * 0.4, h * TAU, h);
+    }
+  }
 }
 
-function placeRoadside(s: Scatter, terrain: Terrain, roads: RoadNetwork): void {
+function placeRoadside(s: Scatter, terrain: Terrain, roads: RoadNetwork, sites: Sites): void {
   const plan: PlanPoint = { u: 0, v: 0 };
   const rng = new Rng(9191);
   const free = (x: number, z: number, gap: number): boolean => {
-    const hit = roads.nearest(x, z);
-    return (!hit || hit.dist > hit.road.half + gap) && townDistance(x, z, plan) > 3;
+    const hit = roads.open(x, z);
+    return (
+      (!hit || hit.dist > hit.road.half + gap) && townDistance(x, z, plan) > 3 && !sites.taken(x, z, 0.6)
+    );
   };
 
   for (const road of roads.roads) {
+    if (road.kind === 'ramp') continue;
     // Painted marker posts, as on old mountain roads.
-    const gap = road.kind === 'highway' ? 7 : 5;
+    const gap = road.kind === 'highway' ? 7 : road.kind === 'motorway' ? 9 : 5;
     for (let i = 6; i < road.n - 6; i += gap) {
-      if (road.isBridge(i) || road.id === 'cypress') continue;
+      if (road.isBridge(i) || road.isTunnel(i) || road.id === 'cypress') continue;
       for (const side of [-1, 1]) {
         const p = road.offset(i, side * (road.half + 1.15));
         if (!free(p.x, p.z, 0.9)) continue;
@@ -626,11 +778,10 @@ function placeTown(s: Scatter): void {
 }
 
 function placeSigns(s: Scatter, roads: RoadNetwork): void {
-  const [highway, hills, lane] = roads.roads as [
-    RoadNetwork['roads'][number],
-    RoadNetwork['roads'][number],
-    RoadNetwork['roads'][number],
-  ];
+  const named = (id: string): Road => roads.roads.find((r) => r.id === id)!;
+  const highway = named('highway');
+  const hills = named('hills');
+  const lane = named('cypress');
   /** `ahead` is the direction of travel the sign is read in: +1 with increasing samples. */
   const add = (
     road: RoadNetwork['roads'][number],
@@ -640,11 +791,16 @@ function placeSigns(s: Scatter, roads: RoadNetwork): void {
     arrow: RoadSign['arrow'],
     color: RoadSign['color'],
   ): void => {
-    const p = road.offset(t, ahead * (road.half + 2.3));
-    const hit = roads.nearest(p.x, p.z);
+    // Step back from the junction until the post stands clear of every other carriageway.
+    let p = road.offset(t, ahead * (road.half + 2.3));
+    for (let k = 0; k < 40; k++) {
+      p = road.offset(t - ahead * k * 1.5, ahead * (road.half + 2.3));
+      const other = roads.nearest(p.x, p.z, (r) => r !== road);
+      if (!other || other.dist > other.road.half + 1.6) break;
+    }
     s.signs.push({
       x: p.x,
-      y: (hit?.y ?? p.y) - 0.2,
+      y: p.y - 0.2,
       z: p.z,
       angle: Math.atan2(p.tz, p.tx) + (ahead > 0 ? Math.PI : 0),
       text,
@@ -668,4 +824,23 @@ function placeSigns(s: Scatter, roads: RoadNetwork): void {
   add(hills, jn.t - m(34), 1, 'Centro', 'right', 'white');
   add(hills, jn.t + m(34), -1, 'Centro', 'left', 'white');
   add(lane, m(24), 1, 'Colline', 'up', 'blue');
+  const motorway = named('motorway');
+  const pass = named('pass');
+  const link = (
+    on: Road,
+    x: number,
+    z: number,
+    text: string,
+    color: RoadSign['color'],
+    swap = false,
+  ): void => {
+    const t = roads.nearest(x, z, (r) => r === on)!.t;
+    add(on, t - m(48), 1, text, swap ? 'right' : 'left', color);
+    add(on, t + m(48), -1, text, swap ? 'left' : 'right', color);
+  };
+  const last = (r: Road): number => r.n - 1;
+  link(highway, motorway.x[0]!, motorway.z[0]!, 'Autostrada', 'green', true);
+  link(highway, motorway.x[last(motorway)]!, motorway.z[last(motorway)]!, 'Autostrada', 'green', true);
+  link(hills, pass.x[0]!, pass.z[0]!, 'Passo', 'blue');
+  link(hills, pass.x[last(pass)]!, pass.z[last(pass)]!, 'Passo', 'blue');
 }

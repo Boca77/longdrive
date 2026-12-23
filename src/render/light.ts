@@ -53,4 +53,10 @@ float vnoise(vec2 p) {
   return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
              mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// Shadows of drifting clouds, sliding over the land.
+float cloudShade(vec2 p, float t) {
+  float n = vnoise(p * 0.0036 + t * vec2(0.013, 0.005)) * 0.62
+          + vnoise(p * 0.0105 + t * vec2(0.022, 0.012) + 4.0) * 0.38;
+  return 1.0 - 0.3 * smoothstep(0.5, 0.74, n);
+}
 `;
