@@ -1,4 +1,5 @@
-import type { Input } from '../game/input';
+import type { Device, Input } from '../game/input';
+import { LABELS as l, type PadButton } from '../game/gamepad';
 import { PAINTS, type Settings } from '../game/settings';
 import { clamp } from '../core/math';
 import { isTouch, stage } from './stage';
@@ -41,6 +42,8 @@ export class Ui {
   private readonly revs = el('revs');
   private readonly needle = el('revs').firstElementChild as HTMLElement;
   private readonly hintBox = el('hint');
+  private readonly noticeBox = el('notice');
+  private noticeTimer = 0;
   readonly map = el<HTMLCanvasElement>('map');
   private hintTimer = 0;
   private lastSpeed = -1;
@@ -148,6 +151,7 @@ export class Ui {
       }
       s.map = el<HTMLInputElement>('set-map').checked;
       s.blur = el<HTMLInputElement>('set-blur').checked;
+      s.vibration = el<HTMLInputElement>('set-vibration').checked;
       s.calm = el<HTMLInputElement>('set-calm').checked;
       this.events.settings();
       this.refresh();
@@ -179,6 +183,10 @@ export class Ui {
     save.hidden = window.self !== window.top;
     save.addEventListener('click', () => this.events.savePhoto());
     el('photo-done').addEventListener('click', () => this.events.resume());
+  }
+
+  get canSave(): boolean {
+    return !el('photo-save').hidden;
   }
 
   private bindTouch(input: Input): void {
@@ -248,6 +256,7 @@ export class Ui {
     el<HTMLInputElement>('set-map').checked = s.map;
     el<HTMLInputElement>('set-blur').checked = s.blur;
     el<HTMLInputElement>('set-calm').checked = s.calm;
+    el<HTMLInputElement>('set-vibration').checked = s.vibration;
     this.unit.textContent = s.units === 'kmh' ? 'km/h' : 'mph';
     this.map.hidden = !s.map;
   }
@@ -285,6 +294,140 @@ export class Ui {
     }
     this.needle.style.transform = `scaleX(${clamp(revs, 0, 1).toFixed(3)})`;
     this.revs.classList.toggle('hot', revs > 0.9);
+  }
+
+  /** Shows the controls that go with whatever the driver is using. */
+  setDevice(device: Device): void {
+    document.body.classList.toggle('pad', device === 'pad');
+    el('photo-help').textContent =
+      device === 'pad'
+        ? `Right stick to look around, ${l.lt} and ${l.rt} to zoom, left stick for height`
+        : 'Drag to look around, scroll or pinch to zoom';
+    if (device !== 'pad') return;
+    const rows: [string, ...string[]][] = [
+      ['Steer', 'Left stick'],
+      ['Go, brake and reverse', l.rt, l.lt],
+      ['Handbrake', l.a, l.rb],
+      ['Look around', 'Right stick'],
+      ['Look behind', l.lb],
+      ['Change camera', l.y],
+      ['Back to the road', l.x],
+      ['Map', l.up],
+      ['Photo mode', l.view],
+    ];
+    el('pad-keys').replaceChildren(
+      ...rows.map(([what, ...keys]) => {
+        const row = document.createElement('div');
+        const dt = document.createElement('dt');
+        const dd = document.createElement('dd');
+        for (const k of keys) dt.append(Object.assign(document.createElement('kbd'), { textContent: k }));
+        dd.textContent = what;
+        row.append(dt, dd);
+        return row;
+      }),
+    );
+  }
+
+  /** Moves around the open menu with a controller. */
+  navigate(b: PadButton): void {
+    const { title, pause } = this.sections;
+    const menu = title.hidden ? pause : title;
+    if (menu.hidden) return;
+    const all = [...menu.querySelectorAll<HTMLElement>('button, select, input')].filter(
+      (n) => n.offsetParent !== null,
+    );
+    const at = document.activeElement as HTMLElement | null;
+    const focus = (n: HTMLElement): void => {
+      n.focus({ preventScroll: true, focusVisible: true } as FocusOptions);
+      n.scrollIntoView({ block: 'nearest' });
+    };
+    if (!at || !all.includes(at)) {
+      focus(el(menu === title ? 'drive' : 'resume'));
+      return;
+    }
+    const changed = (): void => {
+      at.dispatchEvent(new Event('input', { bubbles: true }));
+      at.dispatchEvent(new Event('change', { bubbles: true }));
+    };
+    if (b === 'a') {
+      if (at instanceof HTMLSelectElement) {
+        at.selectedIndex = (at.selectedIndex + 1) % at.length;
+        changed();
+      } else if (at instanceof HTMLInputElement && at.type === 'radio') this.events.start();
+      else if (!(at instanceof HTMLInputElement && at.type === 'range')) at.click();
+      return;
+    }
+    if (b !== 'up' && b !== 'down' && b !== 'left' && b !== 'right') return;
+    const sign = b === 'right' || b === 'down' ? 1 : -1;
+    const across = b === 'left' || b === 'right';
+    if (across && at instanceof HTMLSelectElement) {
+      const i = clamp(at.selectedIndex + sign, 0, at.length - 1);
+      if (i !== at.selectedIndex) {
+        at.selectedIndex = i;
+        changed();
+      }
+      return;
+    }
+    if (across && at instanceof HTMLInputElement && at.type === 'range') {
+      at.value = String(Number(at.value) + (sign * (Number(at.max) - Number(at.min))) / 20);
+      changed();
+      return;
+    }
+    const group = (n: HTMLElement): string =>
+      n instanceof HTMLInputElement && n.type === 'radio' ? n.name : '';
+    const to = this.beside(at, all, across, sign, (n) => {
+      const g = group(n);
+      // A row of choices is entered at the one already made, and walked along from there.
+      return !g || (across && g === group(at)) || (g !== group(at) && (n as HTMLInputElement).checked);
+    });
+    if (!to) return;
+    focus(to);
+    if (group(to) && group(to) === group(at)) to.click();
+  }
+
+  /** The nearest control in a direction, as the driver sees the page. */
+  private beside(
+    from: HTMLElement,
+    all: readonly HTMLElement[],
+    across: boolean,
+    sign: number,
+    allowed: (n: HTMLElement) => boolean,
+  ): HTMLElement | null {
+    const box = (n: HTMLElement): { a0: number; a1: number; c0: number; c1: number } => {
+      const r = n.getBoundingClientRect();
+      const p = stage.local(r.left, r.top);
+      const q = stage.local(r.right, r.bottom);
+      const [x0, x1] = [Math.min(p.x, q.x), Math.max(p.x, q.x)];
+      const [y0, y1] = [Math.min(p.y, q.y), Math.max(p.y, q.y)];
+      return across ? { a0: x0, a1: x1, c0: y0, c1: y1 } : { a0: y0, a1: y1, c0: x0, c1: x1 };
+    };
+    const o = box(from);
+    let best: HTMLElement | null = null;
+    let least = Infinity;
+    for (const n of all) {
+      if (n === from || !allowed(n)) continue;
+      const t = box(n);
+      const ahead = sign > 0 ? t.a0 - o.a1 : o.a0 - t.a1;
+      // Neighbours may touch or overlap a little.
+      if (ahead < -4) continue;
+      const aside = Math.max(0, t.c0 - o.c1, o.c0 - t.c1);
+      // Sideways only along the same row, more or less.
+      if (across && aside > 120) continue;
+      const score = Math.max(0, ahead) + aside * 2 + Math.abs(t.c0 + t.c1 - o.c0 - o.c1) * 0.05;
+      if (score < least) {
+        least = score;
+        best = n;
+      }
+    }
+    return best;
+  }
+
+  /** A short message on any screen. */
+  notice(text: string): void {
+    window.clearTimeout(this.noticeTimer);
+    this.noticeBox.textContent = text;
+    this.noticeBox.classList.add('show');
+    this.noticeTimer = window.setTimeout(() => this.noticeBox.classList.remove('show'), 2800);
   }
 
   /** Swaps the steering knob for pedals under both thumbs. */

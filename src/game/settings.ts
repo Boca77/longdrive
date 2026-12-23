@@ -24,6 +24,8 @@ export interface Settings {
   units: 'kmh' | 'mph';
   blur: boolean;
   calm: boolean;
+  /** Rumble in the controller. */
+  vibration: boolean;
   map: boolean;
   traffic: (typeof TRAFFIC)[number];
   /** On phones: turn the phone, or slide a knob. */
@@ -43,6 +45,7 @@ export const defaults = (reducedMotion = false): Settings => ({
   units: 'kmh',
   blur: true,
   calm: reducedMotion,
+  vibration: true,
   map: true,
   traffic: 'normal',
   steering: 'tilt',
@@ -72,6 +75,7 @@ export function sanitise(raw: unknown, base: Settings): Settings {
   out.muted = bool(r['muted'], base.muted);
   out.blur = bool(r['blur'], base.blur);
   out.calm = bool(r['calm'], base.calm);
+  out.vibration = bool(r['vibration'], base.vibration);
   out.map = bool(r['map'], base.map);
   const within = (v: unknown, low: number, high: number, fallback: number): number =>
     typeof v === 'number' && Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : fallback;

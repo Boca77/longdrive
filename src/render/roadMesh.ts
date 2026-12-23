@@ -1,4 +1,4 @@
-import { type BufferGeometry, Group, Mesh, MeshBasicMaterial } from 'three';
+import { MeshBasicMaterial } from 'three';
 import { clamp, hash2, lerp, TAU } from '../core/math';
 import type { Road } from '../world/roads';
 import { FOUNTAIN } from '../world/scatter';
@@ -21,7 +21,7 @@ import {
 import type { World } from '../world/world';
 import { lathe, roundBox } from './curves';
 import { blend, ChunkedBuilder, type GeoBuilder, type P3, type Rgb, rgb, shade } from './geo';
-import { surfaceMaterial } from './materials';
+import { DetailGroup } from './lod';
 import { motorwayWorks, underLamps } from './motorway';
 
 const ASPHALT = rgb(0x5d5568);
@@ -51,19 +51,9 @@ const LIFT: Record<Road['kind'], number> = {
   ramp: 0,
 };
 
-function asMeshes(geometries: BufferGeometry[], casts: boolean, group: Group, mottle = 0.07): void {
-  const material = surfaceMaterial({ mottle });
-  for (const g of geometries) {
-    const mesh = new Mesh(g, material);
-    mesh.receiveShadow = true;
-    mesh.castShadow = casts;
-    mesh.matrixAutoUpdate = false;
-    group.add(mesh);
-  }
-}
-
-export function createRoads(world: World): Group {
-  const group = new Group();
+/** Every road and its works, with markings and railings left out of the distance. */
+export function createRoads(world: World): DetailGroup {
+  const roads = new DetailGroup(400, 400, 400);
   const deck = new ChunkedBuilder(180);
   const lines = new ChunkedBuilder(180);
   const solid = new ChunkedBuilder(180);
@@ -77,16 +67,14 @@ export function createRoads(world: World): Group {
   townGround(deck);
   for (const b of BLOCKS) if (b.kind === 'plaza') plazaPaving(deck, b);
   townLines(lines);
-  asMeshes(deck.build(), false, group, 0.09);
-  asMeshes(lines.build(), false, group, 0.1);
-  asMeshes(solid.build(), true, group);
-  const glow = new MeshBasicMaterial({ vertexColors: true });
-  for (const g of lamplit.build()) {
-    const mesh = new Mesh(g, glow);
-    mesh.matrixAutoUpdate = false;
-    group.add(mesh);
-  }
-  return group;
+  roads.addLayers([
+    { chunks: deck, range: 'full', casts: false, mottle: 0.09, cell: 2.6 },
+    { chunks: solid, range: 'full', casts: true, mottle: 0.07, cell: 0.7 },
+    { chunks: lines, range: 'near', casts: false, mottle: 0.1 },
+    // Only ever seen from inside a tunnel.
+    { chunks: lamplit, range: 'near', casts: false, material: new MeshBasicMaterial({ vertexColors: true }) },
+  ]);
+  return roads;
 }
 
 function roadSurface(

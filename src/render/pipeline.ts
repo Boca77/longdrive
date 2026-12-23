@@ -35,23 +35,21 @@ in vec2 vUv;
 out vec4 outColor;
 `;
 
-/** Atmospheric haze from depth, plus circle of confusion in alpha. */
-const HAZE = /* glsl */ `${HEAD}
+const HAZE_GLSL = /* glsl */ `
 uniform sampler2D tScene;
 uniform sampler2D tDepth;
 uniform vec3 uRayBL; uniform vec3 uRayX; uniform vec3 uRayY; uniform vec3 uForward;
 uniform vec3 uEye;
 uniform float uNear; uniform float uFar;
-uniform vec4 uLens; // focus distance, far falloff, near falloff, strength
 ${SKY_GLSL}
-void main() {
-  vec4 scene = texture(tScene, vUv);
+// Scene colour behind the air in between, and how deep it lies.
+vec4 hazed() {
+  vec3 c = texture(tScene, vUv).rgb;
   float d = texture(tDepth, vUv).r;
   vec3 ray = uRayBL + uRayX * vUv.x + uRayY * vUv.y;
   vec3 dir = normalize(ray);
   float z = uNear * uFar / (uFar - d * (uFar - uNear));
   float dist = z / max(dot(dir, uForward), 1e-3);
-  vec3 c = scene.rgb;
   if (d < 0.999999) {
     // Exponential haze that thins with altitude, taking on the colour of the sky behind it.
     float y = uEye.y + dir.y * dist * 0.5;
@@ -60,13 +58,23 @@ void main() {
     vec3 haze = skyColor(normalize(vec3(dir.x, abs(dir.y) * 0.35 + 0.015, dir.z)));
     c = mix(c, haze * vec3(0.93, 0.97, 1.05), f * 0.94);
   }
+  return vec4(min(c, vec3(24.0)), z);
+}
+`;
+
+/** Atmospheric haze from depth, plus circle of confusion in alpha. */
+const HAZE = /* glsl */ `${HEAD}${HAZE_GLSL}
+uniform vec4 uLens; // focus distance, far falloff, near falloff, strength
+void main() {
+  vec4 c = hazed();
+  float z = c.a;
   float coc = 0.0;
   if (uLens.w > 0.0) {
     float far = smoothstep(0.0, 1.0, (z - uLens.x) / uLens.y);
     float near = smoothstep(0.0, 1.0, (uLens.x - z) / uLens.z);
     coc = max(far, near) * uLens.w;
   }
-  outColor = vec4(min(c, vec3(24.0)), coc);
+  outColor = vec4(c.rgb, coc);
 }
 `;
 
@@ -124,13 +132,8 @@ void main() {
 }
 `;
 
-const FINISH = /* glsl */ `${HEAD}
-uniform sampler2D tInput;
-uniform sampler2D tLens;
-uniform sampler2D tBloom;
+const GRADE_GLSL = /* glsl */ `
 uniform vec2 uResolution;
-uniform float uLensOn;
-uniform float uBloomOn;
 uniform float uTime;
 uniform float uFade;
 uniform vec3 uFadeColor;
@@ -147,17 +150,7 @@ vec3 tonemap(vec3 c) {
   }
   return c;
 }
-void main() {
-  vec4 src = texture(tInput, vUv);
-  vec3 c = src.rgb;
-  if (uLensOn > 0.0) {
-    // Four overlapping taps hide the half-resolution grid and the sampling noise.
-    vec2 t = 0.85 / vec2(textureSize(tLens, 0));
-    vec4 l = 0.25 * (texture(tLens, vUv + t * vec2(0.4, 1.0)) + texture(tLens, vUv + t * vec2(-1.0, 0.4))
-                   + texture(tLens, vUv + t * vec2(-0.4, -1.0)) + texture(tLens, vUv + t * vec2(1.0, -0.4)));
-    c = mix(c, l.rgb, smoothstep(0.05, 0.32, max(l.a, src.a)));
-  }
-  if (uBloomOn > 0.0) c += texture(tBloom, vUv).rgb * 0.42;
+vec4 graded(vec3 c) {
   c *= 0.92;
 
   // Grade: cool the shadows, warm the lights, keep colour rich.
@@ -173,8 +166,34 @@ void main() {
   c = mix(c, uFadeColor, uFade);
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
   c += (hash12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) * 0.017;
-  outColor = vec4(c, 1.0);
+  return vec4(c, 1.0);
 }
+`;
+
+const FINISH = /* glsl */ `${HEAD}${GRADE_GLSL}
+uniform sampler2D tInput;
+uniform sampler2D tLens;
+uniform sampler2D tBloom;
+uniform float uLensOn;
+uniform float uBloomOn;
+void main() {
+  vec4 src = texture(tInput, vUv);
+  vec3 c = src.rgb;
+  if (uLensOn > 0.0) {
+    // Four overlapping taps hide the half-resolution grid and the sampling noise.
+    vec2 t = 0.85 / vec2(textureSize(tLens, 0));
+    vec4 l = 0.25 * (texture(tLens, vUv + t * vec2(0.4, 1.0)) + texture(tLens, vUv + t * vec2(-1.0, 0.4))
+                   + texture(tLens, vUv + t * vec2(-0.4, -1.0)) + texture(tLens, vUv + t * vec2(1.0, -0.4)));
+    c = mix(c, l.rgb, smoothstep(0.05, 0.32, max(l.a, src.a)));
+  }
+  if (uBloomOn > 0.0) c += texture(tBloom, vUv).rgb * 0.42;
+  outColor = graded(c);
+}
+`;
+
+/** Haze and grade in one go, for when there is nothing to do in between. */
+const DIRECT = /* glsl */ `${HEAD}${HAZE_GLSL}${GRADE_GLSL}
+void main() { outColor = graded(hazed().rgb); }
 `;
 
 export interface PipelineOptions {
@@ -189,7 +208,8 @@ export class Pipeline {
   private readonly fsCamera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly quad: Mesh<PlaneGeometry, RawShaderMaterial>;
   private sceneTarget!: WebGLRenderTarget;
-  private hazeTarget!: WebGLRenderTarget;
+  /** Missing when the scene goes to the screen in one pass. */
+  private hazeTarget: WebGLRenderTarget | null = null;
   private lensTarget: WebGLRenderTarget | null = null;
   private bloomA: WebGLRenderTarget | null = null;
   private bloomB: WebGLRenderTarget | null = null;
@@ -209,6 +229,7 @@ export class Pipeline {
   private readonly bright: RawShaderMaterial;
   private readonly blur: RawShaderMaterial;
   private readonly finish: RawShaderMaterial;
+  private readonly direct: RawShaderMaterial;
 
   constructor(private readonly renderer: WebGLRenderer) {
     const pass = (fragmentShader: string, uniforms: RawShaderMaterial['uniforms']) =>
@@ -221,7 +242,7 @@ export class Pipeline {
         depthWrite: false,
         blending: NoBlending,
       });
-    this.haze = pass(HAZE, {
+    const air = {
       ...skyUniforms(),
       tScene: { value: null },
       tDepth: { value: null },
@@ -232,8 +253,15 @@ export class Pipeline {
       uEye: { value: new Vector3() },
       uNear: { value: 0.1 },
       uFar: { value: 1000 },
-      uLens: { value: [0, 1, 1, 0] },
-    });
+    };
+    const grade = {
+      uResolution: { value: new Vector2(1, 1) },
+      uTime: { value: 0 },
+      uFade: { value: 0 },
+      uFadeColor: { value: this.fadeColor },
+    };
+    this.haze = pass(HAZE, { ...air, uLens: { value: [0, 1, 1, 0] } });
+    this.direct = pass(DIRECT, { ...air, ...grade });
     this.lensPass = pass(LENS, {
       tInput: { value: null },
       uTexel: { value: new Vector2() },
@@ -245,12 +273,9 @@ export class Pipeline {
       tInput: { value: null },
       tLens: { value: null },
       tBloom: { value: null },
-      uResolution: { value: new Vector2(1, 1) },
       uLensOn: { value: 0 },
       uBloomOn: { value: 0 },
-      uTime: { value: 0 },
-      uFade: { value: 0 },
-      uFadeColor: { value: this.fadeColor },
+      ...grade,
     });
     this.quad = new Mesh(new PlaneGeometry(2, 2), this.haze);
     this.quad.frustumCulled = false;
@@ -291,10 +316,11 @@ export class Pipeline {
       depthTexture: depth,
       samples: this.options.samples,
     });
-    this.hazeTarget = new WebGLRenderTarget(w, h, base);
+    const { lens, bloom } = this.options;
+    this.hazeTarget = lens || bloom ? new WebGLRenderTarget(w, h, base) : null;
     const half = (n: number, d: number): number => Math.max(1, Math.round(n / d));
-    this.lensTarget = this.options.lens ? new WebGLRenderTarget(half(w, 2), half(h, 2), base) : null;
-    if (this.options.bloom) {
+    this.lensTarget = lens ? new WebGLRenderTarget(half(w, 2), half(h, 2), base) : null;
+    if (bloom) {
       this.bloomA = new WebGLRenderTarget(half(w, 4), half(h, 4), base);
       this.bloomB = new WebGLRenderTarget(half(w, 4), half(h, 4), base);
     }
@@ -307,12 +333,12 @@ export class Pipeline {
     this.lensTarget?.dispose();
     this.bloomA?.dispose();
     this.bloomB?.dispose();
-    this.lensTarget = this.bloomA = this.bloomB = null;
+    this.hazeTarget = this.lensTarget = this.bloomA = this.bloomB = null;
   }
 
   dispose(): void {
     this.release();
-    for (const m of [this.haze, this.lensPass, this.bright, this.blur, this.finish]) m.dispose();
+    for (const m of [this.haze, this.lensPass, this.bright, this.blur, this.finish, this.direct]) m.dispose();
     this.quad.geometry.dispose();
   }
 
@@ -348,6 +374,15 @@ export class Pipeline {
     u['uLens']!.value = [lens.focus, lens.far, lens.near, lensOn ? lens.strength : 0];
     u['tScene']!.value = this.sceneTarget.texture;
     u['tDepth']!.value = this.sceneTarget.depthTexture;
+    // The combined pass shares its uniforms with the other two.
+    const f = this.finish.uniforms;
+    (f['uResolution']!.value as Vector2).set(this.width, this.height);
+    f['uTime']!.value = time % 10;
+    f['uFade']!.value = this.fade;
+    if (!this.hazeTarget) {
+      this.run(this.direct, null);
+      return;
+    }
     this.run(this.haze, this.hazeTarget);
 
     const texel = 1 / this.hazeTarget.height;
@@ -377,15 +412,11 @@ export class Pipeline {
       }
     }
 
-    const f = this.finish.uniforms;
     f['tInput']!.value = this.hazeTarget.texture;
     f['tLens']!.value = this.lensTarget?.texture ?? null;
     f['tBloom']!.value = this.bloomA?.texture ?? null;
     f['uLensOn']!.value = lensOn ? 1 : 0;
     f['uBloomOn']!.value = this.bloomA ? 1 : 0;
-    (f['uResolution']!.value as Vector2).set(this.width, this.height);
-    f['uTime']!.value = time % 10;
-    f['uFade']!.value = this.fade;
     this.run(this.finish, null);
   }
 }

@@ -1,13 +1,13 @@
 import { BackSide, Mesh, ShaderMaterial, SphereGeometry } from 'three';
 import { shared } from './materials';
-import { NOISE_GLSL, SKY_GLSL, skyUniforms } from './light';
+import { SKY_GLSL, skyUniforms, TEXTURE_NOISE_GLSL, uNoise } from './light';
 
 /** Gradient sky with thin, brushed clouds. Follows the camera. */
 export function createSky(): Mesh {
   const material = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
-    uniforms: { ...skyUniforms(), uTime: shared.uTime },
+    uniforms: { ...skyUniforms(), uTime: shared.uTime, uNoise },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -19,7 +19,7 @@ export function createSky(): Mesh {
       varying vec3 vDir;
       uniform float uTime;
       ${SKY_GLSL}
-      ${NOISE_GLSL}
+      ${TEXTURE_NOISE_GLSL}
       float brushed(vec2 p) {
         float v = 0.0;
         float a = 0.55;

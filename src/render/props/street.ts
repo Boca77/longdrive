@@ -1,10 +1,19 @@
 /** Everything that stands still: lamps, poles, wires, parasols, benches, stalls, arches, flags. */
-import { type Group, Matrix4, Quaternion, Vector3 } from 'three';
+import {
+  type BufferGeometry,
+  type Group,
+  type Material,
+  Matrix4,
+  type PerspectiveCamera,
+  Quaternion,
+  Vector3,
+} from 'three';
 import { clamp, hash2, lerp, noise2, Rng } from '../../core/math';
 import type { World } from '../../world/world';
 import type { CarGeometry } from '../carModel';
 import { bar, ellipsoid, lathe, lens, roundBox, sheet, steps, torus, unit3 } from '../curves';
 import { blend, ChunkedBuilder, frame, GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
+import { type Copy, InstanceField } from '../field';
 import { DetailGroup } from '../lod';
 import { surfaceMaterial } from '../materials';
 import { BLOOMS, LEAF, STONE, TERRACOTTA } from '../town/palette';
@@ -28,8 +37,9 @@ interface Pair {
 
 export class StreetFurniture {
   readonly group: Group;
-  private readonly detail = new DetailGroup(SIZE, 80, 220);
-  private readonly cars = new DetailGroup(SIZE, 40, 220);
+  private readonly detail = new DetailGroup(80, 220, 400);
+  private readonly cars = new InstanceField();
+  private readonly pots = new InstanceField();
 
   constructor(world: World, nearCar: CarGeometry, farCar: CarGeometry) {
     const out: Pair = {
@@ -48,10 +58,12 @@ export class StreetFurniture {
     bunting(world, out);
     manholes(world, out);
     stoneWalls(world, out);
-    this.detail.addLayer(out.lasting, 'always', true, 0.06);
-    this.detail.addLayer(out.solid, 'mid', true, 0.06);
-    this.detail.addLayer(createLaundry(world), 'mid', true, 0.04);
-    this.detail.addLayer(out.fine, 'near', false, 0.06);
+    this.detail.addLayers([
+      { chunks: out.lasting, range: 'full', casts: true, mottle: 0.06, cell: 0.4 },
+      { chunks: out.solid, range: 'mid', casts: true, mottle: 0.06 },
+      { chunks: createLaundry(world), range: 'mid', casts: true, mottle: 0.04 },
+      { chunks: out.fine, range: 'near', casts: false, mottle: 0.06 },
+    ]);
 
     const place = (x: number, y: number, z: number, yaw: number, pitch = 0, k = 1): Matrix4 => {
       const q = new Quaternion().setFromAxisAngle(new Vector3(0, 1, 0), -yaw);
@@ -59,13 +71,25 @@ export class StreetFurniture {
       return new Matrix4().compose(new Vector3(x, y, z), q, new Vector3(k, k, k));
     };
     const material = surfaceMaterial({ mottle: 0.03 });
+    const spread = (
+      field: InstanceField,
+      copies: readonly Copy[],
+      near: BufferGeometry,
+      far: BufferGeometry,
+      m: Material,
+    ): void =>
+      field.add(copies, [
+        { models: [{ geometry: near, material: m }], casts: true },
+        { models: [{ geometry: far, material: m }], casts: true },
+      ]);
     const { scooters, planters, boulders } = world.dressing;
     const parked = world.scatter.cars.map((c) => ({
       matrix: place(c.x, c.y, c.z, c.yaw, c.pitch),
       color: c.color,
     }));
-    this.cars.addInstances(parked, nearCar.paint, farCar.paint, material);
-    this.cars.addInstances(
+    spread(this.cars, parked, nearCar.paint, farCar.paint, material);
+    spread(
+      this.cars,
       parked.map(({ matrix }) => ({ matrix })),
       nearCar.trim,
       farCar.trim,
@@ -74,8 +98,9 @@ export class StreetFurniture {
     const rides = scooters.map((c) => ({ matrix: place(c.x, c.y, c.z, c.yaw), color: c.color }));
     const near = scooterGeometry(0.72);
     const far = scooterGeometry(0.28);
-    this.cars.addInstances(rides, near.paint, far.paint, material);
-    this.cars.addInstances(
+    spread(this.cars, rides, near.paint, far.paint, material);
+    spread(
+      this.cars,
       rides.map(({ matrix }) => ({ matrix })),
       near.trim,
       far.trim,
@@ -83,7 +108,8 @@ export class StreetFurniture {
     );
     for (let kind = 0; kind < 3; kind++) {
       const mine = planters.filter((p) => p.seed % 3 === kind);
-      this.detail.addInstances(
+      spread(
+        this.pots,
         mine.map((p) => ({ matrix: place(p.x, p.y, p.z, p.seed) })),
         planterGeometry(kind, 1),
         planterGeometry(kind, 0.4),
@@ -91,7 +117,8 @@ export class StreetFurniture {
       );
       const rocks = boulders.filter((b) => b.shape === kind);
       const rough = surfaceMaterial({ mottle: 0.12 });
-      this.detail.addInstances(
+      spread(
+        this.pots,
         rocks.map((b) => ({
           matrix: place(b.x, b.y - b.r * 0.12, b.z, b.rot, 0, b.r),
           color: [0xffffff, 0xf3e4d4, 0xe6dbe0][Math.floor(b.tint * 3)]!,
@@ -102,20 +129,21 @@ export class StreetFurniture {
       );
     }
     this.group = this.detail.group;
-    this.group.add(this.cars.group);
+    this.group.add(this.cars.group, this.pots.group);
   }
 
   /** Metres to which fine detail shows, and to which anything small is drawn at all. */
-  setDistances(detail: number, reach: number, shadows: number): void {
-    this.detail.distance = detail;
-    this.cars.distance = detail * 0.4;
-    this.detail.reach = this.cars.reach = reach;
-    this.detail.shadowReach = this.cars.shadowReach = shadows;
+  setDistances(detail: number, reach: number, simple: number, shadows: number): void {
+    this.detail.set(detail, reach, simple, shadows);
+    this.cars.setLimits([detail * 0.4, reach], shadows);
+    this.pots.setLimits([detail, reach], shadows);
   }
 
-  update(x: number, z: number): void {
+  update(camera: PerspectiveCamera): void {
+    const { x, z } = camera.position;
     this.detail.update(x, z);
-    this.cars.update(x, z);
+    this.cars.update(camera);
+    this.pots.update(camera);
   }
 }
 

@@ -18,7 +18,7 @@ import { MAP_HALF } from '../world/nature';
 import { type GroundPaint, PAINT_SIZE } from '../world/paint';
 import { GRID_SIZE, GRID_STEP, type Terrain } from '../world/terrain';
 import { FIELD_ANGLE, ROW_SPACING } from '../world/land';
-import { NOISE_GLSL } from './light';
+import { NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
 import { shared } from './materials';
 
 export interface GroundTextures {
@@ -55,8 +55,8 @@ export function createGroundTextures(terrain: Terrain, paint: GroundPaint): Grou
 }
 
 const CHUNK = 32;
-/** Beyond this the ground is drawn with an eighth of the triangles. */
-const COARSE_FROM = 380;
+/** Chunks to the side of a far-off block, drawn as one. */
+const BLOCK = 4;
 
 const GROUND_GLSL = /* glsl */ `#include <map_fragment>
 {
@@ -97,31 +97,43 @@ const GROUND_GLSL = /* glsl */ `#include <map_fragment>
     vec3 warm = mix(vec3(0.74, 0.62, 0.66), vec3(1.16, 1.06, 0.95), smoothstep(0.25, 0.75, bed));
     diffuseColor.rgb *= mix(vec3(1.0), warm * (0.86 + 0.28 * cleft), steep);
   }
-  diffuseColor.rgb *= cloudShade(vGround.xz, uTime);
+  diffuseColor.rgb *= vCloud;
 }`;
+
+interface Chunk {
+  x: number;
+  z: number;
+  mesh: Mesh;
+  fine: BufferGeometry;
+  coarse: BufferGeometry;
+}
 
 /** The land in square chunks, each drawn in full nearby and simplified further off. */
 export class TerrainMesh {
   readonly group = new Group();
-  private readonly chunks: {
-    x: number;
-    z: number;
-    mesh: Mesh;
-    fine: BufferGeometry;
-    coarse: BufferGeometry;
-  }[] = [];
+  /** Beyond this the ground is drawn with an eighth of the triangles. */
+  coarseFrom = 380;
+  private last = { x: Infinity, z: Infinity, from: 0 };
+  private readonly blocks: { x: number; z: number; near: Group; far: Mesh; chunks: Chunk[] }[] = [];
 
   constructor(terrain: Terrain, textures: GroundTextures) {
     const material = new MeshLambertMaterial({ map: textures.color });
     material.onBeforeCompile = (shader) => {
+      shader.uniforms['uNoise'] = uNoise;
       shader.uniforms['uTime'] = shared.uTime;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vGround;\nvarying vec3 vSlope;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvGround = position;\nvSlope = normal;');
+        .replace(
+          '#include <common>',
+          `#include <common>\nvarying vec3 vGround;\nvarying vec3 vSlope;\nvarying float vCloud;\nuniform float uTime;\n${NOISE_GLSL}`,
+        )
+        .replace(
+          '#include <begin_vertex>',
+          '#include <begin_vertex>\nvGround = position;\nvSlope = normal;\nvCloud = cloudShade(position.xz, uTime);',
+        );
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\nvarying vec3 vGround;\nvarying vec3 vSlope;\nuniform float uTime;\n${NOISE_GLSL}`,
+          `#include <common>\nvarying vec3 vGround;\nvarying vec3 vSlope;\nvarying float vCloud;\n${TEXTURE_NOISE_GLSL}`,
         )
         .replace('#include <map_fragment>', GROUND_GLSL);
     };
@@ -138,6 +150,7 @@ export class TerrainMesh {
       terrain.heights[
         Math.min(Math.max(j, 0), GRID_SIZE - 1) * GRID_SIZE + Math.min(Math.max(i, 0), GRID_SIZE - 1)
       ]!;
+    const blocks = new Map<string, Chunk[]>();
     for (let cj = 0; cj < GRID_SIZE - 1; cj += CHUNK) {
       for (let ci = 0; ci < GRID_SIZE - 1; ci += CHUNK) {
         const n = row * row;
@@ -194,21 +207,76 @@ export class TerrainMesh {
         // Hills cast; the flat rest would only cost shadow-map time.
         mesh.castShadow = highest > 34;
         mesh.matrixAutoUpdate = false;
-        this.group.add(mesh);
         const middle = (c: number): number => (c + CHUNK / 2) * GRID_STEP - MAP_HALF;
-        this.chunks.push({ x: middle(ci), z: middle(cj), mesh, fine, coarse });
+        const key = `${Math.floor(ci / CHUNK / BLOCK)},${Math.floor(cj / CHUNK / BLOCK)}`;
+        const chunk = { x: middle(ci), z: middle(cj), mesh, fine, coarse };
+        const list = blocks.get(key);
+        if (list) list.push(chunk);
+        else blocks.set(key, [chunk]);
       }
     }
+    const side = CHUNK * GRID_STEP * BLOCK;
+    for (const [key, chunks] of blocks) {
+      const [bi, bj] = key.split(',').map(Number) as [number, number];
+      const near = new Group();
+      near.add(...chunks.map((c) => c.mesh));
+      const far = new Mesh(joined(chunks.map((c) => c.coarse)), material);
+      far.receiveShadow = true;
+      this.group.add(near, far);
+      this.blocks.push({
+        x: (bi + 0.5) * side - MAP_HALF,
+        z: (bj + 0.5) * side - MAP_HALF,
+        near,
+        far,
+        chunks,
+      });
+    }
+    this.group.updateMatrixWorld = () => undefined;
   }
 
   update(x: number, z: number): void {
+    const { last, coarseFrom } = this;
+    if (last.from === coarseFrom && Math.hypot(x - last.x, z - last.z) < 2) return;
+    this.last = { x, z, from: coarseFrom };
     const half = (CHUNK * GRID_STEP) / 2;
-    for (const c of this.chunks) {
-      const dx = Math.max(0, Math.abs(c.x - x) - half);
-      const dz = Math.max(0, Math.abs(c.z - z) - half);
-      c.mesh.geometry = dx * dx + dz * dz > COARSE_FROM ** 2 ? c.coarse : c.fine;
+    const away = (o: { x: number; z: number }, size: number): number =>
+      Math.hypot(Math.max(0, Math.abs(o.x - x) - size), Math.max(0, Math.abs(o.z - z) - size));
+    for (const b of this.blocks) {
+      const far = away(b, half * BLOCK) > coarseFrom;
+      b.near.visible = !far;
+      b.far.visible = far;
+      if (far) continue;
+      for (const c of b.chunks) c.mesh.geometry = away(c, half) > coarseFrom ? c.coarse : c.fine;
     }
   }
+}
+
+/** Several pieces of ground in one, keeping only the vertices in use. */
+function joined(pieces: readonly BufferGeometry[]): BufferGeometry {
+  const out = { position: [] as number[], normal: [] as number[], uv: [] as number[] };
+  const index: number[] = [];
+  let count = 0;
+  for (const g of pieces) {
+    const moved = new Map<number, number>();
+    for (const v of g.getIndex()!.array) {
+      let to = moved.get(v);
+      if (to === undefined) {
+        moved.set(v, (to = count++));
+        for (const name of ['position', 'normal', 'uv'] as const) {
+          const a = g.getAttribute(name) as BufferAttribute;
+          for (let k = 0; k < a.itemSize; k++) out[name].push(a.array[v * a.itemSize + k]!);
+        }
+      }
+      index.push(to);
+    }
+  }
+  const g = new BufferGeometry();
+  g.setAttribute('position', new BufferAttribute(new Float32Array(out.position), 3));
+  g.setAttribute('normal', new BufferAttribute(new Float32Array(out.normal), 3));
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(out.uv), 2));
+  g.setIndex(index);
+  g.computeBoundingSphere();
+  return g;
 }
 
 /** Fans of four by four squares that keep every vertex along the outer edge, so no cracks open. */

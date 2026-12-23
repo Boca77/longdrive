@@ -1,7 +1,8 @@
 import { clamp, damp } from '../core/math';
 import type { CarInput } from '../vehicle/car';
+import { Controller, type PadButton } from './gamepad';
 
-export type Action = 'camera' | 'reset' | 'pause' | 'photo' | 'map' | 'mute' | 'confirm';
+export type Action = 'camera' | 'reset' | 'pause' | 'photo' | 'map' | 'mute';
 
 const DRIVE_KEYS: Record<string, 'up' | 'down' | 'left' | 'right' | 'hand' | 'behind'> = {
   KeyW: 'up',
@@ -25,14 +26,8 @@ const ACTION_KEYS: Record<string, Action> = {
   KeyN: 'mute',
 };
 
-/** Standard gamepad mapping: button index to action. */
-const PAD_ACTIONS: readonly (readonly [number, Action])[] = [
-  [3, 'camera'],
-  [2, 'reset'],
-  [9, 'pause'],
-  [8, 'photo'],
-  [0, 'confirm'],
-];
+/** What the driver last reached for. */
+export type Device = 'keys' | 'touch' | 'pad';
 
 const isField = (t: EventTarget | null): boolean =>
   t instanceof HTMLElement && /^(INPUT|SELECT|TEXTAREA)$/.test(t.tagName);
@@ -47,20 +42,36 @@ export class Input {
   /** Steering from turning the phone, used while no other control steers. */
   tilt = 0;
   onAction: (action: Action) => void = () => undefined;
+  onPad: (button: PadButton) => void = () => undefined;
+  onDevice: () => void = () => undefined;
+  device: Device = 'keys';
+  readonly pad = new Controller();
+  /** Whether a menu is open, where the stick and D-pad move the selection. */
+  menu = false;
+  vibration = true;
   /** Whether driving keys should be captured (and kept from scrolling the page). */
   active = false;
   private readonly held = new Set<string>();
-  private padButtons: boolean[] = [];
+  private rumbling = 0;
   private readonly abort = new AbortController();
 
   constructor() {
     const { signal } = this.abort;
     window.addEventListener('keydown', (e) => this.keydown(e), { signal });
     window.addEventListener('keyup', (e) => this.held.delete(e.code), { signal });
+    const touched = (e: PointerEvent): void => this.use(e.pointerType === 'touch' ? 'touch' : 'keys');
+    window.addEventListener('pointerdown', touched, { signal, capture: true });
     window.addEventListener('blur', () => this.release(), { signal });
   }
 
+  private use(device: Device): void {
+    if (device === this.device) return;
+    this.device = device;
+    this.onDevice();
+  }
+
   private keydown(e: KeyboardEvent): void {
+    this.use('keys');
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (isField(e.target) && e.code !== 'Escape') return;
     const action = ACTION_KEYS[e.code];
@@ -73,6 +84,7 @@ export class Input {
   /** Drops everything held; call when focus or control is lost. */
   release(): void {
     this.held.clear();
+    this.pad.forget();
     Object.assign(this.touch, { throttle: 0, brake: 0, steer: 0, handbrake: false });
   }
 
@@ -90,19 +102,20 @@ export class Input {
     let analog = this.touch.steer !== 0 || this.tilt !== 0;
     this.behind = this.key('behind');
 
-    const pad = this.pad();
+    const pad = this.pad.now;
     if (pad) {
-      const axis = pad.axes[0] ?? 0;
-      const dead = 0.12;
-      if (Math.abs(axis) > dead) {
-        const v = (Math.abs(axis) - dead) / (1 - dead);
-        steer = Math.sign(axis) * v ** 1.35;
+      const { held, left } = pad;
+      if (left.x) {
+        steer = Math.sign(left.x) * Math.abs(left.x) ** 1.35;
         analog = true;
+      } else if (held.has('left') !== held.has('right')) {
+        steer = held.has('right') ? 1 : -1;
+        analog = false;
       }
-      throttle = Math.max(throttle, pad.buttons[7]?.value ?? 0);
-      brake = Math.max(brake, pad.buttons[6]?.value ?? 0);
-      handbrake ||= pad.buttons[1]?.pressed ?? false;
-      this.behind ||= pad.buttons[11]?.pressed ?? false;
+      throttle = Math.max(throttle, pad.throttle);
+      brake = Math.max(brake, pad.brake);
+      handbrake ||= held.has('a') || held.has('b') || held.has('rb');
+      this.behind ||= held.has('r3') || held.has('lb');
     }
 
     const s = this.state;
@@ -117,42 +130,25 @@ export class Input {
     s.handbrake = handbrake;
   }
 
-  /** Reads pad buttons that trigger actions. Runs in every mode, including menus. */
-  pollActions(): void {
-    const pad = this.pad();
-    if (!pad) return;
-    for (const [i, action] of PAD_ACTIONS) {
-      const down = pad.buttons[i]?.pressed ?? false;
-      if (down && !this.padButtons[i]) this.onAction(action);
-      this.padButtons[i] = down;
-    }
+  /** Reads the controller. Runs every frame in every mode, including menus. */
+  poll(ms: number): void {
+    if (this.pad.poll()) this.use('pad');
+    for (const b of this.pad.presses(this.menu, ms)) this.onPad(b);
   }
 
-  /** Right stick, for the photo camera. */
-  padLook(): { x: number; y: number } {
-    const pad = this.pad();
-    const f = (v: number | undefined): number => (v !== undefined && Math.abs(v) > 0.15 ? v : 0);
-    return { x: f(pad?.axes[2]), y: f(pad?.axes[3]) };
-  }
-
+  /** A knock, felt in the controller. */
   rumble(strength: number, ms: number): void {
-    const pad = this.pad();
-    void pad?.vibrationActuator
-      ?.playEffect('dual-rumble', {
-        duration: ms,
-        strongMagnitude: clamp(strength, 0, 1),
-        weakMagnitude: clamp(strength * 0.7, 0, 1),
-      })
-      .catch(() => undefined);
+    if (!this.vibration || this.device !== 'pad') return;
+    this.rumbling = performance.now() + ms;
+    this.pad.shake(strength, strength * 0.7, ms);
   }
 
-  private pad(): Gamepad | null {
-    try {
-      return navigator.getGamepads().find((p) => p?.connected && p.mapping === 'standard') ?? null;
-    } catch {
-      // Blocked by permissions policy in some embeds.
-      return null;
-    }
+  /** The road under the wheels, felt faintly. Call every frame; a knock drowns it out. */
+  purr(strength: number): void {
+    const now = performance.now();
+    if (!this.vibration || this.device !== 'pad' || strength < 0.03 || now < this.rumbling) return;
+    this.rumbling = now + 90;
+    this.pad.shake(strength * 0.25, strength, 120);
   }
 
   dispose(): void {

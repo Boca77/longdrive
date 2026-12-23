@@ -140,7 +140,8 @@ button.primary:hover {
   background: #bd3420;
 }
 
-:focus-visible {
+:focus-visible,
+body.pad :is(button, select, input):focus {
   outline: 3px solid var(--sun);
   outline-offset: 3px;
 }
@@ -279,7 +280,8 @@ legend {
 }
 
 .places input:focus-visible + span,
-.paints input:focus-visible + span {
+.paints input:focus-visible + span,
+body.pad :is(.places, .paints) input:focus + span {
   outline: 3px solid var(--sun);
   outline-offset: 3px;
 }
@@ -549,8 +551,31 @@ body.touch #hint {
   max-width: 88cqw;
 }
 
-body.touch #keys {
+body.touch #keys,
+body.pad #keys,
+body.pad #touch,
+body:not(.pad) .pad-only,
+body:not(.pad) #pad-keys {
   display: none;
+}
+
+#notice {
+  position: absolute;
+  top: var(--safe-t);
+  inset-inline: 0;
+  width: fit-content;
+  margin-inline: auto;
+  padding: 10px 20px;
+  border-radius: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 20px;
+  opacity: 0;
+  transition: opacity 0.35s;
+}
+
+#notice.show {
+  opacity: 1;
 }
 
 /* --- Pause and failure --------------------------------------------------- */
@@ -625,19 +650,22 @@ input[type='checkbox'] {
   accent-color: var(--sun);
 }
 
-#keys {
+#keys,
+#pad-keys {
   display: grid;
   gap: 5px;
   font-size: 17px;
 }
 
-#keys div {
+#keys div,
+#pad-keys div {
   display: flex;
   gap: 14px;
   align-items: center;
 }
 
-#keys dt {
+#keys dt,
+#pad-keys dt {
   display: flex;
   gap: 4px;
   width: 118px;
@@ -675,7 +703,8 @@ kbd {
     grid-row: 1 / span 2;
   }
 
-  #keys {
+  #keys,
+  #pad-keys {
     grid-column: 2;
     grid-row: 3;
     align-self: start;
@@ -702,7 +731,7 @@ kbd {
   #pause .sheet {
     width: 100%;
     grid-template-columns: 1fr 1.15fr;
-    grid-template-rows: auto 1fr;
+    grid-template-rows: 46px auto auto;
     gap: 14px 32px;
     align-content: start;
     padding-right: var(--safe-r);

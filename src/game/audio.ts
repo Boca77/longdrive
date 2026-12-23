@@ -52,9 +52,14 @@ export class Sound {
   private level = 0.7;
 
   /** Must be called from a user gesture. Safe to call repeatedly. */
+  /** Built, but kept silent by the browser until somebody taps or types. */
+  get asleep(): boolean {
+    return this.ctx !== null && this.ctx.state !== 'running' && this.ctx.state !== 'closed';
+  }
+
   start(): void {
     if (this.ctx) {
-      if (this.ctx.state === 'suspended') void this.ctx.resume().catch(() => undefined);
+      if (this.asleep) void this.ctx.resume().catch(() => undefined);
       return;
     }
     try {

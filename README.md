@@ -19,18 +19,22 @@ Then open the address it prints. The game needs WebGL 2.
 
 ## Controls
 
-| Action           | Keyboard              | Gamepad           | Touch       |
-| ---------------- | --------------------- | ----------------- | ----------- |
-| Accelerate       | W or Up               | RT                | Go          |
-| Brake, reverse   | S or Down             | LT                | Brake       |
-| Steer            | A and D or Left/Right | Left stick        | Tilt phone  |
-| Handbrake        | Space                 | B                 | Drift       |
-| Change camera    | C                     | Y                 | Camera icon |
-| Look behind      | B                     | Right stick press |             |
-| Back to the road | R                     | X                 | Pause menu  |
-| Photo mode       | P                     | View              | Pause menu  |
-| Pause            | Esc                   | Menu              | Pause icon  |
-| Map, mute        | M, N                  |                   | Pause menu  |
+| Action           | Keyboard              | Gamepad     | Touch       |
+| ---------------- | --------------------- | ----------- | ----------- |
+| Accelerate       | W or Up               | RT          | Go          |
+| Brake, reverse   | S or Down             | LT          | Brake       |
+| Steer            | A and D or Left/Right | Left stick  | Tilt phone  |
+| Handbrake        | Space                 | A, B or RB  | Drift       |
+| Change camera    | C                     | Y           | Camera icon |
+| Look around      |                       | Right stick |             |
+| Look behind      | B                     | LB          |             |
+| Back to the road | R                     | X           | Pause menu  |
+| Photo mode       | P                     | View        | Pause menu  |
+| Pause            | Esc                   | Menu        | Pause icon  |
+| Map              | M                     | D-pad up    | Pause menu  |
+| Mute             | N                     |             | Pause menu  |
+
+Any controller works, with the buttons named as on an Xbox one. Press a button after plugging it in, as browsers hide it until then. The D-pad or left stick moves through the menus, A chooses and B goes back. In photo mode the right stick looks around, the triggers zoom and A takes the picture.
 
 On phones and tablets the game always plays in landscape. Where the browser can't lock the screen, as on iPhones, the game turns its own picture instead, so it also works with rotation lock on. You steer by turning the phone like a wheel; the pause menu has the tilt response and a thumb control as an alternative. The browser may ask for permission to read motion, and only gives it to pages served over HTTPS. Without it, the thumb control takes over.
 
@@ -50,11 +54,11 @@ On phones and tablets the game always plays in landscape. Where the browser can'
 - `src/world` is pure data with no rendering: terrain, roads on several levels, the town plan, land use, landmarks, collision shapes. It is seeded, so every visit gets the same map. `sites.ts` decides where landmarks and animals go; `landmarks.ts` holds the measurements that their models and collision shapes share.
 - `src/vehicle/car.ts` is the car physics, stepped at a fixed 120 Hz so handling does not depend on frame rate.
 - `src/life` is everyone else, again without rendering: `lanes.ts` works out where vehicles can drive and who gives way, `traffic.ts` drives them, `people.ts` and `animals.ts` do the rest. `src/game/life.ts` connects it to the screen and the sound.
-- `src/render` turns the world into meshes and holds the shaders. `pipeline.ts` does haze, lens blur, bloom and colour grading. All light and sky colours come from `light.ts`. Every model is built in code: `curves.ts` has the rounded building blocks (turned, swept and bent shapes), used by `car/`, `town/` and `props/`. `lod.ts` swaps in simpler versions with distance.
+- `src/render` turns the world into meshes and holds the shaders. `pipeline.ts` does haze, lens blur, bloom and colour grading. All light and sky colours come from `light.ts`. Every model is built in code: `curves.ts` has the rounded building blocks (turned, swept and bent shapes), used by `car/`, `town/` and `props/`. `lod.ts` swaps in simpler versions with distance, which `simplify.ts` makes from the full ones, and `field.ts` draws every tree or parked car of a kind in one go.
 - `src/game` ties it together: the frame loop, cameras, input, sound, knockable props, settings and quality control.
 - `src/ui` is the HTML interface and the map.
 
-On the Automatic graphics setting, the game lowers resolution first and detail second until it runs smoothly.
+On the Automatic graphics setting, the game lowers resolution first and detail second until it runs smoothly. Phones stay on Low, which draws the world in 250 to 350 calls; the costs of each level are set in `src/game/quality.ts`.
 
 ## Tests
 

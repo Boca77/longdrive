@@ -1,9 +1,10 @@
 import { Color, HemisphereLight, type Mesh, PMREMGenerator, Scene, WebGLRenderer } from 'three';
-import { SunLight } from 'three/addons/lights/SunLight.js';
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
 import { Buildings } from '../render/buildingMesh';
 import { CarModel, parkedCarGeometry } from '../render/carModel';
 import { Effects, PALETTE } from '../render/effects';
+import type { DetailGroup } from '../render/lod';
+import { Sun } from '../render/sun';
 import { Foliage } from '../render/foliage';
 import { GroundCover } from '../render/groundCover';
 import { LIGHT } from '../render/light';
@@ -30,12 +31,22 @@ import { isTouch, stage } from '../ui/stage';
 import { Life } from './life';
 import { Tilt, tiltToSteer } from './tilt';
 import { CameraRig, type Target, VIEWS } from './camera';
+import { LABELS, type PadButton } from './gamepad';
 import { type Action, Input } from './input';
 import { Props } from './props';
 import { Governor, guessTier, TIERS } from './quality';
 import { loadSettings, PAINTS, saveSettings, type Settings } from './settings';
 
 /** Title camera per starting place: yaw relative to the car, pitch, distance. */
+/** What controller buttons do on the road. The pedals, handbrake and mirrors are held instead. */
+const PAD_ACTIONS: Partial<Record<PadButton, Action>> = {
+  y: 'camera',
+  x: 'reset',
+  menu: 'pause',
+  view: 'photo',
+  up: 'map',
+};
+
 const TITLE_SHOTS = {
   town: { yaw: 0.62, pitch: 0.1, distance: 7.4, fov: 38 },
   coast: { yaw: -0.75, pitch: 0.11, distance: 8.2, fov: 38 },
@@ -53,6 +64,7 @@ export class Unsupported extends Error {}
 interface Scenery {
   terrain: TerrainMesh;
   buildings: Buildings;
+  roads: DetailGroup;
   foliage: Foliage;
   cover: GroundCover;
   street: StreetFurniture;
@@ -112,7 +124,7 @@ export class Game {
     private readonly renderer: WebGLRenderer,
     private readonly world: World,
     private readonly settings: Settings,
-    private readonly sun: SunLight,
+    private readonly sun: Sun,
     private readonly scenery: Scenery,
   ) {
     this.pipeline = new Pipeline(renderer);
@@ -149,6 +161,8 @@ export class Game {
     );
     this.minimap = new Minimap(this.ui.map, world);
     this.input.onAction = (a) => this.act(a);
+    this.input.onPad = (b) => this.press(b);
+    this.input.onDevice = () => this.applyDevice();
     this.bindWindow();
     this.bindOrbit();
     this.tilt.onLive = () => this.applySteering();
@@ -193,17 +207,13 @@ export class Game {
     // --- Scene ---
     const scene = new Scene();
     const parts: [string, () => void][] = [];
-    const sun = new SunLight(LIGHT.sun, LIGHT.sunIntensity);
-    sun.position.copy(LIGHT.sunDir);
-    sun.castShadow = true;
-    sun.shadow.bias = -0.00012;
-    sun.shadow.normalBias = 0.045;
-    sun.shadow.radius = 1.6;
+    const sun = new Sun();
     renderer.shadowMap.enabled = true;
     scene.add(sun, new HemisphereLight(LIGHT.skyFill, LIGHT.groundFill, LIGHT.fillIntensity));
 
     const textures = createGroundTextures(world.terrain, world.paint);
     let terrain!: TerrainMesh;
+    let roads!: DetailGroup;
     let buildings!: Buildings;
     let foliage!: Foliage;
     let cover!: GroundCover;
@@ -214,7 +224,7 @@ export class Game {
     let life!: Life;
     parts.push(
       ['Rolling out the hills', () => scene.add((terrain = new TerrainMesh(world.terrain, textures)).group)],
-      ['Laying tarmac', () => scene.add(createRoads(world), createMotorway(world))],
+      ['Laying tarmac', () => scene.add((roads = createRoads(world)).group, createMotorway(world))],
       ['Building the old town', () => scene.add((buildings = new Buildings(world)).group)],
       ['Planting cypresses', () => scene.add((foliage = new Foliage(world.scatter.trees)).group)],
       [
@@ -259,6 +269,7 @@ export class Game {
     await breathe();
     const game = new Game(canvas, renderer, world, settings, sun, {
       terrain,
+      roads,
       buildings,
       foliage,
       cover,
@@ -293,7 +304,8 @@ export class Game {
     const { quality } = this.settings;
     const auto = quality === 'auto';
     const touch = window.matchMedia('(pointer: coarse)').matches;
-    return new Governor(auto ? guessTier(gpu, touch, navigator.hardwareConcurrency || 4) : quality, auto);
+    const tier = auto ? guessTier(gpu, touch, navigator.hardwareConcurrency || 4) : quality;
+    return new Governor(tier, auto, touch ? 'low' : 'high');
   }
 
   /** Starts the frame loop and shows the title. */
@@ -310,6 +322,7 @@ export class Game {
     this.mode = mode;
     this.input.release();
     this.input.active = mode === 'drive';
+    this.input.menu = mode === 'title' || mode === 'pause';
     this.sound.hush(mode !== 'drive');
     this.canvas.style.cursor = mode === 'photo' ? 'grab' : '';
     if (mode === 'photo') {
@@ -330,10 +343,14 @@ export class Game {
     this.sound.start();
     this.sound.setLevel(this.settings.muted ? 0 : this.settings.volume);
     // Both need to be asked for within the tap itself.
-    const ready = this.readyTilt();
+    const pad = this.input.device === 'pad';
+    const ready = pad ? null : this.readyTilt();
     void stage.fill();
     this.setMode('drive');
-    if (!isTouch) this.ui.hint('W A S D or arrow keys to drive, Space for the handbrake', 6);
+    if (!ready) {
+      const l = LABELS;
+      this.ui.hint(`${l.rt} to go, ${l.lt} to brake, ${l.a} for the handbrake. ${l.menu} shows the rest.`, 6);
+    } else if (!isTouch) this.ui.hint('W A S D or arrow keys to drive, Space for the handbrake', 6);
     else void ready.then((text) => this.ui.hint(text, 6));
   }
 
@@ -346,7 +363,7 @@ export class Game {
   }
 
   private get tilting(): boolean {
-    return isTouch && this.settings.steering === 'tilt' && this.tilt.live;
+    return isTouch && this.input.device !== 'pad' && this.settings.steering === 'tilt' && this.tilt.live;
   }
 
   private applySteering(): void {
@@ -380,16 +397,37 @@ export class Game {
     orbit.panY = wide ? 0.12 : 0.34;
   }
 
+  /** A button on the controller. */
+  private press(b: PadButton): void {
+    const { mode } = this;
+    if (this.sound.asleep) this.sound.start();
+    if (mode === 'title') {
+      if (b === 'menu') this.start();
+      else this.ui.navigate(b);
+    } else if (mode === 'pause') {
+      if (b === 'menu' || b === 'b') this.setMode('drive');
+      else this.ui.navigate(b);
+    } else if (mode === 'photo') {
+      if (b === 'a' && this.ui.canSave) this.savePhoto();
+      else if (b === 'b' || b === 'view') this.setMode('drive');
+      else if (b === 'menu') this.setMode('pause');
+    } else if (mode === 'drive') {
+      const action = PAD_ACTIONS[b];
+      if (action) this.act(action);
+    }
+  }
+
+  private applyDevice(): void {
+    this.ui.setDevice(this.input.device);
+    this.applySteering();
+  }
+
   private act(action: Action): void {
     const { mode } = this;
     switch (action) {
       case 'pause':
         if (mode === 'drive') this.setMode('pause');
         else if (mode === 'pause' || mode === 'photo') this.setMode('drive');
-        break;
-      case 'confirm':
-        if (mode === 'title') this.start();
-        else if (mode === 'pause') this.setMode('drive');
         break;
       case 'photo':
         if (mode === 'drive') this.setMode('photo');
@@ -434,6 +472,7 @@ export class Game {
     this.appliedQuality = s.quality;
     this.model.setPaint(PAINTS.find((p) => p.id === s.paint)!.hex);
     this.rig.calm = s.calm;
+    this.input.vibration = s.vibration;
     shared.uWind.value = s.calm ? 0.35 : 1;
     this.sound.setLevel(s.muted ? 0 : s.volume);
     this.scenery.life.setTraffic(s.traffic, this.car);
@@ -451,21 +490,24 @@ export class Game {
 
   private applyTier(): void {
     const t = TIERS[this.governor.tier];
-    const { shadow } = this.sun;
-    if (shadow.mapSize.x !== t.shadowSize) {
-      shadow.mapSize.set(t.shadowSize, t.shadowSize);
-      shadow.map?.dispose();
-      shadow.map = null;
-    }
-    shadow.camera.far = t.shadowDistance;
-    const { buildings, foliage, cover, street, country, life } = this.scenery;
-    foliage.detailDistance = t.leafDistance;
-    buildings.setDistances(t.windowDistance, t.reach, t.smallShadows);
-    street.setDistances(t.propDistance, t.reach, t.smallShadows);
-    country.setDistances(t.propDistance, t.reach, t.smallShadows);
-    life.setDistances(t.traffic, t.propDistance, t.reach);
+    this.sun.setMapSize(t.shadowSize);
+    this.sun.setReach(t.shadowDistance, t.cascades, this.rig.camera.near);
+    const { terrain, roads, buildings, foliage, cover, street, country, birds, life } = this.scenery;
+    terrain.coarseFrom = t.land;
+    roads.set(t.reach * 1.6, t.reach, t.simple * 1.5, t.shadowDistance);
+    foliage.setDistances(t.trees, t.forest, t.treeShadows);
+    buildings.setDistances(
+      t.windowDistance,
+      t.reach,
+      t.simple,
+      t.cascades === 1 ? t.shadowDistance : t.smallShadows,
+    );
+    street.setDistances(t.propDistance, t.reach, t.simple, t.smallShadows);
+    country.setDistances(t.propDistance, t.reach, t.simple, t.smallShadows);
+    birds.group.traverse((o) => (o.castShadow = t.cascades === 2));
+    life.setDistances(t.traffic, t.vehicleDistance, t.reach);
     this.props.reach = t.reach * 0.7;
-    cover.setDensity(t.plants);
+    cover.setDensity(t.plants, t.plantSpread);
     this.pipeline.configure({ samples: t.samples, bloom: t.bloom, lens: t.lens });
     this.resize();
   }
@@ -473,8 +515,9 @@ export class Game {
   private resize(): void {
     const w = this.canvas.clientWidth || window.innerWidth;
     const h = this.canvas.clientHeight || window.innerHeight;
-    const native = Math.min(window.devicePixelRatio || 1, 2);
-    const cap = TIERS[this.governor.tier].maxPixelRatio;
+    const { maxPixelRatio: cap, bloom, lens } = TIERS[this.governor.tier];
+    // In a single pass there is nothing to gain from a canvas finer than the scene.
+    const native = Math.min(window.devicePixelRatio || 1, bloom || lens ? 2 : cap);
     this.renderer.setPixelRatio(native);
     this.renderer.setSize(w, h, false);
     const scale = (Math.min(native, cap) / native) * this.governor.scale;
@@ -489,6 +532,18 @@ export class Game {
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.mode === 'drive') this.setMode('pause');
       this.last = performance.now();
+    });
+    // A controller alone may not be allowed to start the sound. The first tap or key then does.
+    for (const type of ['pointerdown', 'keydown']) {
+      window.addEventListener(type, () => this.sound.asleep && this.sound.start());
+    }
+    window.addEventListener('gamepadconnected', () => this.ui.notice('Controller connected'));
+    window.addEventListener('gamepaddisconnected', (e) => {
+      this.ui.notice('Controller disconnected');
+      // Don't let the car run on without its driver.
+      if (e.gamepad.id === this.input.pad.id && this.input.device === 'pad' && this.mode === 'drive') {
+        this.setMode('pause');
+      }
     });
     this.canvas.addEventListener('webglcontextlost', (e) => {
       e.preventDefault();
@@ -655,6 +710,7 @@ export class Game {
       if (car.y < 1) this.splash();
       this.recover();
     }
+    this.input.purr(this.target.rough * smoothstep(2, 16, car.speed) * 0.5);
     this.trail(dt);
   }
 
@@ -794,25 +850,32 @@ export class Game {
   private tick(now: number): void {
     if (!this.running) return;
     const ms = now - this.last;
+    // On a 120 Hz phone every other frame is plenty, and spares the battery.
+    if (isTouch && ms < 10) return;
     this.last = now;
     const dt = clamp(ms / 1000, 0, 0.1);
     this.frame++;
-    this.input.pollActions();
+    this.input.poll(ms);
     const { mode, rig } = this;
 
     if (mode === 'drive') {
       this.simulate(dt);
       this.updateTarget(this.accumulator / FIXED_DT);
-      rig.follow(this.target, dt, this.input.behind);
+      rig.follow(this.target, dt, this.input.behind, this.input.pad.now?.right);
       this.updateSound(dt);
       this.updateDash();
     } else if (mode === 'title') {
       this.updateTarget(1);
       rig.orbitAround(this.target, dt, this.settings.calm ? 0 : 0.028);
     } else if (mode === 'photo') {
-      const look = this.input.padLook();
-      rig.orbit.yaw += look.x * dt * 1.8;
-      rig.orbit.pitch = clamp(rig.orbit.pitch + look.y * dt * 1.2, -0.04, 1.35);
+      const pad = this.input.pad.now;
+      const o = rig.orbit;
+      if (pad) {
+        o.yaw += pad.right.x * dt * 1.8;
+        o.pitch = clamp(o.pitch + pad.right.y * dt * 1.2, -0.04, 1.35);
+        o.distance = clamp(o.distance * Math.exp((pad.brake - pad.throttle) * dt * 1.4), 2.6, 26);
+        o.height = clamp(o.height - pad.left.y * dt * 1.1, 0.3, 3);
+      }
       rig.orbitAround(this.target, dt, 0);
     }
     this.updateTeleport(dt);
@@ -857,14 +920,9 @@ export class Game {
     const { x, z } = camera.position;
     this.props.cull(x, z);
     this.scenery.cover.update(camera, target);
-    for (const s of [
-      this.scenery.terrain,
-      this.scenery.foliage,
-      this.scenery.buildings,
-      this.scenery.street,
-      this.scenery.country,
-    ])
-      s.update(x, z);
+    const { terrain, roads, foliage, buildings, street, country } = this.scenery;
+    for (const s of [terrain, roads, buildings]) s.update(x, z);
+    for (const s of [foliage, street, country]) s.update(camera);
 
     this.scenery.life.draw(this.rig.camera, this.time);
 
@@ -895,6 +953,7 @@ export class Game {
     if (!this.settings.blur && this.mode !== 'photo') l.strength = 0;
 
     this.renderer.info.reset();
+    this.sun.prepare();
     pipeline.render(this.scene, camera, this.time + dt);
   }
 

@@ -1,118 +1,146 @@
-import {
-  type BufferGeometry,
-  Color,
-  Group,
-  InstancedMesh,
-  type Material,
-  type Matrix4,
-  Mesh,
-  type Object3D,
-} from 'three';
+import { type BufferGeometry, Group, type Material, Mesh, type Object3D } from 'three';
 import type { ChunkedBuilder } from './geo';
 import { surfaceMaterial } from './materials';
+import { simplify } from './simplify';
 
 /**
- * When a layer shows: `near` within `distance`, `mid` within `reach`, `far` between the two,
- * `beyond` anywhere past `distance`.
+ * When a layer shows. `near` within `distance`, `mid` within `reach`, `beyond` from `distance` up to
+ * `simpleFrom`, `full` anywhere up to `simpleFrom`, and `simple` past that.
  */
-export type Range = 'near' | 'mid' | 'far' | 'beyond' | 'always';
+export type Range = 'near' | 'mid' | 'beyond' | 'full' | 'simple';
 
 interface Block {
   x: number;
   z: number;
   half: number;
-  parts: Part[];
+  /** The square that is simplified as one, this one or a larger one around it. */
+  outer: { x: number; z: number; half: number };
+  group: Group;
+  parts: { object: Object3D; range: Range }[];
 }
 
-interface Part {
-  object: Object3D;
-  range: Range;
-}
+const still = (): void => undefined;
 
-/** Things grouped by map square, with a detailed and a simple version swapped by distance. */
+/** The map square of a size that a point lies in. */
+const around = (x: number, z: number, size: number): { x: number; z: number; half: number } => ({
+  x: (Math.floor(x / size) + 0.5) * size,
+  z: (Math.floor(z / size) + 0.5) * size,
+  half: size / 2,
+});
+
+/** Metres from a point to the edge of a square, 0 inside it. */
+const away = (b: { x: number; z: number; half: number }, x: number, z: number): number =>
+  Math.hypot(Math.max(0, Math.abs(b.x - x) - b.half), Math.max(0, Math.abs(b.z - z) - b.half));
+
+/** Static things grouped by map square, with detailed and simple versions swapped by distance. */
 export class DetailGroup {
   readonly group = new Group();
-  private readonly blocks: Block[] = [];
+  private readonly blocks = new Map<string, Block>();
+  private last = { x: Infinity, z: Infinity };
 
   constructor(
-    private readonly size: number,
     /** How far fine detail carries, in metres from the edge of a map square. */
-    public distance: number,
+    private distance: number,
     /** How far small things are drawn at all. */
-    public reach: number,
-    /** How far they cast shadows. */
-    public shadowReach = reach,
+    private reach: number,
+    /** Where everything gives way to its simplified version. */
+    private simpleFrom = Infinity,
+    /** How far things cast shadows. */
+    private shadowReach = reach,
   ) {}
 
-  add(x: number, z: number, parts: Part[], size = this.size): void {
-    this.blocks.push({ x, z, half: size / 2, parts });
-    for (const p of parts) this.group.add(p.object);
+  set(distance: number, reach: number, simpleFrom: number, shadowReach: number): void {
+    Object.assign(this, { distance, reach, simpleFrom, shadowReach });
+    this.last.x = Infinity;
   }
 
-  /** Adds a whole layer of static, vertex-coloured geometry. */
-  addLayer(chunks: ChunkedBuilder, range: Range, casts: boolean, mottle = 0.05): void {
-    const material = surfaceMaterial({ mottle });
-    for (const { x, z, geometry } of chunks.buildPlaced()) {
-      const mesh = new Mesh(geometry, material);
-      mesh.castShadow = mesh.userData.casts = casts;
-      mesh.receiveShadow = true;
-      mesh.matrixAutoUpdate = false;
-      if (range === 'always') this.group.add(mesh);
-      else this.add(x, z, [{ object: mesh, range }], chunks.size);
+  private add(x: number, z: number, size: number, outer: number, object: Object3D, range: Range): void {
+    const key = `${x},${z},${size},${outer}`;
+    let block = this.blocks.get(key);
+    if (!block) {
+      // Hidden squares are hidden as a whole, so the renderer need not look at what is in them.
+      const group = new Group();
+      group.matrixAutoUpdate = false;
+      group.updateMatrixWorld = still;
+      block = { x, z, half: size / 2, outer: around(x, z, outer), group, parts: [] };
+      this.blocks.set(key, block);
+      this.group.add(group);
     }
+    block.parts.push({ object, range });
+    block.group.add(object);
   }
 
-  /** Spreads copies of a model over the map, sharing its material. */
-  addInstances(
-    items: readonly { matrix: Matrix4; color?: number }[],
-    near: BufferGeometry,
-    far: BufferGeometry,
-    material: Material,
+  private mesh(geometry: BufferGeometry, material: Material, casts: boolean): Mesh {
+    const mesh = new Mesh(geometry, material);
+    mesh.castShadow = mesh.userData.casts = casts;
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    return mesh;
+  }
+
+  /**
+   * Adds layers of static, vertex-coloured geometry. Those with a `cell` also go into the simplified
+   * version, with detail finer than that many metres lost. The first has the largest map squares,
+   * which the others have to fit into.
+   */
+  addLayers(
+    layers: readonly {
+      chunks: ChunkedBuilder;
+      range: Range;
+      casts: boolean;
+      mottle?: number;
+      cell?: number;
+      material?: Material;
+    }[],
   ): void {
-    const squares = new Map<string, { matrix: Matrix4; color?: number }[]>();
-    const cell = (v: number): number => Math.floor(v / this.size);
-    for (const item of items) {
-      const e = item.matrix.elements;
-      const key = `${cell(e[12])},${cell(e[14])}`;
-      const list = squares.get(key);
-      if (list) list.push(item);
-      else squares.set(key, [item]);
+    const simple = new Map<
+      string,
+      { x: number; z: number; parts: { geometry: BufferGeometry; cell: number }[] }
+    >();
+    const size = layers[0]!.chunks.size;
+    for (const { chunks, range, casts, mottle = 0.05, cell, material } of layers) {
+      const paint = material ?? surfaceMaterial({ mottle });
+      for (const { x, z, geometry } of chunks.buildPlaced()) {
+        this.add(x, z, chunks.size, size, this.mesh(geometry, paint, casts), range);
+        if (!cell) continue;
+        const whole = around(x, z, size);
+        const key = `${whole.x},${whole.z}`;
+        const entry = simple.get(key) ?? { x: whole.x, z: whole.z, parts: [] };
+        entry.parts.push({ geometry, cell });
+        simple.set(key, entry);
+      }
     }
-    const color = new Color();
-    for (const [key, list] of squares) {
-      const make = (geometry: BufferGeometry): InstancedMesh => {
-        const mesh = new InstancedMesh(geometry, material, list.length);
-        list.forEach((item, i) => {
-          mesh.setMatrixAt(i, item.matrix);
-          if (item.color !== undefined) mesh.setColorAt(i, color.setHex(item.color));
-        });
-        mesh.castShadow = mesh.receiveShadow = mesh.userData.casts = true;
-        mesh.computeBoundingSphere();
-        return mesh;
-      };
-      const [cx, cz] = key.split(',').map(Number) as [number, number];
-      const x = (cx + 0.5) * this.size;
-      const z = (cz + 0.5) * this.size;
-      this.add(x, z, [
-        { object: make(near), range: 'near' },
-        { object: make(far), range: 'far' },
-      ]);
+    const plain = surfaceMaterial({ mottle: 0.05 });
+    for (const { x, z, parts } of simple.values()) {
+      const geometry = simplify(parts);
+      if (geometry.getIndex()!.count) this.add(x, z, size, size, this.mesh(geometry, plain, false), 'simple');
     }
   }
 
   update(x: number, z: number): void {
-    for (const b of this.blocks) {
-      const dx = Math.max(0, Math.abs(b.x - x) - b.half);
-      const dz = Math.max(0, Math.abs(b.z - z) - b.half);
-      const d = Math.hypot(dx, dz);
+    if (Math.hypot(x - this.last.x, z - this.last.z) < 1.5) return;
+    this.last = { x, z };
+    for (const b of this.blocks.values()) {
+      const d = away(b, x, z);
       const near = d < this.distance;
-      const mid = d < this.reach;
+      const simple = away(b.outer, x, z) >= this.simpleFrom;
       const casting = d < this.shadowReach;
+      let any = false;
       for (const { object, range } of b.parts) {
         object.castShadow = casting && object.userData.casts === true;
         object.visible =
-          range === 'near' ? near : range === 'mid' ? mid : range === 'far' ? !near && mid : !near;
+          range === 'near'
+            ? near
+            : range === 'mid'
+              ? d < this.reach
+              : range === 'simple'
+                ? simple
+                : range === 'full'
+                  ? !simple
+                  : !near && !simple;
+        any ||= object.visible;
       }
+      b.group.visible = any;
     }
   }
 }

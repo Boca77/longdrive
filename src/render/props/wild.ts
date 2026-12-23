@@ -16,7 +16,7 @@ import { gorgeX, STREAM } from '../../world/nature';
 import type { World } from '../../world/world';
 import { bar, ellipsoid, lathe } from '../curves';
 import { blend, type ChunkedBuilder, frame, GeoBuilder, type P3, rgb, shade } from '../geo';
-import { LIGHT, NOISE_GLSL, SKY_GLSL, skyUniforms } from '../light';
+import { LIGHT, SKY_GLSL, skyUniforms, TEXTURE_NOISE_GLSL, uNoise } from '../light';
 import { shared, surfaceMaterial } from '../materials';
 
 const BARK = rgb(0x8a6550);
@@ -147,7 +147,7 @@ export function createStream(world: World): Mesh {
   const material = new ShaderMaterial({
     transparent: true,
     side: DoubleSide,
-    uniforms: { ...skyUniforms(), uTime: shared.uTime, uSunColor: { value: LIGHT.sun } },
+    uniforms: { ...skyUniforms(), uTime: shared.uTime, uNoise, uSunColor: { value: LIGHT.sun } },
     vertexShader: /* glsl */ `
       attribute vec2 aStream;
       varying vec2 vStream;
@@ -163,7 +163,7 @@ export function createStream(world: World): Mesh {
       uniform float uTime;
       uniform vec3 uSunColor;
       ${SKY_GLSL}
-      ${NOISE_GLSL}
+      ${TEXTURE_NOISE_GLSL}
       void main() {
         float depth = vStream.x;
         if (depth < 0.0) discard;

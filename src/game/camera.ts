@@ -34,6 +34,9 @@ export class CameraRig {
   private shake = 0;
   private time = 0;
   private lookBehind = 0;
+  /** Looking around with the right stick: radians to the right, and -1 up to 1 down. */
+  private swing = 0;
+  private tip = 0;
   private climb = 0;
   private readonly look = new Vector3();
 
@@ -60,6 +63,7 @@ export class CameraRig {
     this.height = t.y;
     this.shake = 0;
     this.distance = Infinity;
+    this.swing = this.tip = 0;
   }
 
   kick(amount: number): void {
@@ -87,8 +91,10 @@ export class CameraRig {
     return want;
   }
 
-  follow(t: Target, dt: number, reverseLook: boolean): void {
+  follow(t: Target, dt: number, reverseLook: boolean, look = { x: 0, y: 0 }): void {
     this.time += dt;
+    this.swing = damp(this.swing, look.x * 2.5, 7, dt);
+    this.tip = damp(this.tip, look.y, 7, dt);
     const cam = this.camera;
     const fast = smoothstep(8, 52, t.speed);
     this.shake = Math.max(0, this.shake - dt * 2.4);
@@ -104,10 +110,11 @@ export class CameraRig {
       const px = t.x + c * 0.42 * back;
       const pz = t.z + s * 0.42 * back;
       cam.position.set(px, t.y + 0.93 + Math.sin(t.pitch) * 0.42 + n(1), pz);
+      const turned = t.yaw + this.swing * 0.55;
       this.look.set(
-        px + c * 10 * back,
-        cam.position.y - 0.5 + Math.sin(t.pitch) * 10 * back + n(2) * 6,
-        pz + s * 10 * back,
+        px + Math.cos(turned) * 10 * back,
+        cam.position.y - 0.5 + Math.sin(t.pitch) * 10 * back - this.tip * 2.5 + n(2) * 6,
+        pz + Math.sin(turned) * 10 * back,
       );
       this.setFov(lerp(66, this.calm ? 66 : 76, fast), dt);
       cam.up.set(0, 1, 0);
@@ -130,8 +137,8 @@ export class CameraRig {
     const high = this.view === 'high';
     const portrait = this.camera.aspect < 1 ? lerp(1.6, 1, this.camera.aspect) : 1;
     const want = (high ? lerp(15.5, 21, fast) : lerp(6.3, 7.3, fast)) * portrait;
-    const pitch = high ? 0.6 : lerp(0.185, 0.15, fast);
-    const yaw = this.yaw + (this.lookBehind > 0.5 ? Math.PI : 0);
+    const pitch = clamp((high ? 0.6 : lerp(0.185, 0.15, fast)) + this.tip * 0.4, 0.02, 1.2);
+    const yaw = this.yaw + this.swing + (this.lookBehind > 0.5 ? Math.PI : 0);
     const cp = Math.cos(pitch);
     const dx = -Math.cos(yaw) * cp;
     const dy = Math.sin(pitch);

@@ -1,7 +1,7 @@
 import { Mesh, PlaneGeometry, ShaderMaterial, type Texture } from 'three';
 import { MAP_HALF } from '../world/nature';
 import { GRID_SIZE, GRID_STEP } from '../world/terrain';
-import { LIGHT, NOISE_GLSL, SKY_GLSL, skyUniforms } from './light';
+import { LIGHT, SKY_GLSL, skyUniforms, TEXTURE_NOISE_GLSL, uNoise } from './light';
 import { shared } from './materials';
 
 /** Flat, graphic sea: turquoise shallows, deep blue beyond, drifting foam at the shore. */
@@ -10,6 +10,7 @@ export function createWater(height: Texture): Mesh {
     uniforms: {
       ...skyUniforms(),
       uTime: shared.uTime,
+      uNoise,
       uHeight: { value: height },
       uSunColor: { value: LIGHT.sun },
     },
@@ -26,7 +27,7 @@ export function createWater(height: Texture): Mesh {
       uniform sampler2D uHeight;
       uniform vec3 uSunColor;
       ${SKY_GLSL}
-      ${NOISE_GLSL}
+      ${TEXTURE_NOISE_GLSL}
       void main() {
         vec2 p = vWorld.xz;
         vec2 uv = ((p + ${MAP_HALF.toFixed(1)}) / ${GRID_STEP.toFixed(1)} + 0.5) / ${GRID_SIZE.toFixed(1)};

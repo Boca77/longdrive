@@ -1,9 +1,10 @@
 /** Everything placed beyond the town walls, gathered up and drawn as far as it matters. */
-import { Group, InstancedMesh, Matrix4, Mesh, Quaternion, Vector3 } from 'three';
+import { Group, InstancedMesh, Matrix4, Mesh, type PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { damp, hash2, TAU } from '../../core/math';
 import { cowSpots, toWorld } from '../../world/landmarks';
 import type { World } from '../../world/world';
 import { ChunkedBuilder } from '../geo';
+import { InstanceField } from '../field';
 import { DetailGroup } from '../lod';
 import { surfaceMaterial } from '../materials';
 import { beach } from './beach';
@@ -26,7 +27,8 @@ const FLOCK = 11;
 
 export class Countryside {
   readonly group = new Group();
-  private readonly detail = new DetailGroup(64, 80, 220);
+  private readonly detail = new DetailGroup(80, 220, 400);
+  private readonly herd = new InstanceField();
   private readonly sails: Mesh[] = [];
   private readonly sheep: Sheep[] = [];
   private readonly flock: InstancedMesh;
@@ -46,9 +48,11 @@ export class Countryside {
     farmyard(world, solid, fine);
     beach(world, solid, fine);
     woodlandFloor(world, solid, fine);
-    this.detail.addLayer(lasting, 'always', true, 0.09);
-    this.detail.addLayer(solid, 'mid', true, 0.08);
-    this.detail.addLayer(fine, 'near', false, 0.06);
+    this.detail.addLayers([{ chunks: lasting, range: 'full', casts: true, mottle: 0.09, cell: 0.7 }]);
+    this.detail.addLayers([
+      { chunks: solid, range: 'mid', casts: true, mottle: 0.08 },
+      { chunks: fine, range: 'near', casts: false, mottle: 0.06 },
+    ]);
 
     const material = surfaceMaterial({ mottle: 0.05 });
     const turning = sailsGeometry().build();
@@ -79,11 +83,9 @@ export class Countryside {
       );
       if (!cows.length) continue;
       const g = cowGeometry(tint).build();
-      this.detail.addInstances(
+      this.herd.add(
         cows.map((matrix) => ({ matrix })),
-        g,
-        g,
-        material,
+        [{ models: [{ geometry: g, material }], casts: true }],
       );
     }
 
@@ -107,18 +109,24 @@ export class Countryside {
     this.flock.frustumCulled = false;
     this.flock.castShadow = this.flock.receiveShadow = true;
     this.butterflies = new Butterflies(world);
-    this.group.add(this.detail.group, this.flock, this.butterflies.mesh, createStream(world));
+    this.group.add(
+      this.detail.group,
+      this.herd.group,
+      this.flock,
+      this.butterflies.mesh,
+      createStream(world),
+    );
     this.animate(0, 1e6, 1e6, 0);
   }
 
-  setDistances(detail: number, reach: number, shadows: number): void {
-    this.detail.distance = detail;
-    this.detail.reach = reach;
-    this.detail.shadowReach = shadows;
+  setDistances(detail: number, reach: number, simple: number, shadows: number): void {
+    this.detail.set(detail, reach, simple, shadows);
+    this.herd.setLimits([reach], shadows);
   }
 
-  update(x: number, z: number): void {
-    this.detail.update(x, z);
+  update(camera: PerspectiveCamera): void {
+    this.detail.update(camera.position.x, camera.position.z);
+    this.herd.update(camera);
   }
 
   /** Sails, sheep and butterflies. */

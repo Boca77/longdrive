@@ -4,7 +4,7 @@ import {
   ShaderChunk,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
-import { NOISE_GLSL } from './light';
+import { NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
 
 /** Uniforms advanced once per frame and shared by every animated material. */
 export const shared = {
@@ -36,6 +36,7 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
   const { mottle = 0.07, sway = 0, unflipped = false, ...params } = options;
   const material = new MeshLambertMaterial({ vertexColors: true, ...params });
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
+    shader.uniforms['uNoise'] = uNoise;
     shader.uniforms['uTime'] = shared.uTime;
     shader.uniforms['uWind'] = shared.uWind;
     shader.vertexShader = shader.vertexShader
@@ -43,8 +44,10 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
         '#include <common>',
         `#include <common>
         varying vec3 vSurfacePos;
+        varying float vCloud;
         uniform float uTime;
-        uniform float uWind;`,
+        uniform float uWind;
+        ${NOISE_GLSL}`,
       )
       .replace(
         '#include <begin_vertex>',
@@ -64,12 +67,13 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
         #ifdef USE_INSTANCING
           surfacePos = instanceMatrix * surfacePos;
         #endif
-        vSurfacePos = (modelMatrix * surfacePos).xyz;`,
+        vSurfacePos = (modelMatrix * surfacePos).xyz;
+        vCloud = cloudShade(vSurfacePos.xz, uTime);`,
       );
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nvarying vec3 vSurfacePos;\nuniform float uTime;\n${NOISE_GLSL}`,
+        `#include <common>\nvarying vec3 vSurfacePos;\nvarying float vCloud;\n${TEXTURE_NOISE_GLSL}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -86,7 +90,7 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
         {
           vec2 q = vSurfacePos.xz + vSurfacePos.y * vec2(0.71, -0.53);
           float n = vnoise(q * 0.23) * 0.6 + vnoise(q * 1.1 + 7.0) * 0.4;
-          diffuseColor.rgb *= (1.0 + (n - 0.5) * ${(mottle * 2).toFixed(3)}) * cloudShade(vSurfacePos.xz, uTime);
+          diffuseColor.rgb *= (1.0 + (n - 0.5) * ${(mottle * 2).toFixed(3)}) * vCloud;
         }`,
       );
     if (unflipped) {

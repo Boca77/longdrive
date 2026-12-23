@@ -28,7 +28,7 @@ const FLOOR = 3.05;
 export class Buildings {
   readonly group: Group;
   readonly chimneys: P3[] = [];
-  private readonly detail = new DetailGroup(CHUNK, 110, 300);
+  private readonly detail = new DetailGroup(110, 300, 400);
 
   constructor(world: World) {
     const shell = new ChunkedBuilder(CHUNK);
@@ -45,22 +45,22 @@ export class Buildings {
     const g = shell.for(c.x, c.z);
     addChurch(g, c.x, c.z);
     addFountain(g);
-    this.detail.addLayer(shell, 'always', true);
-    this.detail.addLayer(fine, 'near', false);
-    this.detail.addLayer(mid, 'mid', true);
-    this.detail.addLayer(plain, 'beyond', false);
+    this.detail.addLayers([
+      { chunks: shell, range: 'full', casts: true, cell: 1.1 },
+      { chunks: plain, range: 'beyond', casts: false, cell: 0.65 },
+      { chunks: mid, range: 'mid', casts: true },
+    ]);
+    this.detail.addLayers([{ chunks: fine, range: 'near', casts: false }]);
     this.group = this.detail.group;
     this.group.add(signs.build());
   }
 
   /**
    * Buildings lose their mouldings, tiles and ironwork beyond `detail` metres, and their balconies
-   * and climbing plants beyond `reach`.
+   * and climbing plants beyond `reach`. Past `simple` metres only their bulk is left.
    */
-  setDistances(detail: number, reach: number, shadows: number): void {
-    this.detail.distance = detail;
-    this.detail.reach = reach;
-    this.detail.shadowReach = shadows;
+  setDistances(detail: number, reach: number, simple: number, shadows: number): void {
+    this.detail.set(detail, reach, simple, shadows);
   }
 
   update(x: number, z: number): void {

@@ -160,7 +160,11 @@
             <label class="row" for="set-calm"
               ><span>Steady camera</span><input type="checkbox" id="set-calm"
             /></label>
+            <label class="row pad-only" for="set-vibration"
+              ><span>Controller vibration</span><input type="checkbox" id="set-vibration"
+            /></label>
           </form>
+          <dl id="pad-keys"></dl>
           <dl id="keys">
             <div>
               <dt><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd></dt>
@@ -199,7 +203,7 @@
       </section>
 
       <section id="photo" aria-label="Photo mode" hidden>
-        <p>Drag to look around, scroll or pinch to zoom</p>
+        <p id="photo-help">Drag to look around, scroll or pinch to zoom</p>
         <div>
           <label for="photo-blur"
             ><span>Blur</span><input type="range" id="photo-blur" min="0" max="100" value="60"
@@ -216,6 +220,7 @@
           <button type="button" class="primary" id="retry">Try again</button>
         </div>
       </section>
+      <p id="notice" role="status"></p>
     </main>
 
     <noscript>Longdrive needs JavaScript to run.</noscript>

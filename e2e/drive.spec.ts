@@ -57,3 +57,65 @@ test('explains itself when WebGL is missing', async ({ page }) => {
   await expect(page.getByRole('alert')).toContainText('WebGL 2');
   await expect(page.getByRole('button', { name: 'Try again' })).toBeVisible();
 });
+
+test('is played start to finish with a controller', async ({ page }) => {
+  await page.addInitScript(() => {
+    const buttons = Array.from({ length: 17 }, () => ({ pressed: false, touched: false, value: 0 }));
+    const pad = {
+      id: 'Xbox Wireless Controller',
+      index: 0,
+      connected: true,
+      mapping: 'standard',
+      axes: [0, 0, 0, 0],
+      buttons,
+    };
+    Object.assign(window, { pad });
+    navigator.getGamepads = () => [pad] as unknown as Gamepad[];
+  });
+  const errors = await open(page);
+  const set = (i: number, value: number): Promise<void> =>
+    page.evaluate(
+      ([i, value]) => {
+        const { pad } = window as unknown as { pad: { buttons: { pressed: boolean; value: number }[] } };
+        Object.assign(pad.buttons[i!]!, { pressed: value! > 0, value });
+      },
+      [i, value],
+    );
+  /** Taps a button, giving the game a frame to see it go down and up. */
+  const frame = (): Promise<void> =>
+    page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+  const tap = async (i: number): Promise<void> => {
+    await set(i, 1);
+    await frame();
+    await set(i, 0);
+    await frame();
+  };
+  const [A, B, RT, MENU, UP, DOWN, LEFT, RIGHT] = [0, 1, 7, 9, 12, 13, 14, 15];
+
+  // From Drive to the paints, along to the second, up to the places, along to the second.
+  await tap(LEFT);
+  await tap(RIGHT);
+  await expect(page.getByRole('radio', { name: 'Lagoon' })).toBeChecked();
+  await tap(UP);
+  await tap(RIGHT);
+  await expect(page.getByRole('radio', { name: 'Coast road' })).toBeChecked();
+  await tap(A);
+  await expect(page.locator('#hud')).toBeVisible();
+  await expect(page.locator('#hint')).toContainText('RT to go');
+
+  await set(RT, 1);
+  await expect.poll(() => speed(page)).toBeGreaterThan(20);
+  await set(RT, 0);
+
+  await tap(MENU);
+  await expect(page.getByRole('dialog', { name: 'Pulled over' })).toBeVisible();
+  await expect(page.locator('#pad-keys')).toBeVisible();
+  await expect(page.locator('#keys')).toBeHidden();
+  await tap(DOWN);
+  await expect(page.getByRole('button', { name: 'Photo mode' })).toBeFocused();
+  await tap(A);
+  await expect(page.locator('#photo')).toBeVisible();
+  await tap(B);
+  await expect(page.locator('#hud')).toBeVisible();
+  expect(errors).toEqual([]);
+});

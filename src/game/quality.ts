@@ -6,34 +6,55 @@ export interface TierSpec {
   samples: number;
   shadowSize: number;
   shadowDistance: number;
+  /** One stretch of shadows close by, or two reaching the full distance. Each draws the scene again. */
+  cascades: 1 | 2;
+  /** Share of the ground plants to draw, and of the usual distance to draw them to. */
   plants: number;
-  leafDistance: number;
+  plantSpread: number;
+  /** How far leaves, rounded crowns and simple crowns are drawn on trees. */
+  trees: readonly [number, number, number];
+  /** Share of the trees far off to draw. */
+  forest: number;
   windowDistance: number;
   /** Fine detail on street furniture, and parked cars at two fifths of this. */
   propDistance: number;
   /** How far balconies, street furniture and parked cars are drawn at all. */
   reach: number;
+  /** Where houses, roads and landmarks lose all but their bulk. */
+  simple: number;
+  /** How much of the land is drawn in full. */
+  land: number;
   /** How far they cast shadows. */
   smallShadows: number;
-  /** Most vehicles on the move at once. */
+  treeShadows: number;
+  /** Most vehicles on the move at once, and how far their fine models carry. */
   traffic: number;
+  vehicleDistance: number;
+  /** Without either, the picture needs only a single pass. */
   bloom: boolean;
   lens: boolean;
 }
 
 export const TIERS: Record<Tier, TierSpec> = {
   low: {
-    maxPixelRatio: 1,
+    maxPixelRatio: 1.35,
     samples: 0,
     shadowSize: 1024,
-    shadowDistance: 90,
-    plants: 0.28,
-    leafDistance: 25,
-    windowDistance: 8,
-    propDistance: 22,
-    reach: 130,
-    smallShadows: 16,
-    traffic: 14,
+    shadowDistance: 50,
+    cascades: 1,
+    plants: 0.24,
+    plantSpread: 0.45,
+    trees: [4, 26, 90],
+    forest: 0.5,
+    windowDistance: 6,
+    propDistance: 14,
+    reach: 55,
+    simple: 60,
+    land: 160,
+    smallShadows: 14,
+    treeShadows: 40,
+    traffic: 12,
+    vehicleDistance: 14,
     bloom: false,
     lens: false,
   },
@@ -42,13 +63,20 @@ export const TIERS: Record<Tier, TierSpec> = {
     samples: 4,
     shadowSize: 2048,
     shadowDistance: 190,
-    plants: 0.62,
-    leafDistance: 70,
-    windowDistance: 42,
-    propDistance: 60,
-    reach: 220,
-    smallShadows: 45,
-    traffic: 28,
+    cascades: 2,
+    plants: 0.55,
+    plantSpread: 0.85,
+    trees: [40, 110, 240],
+    forest: 0.8,
+    windowDistance: 34,
+    propDistance: 50,
+    reach: 200,
+    simple: 220,
+    land: 320,
+    smallShadows: 40,
+    treeShadows: 130,
+    traffic: 26,
+    vehicleDistance: 45,
     bloom: true,
     lens: true,
   },
@@ -57,17 +85,27 @@ export const TIERS: Record<Tier, TierSpec> = {
     samples: 4,
     shadowSize: 4096,
     shadowDistance: 280,
+    cascades: 2,
     plants: 1,
-    leafDistance: 140,
+    plantSpread: 1,
+    trees: [140, 230, 420],
+    forest: 1,
     windowDistance: 85,
     propDistance: 105,
     reach: 330,
+    simple: 420,
+    land: 380,
     smallShadows: 110,
+    treeShadows: 260,
     traffic: 34,
+    vehicleDistance: 105,
     bloom: true,
     lens: true,
   },
 };
+
+/** Milliseconds between frames at 30 a second. */
+const HALF_RATE = 1000 / 30;
 
 const ORDER: readonly Tier[] = ['low', 'medium', 'high'];
 
@@ -76,7 +114,8 @@ export function guessTier(renderer: string, touch: boolean, cores: number): Tier
   const gpu = renderer.toLowerCase();
   if (/swiftshader|llvmpipe|software|basic render/.test(gpu)) return 'low';
   if (/rtx|radeon rx|radeon pro|arc a|apple m\d/.test(gpu)) return 'high';
-  if (touch) return /apple gpu|adreno.*[78]\d\d|mali-g7[1-9]|xclipse/.test(gpu) ? 'medium' : 'low';
+  // Phones get what they can keep up for an hour without running hot.
+  if (touch) return 'low';
   return cores >= 8 ? 'medium' : 'low';
 }
 
@@ -85,6 +124,9 @@ export function guessTier(renderer: string, touch: boolean, cores: number): Tier
  *
  * It judges by the median of recent frames, waits after each change, and never steps back up to a
  * tier it has already had to leave, so it settles instead of oscillating.
+ *
+ * Some screens hold every page to 30 frames a second, for one to save the battery. If frames come at
+ * that pace no matter how little there is to draw, it takes that as the best there is.
  */
 export class Governor {
   scale = 1;
@@ -92,14 +134,17 @@ export class Governor {
   private readonly times: number[] = [];
   private cooldown = 2;
   private ceiling: number;
+  private capped = false;
 
   constructor(
     tier: Tier,
     private readonly auto: boolean,
-    private readonly targetMs = 1000 / 60,
+    /** The best it may move up to. */
+    most: Tier = 'high',
+    private targetMs = 1000 / 60,
   ) {
     this.tier = tier;
-    this.ceiling = ORDER.length - 1;
+    this.ceiling = ORDER.indexOf(most);
   }
 
   /** Feeds one frame time in ms. Returns true when `scale` or `tier` changed. */
@@ -123,6 +168,13 @@ export class Governor {
         return this.change(0.9);
       }
       if (this.scale > 0.5) return this.change(this.scale - 0.1);
+      const even = this.times.filter((t) => Math.abs(t - HALF_RATE) < 3).length > this.times.length * 0.85;
+      if (even && !this.capped) {
+        this.capped = true;
+        this.targetMs = HALF_RATE;
+        this.ceiling = ORDER.indexOf(this.tier);
+        return this.change(1);
+      }
       return false;
     }
     if (quick && this.scale < 1) {

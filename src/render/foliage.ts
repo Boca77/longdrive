@@ -2,16 +2,16 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  Group,
   IcosahedronGeometry,
-  InstancedMesh,
   Matrix4,
+  type PerspectiveCamera,
   Quaternion,
   Vector3,
 } from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp01, lerp, noise2, Rng } from '../core/math';
 import type { Tree, TreeKind } from '../world/scatter';
+import { type Copy, InstanceField } from './field';
 import { rgb, GeoBuilder, type Rgb } from './geo';
 import { surfaceMaterial } from './materials';
 
@@ -432,108 +432,76 @@ function leafGeometry(kind: TreeKind): BufferGeometry {
   return g;
 }
 
-const CHUNK = 128;
-/** Past this, crowns are reduced to their simplest shape. */
-const DISTANT = 230;
-
-interface FoliageChunk {
-  x: number;
-  z: number;
-  near: InstancedMesh[];
-  far: InstancedMesh[];
-  distant: InstancedMesh[];
+/** The whole crown as one shape, for trees on the horizon. */
+function speckGeometry(kind: TreeKind): BufferGeometry {
+  const s = SPECIES[kind];
+  if (s.fronds) return coreGeometry(kind, 2);
+  const { lo, hi } = bounds(s);
+  const pointed = s.blobs.every((b) => b.cone);
+  const wide = Math.max(...s.blobs.map((b) => Math.hypot(b.x, b.z) + Math.max(b.rx, b.rz))) * 0.92;
+  // A vine is long rather than round.
+  const deep = s.blobs.length === 1 ? s.blobs[0]!.rz : wide;
+  const g: BufferGeometry = new IcosahedronGeometry(1, 0);
+  g.deleteAttribute('uv');
+  const pos = g.getAttribute('position') as BufferAttribute;
+  const nor = new Float32Array(pos.count * 3);
+  const col: number[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
+    const k = pointed ? 1.25 * (1 - (y + 1) / 2) : 1;
+    pos.setXYZ(i, x * wide * k, lerp(lo, hi, (y + 1) / 2), z * deep * k);
+    nor.set([x, y, z], i * 3);
+    crownColor(s, lerp(lo, hi, (y + 1) / 2), 0.04, col);
+  }
+  g.setAttribute('normal', new BufferAttribute(nor, 3));
+  g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
+  if (!s.trunk || lo < 1.2) return g;
+  const t = new GeoBuilder();
+  t.cylinder(0, -0.6, 0, s.trunk.r0, s.trunk.height, s.trunk.r1, 3, rgb(s.trunk.color), { cap: false });
+  return mergeGeometries([g, t.build(false).toNonIndexed()])!;
 }
 
-/** All trees, instanced per species and map chunk, with leaf detail switched by distance. */
+/** All trees, with leaves and roundness lost by distance. */
 export class Foliage {
-  readonly group = new Group();
-  private readonly chunks: FoliageChunk[] = [];
-  /** Distance at which loose leaves and rounder crowns appear. */
-  detailDistance = 150;
+  private readonly field = new InstanceField();
+  readonly group = this.field.group;
 
   constructor(trees: readonly Tree[]) {
-    const coreMaterial = surfaceMaterial({ mottle: 0.1, sway: 0.006 });
-    const leafMaterial = surfaceMaterial({ mottle: 0.1, sway: 0.006, unflipped: true, side: 2 });
-    const cores = new Map<TreeKind, BufferGeometry>();
-    const coarse = new Map<TreeKind, BufferGeometry>();
-    const plain = new Map<TreeKind, BufferGeometry>();
-    const leaves = new Map<TreeKind, BufferGeometry>();
-    const buckets = new Map<string, Tree[]>();
-    for (const t of trees) {
-      const key = `${Math.floor(t.x / CHUNK)},${Math.floor(t.z / CHUNK)},${t.kind}`;
-      const list = buckets.get(key);
-      if (list) list.push(t);
-      else buckets.set(key, [t]);
-    }
-    const byCell = new Map<string, FoliageChunk>();
-    const m = new Matrix4();
+    const core = surfaceMaterial({ mottle: 0.1, sway: 0.006 });
+    const leaf = surfaceMaterial({ mottle: 0.1, sway: 0.006, unflipped: true, side: 2 });
+    const kinds = new Map<TreeKind, Copy[]>();
     const q = new Quaternion();
     const up = new Vector3(0, 1, 0);
-    const p = new Vector3();
-    const sc = new Vector3();
-    const color = new Color();
     const other = new Color();
-    for (const [key, list] of buckets) {
-      const kind = list[0]!.kind;
-      if (!cores.has(kind)) {
-        cores.set(kind, coreGeometry(kind));
-        coarse.set(kind, coreGeometry(kind, 1));
-        plain.set(kind, coreGeometry(kind, 2));
-        leaves.set(kind, leafGeometry(kind));
-      }
-      const core = new InstancedMesh(cores.get(kind), coreMaterial, list.length);
-      const leaf = new InstancedMesh(leaves.get(kind), leafMaterial, list.length);
-      const [lo, hi] = SPECIES[kind].tints;
-      list.forEach((t, i) => {
-        q.setFromAxisAngle(up, t.rot);
-        const h = t.scale * (0.92 + ((t.tint * 7.3) % 1) * 0.2);
-        m.compose(p.set(t.x, t.y, t.z), q, sc.set(t.scale, h, t.scale));
-        core.setMatrixAt(i, m);
-        color.setHex(lo).lerp(other.setHex(hi), t.tint);
-        color.multiplyScalar(0.9 + ((t.tint * 13.7) % 1) * 0.22);
-        core.setColorAt(i, color);
-      });
-      const far = new InstancedMesh(coarse.get(kind), coreMaterial, 0);
-      const distant = new InstancedMesh(plain.get(kind), coreMaterial, 0);
-      far.count = distant.count = list.length;
-      distant.instanceMatrix = core.instanceMatrix;
-      distant.instanceColor = core.instanceColor;
-      far.instanceMatrix = leaf.instanceMatrix = core.instanceMatrix;
-      far.instanceColor = leaf.instanceColor = core.instanceColor;
-      core.computeBoundingSphere();
-      distant.boundingSphere = far.boundingSphere = leaf.boundingSphere = core.boundingSphere;
-      for (const mesh of [core, far]) mesh.castShadow = true;
-      const layers = SPECIES[kind].leaves ? [core, far, distant, leaf] : [core, far, distant];
-      for (const mesh of layers) {
-        mesh.receiveShadow = true;
-        mesh.matrixAutoUpdate = false;
-        this.group.add(mesh);
-      }
-      const cell = key.slice(0, key.lastIndexOf(','));
-      let chunk = byCell.get(cell);
-      if (!chunk) {
-        const [cx, cz] = cell.split(',').map(Number) as [number, number];
-        chunk = { x: (cx + 0.5) * CHUNK, z: (cz + 0.5) * CHUNK, near: [], far: [], distant: [] };
-        byCell.set(cell, chunk);
-        this.chunks.push(chunk);
-      }
-      chunk.near.push(core);
-      if (SPECIES[kind].leaves) chunk.near.push(leaf);
-      chunk.far.push(far);
-      chunk.distant.push(distant);
+    for (const t of trees) {
+      const [lo, hi] = SPECIES[t.kind].tints;
+      q.setFromAxisAngle(up, t.rot);
+      const h = t.scale * (0.92 + ((t.tint * 7.3) % 1) * 0.2);
+      const matrix = new Matrix4().compose(new Vector3(t.x, t.y, t.z), q, new Vector3(t.scale, h, t.scale));
+      const color = new Color(lo).lerp(other.setHex(hi), t.tint);
+      color.multiplyScalar(0.9 + ((t.tint * 13.7) % 1) * 0.22);
+      const list = kinds.get(t.kind);
+      if (list) list.push({ matrix, color });
+      else kinds.set(t.kind, [{ matrix, color }]);
+    }
+    for (const [kind, copies] of kinds) {
+      const near = [{ geometry: coreGeometry(kind), material: core }];
+      if (SPECIES[kind].leaves) near.push({ geometry: leafGeometry(kind), material: leaf });
+      this.field.add(copies, [
+        { models: near, casts: true },
+        { models: [{ geometry: coreGeometry(kind, 1), material: core }], casts: true },
+        { models: [{ geometry: coreGeometry(kind, 2), material: core }], casts: false },
+        { models: [{ geometry: speckGeometry(kind), material: core }], casts: false },
+      ]);
     }
   }
 
-  update(x: number, z: number): void {
-    for (const c of this.chunks) {
-      const dx = Math.max(0, Math.abs(c.x - x) - CHUNK / 2);
-      const dz = Math.max(0, Math.abs(c.z - z) - CHUNK / 2);
-      const d = Math.hypot(dx, dz);
-      const near = d < this.detailDistance;
-      const distant = d > DISTANT;
-      for (const mesh of c.near) mesh.visible = near;
-      for (const mesh of c.far) mesh.visible = !near && !distant;
-      for (const mesh of c.distant) mesh.visible = !near && distant;
-    }
+  /** How far loose leaves, round crowns and simple crowns carry, and the share of trees far off. */
+  setDistances(crowns: readonly [number, number, number], forest: number, shadows: number): void {
+    this.field.setLimits([...crowns, Infinity], shadows, forest);
+  }
+
+  update(camera: PerspectiveCamera): void {
+    this.field.update(camera);
   }
 }

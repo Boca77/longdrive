@@ -400,6 +400,7 @@ export class GroundCover {
   private readonly frustum = new Frustum();
   private readonly matrix = new Matrix4();
   private density = 1;
+  private readonly spread = { value: 1 };
 
   constructor(
     private readonly textures: GroundTextures,
@@ -540,6 +541,7 @@ export class GroundCover {
     material.onBeforeCompile = (shader) => {
       Object.assign(shader.uniforms, {
         uTime: shared.uTime,
+        uSpread: this.spread,
         uWind: shared.uWind,
         uCar: this.car,
         uCarSpeed: this.carSpeed,
@@ -557,6 +559,7 @@ export class GroundCover {
           attribute vec3 aRand;
           uniform vec4 uCar;
           uniform float uCarSpeed;
+          uniform float uSpread;
           uniform float uTime;
           uniform float uWind;
           uniform sampler2D uHeight;
@@ -589,7 +592,7 @@ ${
           vec2 groundUv = (plant + MAP * 0.5) / MAP;
           vec4 cover = texture2D(uMask, groundUv);
           float eye = distance(plant, cameraPosition.xz);
-          float fade = 1.0 - smoothstep(${(spec.reach * 0.68).toFixed(1)}, ${spec.reach.toFixed(1)}, eye + luck.z * 8.0);
+          float fade = 1.0 - smoothstep(${(spec.reach * 0.68).toFixed(1)}, ${spec.reach.toFixed(1)}, (eye + luck.z * 8.0) / uSpread);
           float grow = step(luck.x + 0.02, cover.${spec.channel}) * fade;
           grow *= 0.72 + 0.56 * luck.y;
           // Never let a plant fill the lens.
@@ -706,9 +709,10 @@ ${
     return info;
   }
 
-  /** Fraction of plants to draw, 0..1. */
-  setDensity(density: number): void {
+  /** Fraction of plants to draw and of the usual distance to draw them to, both 0..1. */
+  setDensity(density: number, spread: number): void {
     this.density = density;
+    this.spread.value = spread;
   }
 
   update(camera: PerspectiveCamera, car: { x: number; z: number; yaw: number; speed: number }): void {
@@ -718,7 +722,9 @@ ${
     this.frustum.setFromProjectionMatrix(this.matrix);
     const { x: ex, z: ez } = camera.position;
     this.layers.forEach((layer, k) => {
-      const { reach, swap, count } = layer.spec;
+      const { count } = layer.spec;
+      const reach = layer.spec.reach * this.spread.value;
+      const swap = this.spread.value < 0.6 ? 0 : layer.spec.swap * this.spread.value;
       let near = 0;
       let far = 0;
       const span = Math.ceil(reach / TILE);

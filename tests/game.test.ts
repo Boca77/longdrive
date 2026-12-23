@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isBusy, read } from '../src/game/gamepad';
 import { Governor, guessTier } from '../src/game/quality';
 import { defaults, sanitise } from '../src/game/settings';
 import { askHost, readTilt, tiltToSteer } from '../src/game/tilt';
@@ -44,7 +45,7 @@ describe('quality', () => {
     expect(guessTier('Google SwiftShader', false, 32)).toBe('low');
     expect(guessTier('ANGLE (NVIDIA GeForce RTX 4070)', false, 16)).toBe('high');
     expect(guessTier('ANGLE (Intel UHD Graphics 620)', false, 8)).toBe('medium');
-    expect(guessTier('Adreno (TM) 740', true, 8)).toBe('medium');
+    expect(guessTier('Adreno (TM) 740', true, 8)).toBe('low');
     expect(guessTier('Mali-G52', true, 8)).toBe('low');
   });
 
@@ -155,5 +156,74 @@ describe('landscape on upright screens', () => {
     // Tablets count from sideways.
     expect(pickTurn(90, 0)).toBe(-90);
     expect(pickTurn(270, 0)).toBe(90);
+  });
+});
+
+describe('controllers', () => {
+  const pad = (mapping: string, axes: number[], down: Record<number, number> = {}) => ({
+    mapping,
+    axes,
+    buttons: Array.from({ length: 17 }, (_, i) => ({ pressed: (down[i] ?? 0) > 0.1, value: down[i] ?? 0 })),
+  });
+
+  it('reads a standard pad', () => {
+    const r = read(pad('standard', [0.6, 0, 0, -1], { 0: 1, 7: 1, 6: 0.5, 12: 1 }));
+    expect(r.left.x).toBeGreaterThan(0.4);
+    expect(r.right.y).toBeCloseTo(-1);
+    expect(r.throttle).toBe(1);
+    expect(r.brake).toBeCloseTo(0.5, 1);
+    expect([...r.held].sort()).toEqual(['a', 'lt', 'rt', 'up']);
+  });
+
+  it('ignores drifting sticks and brushed triggers', () => {
+    const r = read(pad('standard', [0.09, -0.07, 0.05, 0.1], { 7: 0.03 }));
+    expect(r).toMatchObject({ left: { x: 0, y: 0 }, right: { x: 0, y: 0 }, throttle: 0, brake: 0 });
+    expect(isBusy(r)).toBe(false);
+    expect(isBusy(read(pad('standard', [0.9, 0, 0, 0])))).toBe(true);
+  });
+
+  it('reads an untranslated pad, whose triggers are axes', () => {
+    const rest = read(pad('', [0, 0, -1, 0, 0, -1, 0, 0]));
+    expect([rest.throttle, rest.brake]).toEqual([0, 0]);
+    // Before a trigger is first touched its axis reads 0, which is not half throttle.
+    expect(read(pad('', [0, 0, 0, 0, 0, 0, 0, 0])).throttle).toBe(0);
+    const r = read(pad('', [-1, 0, -1, 0, 0, 1, 0, 1], { 7: 1 }));
+    expect(r.throttle).toBe(1);
+    expect(r.left.x).toBeCloseTo(-1);
+    expect([...r.held].sort()).toEqual(['down', 'menu']);
+  });
+
+  it('survives a pad with next to nothing on it', () => {
+    expect(() => read({ mapping: '', axes: [], buttons: [] })).not.toThrow();
+  });
+});
+
+describe('the frame rate governor', () => {
+  const run = (g: Governor, seconds: number, cost: (g: Governor) => number): void => {
+    for (let t = 0; t < seconds;) {
+      const ms = cost(g);
+      g.sample(ms, ms / 1000);
+      t += ms / 1000;
+    }
+  };
+
+  it('does not blur the picture for a screen that is held to 30 frames a second', () => {
+    const g = new Governor('low', true);
+    run(g, 60, () => 33.3);
+    expect(g.scale).toBe(1);
+    expect(g.tier).toBe('low');
+  });
+
+  it('stays within the best it is allowed', () => {
+    const g = new Governor('low', true, 'low');
+    run(g, 60, () => 1000 / 60);
+    expect(g.tier).toBe('low');
+    expect(g.scale).toBe(1);
+  });
+
+  it('still gives way on a phone that is merely slow', () => {
+    const g = new Governor('low', true);
+    run(g, 60, (now) => 20 + 30 * now.scale ** 2);
+    expect(g.scale).toBeLessThan(0.75);
   });
 });
