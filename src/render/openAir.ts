@@ -1,6 +1,6 @@
 /** What weather and lamplight do to every lit surface: wet, snowed on, or in the beam of a headlight. */
 import type { Material, WebGLProgramParametersWithUniforms } from 'three';
-import { MAP_HALF } from '../world/nature';
+import { MAP, MAP_D, MAP_W } from '../world/nature';
 import { AIR, SKY_GLSL, skyUniforms, uNoise } from './light';
 
 export interface OpenAirOptions {
@@ -26,7 +26,7 @@ uniform vec3 uBeamAt;
 uniform vec3 uBeamDir;
 // Lamplight at a point: pools under the street lamps, and the headlights of the car.
 vec3 lamplight(vec3 at, vec3 n, vec3 up) {
-  vec4 spot = texture2D(uLampMap, at.xz / ${(MAP_HALF * 2).toFixed(1)} + 0.5);
+  vec4 spot = texture2D(uLampMap, (at.xz - vec2(${MAP.x0.toFixed(1)}, ${MAP.z0.toFixed(1)})) / vec2(${MAP_W.toFixed(1)}, ${MAP_D.toFixed(1)}));
   float rise = at.y - (spot.g * ${LAMP_RISE.toFixed(1)} + ${LAMP_FLOOR.toFixed(1)});
   float pool = spot.r * (0.62 + 0.38 * dot(n, up)) * smoothstep(8.5, 2.5, rise) * smoothstep(-4.0, -2.0, rise);
   vec3 light = vec3(1.0, 0.6, 0.27) * pool * 2.1;

@@ -6,9 +6,11 @@
  * never touch them.
  */
 import { angleDelta, clamp, damp, hash2, lerp, Rng, TAU } from '../core/math';
+import { CENTRE, OBELISK, SUBURBS } from '../world/city';
+import type { District } from '../world/district';
 import { CAMP, CASTLE, STATION, toWorld } from '../world/landmarks';
 import { Surface } from '../world/surfaces';
-import { BLOCKS, classifyPlan, planFrame, planToWorld, STREETS } from '../world/town';
+import { BLOCKS, OLD_TOWN, planFrame, planToWorld } from '../world/town';
 import type { GroundSample, World } from '../world/world';
 import type { Driver } from './traffic';
 
@@ -135,8 +137,9 @@ export class People {
   private readonly rng = new Rng(5150);
 
   constructor(private readonly world: World) {
-    this.fillPavements();
+    for (const d of [OLD_TOWN, CENTRE, ...SUBURBS]) this.fillPavements(d);
     this.fillPlaza();
+    this.fillCity();
     this.fillPark();
     this.fillBeach();
     this.fillCountry();
@@ -211,14 +214,16 @@ export class People {
   }
 
   /** A walk round each block, keeping to the pavement and dodging lamps and planters. */
-  private fillPavements(): void {
+  private fillPavements(d: District): void {
     const { rng } = this;
     const walkOf = (axis: 'u' | 'v', edge: number): number =>
-      STREETS.filter((s) => s.axis === axis).reduce(
-        (best, s) => (Math.abs(Math.abs(edge - s.at) - s.half - s.walk) < 0.1 ? s.walk : best),
-        1.9,
-      );
-    for (const b of BLOCKS) {
+      d.streets
+        .filter((s) => s.axis === axis)
+        .reduce((best, s) => (Math.abs(Math.abs(edge - s.at) - s.half - s.walk) < 0.1 ? s.walk : best), 1.9);
+    // Metres of pavement to each walker.
+    const apart = (row: number): number =>
+      d === CENTRE ? 24 : d !== OLD_TOWN ? 75 : row === 1 || row === 2 ? 17 : 28;
+    for (const b of d.blocks) {
       const at = {
         u0: walkOf('u', b.u0),
         u1: walkOf('u', b.u1),
@@ -251,7 +256,7 @@ export class People {
         const [u, v] = middle[i]!;
         const inU = clamp(u, b.u0, b.u1);
         const inV = clamp(v, b.v0, b.v1);
-        const q = planToWorld(inU + ((u - inU) / 0.45) * k, inV + ((v - inV) / 0.45) * k);
+        const q = d.toWorld(inU + ((u - inU) / 0.45) * k, inV + ((v - inV) / 0.45) * k);
         const y = this.world.ground(q.x, 1e4, q.z, this.sample).y;
         return this.free(q.x, q.z, y, 0.3) ? { x: q.x, y, z: q.z } : null;
       };
@@ -286,7 +291,7 @@ export class People {
         : runs.filter((r) => r.length > 12).map((r) => ({ points: r, closed: false }));
       for (const path of paths) {
         const length = path.points.length * STRIDE;
-        const count = Math.max(1, Math.round(length / (b.row === 1 || b.row === 2 ? 17 : 28)));
+        const count = Math.max(1, Math.round(length / apart(b.row)));
         for (let i = 0; i < count; i++) {
           const s = ((i + rng.next()) / count) * (path.points.length - 2);
           const p = path.points[Math.floor(s)]!;
@@ -315,12 +320,11 @@ export class People {
           const side = rng.chance(0.5) ? 1 : -1;
           const u = alongU ? lerp(a.u0, a.u1, t) : side > 0 ? a.u1 - 0.42 : a.u0 + 0.42;
           const v = alongU ? (side > 0 ? a.v1 - 0.42 : a.v0 + 0.42) : lerp(a.v0, a.v1, t);
-          if (classifyPlan(u, v) !== Surface.Cobble) continue;
-          const w = planToWorld(u, v);
+          if (d.classify(u, v) !== Surface.Cobble) continue;
+          const w = d.toWorld(u, v);
           const y = this.world.ground(w.x, 1e4, w.z, this.sample).y;
           if (!this.free(w.x, w.z, y, 0.28)) continue;
-          const into =
-            planFrame(u, v).angle + (alongU ? 0 : Math.PI / 2) + (side > 0 ? -1 : 1) * (Math.PI / 2);
+          const into = d.frame(u, v).angle + (alongU ? 0 : Math.PI / 2) + (side > 0 ? -1 : 1) * (Math.PI / 2);
           this.add(w.x, w.z, into + rng.range(-0.5, 0.5), 'stand', dressUp(rng), { y });
         }
       }
@@ -374,6 +378,32 @@ export class People {
     for (let i = 0; i < 5; i++) {
       const w = this.onPlan(-1 + Math.cos(i * 1.3) * 7, 38 + Math.sin(i * 1.3) * 7);
       this.child(w.x, w.z, 8);
+    }
+  }
+
+  /** The parks of the city, and the square round the obelisk. */
+  private fillCity(): void {
+    const { rng, world } = this;
+    for (const d of [CENTRE, ...SUBURBS]) {
+      for (const b of d.blocks) {
+        if (b.kind !== 'park' && b.kind !== 'plaza') continue;
+        for (let i = 0; i < 18; i++) {
+          const w = d.toWorld(rng.range(b.u0 + 4, b.u1 - 4), rng.range(b.v0 + 4, b.v1 - 4));
+          if (!this.free(w.x, w.z, world.ground(w.x, 1e4, w.z, this.sample).y, 0.5)) continue;
+          if (i < 4) this.child(w.x, w.z, 9);
+          else if (i < 8 && b.kind === 'park') {
+            for (const k of [0, 1]) {
+              this.add(w.x + k * 0.9, w.z + k * 0.4, rng.range(0, TAU), 'sit', dressUp(rng), { seat: 0.1 });
+            }
+          } else this.add(w.x, w.z, rng.range(0, TAU), 'stand', dressUp(rng), { roam: 12 });
+        }
+      }
+    }
+    // Sightseers round the obelisk.
+    for (let i = 0; i < 6; i++) {
+      const a = i * 1.1;
+      const w = CENTRE.spot(OBELISK.u + Math.cos(a) * 6.5, OBELISK.v + Math.sin(a) * 6.5);
+      this.add(w.x, w.z, w.angle + a + Math.PI, 'stand', dressUp(rng));
     }
   }
 

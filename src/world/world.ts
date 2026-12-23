@@ -1,27 +1,27 @@
 import { clamp, smoothstep } from '../core/math';
+import { CENTRE, DISTRICTS, districtAt, generateTowers, OBELISK, type Tower } from './city';
 import { boxCollider, circleCollider, ColliderGrid, type Mover } from './colliders';
+import { type District, type Street, surfaceLift } from './district';
 import { dress, type Dressing } from './dressing';
+import { SIGNAL_POSTS } from './signals';
 import { Land, landAt, type LandInfo } from './land';
 import { landmarkColliders } from './landmarks';
-import { MAP_HALF } from './nature';
-import { GroundPaint, PAINT_SIZE } from './paint';
+import { MAP } from './nature';
+import { GroundPaint, PAINT_H } from './paint';
 import { River } from './river';
 import { buildRoads, type Road, type RoadHit, type RoadNetwork } from './roads';
 import { CHURCH, FOUNTAIN, generateScatter, type Scatter } from './scatter';
 import { Sites } from './sites';
 import { Surface } from './surfaces';
-import { GRID_SIZE, Terrain } from './terrain';
+import { GRID_H, Terrain } from './terrain';
 import {
   type Building,
-  classifyPlan,
   generateBuildings,
+  OLD_TOWN,
   type PlanPoint,
   planFrame,
   planToWorld,
-  surfaceLift,
-  TOWN,
   townHeight,
-  worldToPlan,
 } from './town';
 
 export interface GroundSample {
@@ -54,7 +54,7 @@ export interface Rail {
   bridge: boolean;
 }
 
-export type SpawnId = 'town' | 'coast' | 'fields' | 'motorway' | 'mountain';
+export type SpawnId = 'city' | 'town' | 'coast' | 'fields' | 'motorway' | 'mountain';
 
 /** How high above the lower ground a bridge deck starts to count as "above you". */
 const DECK_CLEARANCE = 2.2;
@@ -86,11 +86,28 @@ export interface Span {
   to: number;
 }
 
+/** On the closest street of a district, facing whichever way the car was already going. */
+function onStreet(d: District, { u, v }: PlanPoint, yaw: number): Pose {
+  const { u0, u1, v0, v1 } = d.bounds;
+  // The lanes of the old town are too narrow, so everyone starts again from its avenue.
+  const choice = d === OLD_TOWN ? d.streets.filter((s) => s.main) : d.streets;
+  const off = (s: Street): number => Math.abs((s.axis === 'u' ? u : v) - s.at) - s.half;
+  const street = choice.reduce((a, b) => (off(b) < off(a) ? b : a));
+  const along = street.axis === 'u' ? clamp(v, v0 + 20, v1 - 20) : clamp(u, u0 + 20, u1 - 20);
+  const middle = d.on(street, along, 0);
+  const heading = d.frame(middle.u, middle.v).angle + (street.axis === 'u' ? Math.PI / 2 : 0);
+  const ahead = Math.cos(yaw - heading) >= 0 ? 1 : -1;
+  const right = (street.axis === 'v' ? ahead : -ahead) * (street.main ? 3.2 : street.half > 4.5 ? 1.55 : 1.9);
+  const p = d.on(street, along, right);
+  return { ...d.toWorld(p.u, p.v), yaw: heading + (ahead > 0 ? 0 : Math.PI) };
+}
+
 export class World implements DrivingWorld {
   readonly roads: RoadNetwork;
   readonly terrain: Terrain;
   readonly paint: GroundPaint;
   readonly buildings: Building[];
+  readonly towers: readonly Tower[];
   readonly scatter: Scatter;
   readonly rails: Rail[];
   readonly dressing: Dressing;
@@ -114,6 +131,7 @@ export class World implements DrivingWorld {
     this.terrain = terrain;
     this.paint = paint;
     this.buildings = generateBuildings();
+    this.towers = generateTowers();
     this.medians = this.planMedians();
     this.rails = this.planRails();
     this.dressing = dress(terrain, roads, this.scatter, sites);
@@ -125,9 +143,9 @@ export class World implements DrivingWorld {
     const roads = buildRoads();
     yield 0.05;
     const terrain = new Terrain(roads);
-    for (let row = 0; row < GRID_SIZE; row += 32) {
+    for (let row = 0; row < GRID_H; row += 32) {
       terrain.buildRows(row, row + 32);
-      yield 0.05 + 0.3 * (row / GRID_SIZE);
+      yield 0.05 + 0.3 * (row / GRID_H);
     }
     terrain.openTunnels();
     const river = new River(terrain);
@@ -135,9 +153,9 @@ export class World implements DrivingWorld {
     const scatter = generateScatter(terrain, roads, sites, river);
     yield 0.36;
     const paint = new GroundPaint(terrain, roads, sites, river);
-    for (let row = 0; row < PAINT_SIZE; row += 64) {
+    for (let row = 0; row < PAINT_H; row += 64) {
       paint.buildRows(row, row + 64);
-      yield 0.35 + 0.5 * (row / PAINT_SIZE);
+      yield 0.35 + 0.5 * (row / PAINT_H);
     }
     return new World(roads, terrain, paint, river, sites, scatter);
   }
@@ -152,14 +170,14 @@ export class World implements DrivingWorld {
   }
 
   ground(x: number, y: number, z: number, out: GroundSample): GroundSample {
-    if (Math.abs(x) < 330 && Math.abs(z) < 330) {
-      worldToPlan(x, z, this.plan);
-      const s = classifyPlan(this.plan.u, this.plan.v);
-      if (s !== null) {
-        out.surface = s;
-        out.y = townHeight(x, z) + surfaceLift(s);
-        return out;
-      }
+    for (const d of DISTRICTS) {
+      if (!d.around(x, z)) continue;
+      const { u, v } = d.toPlan(x, z, this.plan);
+      const s = d.classify(u, v);
+      if (s === null) continue;
+      out.surface = s;
+      out.y = d.height(x, z) + surfaceLift(s);
+      return out;
     }
     const low = this.terrain.height(x, z);
     const hit = this.roadUnder(x, y, z, low);
@@ -227,6 +245,10 @@ export class World implements DrivingWorld {
   }
 
   spawn(id: SpawnId): Pose {
+    if (id === 'city') {
+      const s = CENTRE.spot(-60, 3.4);
+      return { x: s.x, z: s.z, yaw: s.angle };
+    }
     if (id === 'town') {
       const p = planToWorld(-66, 3.6);
       return { ...p, yaw: planFrame(-66, 3.6).angle };
@@ -260,20 +282,8 @@ export class World implements DrivingWorld {
 
   /** Nearest sensible place to put a stuck or lost car. */
   recover(x: number, z: number, yaw: number, y?: number): Pose {
-    worldToPlan(clamp(x, -330, 330), clamp(z, -330, 330), this.plan);
-    const { u, v } = this.plan;
-    const inTown =
-      Math.abs(x) < 330 && Math.abs(z) < 330 && u > TOWN.u0 && u < TOWN.u1 && v > TOWN.v0 && v < TOWN.v1;
-    if (inTown) {
-      // Snap to the avenue, facing whichever way the car was already going.
-      const cu = clamp(u, TOWN.u0 + 20, TOWN.u1 - 20);
-      const frame = planFrame(cu, 0);
-      const east = Math.cos(yaw - frame.angle) >= 0;
-      return {
-        ...planToWorld(cu, east ? 3.2 : -3.2),
-        yaw: frame.angle + (east ? 0 : Math.PI),
-      };
-    }
+    const district = districtAt(x, z, this.plan);
+    if (district) return onStreet(district, this.plan, yaw);
     // Widen the search until some road turns up.
     let best: RoadHit | null = null;
     let cost = Infinity;
@@ -319,7 +329,7 @@ export class World implements DrivingWorld {
 
   /** Whether a position has left the playable area. */
   outOfBounds(x: number, y: number, z: number): boolean {
-    return Math.abs(x) > MAP_HALF - 24 || Math.abs(z) > MAP_HALF - 24 || y < -1.3;
+    return x < MAP.x0 + 24 || x > MAP.x1 - 24 || Math.abs(z) > MAP.z1 - 24 || y < -1.3;
   }
 
   private planRails(): Rail[] {
@@ -364,9 +374,23 @@ export class World implements DrivingWorld {
 
   private placeColliders(): void {
     const grid = this.colliders;
-    for (const b of [...this.buildings, ...this.scatter.farms]) {
+    for (const b of [...this.buildings, ...this.scatter.farms, ...this.scatter.homes.houses]) {
       grid.add(boxCollider(b.x, b.z, b.width / 2, b.depth / 2, b.angle, b.base - 3, b.base + b.height + 1.5));
     }
+
+    for (const t of this.towers) {
+      // The lowest box is the widest, and the only one a car can meet.
+      const foot = t.tiers[0]!;
+      const { x1: hx, z1: hz } = foot;
+      grid.add(boxCollider(t.x, t.z, hx, hz, t.angle, t.base - 3, t.base + t.top));
+    }
+    for (const y of this.scatter.homes.yards) {
+      if (y.kind === 'hedge') grid.add(boxCollider(y.x, y.z, y.hx, y.hz, y.angle, y.y - 1, y.y + 1.2, false));
+      if (y.kind === 'pool') grid.add(boxCollider(y.x, y.z, y.hx, y.hz, y.angle, y.y - 1, y.y + 0.5, false));
+    }
+    for (const p of SIGNAL_POSTS) grid.add(circleCollider(p.x, p.z, 0.14, p.y - 1, p.y + 5));
+    const o = CENTRE.spot(OBELISK.u, OBELISK.v);
+    grid.add(boxCollider(o.x, o.z, 2.6, 2.6, o.angle, o.y - 1, o.y + 18));
 
     const c = planToWorld(CHURCH.u, CHURCH.v);
     const cy = townHeight(c.x, c.z);

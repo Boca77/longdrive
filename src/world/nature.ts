@@ -1,8 +1,10 @@
 /** Untouched landscape: the height the land would have if nobody had built on it. */
 import { clamp01, fbm, lerp, noise2, smoothstep, swirl2 } from '../core/math';
 
-/** Half the side of the square playable map, in metres. */
-export const MAP_HALF = 1408;
+/** The playable map, in metres. Both sides are whole numbers of 128 m squares. */
+export const MAP = { x0: -3712, x1: 1408, z0: -1408, z1: 1408 } as const;
+export const MAP_W = MAP.x1 - MAP.x0;
+export const MAP_D = MAP.z1 - MAP.z0;
 export const SEA_LEVEL = 0;
 /** Heights within this of the sea are flattened into sand. */
 const BEACH = 4.6;
@@ -17,12 +19,25 @@ export const shoreDistance = (x: number, z: number): number =>
 /** 0 on the plain to 1 in the high mountains. */
 export function mountain(x: number, z: number): number {
   const wobble = 46 * noise2(x * 0.0045, z * 0.0045, 47);
+  // The plain round the city reaches further north than the farmland does.
+  const back = 170 * smoothstep(-1620, -1900, x);
+  const west = -x + wobble;
   return Math.max(
-    smoothstep(610, 1080, -z + wobble),
+    smoothstep(610 + back, 1080 + back, -z + wobble),
     smoothstep(846, 1060, x + wobble * 0.3),
-    smoothstep(1110, 1330, -x + wobble),
+    // A ridge between the farmland and the city, giving out short of the sea.
+    smoothstep(1110, 1330, west) * smoothstep(1610, 1410, west) * smoothstep(300, 90, z + wobble),
+    smoothstep(3450, 3650, west),
   );
 }
+
+/** The plain the city stands on: a slight roll, rising towards the hills. */
+export const cityHeight = (x: number, z: number): number =>
+  14 +
+  2.4 * Math.sin(x * 0.0061 + 0.8) +
+  1.7 * Math.sin(z * 0.0083 + 1) +
+  9 * smoothstep(-180, -720, z) -
+  2.5 * smoothstep(200, 420, z);
 
 /** Where the stream springs, and where it meets the tidal reach of the gorge. */
 export const STREAM = { from: -842, to: -398 } as const;
@@ -45,6 +60,10 @@ export function naturalHeight(x: number, z: number, gorge = true): number {
   // Land climbs gently to the north into wooded hills.
   const north = smoothstep(-230, -720, z);
   h += north * (18 + 20 * noise2(x * 0.0052, z * 0.0052, 31));
+
+  // Across the ridge it is all but level.
+  const city = smoothstep(-1500, -1740, x);
+  if (city > 0) h = lerp(h, cityHeight(x, z) + 1.6 * noise2(x * 0.009, z * 0.009, 26), city);
 
   // Mountains wall in every side but the sea; the northern range is broad enough to drive into.
   const m = mountain(x, z);

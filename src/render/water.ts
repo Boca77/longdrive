@@ -1,6 +1,6 @@
 import { Mesh, PlaneGeometry, ShaderMaterial, type Texture } from 'three';
-import { MAP_HALF } from '../world/nature';
-import { GRID_SIZE, GRID_STEP } from '../world/terrain';
+import { MAP } from '../world/nature';
+import { GRID_H, GRID_STEP, GRID_W } from '../world/terrain';
 import { LIGHT, SKY_GLSL, skyUniforms, TEXTURE_NOISE_GLSL, uNoise } from './light';
 import { shared } from './materials';
 
@@ -31,7 +31,7 @@ export function createWater(height: Texture): Mesh {
       ${TEXTURE_NOISE_GLSL}
       void main() {
         vec2 p = vWorld.xz;
-        vec2 uv = ((p + ${MAP_HALF.toFixed(1)}) / ${GRID_STEP.toFixed(1)} + 0.5) / ${GRID_SIZE.toFixed(1)};
+        vec2 uv = ((p - vec2(${MAP.x0.toFixed(1)}, ${MAP.z0.toFixed(1)})) / ${GRID_STEP.toFixed(1)} + 0.5) / vec2(${GRID_W.toFixed(1)}, ${GRID_H.toFixed(1)});
         vec2 inside = step(vec2(0.0), uv) * step(uv, vec2(1.0));
         float depth = mix(11.0, -texture2D(uHeight, uv).r, inside.x * inside.y);
         depth = max(depth, 0.0);

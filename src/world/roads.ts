@@ -1,6 +1,8 @@
 import { clamp, lerp, smoothstep } from '../core/math';
 import { naturalHeight } from './nature';
-import { planFrame, planToWorld, townHeight, TOWN, type Vec2 } from './town';
+import { CENTRE, SUBURBS } from './city';
+import type { District, Street, Vec2 } from './district';
+import { AVENUE, OLD_TOWN, STREETS } from './town';
 
 export type RoadKind = 'motorway' | 'highway' | 'country' | 'pass' | 'ramp';
 
@@ -113,6 +115,16 @@ export interface RoadPin {
   reach: number;
   /** Set where a slip road runs alongside before parting; `reach` is then worked out from the gap. */
   host?: Road;
+  /** Set where a street of a town runs on as this road. */
+  gate?: Gate;
+}
+
+/** The end of a street at the edge of a district. */
+export interface Gate {
+  district: District;
+  street: Street;
+  /** The last street it crosses before leaving. */
+  last: Street;
 }
 
 /** A road this one must clear, and by how much. */
@@ -175,6 +187,8 @@ export class Road {
   readonly tunnel: Uint8Array;
   readonly length: number;
   readonly step: number;
+  /** The streets it carries on from, at its start and its end. */
+  readonly gates: readonly [Gate | null, Gate | null];
 
   constructor(
     readonly id: string,
@@ -185,6 +199,7 @@ export class Road {
     end: RoadPin,
     over: readonly Crossing[] = [],
   ) {
+    this.gates = [start.gate ?? null, end.gate ?? null];
     const pts = resample(points, SAMPLE_STEP);
     const n = (this.n = pts.length);
     const build = BUILD[kind];
@@ -635,15 +650,32 @@ function cloverleaf(id: string, m: Road, h: Road, radius: number, taper: number)
   return out;
 }
 
-const gate = (u: number, v: number, du: number, dv: number): { at: Vec2; out: Vec2 } => {
-  const at = planToWorld(u, v);
-  const { angle } = planFrame(u, v);
+interface Exit {
+  at: Vec2;
+  out: Vec2;
+  pin: RoadPin;
+}
+
+/** Where a street leaves its district: `side` is which end of it. */
+function gate(district: District, street: Street, side: 1 | -1): Exit {
+  const { u0, u1, v0, v1 } = district.bounds;
+  const [u, v] = street.axis === 'v' ? [side > 0 ? u1 : u0, street.at] : [street.at, side > 0 ? v1 : v0];
+  const { angle } = district.frame(u, v);
   const c = Math.cos(angle);
   const s = Math.sin(angle);
-  return { at, out: { x: du * c - dv * s, z: du * s + dv * c } };
-};
+  const across = street.axis === 'v' ? district.uStreets : district.vStreets;
+  return {
+    at: district.toWorld(u, v),
+    out: street.axis === 'v' ? { x: side * c, z: side * s } : { x: -side * s, z: side * c },
+    pin: {
+      heightAt: district.height,
+      reach: 2,
+      gate: { district, street, last: side > 0 ? across.at(-1)! : across[0]! },
+    },
+  };
+}
 
-const along = (g: { at: Vec2; out: Vec2 }, d: number): Vec2 => ({
+const along = (g: Exit, d: number): Vec2 => ({
   x: g.at.x + g.out.x * d,
   z: g.at.z + g.out.z * d,
 });
@@ -669,9 +701,8 @@ function attach(road: Road, x: number, z: number): { at: Vec2; pin: RoadPin; sid
 }
 
 export function buildRoads(): RoadNetwork {
-  const townPin: RoadPin = { heightAt: townHeight, reach: 2 };
-  const east = gate(TOWN.u1, 0, 1, 0);
-  const west = gate(TOWN.u0, 0, -1, 0);
+  const east = gate(OLD_TOWN, AVENUE, 1);
+  const west = gate(OLD_TOWN, AVENUE, -1);
 
   const highway = new Road(
     'highway',
@@ -697,8 +728,8 @@ export function buildRoads(): RoadNetwork {
       along(west, 70),
       west.at,
     ],
-    townPin,
-    townPin,
+    east.pin,
+    west.pin,
   );
 
   const jw = attach(highway, -712, 200);
@@ -735,7 +766,11 @@ export function buildRoads(): RoadNetwork {
     je.pin,
   );
 
-  const north = gate(40, TOWN.v0, 0, -1);
+  const north = gate(
+    OLD_TOWN,
+    STREETS.find((s) => s.axis === 'u' && s.at === 40)!,
+    -1,
+  );
   const jn = attach(hills, 36, -414);
   const cypress = new Road(
     'cypress',
@@ -749,7 +784,7 @@ export function buildRoads(): RoadNetwork {
       { x: jn.at.x + jn.side.x * 26, z: jn.at.z + jn.side.z * 26 },
       jn.at,
     ],
-    townPin,
+    north.pin,
     jn.pin,
   );
 
@@ -889,5 +924,202 @@ export function buildRoads(): RoadNetwork {
     pass,
     ...cloverleaf('town', motorway, highway, 30, 68),
     ...cloverleaf('hills', motorway, hills, 27, 62),
+    ...cityRoads(highway, hills, motorway),
   ]);
+}
+
+/** The roads across the ridge. */
+export const CITY_ROADS: ReadonlySet<string> = new Set([
+  'riviera',
+  'levante',
+  'ring',
+  'corso',
+  'ponente',
+  'marina',
+]);
+
+/** The roads round the city, and the two that join it to the farmland across the ridge. */
+function cityRoads(highway: Road, hills: Road, motorway: Road): Road[] {
+  const [avenueU, avenueV] = CENTRE.streets.filter((s) => s.main) as [Street, Street];
+  const cn = gate(CENTRE, avenueU, -1);
+  const cs = gate(CENTRE, avenueU, 1);
+  const cw = gate(CENTRE, avenueV, -1);
+  const ce = gate(CENTRE, avenueV, 1);
+
+  // Along the sea to the city, right round it, and in at its northern gate.
+  const rs = attach(highway, -552, 386);
+  const riviera = new Road(
+    'riviera',
+    'highway',
+    7,
+    [
+      rs.at,
+      { x: rs.at.x + rs.side.x * 36, z: rs.at.z + rs.side.z * 36 },
+      { x: -670, z: 438 },
+      { x: -780, z: 443 },
+      { x: -900, z: 434 },
+      { x: -1060, z: 406 },
+      { x: -1230, z: 393 },
+      { x: -1420, z: 400 },
+      { x: -1620, z: 404 },
+      { x: -1800, z: 392 },
+      { x: -1980, z: 374 },
+      { x: -2160, z: 362 },
+      { x: -2330, z: 358 },
+      { x: -2500, z: 360 },
+      { x: -2680, z: 364 },
+      { x: -2860, z: 376 },
+      { x: -3030, z: 384 },
+      { x: -3190, z: 370 },
+      { x: -3298, z: 312 },
+      { x: -3354, z: 210 },
+      { x: -3364, z: 60 },
+      { x: -3364, z: -120 },
+      { x: -3368, z: -290 },
+      { x: -3350, z: -440 },
+      { x: -3270, z: -552 },
+      { x: -3130, z: -596 },
+      { x: -2980, z: -604 },
+      { x: -2840, z: -602 },
+      { x: -2720, z: -603 },
+      { x: -2648, z: -596 },
+      { x: -2583, z: -569 },
+      { x: -2533, z: -519 },
+      { x: -2506, z: -454 },
+      { x: -2500, z: -384 },
+      { x: -2500, z: -320 },
+      { x: -2500, z: -260 },
+      along(cn, 40),
+      cn.at,
+    ],
+    rs.pin,
+    cn.pin,
+  );
+
+  const ls = attach(riviera, -1764, 380);
+  const ln = attach(riviera, -2526, -574);
+  const levante = new Road(
+    'levante',
+    'highway',
+    7,
+    [
+      ls.at,
+      { x: ls.at.x + ls.side.x * 36, z: ls.at.z + ls.side.z * 36 },
+      { x: -1764, z: 240 },
+      { x: -1768, z: 120 },
+      { x: -1770, z: -20 },
+      { x: -1770, z: -140 },
+      { x: -1770, z: -290 },
+      { x: -1776, z: -410 },
+      { x: -1820, z: -530 },
+      { x: -1920, z: -604 },
+      { x: -2060, z: -630 },
+      { x: -2200, z: -632 },
+      { x: -2330, z: -624 },
+      { x: ln.at.x + ln.side.x * 60, z: ln.at.z + ln.side.z * 60 },
+      ln.at,
+    ],
+    ls.pin,
+    ln.pin,
+  );
+
+  const link = (
+    id: string,
+    kind: RoadKind,
+    half: number,
+    from: Exit,
+    to: ReturnType<typeof attach>,
+    via: Vec2[],
+  ) =>
+    new Road(
+      id,
+      kind,
+      half,
+      [from.at, along(from, 26), ...via, { x: to.at.x + to.side.x * 26, z: to.at.z + to.side.z * 26 }, to.at],
+      from.pin,
+      to.pin,
+    );
+  const corso = link('corso', 'highway', 7, ce, attach(levante, -1790, 92), [
+    { x: -2060, z: 66 },
+    { x: -1920, z: 86 },
+  ]);
+  const ponente = link('ponente', 'highway', 7, cw, attach(riviera, -3340, 60), [
+    { x: -2940, z: 60 },
+    { x: -3018, z: 60 },
+    { x: -3110, z: 60 },
+    { x: -3230, z: 60 },
+  ]);
+  const marina = link('marina', 'highway', 7, cs, attach(riviera, -2500, 340), []);
+
+  const [colle, alto, lido] = SUBURBS as [District, District, District];
+  const middle = (d: District, axis: Street['axis'], at: number): Street =>
+    d.streets.find((s) => s.axis === axis && s.at === at)!;
+  const lane = (id: string, from: Exit, to: ReturnType<typeof attach>): Road =>
+    link(id, 'country', 3.9, from, to, []);
+  const homes = [
+    lane('colle-west', gate(colle, middle(colle, 'v', -26), -1), attach(riviera, -3340, -330)),
+    lane('colle-north', gate(colle, middle(colle, 'u', 0), -1), attach(riviera, -3160, -570)),
+    lane('levante-north', gate(alto, middle(alto, 'u', -48), -1), attach(levante, -2090, -605)),
+    lane('levante-east', gate(alto, middle(alto, 'v', 29), 1), attach(levante, -1800, -395)),
+    lane('lido-north', gate(lido, middle(lido, 'u', 40), -1), attach(corso, -1912, 110)),
+    lane('lido-south', gate(lido, middle(lido, 'u', -40), 1), attach(riviera, -2005, 350)),
+  ];
+
+  // The ring motorway: over the old one, through the ridge and round two sides of the city.
+  const te = attach(hills, -830, -30);
+  const tw = attach(riviera, -3012, 366);
+  const over = { gap: 7.4, ease: 210 };
+  const ring = new Road(
+    'ring',
+    'motorway',
+    11.2,
+    [
+      te.at,
+      { x: te.at.x + te.side.x * 44, z: te.at.z + te.side.z * 44 },
+      { x: -920, z: -76 },
+      { x: -1034, z: -92 },
+      { x: -1150, z: -106 },
+      { x: -1300, z: -130 },
+      { x: -1480, z: -145 },
+      { x: -1640, z: -142 },
+      { x: -1770, z: -140 },
+      { x: -1910, z: -143 },
+      { x: -2050, z: -180 },
+      { x: -2170, z: -262 },
+      { x: -2290, z: -326 },
+      { x: -2400, z: -345 },
+      { x: -2500, z: -346 },
+      { x: -2620, z: -343 },
+      { x: -2760, z: -322 },
+      { x: -2890, z: -258 },
+      { x: -2982, z: -154 },
+      { x: -3015, z: -40 },
+      { x: -3018, z: 60 },
+      { x: -3018, z: 180 },
+      { x: -3014, z: 290 },
+      { x: tw.at.x + tw.side.x * 44, z: tw.at.z + tw.side.z * 44 },
+      tw.at,
+    ],
+    te.pin,
+    tw.pin,
+    [
+      { road: motorway, ...over },
+      { road: levante, ...over },
+      { road: riviera, ...over },
+      { road: ponente, ...over },
+    ],
+  );
+  return [
+    riviera,
+    levante,
+    ring,
+    corso,
+    ponente,
+    marina,
+    ...homes,
+    ...cloverleaf('ridge', ring, motorway, 30, 68),
+    ...cloverleaf('levante', ring, levante, 30, 68),
+    ...cloverleaf('colle', ring, riviera, 30, 68),
+    ...cloverleaf('ponente', ring, ponente, 30, 68),
+  ];
 }

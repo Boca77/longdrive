@@ -3,21 +3,10 @@ import { clamp, hash2, lerp, TAU } from '../core/math';
 import type { Road } from '../world/roads';
 import { FOUNTAIN } from '../world/scatter';
 import { Surface } from '../world/surfaces';
-import {
-  AVENUE,
-  type Block,
-  BLOCKS,
-  classifyPlan,
-  type Corner,
-  cornerAt,
-  CURB,
-  pavingTint,
-  planToWorld,
-  STREETS,
-  surfaceLift,
-  TOWN,
-  townHeight,
-} from '../world/town';
+import { DISTRICTS } from '../world/city';
+import { type Block, type Corner, CURB, type District, surfaceLift } from '../world/district';
+import { JUNCTIONS, junctionOf, stopShort, zebraAt } from '../world/signals';
+import { AVENUE, BLOCKS, OLD_TOWN, pavingTint, planToWorld, townHeight } from '../world/town';
 import type { World } from '../world/world';
 import { lathe, roundBox } from './curves';
 import { blend, ChunkedBuilder, type GeoBuilder, type P3, type Rgb, rgb, shade } from './geo';
@@ -31,6 +20,7 @@ const LINE = rgb(0xf7ecd8);
 const COBBLE = rgb(0xb08f7f);
 const COBBLE_DARK = rgb(0x94786f);
 const PAVEMENT = rgb(0xd9c3a3);
+const CITY_PAVEMENT = rgb(0xcfc3b4);
 const KERB = rgb(0xeee0c6);
 const PLAZA = rgb(0xe9cfa6);
 const PLAZA_DARK = rgb(0xc98f6b);
@@ -53,7 +43,7 @@ const LIFT: Record<Road['kind'], number> = {
 
 /** Every road and its works, with markings and railings left out of the distance. */
 export function createRoads(world: World): DetailGroup {
-  const roads = new DetailGroup(400, 400, 400);
+  const roads = new DetailGroup(400, 400, 400, 400, 1.6);
   const deck = new ChunkedBuilder(180);
   const lines = new ChunkedBuilder(180);
   const solid = new ChunkedBuilder(180);
@@ -64,9 +54,13 @@ export function createRoads(world: World): DetailGroup {
   railings(world, solid);
   motorwayWorks(world, solid, lamplit);
   piers(world, solid);
-  townGround(deck);
+  for (const d of DISTRICTS) {
+    townGround(d, deck);
+    streetLines(d, lines);
+  }
   for (const b of BLOCKS) if (b.kind === 'plaza') plazaPaving(deck, b);
-  townLines(lines);
+  avenueCrossings(lines);
+  junctionLines(lines);
   roads.addLayers([
     { chunks: deck, range: 'full', casts: false, mottle: 0.09, cell: 2.6, road: true },
     { chunks: solid, range: 'full', casts: true, mottle: 0.07, cell: 0.7 },
@@ -318,20 +312,20 @@ function piers(world: World, solid: ChunkedBuilder): void {
 }
 
 /** Sorted plan coordinates covering every edge, subdivided to follow the curved plan. */
-function planCuts(axis: 'u' | 'v'): number[] {
-  const [lo, hi] = axis === 'u' ? [TOWN.u0, TOWN.u1] : [TOWN.v0, TOWN.v1];
+function planCuts(d: District, axis: 'u' | 'v'): number[] {
+  const { bounds } = d;
+  const [lo, hi] = axis === 'u' ? [bounds.u0, bounds.u1] : [bounds.v0, bounds.v1];
   const cuts = new Set<number>([lo, hi]);
   const add = (c: number): void => {
     if (c > lo && c < hi) cuts.add(Math.round(c * 1000) / 1000);
   };
-  for (const s of STREETS) {
-    if (s.axis !== axis) continue;
-    for (const d of [s.half, s.half + s.walk]) {
-      add(s.at - d);
-      add(s.at + d);
+  for (const s of axis === 'u' ? d.uStreets : d.vStreets) {
+    for (const e of [s.half, s.half + s.walk]) {
+      add(s.at - e);
+      add(s.at + e);
     }
   }
-  for (const b of BLOCKS) {
+  for (const b of d.blocks) {
     for (const a of b.alleys) {
       add(axis === 'u' ? a.u0 : a.v0);
       add(axis === 'u' ? a.u1 : a.v1);
@@ -342,25 +336,25 @@ function planCuts(axis: 'u' | 'v'): number[] {
   for (let i = 0; i < sorted.length - 1; i++) {
     const a = sorted[i]!;
     const b = sorted[i + 1]!;
-    const n = Math.max(1, Math.ceil((b - a) / 3.5));
+    const n = Math.max(1, Math.ceil((b - a) / d.cell));
     for (let k = 0; k < n; k++) out.push(lerp(a, b, k / n));
   }
   out.push(sorted[sorted.length - 1]!);
   return out;
 }
 
-function townGround(out: ChunkedBuilder): void {
-  const us = planCuts('u');
-  const vs = planCuts('v');
+function townGround(d: District, out: ChunkedBuilder): void {
+  const us = planCuts(d, 'u');
+  const vs = planCuts(d, 'v');
   const surface = (i: number, j: number): Surface | null =>
     i < 0 || j < 0 || i >= us.length - 1 || j >= vs.length - 1
       ? null
-      : cornerAt((us[i]! + us[i + 1]!) / 2, (vs[j]! + vs[j + 1]!) / 2)
+      : d.cornerAt((us[i]! + us[i + 1]!) / 2, (vs[j]! + vs[j + 1]!) / 2)
         ? Surface.Pavement
-        : classifyPlan((us[i]! + us[i + 1]!) / 2, (vs[j]! + vs[j + 1]!) / 2);
+        : d.classify((us[i]! + us[i + 1]!) / 2, (vs[j]! + vs[j + 1]!) / 2);
   const at = (u: number, v: number, dy: number): P3 => {
-    const p = planToWorld(u, v);
-    return [p.x, townHeight(p.x, p.z) + dy, p.z];
+    const p = d.toWorld(u, v);
+    return [p.x, d.height(p.x, p.z) + dy, p.z];
   };
   const colorOf = (s: Surface, u: number, v: number): Rgb => {
     const t = pavingTint(u, v);
@@ -371,8 +365,10 @@ function townGround(out: ChunkedBuilder): void {
         return blend(COBBLE, COBBLE_DARK, clamp(0.4 + t * 0.7, 0, 1));
       case Surface.Grass:
         return shade(PARK, 1 + t * 0.1);
+      case Surface.Plaza:
+        return Math.round(u / d.cell + v / d.cell) % 2 ? PLAZA : blend(PLAZA, PLAZA_DARK, 0.3);
       default:
-        return shade(PAVEMENT, 1 + t * 0.09);
+        return shade(d.id === 'centre' ? CITY_PAVEMENT : PAVEMENT, 1 + t * 0.09);
     }
   };
   for (let i = 0; i < us.length - 1; i++) {
@@ -384,15 +380,15 @@ function townGround(out: ChunkedBuilder): void {
       const v0 = vs[j]!;
       const v1 = vs[j + 1]!;
       const lift = surfaceLift(s);
-      const c = planToWorld((u0 + u1) / 2, (v0 + v1) / 2);
+      const c = d.toWorld((u0 + u1) / 2, (v0 + v1) / 2);
       const g = out.for(c.x, c.z);
       const color = colorOf(s, (u0 + u1) / 2, (v0 + v1) / 2);
-      const corner = cornerAt((u0 + u1) / 2, (v0 + v1) / 2);
+      const corner = d.cornerAt((u0 + u1) / 2, (v0 + v1) / 2);
       if (corner) {
         kerbCorner(g, corner, at, color, colorOf(Surface.Asphalt, corner.u, corner.v));
         continue;
       }
-      if (s !== Surface.Plaza) {
+      if (s !== Surface.Plaza || d.id !== 'town') {
         g.quad(at(u0, v1, lift), at(u1, v1, lift), at(u1, v0, lift), at(u0, v0, lift), color);
       }
       // Kerb faces wherever a neighbour is lower.
@@ -503,39 +499,75 @@ function plazaPaving(out: ChunkedBuilder, b: Block): void {
   }
 }
 
-function townLines(lines: ChunkedBuilder): void {
-  const paint = (u0: number, v0: number, u1: number, v1: number): void => {
+/** Paints a rectangle of the plan. */
+const painter =
+  (d: District, lines: ChunkedBuilder) =>
+  (u0: number, v0: number, u1: number, v1: number, color = LINE): void => {
     const nu = Math.max(1, Math.ceil((u1 - u0) / 2.5));
     const nv = Math.max(1, Math.ceil((v1 - v0) / 2.5));
     for (let i = 0; i < nu; i++) {
       for (let j = 0; j < nv; j++) {
         const at = (u: number, v: number): P3 => {
-          const p = planToWorld(u, v);
-          return [p.x, townHeight(p.x, p.z) + LINE_LIFT, p.z];
+          const p = d.toWorld(u, v);
+          return [p.x, d.height(p.x, p.z) + LINE_LIFT, p.z];
         };
         const a0 = lerp(u0, u1, i / nu);
         const a1 = lerp(u0, u1, (i + 1) / nu);
         const b0 = lerp(v0, v1, j / nv);
         const b1 = lerp(v0, v1, (j + 1) / nv);
-        const p = planToWorld(a0, b0);
-        lines.for(p.x, p.z).quad(at(a0, b1), at(a1, b1), at(a1, b0), at(a0, b0), LINE);
+        const p = d.toWorld(a0, b0);
+        lines.for(p.x, p.z).quad(at(a0, b1), at(a1, b1), at(a1, b0), at(a0, b0), color);
       }
     }
   };
-  const crossings = STREETS.filter((s) => s.axis === 'u').map((s) => s.at);
-  const clear = (u: number, pad: number): boolean => crossings.every((c) => Math.abs(u - c) > pad);
 
-  // Avenue: double centre line and dashed lane dividers.
-  for (let u = TOWN.u0; u < TOWN.u1 - 1; u += 2) {
-    if (!clear(u + 1, 9.5)) continue;
-    for (const v of [-0.16, 0.16]) paint(u, v - 0.06, u + 2, v + 0.06);
+/** Lines along each street, broken where others cross. */
+function streetLines(d: District, lines: ChunkedBuilder): void {
+  const paint = painter(d, lines);
+  const { u0, u1, v0, v1 } = d.bounds;
+  for (const s of d.streets) {
+    const [lo, hi] = s.axis === 'u' ? [v0, v1] : [u0, u1];
+    const others = s.axis === 'u' ? d.vStreets : d.uStreets;
+    /** From `a` to `b` along the street, at `across` from its middle. */
+    const dash = (a: number, b: number, across: number, half: number): void => {
+      const e = s.at + across;
+      if (s.axis === 'u') paint(e - half, a, e + half, b);
+      else paint(a, e - half, b, e + half);
+    };
+    const clear = (a: number, pad: number): boolean =>
+      others.every((o) => {
+        const end = junctionOf(d, s, o) ? stopShort(o) + pad - 3.5 : o.half + o.walk + pad;
+        return Math.abs(a - o.at) > end;
+      });
+    if (s.main) {
+      // Double centre line and dashed lane dividers.
+      for (let a = lo; a < hi - 1; a += 2) {
+        if (clear(a + 1, 4)) for (const e of [-0.16, 0.16]) dash(a, a + 2, e, 0.06);
+      }
+      for (let a = lo + 2; a < hi - 4; a += 8) {
+        if (clear(a + 1.5, 4.5)) for (const e of [-3.42, 3.42]) dash(a, a + 3, e, 0.06);
+      }
+      continue;
+    }
+    // Minor streets: short centre dashes.
+    for (let a = lo + 4; a < hi - 4; a += 6) {
+      if (!clear(a + 0.9, d.id === 'centre' ? 4 : 1.5)) continue;
+      if (d.id !== 'centre' && hash2(Math.round(a), Math.round(s.at), 5) < 0.12) continue;
+      dash(a, a + 1.8, 0, 0.05);
+    }
+    // Bays for parking on both sides.
+    if (d.id !== 'centre') continue;
+    for (let a = lo + 13; a < hi - 13; a += 6.3) {
+      if (!clear(a, 5) || !clear(a + 6.3, 5)) continue;
+      for (const side of [-1, 1]) dash(a - 0.05, a + 0.05, side * (s.half - 1.05), 0.95);
+    }
   }
-  for (let u = TOWN.u0 + 2; u < TOWN.u1 - 4; u += 8) {
-    if (!clear(u + 1.5, 10)) continue;
-    for (const v of [-3.42, 3.42]) paint(u, v - 0.06, u + 3, v + 0.06);
-  }
-  // Zebra crossings where the avenue meets each street.
-  for (const c of crossings) {
+}
+
+/** Zebra crossings where the avenue of the old town meets each street. */
+function avenueCrossings(lines: ChunkedBuilder): void {
+  const paint = painter(OLD_TOWN, lines);
+  for (const { at: c } of OLD_TOWN.uStreets) {
     if (Math.abs(c) > 190) continue;
     for (const side of [-1, 1]) {
       const at = c + side * 7.4;
@@ -548,16 +580,30 @@ function townLines(lines: ChunkedBuilder): void {
       }
     }
   }
-  // Minor streets: short centre dashes.
-  for (const s of STREETS) {
-    if (s === AVENUE) continue;
-    const [lo, hi] = s.axis === 'u' ? [TOWN.v0, TOWN.v1] : [TOWN.u0, TOWN.u1];
-    const cross = STREETS.filter((o) => o.axis !== s.axis);
-    for (let a = lo + 4; a < hi - 4; a += 6) {
-      if (!cross.every((o) => Math.abs(a + 0.9 - o.at) > o.half + o.walk + 1.5)) continue;
-      if (hash2(Math.round(a), Math.round(s.at), 5) < 0.12) continue;
-      if (s.axis === 'u') paint(s.at - 0.05, a, s.at + 0.05, a + 1.8);
-      else paint(a, s.at - 0.05, a + 1.8, s.at + 0.05);
+}
+
+/** Zebras and stop lines round every crossing that has traffic lights. */
+function junctionLines(lines: ChunkedBuilder): void {
+  for (const { district: d, u, v } of JUNCTIONS) {
+    const paint = painter(d, lines);
+    for (const [s, crossed] of [
+      [u, v],
+      [v, u],
+    ] as const) {
+      const box = (a0: number, a1: number, c0: number, c1: number): void => {
+        const [p, q] = [Math.min(a0, a1), Math.max(a0, a1)];
+        const [l, m] = [s.at + Math.min(c0, c1), s.at + Math.max(c0, c1)];
+        if (s.axis === 'u') paint(l, p, m, q);
+        else paint(p, l, q, m);
+      };
+      for (const side of [-1, 1]) {
+        const at = crossed.at + side * zebraAt(crossed);
+        for (let c = -s.half + 0.6; c < s.half - 0.6; c += 1.05) box(at - 1.4, at + 1.4, c, c + 0.52);
+        // Traffic coming from this side keeps right.
+        const stop = crossed.at + side * (stopShort(crossed) - 0.4);
+        const right = (s.axis === 'v' ? -1 : 1) * side;
+        box(stop - 0.2, stop + 0.2, right * 0.15, right * (s.half - 0.3));
+      }
     }
   }
 }

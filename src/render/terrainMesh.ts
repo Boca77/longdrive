@@ -14,9 +14,9 @@ import {
   SRGBColorSpace,
   UnsignedByteType,
 } from 'three';
-import { MAP_HALF } from '../world/nature';
-import { type GroundPaint, PAINT_SIZE } from '../world/paint';
-import { GRID_SIZE, GRID_STEP, type Terrain } from '../world/terrain';
+import { MAP, MAP_D, MAP_W } from '../world/nature';
+import { type GroundPaint, PAINT_H, PAINT_W } from '../world/paint';
+import { GRID_H, GRID_STEP, GRID_W, type Terrain } from '../world/terrain';
 import { FIELD_ANGLE, ROW_SPACING } from '../world/land';
 import { openAir } from './openAir';
 import { AIR, NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
@@ -31,7 +31,7 @@ export interface GroundTextures {
 }
 
 export function createGroundTextures(terrain: Terrain, paint: GroundPaint): GroundTextures {
-  const color = new DataTexture(paint.color, PAINT_SIZE, PAINT_SIZE, RGBAFormat, UnsignedByteType);
+  const color = new DataTexture(paint.color, PAINT_W, PAINT_H, RGBAFormat, UnsignedByteType);
   color.colorSpace = SRGBColorSpace;
   color.generateMipmaps = true;
   color.minFilter = LinearMipmapLinearFilter;
@@ -39,17 +39,17 @@ export function createGroundTextures(terrain: Terrain, paint: GroundPaint): Grou
   color.anisotropy = 8;
   color.needsUpdate = true;
 
-  const mask = new DataTexture(paint.mask, PAINT_SIZE, PAINT_SIZE, RGBAFormat, UnsignedByteType);
+  const mask = new DataTexture(paint.mask, PAINT_W, PAINT_H, RGBAFormat, UnsignedByteType);
   mask.minFilter = mask.magFilter = LinearFilter;
   mask.needsUpdate = true;
 
-  const flora = new DataTexture(paint.flora, PAINT_SIZE, PAINT_SIZE, RGBAFormat, UnsignedByteType);
+  const flora = new DataTexture(paint.flora, PAINT_W, PAINT_H, RGBAFormat, UnsignedByteType);
   flora.minFilter = flora.magFilter = LinearFilter;
   flora.needsUpdate = true;
 
   const half = new Uint16Array(terrain.heights.length);
   for (let i = 0; i < half.length; i++) half[i] = DataUtils.toHalfFloat(terrain.heights[i]!);
-  const height = new DataTexture(half, GRID_SIZE, GRID_SIZE, RedFormat, HalfFloatType);
+  const height = new DataTexture(half, GRID_W, GRID_H, RedFormat, HalfFloatType);
   height.minFilter = height.magFilter = LinearFilter;
   height.needsUpdate = true;
   return { color, mask, flora, height };
@@ -150,12 +150,10 @@ export class TerrainMesh {
     const fineIndex = new BufferAttribute(new Uint16Array(all), 1);
     const coarseIndex = new BufferAttribute(new Uint16Array(coarseCells()), 1);
     const h = (i: number, j: number): number =>
-      terrain.heights[
-        Math.min(Math.max(j, 0), GRID_SIZE - 1) * GRID_SIZE + Math.min(Math.max(i, 0), GRID_SIZE - 1)
-      ]!;
+      terrain.heights[Math.min(Math.max(j, 0), GRID_H - 1) * GRID_W + Math.min(Math.max(i, 0), GRID_W - 1)]!;
     const blocks = new Map<string, Chunk[]>();
-    for (let cj = 0; cj < GRID_SIZE - 1; cj += CHUNK) {
-      for (let ci = 0; ci < GRID_SIZE - 1; ci += CHUNK) {
+    for (let cj = 0; cj < GRID_H - 1; cj += CHUNK) {
+      for (let ci = 0; ci < GRID_W - 1; ci += CHUNK) {
         const n = row * row;
         const pos = new Float32Array(n * 3);
         const nor = new Float32Array(n * 3);
@@ -166,8 +164,8 @@ export class TerrainMesh {
             const gi = ci + i;
             const gj = cj + j;
             const v = j * row + i;
-            const x = gi * GRID_STEP - MAP_HALF;
-            const z = gj * GRID_STEP - MAP_HALF;
+            const x = gi * GRID_STEP + MAP.x0;
+            const z = gj * GRID_STEP + MAP.z0;
             const y = h(gi, gj);
             highest = Math.max(highest, y);
             pos.set([x, y, z], v * 3);
@@ -175,7 +173,7 @@ export class TerrainMesh {
             const nz = h(gi, gj - 1) - h(gi, gj + 1);
             const l = Math.hypot(nx, 2 * GRID_STEP, nz);
             nor.set([nx / l, (2 * GRID_STEP) / l, nz / l], v * 3);
-            uv.set([(x + MAP_HALF) / (2 * MAP_HALF), (z + MAP_HALF) / (2 * MAP_HALF)], v * 2);
+            uv.set([(x - MAP.x0) / MAP_W, (z - MAP.z0) / MAP_D], v * 2);
           }
         }
         // Skip chunks entirely below the sea.
@@ -183,7 +181,7 @@ export class TerrainMesh {
         const holes: number[] = [];
         for (let j = 0; j < CHUNK; j++) {
           for (let i = 0; i < CHUNK; i++) {
-            if (terrain.holes.has((cj + j) * GRID_SIZE + ci + i)) holes.push(j * CHUNK + i);
+            if (terrain.holes.has((cj + j) * GRID_W + ci + i)) holes.push(j * CHUNK + i);
           }
         }
         const fine = new BufferGeometry();
@@ -210,9 +208,9 @@ export class TerrainMesh {
         // Hills cast; the flat rest would only cost shadow-map time.
         mesh.castShadow = highest > 34;
         mesh.matrixAutoUpdate = false;
-        const middle = (c: number): number => (c + CHUNK / 2) * GRID_STEP - MAP_HALF;
+        const middle = (c: number): number => (c + CHUNK / 2) * GRID_STEP;
         const key = `${Math.floor(ci / CHUNK / BLOCK)},${Math.floor(cj / CHUNK / BLOCK)}`;
-        const chunk = { x: middle(ci), z: middle(cj), mesh, fine, coarse };
+        const chunk = { x: middle(ci) + MAP.x0, z: middle(cj) + MAP.z0, mesh, fine, coarse };
         const list = blocks.get(key);
         if (list) list.push(chunk);
         else blocks.set(key, [chunk]);
@@ -227,8 +225,8 @@ export class TerrainMesh {
       far.receiveShadow = true;
       this.group.add(near, far);
       this.blocks.push({
-        x: (bi + 0.5) * side - MAP_HALF,
-        z: (bj + 0.5) * side - MAP_HALF,
+        x: (bi + 0.5) * side + MAP.x0,
+        z: (bj + 0.5) * side + MAP.z0,
         near,
         far,
         chunks,

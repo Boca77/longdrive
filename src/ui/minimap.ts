@@ -1,10 +1,11 @@
-import { MAP_HALF } from '../world/nature';
-import { PAINT_SIZE } from '../world/paint';
+import { DISTRICTS } from '../world/city';
+import type { District } from '../world/district';
+import { MAP, MAP_W } from '../world/nature';
+import { PAINT_H, PAINT_W } from '../world/paint';
 import type { World } from '../world/world';
-import { BLOCKS, planToWorld, STREETS, TOWN } from '../world/town';
 
-const SIZE = 1408;
-const SCALE = SIZE / (MAP_HALF * 2);
+/** The sheet has the resolution of the painted ground. */
+const SCALE = PAINT_W / MAP_W;
 
 /** Round, north-up map centred on the car. The world is painted once and then only panned. */
 export class Minimap {
@@ -17,19 +18,20 @@ export class Minimap {
   ) {
     this.ctx = canvas.getContext('2d')!;
     this.sheet = document.createElement('canvas');
-    this.sheet.width = this.sheet.height = SIZE;
+    this.sheet.width = PAINT_W;
+    this.sheet.height = PAINT_H;
     this.paint(this.sheet.getContext('2d')!, world);
   }
 
   private paint(c: CanvasRenderingContext2D, world: World): void {
-    const image = c.createImageData(PAINT_SIZE, PAINT_SIZE);
+    const image = c.createImageData(PAINT_W, PAINT_H);
     const src = world.paint.color;
-    const step = (MAP_HALF * 2) / PAINT_SIZE;
-    for (let j = 0; j < PAINT_SIZE; j++) {
-      for (let i = 0; i < PAINT_SIZE; i++) {
-        const k = (j * PAINT_SIZE + i) * 4;
-        const x = (i + 0.5) * step - MAP_HALF;
-        const z = (j + 0.5) * step - MAP_HALF;
+    const step = 1 / SCALE;
+    for (let j = 0; j < PAINT_H; j++) {
+      for (let i = 0; i < PAINT_W; i++) {
+        const k = (j * PAINT_W + i) * 4;
+        const x = (i + 0.5) * step + MAP.x0;
+        const z = (j + 0.5) * step + MAP.z0;
         const h = world.terrain.height(x, z);
         if (h < 0 || h < world.river.over(x, z)) {
           image.data.set(h < -3 ? [44, 106, 138, 255] : [78, 158, 160, 255], k);
@@ -40,47 +42,40 @@ export class Minimap {
         image.data[k + 3] = 255;
       }
     }
-    const base = document.createElement('canvas');
-    base.width = base.height = PAINT_SIZE;
-    base.getContext('2d')!.putImageData(image, 0, 0);
-    c.drawImage(base, 0, 0, SIZE, SIZE);
+    c.putImageData(image, 0, 0);
 
     c.save();
     c.scale(SCALE, SCALE);
-    c.translate(MAP_HALF, MAP_HALF);
+    c.translate(-MAP.x0, -MAP.z0);
     c.lineJoin = c.lineCap = 'round';
     const outline = (points: { x: number; z: number }[]): void => {
       c.beginPath();
       for (const p of points) c.lineTo(p.x, p.z);
     };
-    const edge = (u0: number, v0: number, u1: number, v1: number) =>
-      Array.from({ length: 17 }, (_, i) => planToWorld(u0 + ((u1 - u0) * i) / 16, v0 + ((v1 - v0) * i) / 16));
-    c.fillStyle = '#c8705a';
-    outline([
-      ...edge(TOWN.u0, TOWN.v0, TOWN.u1, TOWN.v0),
-      ...edge(TOWN.u1, TOWN.v0, TOWN.u1, TOWN.v1),
-      ...edge(TOWN.u1, TOWN.v1, TOWN.u0, TOWN.v1),
-      ...edge(TOWN.u0, TOWN.v1, TOWN.u0, TOWN.v0),
-    ]);
-    c.fill();
-    for (const b of BLOCKS) {
-      if (b.kind === 'built') continue;
-      c.fillStyle = b.kind === 'plaza' ? '#f2dcb4' : '#9fb050';
+    const edge = (d: District, u0: number, v0: number, u1: number, v1: number) =>
+      Array.from({ length: 17 }, (_, i) => d.toWorld(u0 + ((u1 - u0) * i) / 16, v0 + ((v1 - v0) * i) / 16));
+    for (const d of DISTRICTS) {
+      const { u0, v0, u1, v1 } = d.bounds;
+      c.fillStyle = d.id === 'town' ? '#c8705a' : d.id === 'centre' ? '#a9808f' : '#d9a878';
       outline([
-        planToWorld(b.u0, b.v0),
-        planToWorld(b.u1, b.v0),
-        planToWorld(b.u1, b.v1),
-        planToWorld(b.u0, b.v1),
+        ...edge(d, u0, v0, u1, v0),
+        ...edge(d, u1, v0, u1, v1),
+        ...edge(d, u1, v1, u0, v1),
+        ...edge(d, u0, v1, u0, v0),
       ]);
       c.fill();
-    }
-    c.strokeStyle = '#e9c39c';
-    c.lineWidth = 4.6;
-    for (const b of BLOCKS) {
-      for (const a of b.alleys) {
+      for (const b of d.blocks) {
+        if (b.kind === 'built' || b.kind === 'homes') continue;
+        c.fillStyle = b.kind === 'plaza' ? '#f2dcb4' : '#9fb050';
+        outline([d.toWorld(b.u0, b.v0), d.toWorld(b.u1, b.v0), d.toWorld(b.u1, b.v1), d.toWorld(b.u0, b.v1)]);
+        c.fill();
+      }
+      c.strokeStyle = '#e9c39c';
+      c.lineWidth = 4.6;
+      for (const a of d.blocks.flatMap((b) => b.alleys)) {
         const mu = (a.u0 + a.u1) / 2;
         const mv = (a.v0 + a.v1) / 2;
-        outline(a.axis === 'u' ? edge(mu, a.v0, mu, a.v1) : edge(a.u0, mv, a.u1, mv));
+        outline(a.axis === 'u' ? edge(d, mu, a.v0, mu, a.v1) : edge(d, a.u0, mv, a.u1, mv));
         c.stroke();
       }
     }
@@ -111,15 +106,14 @@ export class Minimap {
         });
       }
     }
-    for (const s of STREETS) {
-      stroke(s.half * 2 + 1, '#fff3df', () => {
-        outline(
-          s.axis === 'u'
-            ? edge(s.at, TOWN.v0 + 5, s.at, TOWN.v1 - 5)
-            : edge(TOWN.u0 + 5, s.at, TOWN.u1 - 5, s.at),
-        );
-        c.stroke();
-      });
+    for (const d of DISTRICTS) {
+      const { u0, v0, u1, v1 } = d.bounds;
+      for (const s of d.streets) {
+        stroke(s.half * 2 + 1, '#fff3df', () => {
+          outline(s.axis === 'u' ? edge(d, s.at, v0 + 5, s.at, v1 - 5) : edge(d, u0 + 5, s.at, u1 - 5, s.at));
+          c.stroke();
+        });
+      }
     }
     c.restore();
   }
@@ -135,7 +129,7 @@ export class Minimap {
     c.fillRect(0, 0, w, h);
     c.translate(w / 2, h / 2);
     c.scale(k, k);
-    c.drawImage(this.sheet, -(x + MAP_HALF) * SCALE, -(z + MAP_HALF) * SCALE);
+    c.drawImage(this.sheet, -(x - MAP.x0) * SCALE, -(z - MAP.z0) * SCALE);
     c.setTransform(1, 0, 0, 1, w / 2, h / 2);
     c.rotate(yaw);
     c.beginPath();

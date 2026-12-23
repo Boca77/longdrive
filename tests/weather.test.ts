@@ -4,7 +4,7 @@ import { look } from '../src/render/atmosphere';
 import { GeoBuilder } from '../src/render/geo';
 import { lampMap } from '../src/render/lamplight';
 import { simplify } from '../src/render/simplify';
-import { MAP_HALF } from '../src/world/nature';
+import { MAP, MAP_D, MAP_W } from '../src/world/nature';
 
 const light = (c: readonly number[]): number => c[0]! * 0.2126 + c[1]! * 0.7152 + c[2]! * 0.0722;
 
@@ -47,10 +47,10 @@ describe('time of day and weather', () => {
 describe('lamplight', () => {
   it('falls round each lamp and remembers how high the ground is there', () => {
     const map = lampMap([{ x: 100, z: -200, y: 42, r: 20 }]);
-    const { data, width } = map.image as { data: Uint8Array; width: number };
+    const { data, width, height } = map.image as { data: Uint8Array; width: number; height: number };
     const at = (x: number, z: number): [number, number] => {
-      const cell = (MAP_HALF * 2) / width;
-      const k = Math.floor((z + MAP_HALF) / cell) * width + Math.floor((x + MAP_HALF) / cell);
+      const i = Math.floor(((x - MAP.x0) / MAP_W) * width);
+      const k = Math.floor(((z - MAP.z0) / MAP_D) * height) * width + i;
       return [data[k * 2]!, data[k * 2 + 1]!];
     };
     expect(at(100, -200)[0]).toBeGreaterThan(100);

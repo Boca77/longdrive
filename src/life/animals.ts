@@ -1,8 +1,9 @@
 /** Dogs, cats, hens, horses, deer and goats, each with a mind of its own. */
+import { townDistance } from '../world/city';
 import { angleDelta, clamp, damp, hash2, Rng, TAU } from '../core/math';
 import { Land, landAt, type LandInfo } from '../world/land';
 import { Surface } from '../world/surfaces';
-import { BLOCKS, planToWorld, townDistance } from '../world/town';
+import { BLOCKS, planToWorld } from '../world/town';
 import type { GroundSample, World } from '../world/world';
 import type { People, Person } from './people';
 import type { Driver } from './traffic';

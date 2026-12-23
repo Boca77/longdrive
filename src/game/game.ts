@@ -1,6 +1,9 @@
 import { type Color, HemisphereLight, Scene, WebGLRenderer } from 'three';
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
 import { Buildings } from '../render/buildingMesh';
+import { Suburbs } from '../render/city/homes';
+import { Signals } from '../render/city/signals';
+import { Towers } from '../render/city/towers';
 import { CarModel, parkedCarGeometry } from '../render/carModel';
 import { Effects, PALETTE } from '../render/effects';
 import type { DetailGroup } from '../render/lod';
@@ -8,6 +11,7 @@ import { Sun } from '../render/sun';
 import { Foliage } from '../render/foliage';
 import { GroundCover } from '../render/groundCover';
 import { Atmosphere } from '../render/atmosphere';
+import { HORIZON } from '../render/lod';
 import { Lamplight } from '../render/lamplight';
 import { AIR, LIGHT } from '../render/light';
 import { shared } from '../render/materials';
@@ -53,6 +57,7 @@ const PAD_ACTIONS: Partial<Record<PadButton, Action>> = {
 
 /** Title camera per starting place: yaw relative to the car, pitch, distance. */
 const TITLE_SHOTS = {
+  city: { yaw: 2.55, pitch: 0.06, distance: 8.4, fov: 50 },
   town: { yaw: 0.62, pitch: 0.1, distance: 7.4, fov: 38 },
   coast: { yaw: -0.75, pitch: 0.11, distance: 8.2, fov: 38 },
   fields: { yaw: 0.7, pitch: 0.07, distance: 7.6, fov: 36 },
@@ -69,6 +74,9 @@ export class Unsupported extends Error {}
 interface Scenery {
   terrain: TerrainMesh;
   buildings: Buildings;
+  towers: Towers;
+  suburbs: Suburbs;
+  signals: Signals;
   roads: DetailGroup;
   foliage: Foliage;
   cover: GroundCover;
@@ -230,6 +238,9 @@ export class Game {
     let terrain!: TerrainMesh;
     let roads!: DetailGroup;
     let buildings!: Buildings;
+    let towers!: Towers;
+    let suburbs!: Suburbs;
+    let signals!: Signals;
     let foliage!: Foliage;
     let cover!: GroundCover;
     let street!: StreetFurniture;
@@ -241,6 +252,15 @@ export class Game {
       ['Rolling out the hills', () => scene.add((terrain = new TerrainMesh(world.terrain, textures)).group)],
       ['Laying tarmac', () => scene.add((roads = createRoads(world)).group, createMotorway(world))],
       ['Building the old town', () => scene.add((buildings = new Buildings(world)).group)],
+      [
+        'Raising the skyline',
+        () => {
+          towers = new Towers(world);
+          signals = new Signals();
+          scene.add(towers.group, signals.group);
+        },
+      ],
+      ['Moving in to the suburbs', () => scene.add((suburbs = new Suburbs(world)).group)],
       ['Planting cypresses', () => scene.add((foliage = new Foliage(world.scatter.trees)).group)],
       [
         'Growing wheat',
@@ -280,6 +300,9 @@ export class Game {
       terrain,
       roads,
       buildings,
+      towers,
+      suburbs,
+      signals,
       foliage,
       cover,
       street,
@@ -522,9 +545,11 @@ export class Game {
     const t = TIERS[this.governor.tier];
     this.sun.setMapSize(t.shadowSize);
     this.sun.setReach(t.shadowDistance, t.cascades, this.rig.camera.near);
-    const { terrain, roads, buildings, foliage, cover, street, country, birds, life } = this.scenery;
+    const { terrain, roads, buildings, towers, suburbs, signals } = this.scenery;
+    const { foliage, cover, street, country, birds, life } = this.scenery;
     terrain.coarseFrom = t.land;
     roads.set(t.reach * 1.6, t.reach, t.simple * 1.5, t.shadowDistance);
+    HORIZON.value = t.horizon;
     foliage.setDistances(t.trees, t.forest, t.treeShadows);
     buildings.setDistances(
       t.windowDistance,
@@ -532,6 +557,14 @@ export class Game {
       t.simple,
       t.cascades === 1 ? t.shadowDistance : t.smallShadows,
     );
+    towers.setDistances(t.propDistance, t.reach, t.shadowDistance, t.smallShadows);
+    suburbs.setDistances(
+      t.windowDistance,
+      t.reach,
+      t.simple,
+      t.cascades === 1 ? t.shadowDistance : t.smallShadows,
+    );
+    signals.setDistances(Math.max(90, t.reach), t.smallShadows);
     street.setDistances(t.propDistance, t.reach, t.simple, t.smallShadows);
     country.setDistances(t.propDistance, t.reach, t.simple, t.smallShadows);
     birds.group.traverse((o) => (o.castShadow = t.cascades === 2));
@@ -985,8 +1018,10 @@ export class Game {
     const { x, z } = camera.position;
     this.props.cull(x, z);
     this.scenery.cover.update(camera, target);
-    const { terrain, roads, foliage, buildings, street, country } = this.scenery;
-    for (const s of [terrain, roads, buildings]) s.update(x, z);
+    const { terrain, roads, buildings, towers, suburbs, signals } = this.scenery;
+    const { foliage, street, country } = this.scenery;
+    for (const s of [terrain, roads, buildings, towers, suburbs]) s.update(x, z);
+    signals.update(x, z, this.scenery.life.traffic.clock);
     for (const s of [foliage, street, country]) s.update(camera);
 
     this.scenery.life.draw(this.rig.camera, this.time);

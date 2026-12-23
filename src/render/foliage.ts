@@ -13,6 +13,7 @@ import { clamp01, lerp, noise2, Rng } from '../core/math';
 import type { Tree, TreeKind } from '../world/scatter';
 import { type Copy, InstanceField } from './field';
 import { rgb, GeoBuilder, type Rgb } from './geo';
+import { HORIZON } from './lod';
 import { surfaceMaterial } from './materials';
 
 interface Blob {
@@ -498,7 +499,7 @@ export class Foliage {
 
   /** How far loose leaves, round crowns and simple crowns carry, and the share of trees far off. */
   setDistances(crowns: readonly [number, number, number], forest: number, shadows: number): void {
-    this.field.setLimits([...crowns, Infinity], shadows, forest);
+    this.field.setLimits([...crowns, HORIZON.value * 1.2], shadows, forest);
   }
 
   update(camera: PerspectiveCamera): void {

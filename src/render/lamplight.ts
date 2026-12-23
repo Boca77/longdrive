@@ -16,7 +16,8 @@ import {
   Vector3,
 } from 'three';
 import type { Vehicle, VehicleKind } from '../life/traffic';
-import { MAP_HALF } from '../world/nature';
+import { MAP, MAP_D, MAP_W } from '../world/nature';
+import { TALL_LAMP } from '../world/scatter';
 import type { World } from '../world/world';
 import { AIR } from './light';
 import { LAMP_FLOOR, LAMP_RISE } from './openAir';
@@ -43,10 +44,12 @@ function bulbs(world: World): { bulbs: Bulb[]; pools: { x: number; z: number; y:
   const out: Bulb[] = [];
   const pools: { x: number; z: number; y: number; r: number }[] = [];
   for (const l of world.scatter.lamps) {
-    const x = l.x + Math.cos(l.angle) * 1.04;
-    const z = l.z + Math.sin(l.angle) * 1.04;
-    out.push({ x, y: l.y + 4.05, z, up: 4.05, size: 2.1, color: WARM });
-    pools.push({ x, z, y: l.y, r: 13 });
+    const reach = l.tall ? TALL_LAMP.reach : 1.04;
+    const up = l.tall ? TALL_LAMP.height : 4.05;
+    const x = l.x + Math.cos(l.angle) * reach;
+    const z = l.z + Math.sin(l.angle) * reach;
+    out.push({ x, y: l.y + up, z, up, size: l.tall ? 2.6 : 2.1, color: l.tall ? PALE : WARM });
+    pools.push({ x, z, y: l.y, r: l.tall ? 18 : 13 });
   }
   for (const m of world.dressing.masts) {
     for (const s of [-1, 1]) {
@@ -61,32 +64,35 @@ function bulbs(world: World): { bulbs: Bulb[]; pools: { x: number; z: number; y:
   return { bulbs: out, pools };
 }
 
-const MAP_SIZE = 1024;
+/** About 2.8 m to a texel. */
+const MAP_ACROSS = 1856;
+const MAP_DOWN = 1024;
 
 /** Lamplight on the ground, seen from above: strength in red, height of that ground in green. */
 export function lampMap(pools: readonly { x: number; z: number; y: number; r: number }[]): DataTexture {
-  const data = new Uint8Array(MAP_SIZE * MAP_SIZE * 2);
-  const cell = (MAP_HALF * 2) / MAP_SIZE;
-  const nearest = new Float32Array(MAP_SIZE * MAP_SIZE).fill(Infinity);
+  const data = new Uint8Array(MAP_ACROSS * MAP_DOWN * 2);
+  const cx = MAP_W / MAP_ACROSS;
+  const cz = MAP_D / MAP_DOWN;
+  const nearest = new Float32Array(MAP_ACROSS * MAP_DOWN).fill(Infinity);
   for (const { x, z, y, r } of pools) {
     // The height reaches a little further than the light, so that it is right up to the edge.
-    const reach = r + cell * 2;
-    const from = (v: number): number => Math.max(0, Math.floor((v - reach + MAP_HALF) / cell));
-    const to = (v: number): number => Math.min(MAP_SIZE - 1, Math.ceil((v + reach + MAP_HALF) / cell));
-    for (let j = from(z); j <= to(z); j++) {
-      for (let i = from(x); i <= to(x); i++) {
-        const d = Math.hypot((i + 0.5) * cell - MAP_HALF - x, (j + 0.5) * cell - MAP_HALF - z);
+    const reach = r + cx * 2;
+    const i1 = Math.min(MAP_ACROSS - 1, Math.ceil((x + reach - MAP.x0) / cx));
+    const j1 = Math.min(MAP_DOWN - 1, Math.ceil((z + reach - MAP.z0) / cz));
+    for (let j = Math.max(0, Math.floor((z - reach - MAP.z0) / cz)); j <= j1; j++) {
+      for (let i = Math.max(0, Math.floor((x - reach - MAP.x0) / cx)); i <= i1; i++) {
+        const d = Math.hypot((i + 0.5) * cx + MAP.x0 - x, (j + 0.5) * cz + MAP.z0 - z);
         if (d > reach) continue;
-        const k = j * MAP_SIZE + i;
+        const k = j * MAP_ACROSS + i;
         const t = Math.max(0, 1 - (d / r) ** 2);
-        data[k * 2] = Math.min(255, data[k * 2]! + t * t * (r > 20 ? 140 : 215));
+        data[k * 2] = Math.min(255, data[k * 2]! + t * t * (r > 14 ? 140 : 215));
         if (d >= nearest[k]!) continue;
         nearest[k] = d;
         data[k * 2 + 1] = Math.max(0, Math.min(255, ((y - LAMP_FLOOR) / LAMP_RISE) * 255));
       }
     }
   }
-  const t = new DataTexture(data, MAP_SIZE, MAP_SIZE, RGFormat);
+  const t = new DataTexture(data, MAP_ACROSS, MAP_DOWN, RGFormat);
   t.minFilter = t.magFilter = LinearFilter;
   t.needsUpdate = true;
   return t;

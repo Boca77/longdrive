@@ -11,7 +11,7 @@ export const PAINTS = [
 ] as const;
 export type PaintId = (typeof PAINTS)[number]['id'];
 
-export const SPAWNS = ['town', 'coast', 'fields', 'mountain', 'motorway'] as const;
+export const SPAWNS = ['city', 'town', 'coast', 'fields', 'mountain', 'motorway'] as const;
 
 export const TRAFFIC = ['off', 'light', 'normal'] as const;
 
@@ -59,7 +59,7 @@ export const defaults = (reducedMotion = false): Settings => ({
   steering: 'tilt',
   tiltResponse: 1,
   paint: 'poppy',
-  spawn: 'town',
+  spawn: 'city',
   time: 'afternoon',
   weather: 'clear',
 });

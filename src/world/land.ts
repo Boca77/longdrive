@@ -1,6 +1,6 @@
 /** Land use: which crop, meadow, wood or shore covers each patch of countryside. */
 import { hash2, noise2, smoothstep } from '../core/math';
-import { gorgeX, MAP_HALF, mountain, shoreDistance } from './nature';
+import { gorgeX, MAP, mountain, shoreDistance } from './nature';
 
 export const Land = {
   Wheat: 0,
@@ -52,6 +52,19 @@ const FIELDS: readonly (readonly [Land, number])[] = [
   [Land.Fallow, 1.01],
 ];
 
+/** Whether a place is close to the city or its suburbs, where nothing is farmed. */
+function urban(x: number, z: number): boolean {
+  if (x > -1660) return false;
+  const reach = 125 + 45 * noise2(x * 0.008, z * 0.008, 58);
+  const box = Math.hypot(Math.max(0, Math.abs(x + 2500) - 340), Math.max(0, Math.abs(z - 60) - 230));
+  if (box < reach) return true;
+  return [
+    [-3185, -292],
+    [-2040, -428],
+    [-1960, 236],
+  ].some(([cx, cz]) => Math.hypot(x - cx!, z - cz!) < reach + 85);
+}
+
 export function landAt(x: number, z: number, out: LandInfo): LandInfo {
   const wx = x + 13 * noise2(x * 0.006, z * 0.006, 51);
   const wz = z + 13 * noise2(x * 0.006, z * 0.006, 52);
@@ -74,6 +87,11 @@ export function landAt(x: number, z: number, out: LandInfo): LandInfo {
     out.land = Land.Scrub;
     return out;
   }
+  if (urban(x, z)) {
+    const grove = noise2(x * 0.011, z * 0.011, 59);
+    out.land = grove > 0.42 ? Land.Wood : grove < -0.45 ? Land.Poppies : Land.Meadow;
+    return out;
+  }
   const wild = noise2(x * 0.0042, z * 0.0042, 55) + smoothstep(-420, -700, z) * 0.95;
   if (wild > 0.42) {
     out.land = wild > 0.52 ? Land.Wood : Land.Scrub;
@@ -92,4 +110,4 @@ export function landAt(x: number, z: number, out: LandInfo): LandInfo {
 }
 
 export const inMap = (x: number, z: number): boolean =>
-  Math.abs(x) < MAP_HALF - 8 && Math.abs(z) < MAP_HALF - 8;
+  x > MAP.x0 + 8 && x < MAP.x1 - 8 && z > MAP.z0 + 8 && z < MAP.z1 - 8;

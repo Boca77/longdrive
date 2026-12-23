@@ -120,7 +120,7 @@ test('is played start to finish with a controller', async ({ page }) => {
   await expect(page.getByRole('radio', { name: 'Lagoon' })).toBeChecked();
   await tap(UP);
   await tap(RIGHT);
-  await expect(page.getByRole('radio', { name: 'Coast road' })).toBeChecked();
+  await expect(page.getByRole('radio', { name: 'Old town' })).toBeChecked();
   await tap(A);
   await expect(page.locator('#hud')).toBeVisible();
   await expect(page.locator('#hint')).toContainText('RT to go');

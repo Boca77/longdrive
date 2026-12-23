@@ -1,118 +1,39 @@
-/**
- * The town plan, as pure data.
- *
- * Everything is laid out on a flat rectangular plan in (u, v) and then bent into the world by a
- * conformal map. Conformal maps preserve angles, so streets curve gently while every junction and
- * building corner stays square.
- */
+/** The old town: its street plan and its houses, as pure data. */
 import { clamp, hash2, lerp, noise2, Rng, smoothstep } from '../core/math';
-import { Surface } from './surfaces';
+import { type Alley, type Block, blocksOf, CURB, District, type Rect, type Street } from './district';
+import type { Surface } from './surfaces';
 
-const WARP_K = 0.009;
-const WARP_A = 15;
-
-export interface Vec2 {
-  x: number;
-  z: number;
-}
-
-export interface PlanPoint {
-  u: number;
-  v: number;
-}
-
-/** World position of a plan point. Computes w + i * A * sin(k * w) for w = u + iv. */
-export function planToWorld(u: number, v: number): Vec2 {
-  const ku = WARP_K * u;
-  const kv = WARP_K * v;
-  return {
-    x: u - WARP_A * Math.cos(ku) * Math.sinh(kv),
-    z: v + WARP_A * Math.sin(ku) * Math.cosh(kv),
-  };
-}
-
-/** Local rotation (radians, x towards z) and scale of the plan at a point. */
-export function planFrame(u: number, v: number): { angle: number; scale: number } {
-  const ku = WARP_K * u;
-  const kv = WARP_K * v;
-  const re = 1 + WARP_A * WARP_K * Math.sin(ku) * Math.sinh(kv);
-  const im = WARP_A * WARP_K * Math.cos(ku) * Math.cosh(kv);
-  return { angle: Math.atan2(im, re), scale: Math.hypot(re, im) };
-}
-
-/** Inverse of {@link planToWorld} by complex Newton iteration. Valid in and around the town. */
-export function worldToPlan(x: number, z: number, out: PlanPoint = { u: 0, v: 0 }): PlanPoint {
-  let u = x;
-  let v = z;
-  for (let i = 0; i < 6; i++) {
-    const ku = WARP_K * u;
-    const kv = clamp(WARP_K * v, -3, 3);
-    const s = Math.sin(ku);
-    const c = Math.cos(ku);
-    const sh = Math.sinh(kv);
-    const ch = Math.cosh(kv);
-    const ex = u - WARP_A * c * sh - x;
-    const ez = v + WARP_A * s * ch - z;
-    const re = 1 + WARP_A * WARP_K * s * sh;
-    const im = WARP_A * WARP_K * c * ch;
-    const d = Math.max(re * re + im * im, 0.05);
-    u -= (ex * re + ez * im) / d;
-    v -= (ez * re - ex * im) / d;
-  }
-  out.u = u;
-  out.v = v;
-  return out;
-}
+export { CURB, surfaceLift } from './district';
+export type { Alley, Block, Corner, PlanPoint, Rect, Street, Vec2 } from './district';
 
 /** Outer rectangle of the paved town in plan space. */
 export const TOWN = { u0: -206, u1: 206, v0: -171, v1: 166 } as const;
 
-export interface Street {
-  /** 'u' streets run along constant u (north-south), 'v' streets along constant v. */
-  axis: 'u' | 'v';
-  at: number;
-  half: number;
-  walk: number;
-}
+export const AVENUE: Street = { axis: 'v', at: 0, half: 7, walk: 3.4, way: 0, main: true, parking: true };
 
-export const AVENUE: Street = { axis: 'v', at: 0, half: 7, walk: 3.4 };
+const side = (axis: Street['axis'], at: number, way: 1 | -1): Street => ({
+  axis,
+  at,
+  half: 3.6,
+  walk: 1.9,
+  way,
+  parking: true,
+});
 
+/** The outer ring goes round clockwise. */
 export const STREETS: readonly Street[] = [
-  { axis: 'v', at: -165, half: 3.6, walk: 1.9 },
-  { axis: 'v', at: -88, half: 3.6, walk: 1.9 },
+  side('v', -165, 1),
+  side('v', -88, -1),
   AVENUE,
-  { axis: 'v', at: 84, half: 3.6, walk: 1.9 },
-  { axis: 'v', at: 160, half: 3.6, walk: 1.9 },
-  { axis: 'u', at: -200, half: 3.6, walk: 1.9 },
-  { axis: 'u', at: -122, half: 3.6, walk: 1.9 },
-  { axis: 'u', at: -42, half: 3.6, walk: 1.9 },
-  { axis: 'u', at: 40, half: 3.6, walk: 1.9 },
-  { axis: 'u', at: 118, half: 3.6, walk: 1.9 },
-  { axis: 'u', at: 200, half: 3.6, walk: 1.9 },
+  side('v', 84, 1),
+  side('v', 160, -1),
+  side('u', -200, -1),
+  side('u', -122, 1),
+  side('u', -42, -1),
+  side('u', 40, -1),
+  side('u', 118, 1),
+  side('u', 200, 1),
 ];
-
-const V_STREETS = STREETS.filter((s) => s.axis === 'v').sort((a, b) => a.at - b.at);
-const U_STREETS = STREETS.filter((s) => s.axis === 'u').sort((a, b) => a.at - b.at);
-
-export interface Rect {
-  u0: number;
-  u1: number;
-  v0: number;
-  v1: number;
-}
-
-export type BlockKind = 'built' | 'plaza' | 'park';
-
-export interface Block extends Rect {
-  col: number;
-  row: number;
-  kind: BlockKind;
-  alleys: Alley[];
-}
-
-export interface Alley extends Rect {
-  axis: 'u' | 'v';
-}
 
 /** Which way a facade looks, in plan space. */
 export type Facing = '+v' | '-v' | '+u' | '-u';
@@ -144,8 +65,6 @@ export interface Building {
 export function townHeight(x: number, z: number): number {
   return 17 + 4.6 * Math.sin(x * 0.0078 + 0.7) + 3.4 * Math.sin(z * 0.0095 - 0.4) + 0.006 * (x - z);
 }
-
-export const CURB = 0.13;
 
 const ALLEY_HALF = 2.35;
 
@@ -184,105 +103,31 @@ function makeAlleys(block: Rect, rng: Rng, reach: { u: number; v0: number; v1: n
   }
 }
 
-function buildBlocks(): Block[] {
-  const blocks: Block[] = [];
-  for (let col = 0; col < U_STREETS.length - 1; col++) {
-    for (let row = 0; row < V_STREETS.length - 1; row++) {
-      const w = U_STREETS[col]!;
-      const e = U_STREETS[col + 1]!;
-      const n = V_STREETS[row]!;
-      const s = V_STREETS[row + 1]!;
-      const rect: Rect = {
-        u0: w.at + w.half + w.walk,
-        u1: e.at - e.half - e.walk,
-        v0: n.at + n.half + n.walk,
-        v1: s.at - s.half - s.walk,
-      };
-      const kind: BlockKind = col === 2 && row === 2 ? 'plaza' : col === 0 && row === 3 ? 'park' : 'built';
-      const rng = new Rng(7001 + col * 97 + row * 13);
-      blocks.push({
-        ...rect,
-        col,
-        row,
-        kind,
-        alleys: kind === 'built' ? makeAlleys(rect, rng, { u: w.walk, v0: n.walk, v1: s.walk }) : [],
-      });
-    }
-  }
-  return blocks;
-}
+export const BLOCKS: readonly Block[] = blocksOf(STREETS, (rect, { u, n, s }) => {
+  const { col, row } = rect;
+  if (col === 2 && row === 2) return { kind: 'plaza' };
+  if (col === 0 && row === 3) return { kind: 'park' };
+  const rng = new Rng(7001 + col * 97 + row * 13);
+  return { kind: 'built', alleys: makeAlleys(rect, rng, { u: u.walk, v0: n.walk, v1: s.walk }) };
+});
 
-export const BLOCKS: readonly Block[] = buildBlocks();
+export const OLD_TOWN = new District({
+  id: 'town',
+  x: 0,
+  z: 0,
+  warp: { k: 0.009, a: 15 },
+  bounds: TOWN,
+  streets: STREETS,
+  blocks: BLOCKS,
+  height: townHeight,
+});
 
-/** Where the pavements of two streets meet: the kerb sweeps round it in a quarter ellipse. */
-export interface Corner {
-  /** Point where the two kerb lines would cross. */
-  u: number;
-  v: number;
-  /** Direction from there towards the building, as signs, and the pavement widths that way. */
-  su: 1 | -1;
-  sv: 1 | -1;
-  wu: number;
-  wv: number;
-}
-
-export function cornerAt(u: number, v: number): Corner | null {
-  for (const a of U_STREETS) {
-    const du = Math.abs(u - a.at) - a.half;
-    if (du < 0 || du >= a.walk) continue;
-    for (const b of V_STREETS) {
-      const dv = Math.abs(v - b.at) - b.half;
-      if (dv < 0 || dv >= b.walk) continue;
-      const su = u > a.at ? 1 : -1;
-      const sv = v > b.at ? 1 : -1;
-      return { u: a.at + su * a.half, v: b.at + sv * b.half, su, sv, wu: a.walk, wv: b.walk };
-    }
-  }
-  return null;
-}
-
+export const planToWorld = OLD_TOWN.toWorld.bind(OLD_TOWN);
+export const planFrame = OLD_TOWN.frame.bind(OLD_TOWN);
+export const worldToPlan = OLD_TOWN.toPlan.bind(OLD_TOWN);
+export const cornerAt = OLD_TOWN.cornerAt.bind(OLD_TOWN);
 /** Surface at a plan point, or `null` outside the paved town. */
-export function classifyPlan(u: number, v: number): Surface | null {
-  if (u < TOWN.u0 || u > TOWN.u1 || v < TOWN.v0 || v > TOWN.v1) return null;
-  let walk = false;
-  for (const s of STREETS) {
-    const d = Math.abs((s.axis === 'u' ? u : v) - s.at);
-    if (d < s.half) return Surface.Asphalt;
-    if (d < s.half + s.walk) walk = true;
-  }
-  if (walk) {
-    const c = cornerAt(u, v);
-    if (c) {
-      const p = 1 - Math.abs(u - c.u) / c.wu;
-      const q = 1 - Math.abs(v - c.v) / c.wv;
-      return p * p + q * q > 1 ? Surface.Asphalt : Surface.Pavement;
-    }
-  }
-  let inside: Block | null = null;
-  for (const b of BLOCKS) {
-    for (const a of b.alleys) {
-      if (u > a.u0 && u < a.u1 && v > a.v0 && v < a.v1) return Surface.Cobble;
-    }
-    if (u >= b.u0 && u <= b.u1 && v >= b.v0 && v <= b.v1) inside = b;
-  }
-  if (walk || !inside) return Surface.Pavement;
-  if (inside.kind === 'plaza') return Surface.Plaza;
-  if (inside.kind === 'park') return Surface.Grass;
-  return Surface.Pavement;
-}
-
-/** Height above {@link townHeight} for a town surface. */
-export const surfaceLift = (s: Surface): number =>
-  s === Surface.Asphalt || s === Surface.Cobble ? 0 : s === Surface.Plaza ? 0.07 : CURB;
-
-/** Signed distance (metres, approximately) outside the town rectangle; negative inside. */
-export function townDistance(x: number, z: number, scratch: PlanPoint): number {
-  if (Math.abs(x) > 420 || Math.abs(z) > 420) return 200;
-  worldToPlan(x, z, scratch);
-  const du = Math.max(TOWN.u0 - scratch.u, scratch.u - TOWN.u1);
-  const dv = Math.max(TOWN.v0 - scratch.v, scratch.v - TOWN.v1);
-  return du > 0 && dv > 0 ? Math.hypot(du, dv) : Math.max(du, dv);
-}
+export const classifyPlan = OLD_TOWN.classify.bind(OLD_TOWN) as (u: number, v: number) => Surface | null;
 
 // --- Buildings ---------------------------------------------------------------------------------
 

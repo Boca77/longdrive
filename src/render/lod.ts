@@ -1,4 +1,4 @@
-import { type BufferGeometry, Group, type Material, Mesh, type Object3D } from 'three';
+import { BufferAttribute, type BufferGeometry, Group, type Material, Mesh, type Object3D } from 'three';
 import type { ChunkedBuilder } from './geo';
 import { surfaceMaterial } from './materials';
 import { simplify } from './simplify';
@@ -19,7 +19,21 @@ interface Block {
   parts: { object: Object3D; range: Range }[];
 }
 
+/** Metres past which even simple versions are left out: hills and haze hide most of them. */
+export const HORIZON = { value: Infinity };
+
 const ROAD = { snow: 0.45, sheen: true } as const;
+
+/** Lets go of a geometry's numbers once the graphics card has its own copy. For what never changes. */
+export function handOver(geometry: BufferGeometry): BufferGeometry {
+  const drop = function (this: { array: unknown }): void {
+    this.array = null;
+  };
+  for (const a of [geometry.index, ...Object.values(geometry.attributes)]) {
+    if (a instanceof BufferAttribute) a.onUpload(drop);
+  }
+  return geometry;
+}
 
 const still = (): void => undefined;
 
@@ -49,6 +63,8 @@ export class DetailGroup {
     private simpleFrom = Infinity,
     /** How far things cast shadows. */
     private shadowReach = reach,
+    /** Share of the horizon up to which it is drawn; long things show from farther away. */
+    private readonly far = 1,
   ) {}
 
   set(distance: number, reach: number, simpleFrom: number, shadowReach: number): void {
@@ -73,7 +89,7 @@ export class DetailGroup {
   }
 
   private mesh(geometry: BufferGeometry, material: Material, casts: boolean): Mesh {
-    const mesh = new Mesh(geometry, material);
+    const mesh = new Mesh(handOver(geometry), material);
     mesh.castShadow = mesh.userData.casts = casts;
     mesh.receiveShadow = true;
     mesh.matrixAutoUpdate = false;
@@ -127,7 +143,9 @@ export class DetailGroup {
     for (const b of this.blocks.values()) {
       const d = away(b, x, z);
       const near = d < this.distance;
-      const simple = away(b.outer, x, z) >= this.simpleFrom;
+      const outer = away(b.outer, x, z);
+      const simple = outer >= this.simpleFrom;
+      const beyond = outer > HORIZON.value * this.far;
       const casting = d < this.shadowReach;
       let any = false;
       for (const { object, range } of b.parts) {
@@ -138,7 +156,7 @@ export class DetailGroup {
             : range === 'mid'
               ? d < this.reach
               : range === 'simple'
-                ? simple
+                ? simple && !beyond
                 : range === 'full'
                   ? !simple
                   : !near && !simple;

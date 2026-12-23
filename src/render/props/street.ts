@@ -9,6 +9,7 @@ import {
   Vector3,
 } from 'three';
 import { clamp, hash2, lerp, noise2, Rng } from '../../core/math';
+import { TALL_LAMP } from '../../world/scatter';
 import type { World } from '../../world/world';
 import type { CarGeometry } from '../carModel';
 import { bar, ellipsoid, lathe, lens, roundBox, sheet, steps, torus, unit3 } from '../curves';
@@ -153,6 +154,10 @@ function lamps(world: World, out: Pair): void {
     const g = out.solid.for(l.x, l.z);
     const f = out.fine.for(l.x, l.z);
     g.at = f.at = frame(l.x, l.y, l.z, l.angle);
+    if (l.tall) {
+      tallLamp(g);
+      continue;
+    }
     lathe(
       g,
       [0, 0, 0],
@@ -239,6 +244,36 @@ function lamps(world: World, out: Pair): void {
       );
     }
   }
+}
+
+/** A tapering steel column with an arm over the road. */
+function tallLamp(g: GeoBuilder): void {
+  const steel = rgb(0x8f8a92);
+  lathe(
+    g,
+    [0, 0, 0],
+    UP,
+    [
+      [0.16, -0.4],
+      [0.16, 0.9],
+      [0.11, 1],
+      [0.07, 7.2],
+    ],
+    8,
+    steel,
+  );
+  const arm = steps(0, 1, 6).map((t): P3 => [
+    TALL_LAMP.reach * t,
+    7.2 + 0.75 * Math.sin((t * Math.PI) / 2),
+    0,
+  ]);
+  bar(g, arm, 0.055, steel, 6);
+  roundBox(g, TALL_LAMP.reach - 0.35, 7.88, -0.15, TALL_LAMP.reach + 0.45, 8.04, 0.15, 0.07, steel);
+  g.glow = 1;
+  g.box(TALL_LAMP.reach - 0.25, 7.84, -0.11, TALL_LAMP.reach + 0.36, 7.9, 0.11, rgb(0xfff0cf), {
+    bottom: true,
+  });
+  g.glow = 0;
 }
 
 function poles(world: World, out: Pair): void {

@@ -8,6 +8,7 @@
 import { angleDelta, clamp, clamp01, damp, Rng } from '../core/math';
 import type { Mover } from '../world/colliders';
 import { PARKED_COLORS } from '../world/scatter';
+import { aspectOf } from '../world/signals';
 import { Surface } from '../world/surfaces';
 import type { GroundSample, World } from '../world/world';
 import { buildLanes, type Exit, type Lane, type LaneKind, type LanePose } from './lanes';
@@ -137,6 +138,7 @@ const MIX: Partial<Record<LaneKind, Partial<Record<VehicleKind, number>>>> = {
   country: { hatch: 4, coupe: 2, van: 2, tractor: 1.6, scooter: 1, bicycle: 1.4 },
   pass: { hatch: 3, coupe: 3, van: 1.4, bicycle: 2, scooter: 0.6 },
   avenue: { hatch: 5, coupe: 2, van: 2, coach: 0.8, scooter: 2 },
+  block: { hatch: 5, coupe: 2.2, van: 2, lorry: 0.5, coach: 0.5, scooter: 1.6, bicycle: 0.5 },
   street: { hatch: 5, coupe: 1.4, van: 1.4, scooter: 3, bicycle: 1 },
 };
 
@@ -147,6 +149,7 @@ const SPACING: Partial<Record<LaneKind, number>> = {
   country: 150,
   pass: 160,
   avenue: 28,
+  block: 62,
   street: 95,
 };
 
@@ -155,7 +158,7 @@ const SPOT = 24;
 const NEAR = 360;
 const FAR = 420;
 /** Streets in town are only seen from close by. */
-const NEAR_IN_TOWN: Partial<Record<LaneKind, number>> = { street: 165, avenue: 250 };
+const NEAR_IN_TOWN: Partial<Record<LaneKind, number>> = { street: 165, block: 210, avenue: 250 };
 const within = (kind: LaneKind): number => NEAR_IN_TOWN[kind] ?? NEAR;
 
 export interface Driver {
@@ -218,6 +221,8 @@ export class Vehicle implements Mover {
   bothered = false;
   /** Who it is stopped for. */
   blocker: Vehicle | null = null;
+  /** In a line that will move by itself: at a crossing, or behind someone who is. */
+  queueing = false;
   honk = 0;
   // --- After a knock ---
   dazed = 0;
@@ -267,6 +272,8 @@ export class Traffic {
   readonly vehicles: Vehicle[] = [];
   /** The most there may be at once. */
   limit = 30;
+  /** Seconds on the clock of the traffic lights. */
+  clock = 0;
   /** Horns sounded since last read. */
   readonly honks: Honk[] = [];
   private readonly spots: Spot[] = [];
@@ -407,6 +414,7 @@ export class Traffic {
       this.count(player);
       if (this.vehicles.length < this.wanted) this.spawn(player, false);
     }
+    this.clock += dt;
     const n = Math.max(1, Math.ceil(dt / 0.034));
     for (let i = 0; i < n; i++) this.step(dt / n, player);
     for (let i = this.vehicles.length - 1; i >= 0; i--) {
@@ -524,6 +532,7 @@ export class Traffic {
 
   /** Whether another vehicle has, or is about to take, a turn that crosses this one. */
   private blocked(v: Vehicle, turn: Lane, player: Driver): boolean {
+    if (turn.signal && aspectOf(turn.signal.axis, turn.signal.offset, this.clock) !== 'green') return true;
     for (const o of this.vehicles) {
       if (o === v) continue;
       if (turn.conflicts.has(o.lane) || (o.claim && turn.conflicts.has(o.claim))) return true;
@@ -581,8 +590,8 @@ export class Traffic {
         lane = e.lane;
         const stoppable = entry - v.hx > (v.v * v.v) / 9;
         // Keep looking until it is too late to stop: someone may have turned up since.
-        const settled = v.claim === lane && !(stoppable && lane.yields);
-        if ((lane.conflicts.size || lane.yields) && !settled && entry > 0) {
+        const settled = v.claim === lane && !(stoppable && (lane.yields || lane.signal));
+        if ((lane.conflicts.size || lane.yields || lane.signal) && !settled && entry > 0) {
           const near = entry < (v.lane.kind === 'avenue' ? 24 : 9) + v.v * 0.8;
           if (near && !this.blocked(v, lane, player)) v.claim = lane;
           else if (entry - v.hx - 0.2 < gap) {
@@ -659,7 +668,8 @@ export class Traffic {
       v.honk = 5 + this.rng.next() * 6;
       this.honks.push({ x: v.x, z: v.z, size: clamp01((v.mass - 200) / 5000) });
     }
-    this.pullOut(v, dt, player, who !== 'gate' && held && v.waiting > 1.2);
+    v.queueing = who === 'gate' || (who instanceof Vehicle && who.queueing && who.lane === v.lane);
+    this.pullOut(v, dt, player, !v.queueing && held && v.waiting > 1.2);
   }
 
   /** Whether everyone is waiting for each other in a ring and this one should go first. */

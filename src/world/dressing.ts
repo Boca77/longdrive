@@ -1,8 +1,9 @@
 /** Second pass over the finished map: the small things that make a place feel lived in. */
+import { townDistance } from './city';
 import { hash2, noise2, Rng, TAU } from '../core/math';
 import { inMap, Land, landAt, type LandInfo } from './land';
 import { cowSpots, toWorld } from './landmarks';
-import { MAP_HALF } from './nature';
+import { MAP } from './nature';
 import type { Road, RoadNetwork } from './roads';
 import type { Scatter } from './scatter';
 import type { Sites } from './sites';
@@ -17,7 +18,6 @@ import {
   planToWorld,
   STREETS,
   TOWN,
-  townDistance,
   townHeight,
 } from './town';
 
@@ -287,9 +287,8 @@ function dressCountry(out: Dressing, terrain: Terrain, roads: RoadNetwork, s: Sc
     s.poles.every((g) => Math.hypot(g.x - x, g.z - z) > 1.5);
 
   const step = 13;
-  const span = Math.floor(MAP_HALF / step);
-  for (let gx = -span; gx <= span; gx++) {
-    for (let gz = -span; gz <= Math.ceil(560 / step); gz++) {
+  for (let gx = Math.ceil(MAP.x0 / step); gx <= Math.floor(MAP.x1 / step); gx++) {
+    for (let gz = Math.ceil(MAP.z0 / step); gz <= Math.ceil(560 / step); gz++) {
       const h = (k: number): number => hash2(gx, gz, 900 + k);
       const x = (gx + h(0)) * step;
       const z = (gz + h(1)) * step;
@@ -301,7 +300,14 @@ function dressCountry(out: Dressing, terrain: Terrain, roads: RoadNetwork, s: Sc
       const shade = land === Land.Wood || (land === Land.Mountain && terrain.height(x, z) < 110);
       const near = roads.nearest(x, z);
       if (near && near.dist < near.road.half + 5) continue;
-      if (shade && near && h(21) < 0.5 && clear(x, z, 1.4) && terrain.slope(x, z) < 0.5) {
+      if (
+        shade &&
+        near &&
+        h(21) < 0.5 &&
+        townDistance(x, z, plan) > 6 &&
+        clear(x, z, 1.4) &&
+        terrain.slope(x, z) < 0.5
+      ) {
         const y = terrain.height(x, z);
         out.litter.push({ kind: Math.floor(h(22) * 3), x, y, z, rot: h(23) * TAU, k: 0.8 + h(24) * 0.5 });
         continue;
@@ -367,6 +373,13 @@ function dressMotorway(out: Dressing, roads: RoadNetwork): void {
     const p = road.offset(i, 0);
     out.masts.push({ x: p.x, y: p.y, z: p.z, angle: Math.atan2(p.tz, p.tx) });
   }
+  const ring = roads.roads.find((r) => r.id === 'ring')!;
+  for (let i = 24; i < ring.n - 24; i += 9) {
+    // Lit all the way round the city.
+    if (ring.x[i]! > -1540 || ring.isTunnel(i)) continue;
+    const p = ring.offset(i, 0);
+    out.masts.push({ x: p.x, y: p.y, z: p.z, angle: Math.atan2(p.tz, p.tx) });
+  }
   const town = at(386, 12);
   const hills = at(384, -506);
   const m = (metres: number): number => metres / road.step;
@@ -379,6 +392,21 @@ function dressMotorway(out: Dressing, roads: RoadNetwork): void {
   add(hills + m(150), -1, { text: 'Mare', arrow: 'up' }, { text: 'Colline', arrow: 'right', exit: true });
   add(at(-1008, -240), 1, { text: 'Costa', arrow: 'up' }, { text: 'Mare', arrow: 'up' });
   add(at(-1008, -200), -1, { text: 'Montagne', arrow: 'up' }, { text: 'Tunnel', arrow: 'up' });
+  const over = (x: number, z: number, ahead: 1 | -1, on: string, off: string): void => {
+    const t = roads.nearest(x, z, (r) => r === ring)!.t;
+    const panels: GantryPanel[] = [
+      { text: on, arrow: 'up' },
+      { text: off, arrow: 'right', exit: true },
+    ];
+    out.gantries.push({ road: ring, t, ahead, panels });
+  };
+  over(-1545, -145, 1, 'Ponente', 'Centro');
+  over(-2250, -308, 1, 'Mare', 'Colle');
+  over(-2990, -140, 1, 'Mare', 'Centro');
+  over(-3018, 268, -1, 'Colle', 'Centro');
+  over(-2755, -322, -1, 'Levante', 'Centro');
+  over(-2010, -163, -1, 'Colline', 'Levante');
+  over(-1250, -122, -1, 'Colline', 'Tunnel');
 }
 
 /** A bathing beach below the coast road, and boats drawn up along the rest of the shore. */

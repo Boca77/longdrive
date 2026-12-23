@@ -22,6 +22,8 @@ export interface TierSpec {
   reach: number;
   /** Where houses, roads and landmarks lose all but their bulk. */
   simple: number;
+  /** Where houses and trees are left out altogether. */
+  horizon: number;
   /** How much of the land is drawn in full. */
   land: number;
   /** How far they cast shadows. */
@@ -52,6 +54,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     propDistance: 14,
     reach: 55,
     simple: 60,
+    horizon: 850,
     land: 160,
     smallShadows: 14,
     treeShadows: 40,
@@ -75,6 +78,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     propDistance: 50,
     reach: 200,
     simple: 220,
+    horizon: 1500,
     land: 320,
     smallShadows: 40,
     treeShadows: 130,
@@ -98,6 +102,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     propDistance: 105,
     reach: 330,
     simple: 420,
+    horizon: 2300,
     land: 380,
     smallShadows: 110,
     treeShadows: 260,

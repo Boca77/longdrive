@@ -1,10 +1,11 @@
 /** Landmarks off the road and the dirt tracks that lead to them. Planned before anything is planted. */
+import { townDistance } from './city';
 import { clamp, clamp01, hash2, lerp, noise2, Rng } from '../core/math';
 import { inMap, Land, landAt, type LandInfo } from './land';
 import { shoreDistance } from './nature';
 import type { Road, RoadNetwork } from './roads';
 import type { Terrain } from './terrain';
-import { type PlanPoint, townDistance } from './town';
+import { type PlanPoint } from './town';
 
 export type PlaceKind =
   | 'windmill'

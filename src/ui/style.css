@@ -901,7 +901,7 @@ kbd {
   }
 }
 
-@container stage (max-height: 350px) {
+@container stage (max-height: 385px) {
   .wordmark {
     font-size: 56px;
   }

@@ -8,6 +8,7 @@ import { beastGeometry } from '../src/render/props/beasts';
 import { FOLK_PARTS, folkGeometry } from '../src/render/props/folk';
 import { vehicleGeometry } from '../src/render/props/vehicles';
 import { Car, type CarInput, FIXED_DT } from '../src/vehicle/car';
+import { aspectOf } from '../src/world/signals';
 import { World } from '../src/world/world';
 
 let world: World;
@@ -72,38 +73,65 @@ describe('Lanes', () => {
 });
 
 describe('Traffic', () => {
-  it.each(['avenue', 'highway', 'motorway', 'pass'] as const)('keeps moving without crashing: %s', (kind) => {
-    const traffic = new Traffic(world, 11);
-    const me = on(kind);
-    // Watch from beside the road.
-    me.x -= Math.sin(me.yaw) * 60;
-    me.z += Math.cos(me.yaw) * 60;
-    traffic.populate(me);
-    expect(traffic.vehicles.length).toBeGreaterThan(5);
-    let crashes = 0;
-    let moved = 0;
-    let frames = 0;
-    for (let i = 0; i < 60 / STEP; i++) {
-      traffic.update(STEP, me);
-      if (i % 6) continue;
-      const all = traffic.vehicles;
-      for (const [j, v] of all.entries()) {
-        frames++;
-        moved += v.v;
-        for (const o of all.slice(j + 1)) {
-          if (Math.hypot(v.x - o.x, v.z - o.z) > 12 || Math.abs(v.y - o.y) > 2.5) continue;
-          if (overlap(v, v.spec.length, v.spec.width, o, o.spec.length, o.spec.width)) crashes++;
+  it.each(['avenue', 'block', 'highway', 'motorway', 'pass'] as const)(
+    'keeps moving without crashing: %s',
+    (kind) => {
+      const traffic = new Traffic(world, 11);
+      const me = on(kind);
+      // Watch from beside the road.
+      me.x -= Math.sin(me.yaw) * 60;
+      me.z += Math.cos(me.yaw) * 60;
+      traffic.populate(me);
+      expect(traffic.vehicles.length).toBeGreaterThan(5);
+      let crashes = 0;
+      let moved = 0;
+      let frames = 0;
+      for (let i = 0; i < 60 / STEP; i++) {
+        traffic.update(STEP, me);
+        if (i % 6) continue;
+        const all = traffic.vehicles;
+        for (const [j, v] of all.entries()) {
+          frames++;
+          moved += v.v;
+          for (const o of all.slice(j + 1)) {
+            if (Math.hypot(v.x - o.x, v.z - o.z) > 12 || Math.abs(v.y - o.y) > 2.5) continue;
+            if (overlap(v, v.spec.length, v.spec.width, o, o.spec.length, o.spec.width)) crashes++;
+          }
         }
       }
+      expect(moved / frames).toBeGreaterThan(5);
+      expect(crashes / frames).toBeLessThan(0.004);
+      expect(traffic.vehicles.length).toBeLessThanOrEqual(traffic.limit);
+    },
+  );
+
+  it('stops at red lights, and goes on green', () => {
+    const traffic = new Traffic(world, 3);
+    const me = on('block');
+    traffic.populate(me);
+    let through = 0;
+    let jumped = 0;
+    const last = new Map<number, Lane>();
+    for (let i = 0; i < 120 / STEP; i++) {
+      traffic.update(STEP, me);
+      for (const v of traffic.vehicles) {
+        const was = last.get(v.id);
+        last.set(v.id, v.lane);
+        const { signal } = v.lane;
+        if (!signal || !was || was === v.lane) continue;
+        through++;
+        // Whoever could no longer stop may still clear the line, but never into the others' green.
+        const across = signal.axis === 'u' ? 'v' : 'u';
+        if (aspectOf(across, signal.offset, traffic.clock) === 'green') jumped++;
+      }
     }
-    expect(moved / frames).toBeGreaterThan(5);
-    expect(crashes / frames).toBeLessThan(0.004);
-    expect(traffic.vehicles.length).toBeLessThanOrEqual(traffic.limit);
+    expect(through).toBeGreaterThan(20);
+    expect(jumped).toBe(0);
   });
 
   it('stops for a parked player, and hoots', () => {
     const traffic = new Traffic(world, 5);
-    const me = on('street');
+    const me = on('block');
     traffic.populate(me);
     let hoots = 0;
     for (let i = 0; i < 90 / STEP; i++) {

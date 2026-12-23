@@ -1,13 +1,17 @@
+import { townDistance } from './city';
 import { clamp, clamp01, hash2, noise2, smoothstep } from '../core/math';
 import { Land, landAt, type LandInfo } from './land';
-import { MAP_HALF } from './nature';
+import { MAP, MAP_D, MAP_W } from './nature';
 import type { River } from './river';
 import type { RoadNetwork } from './roads';
 import type { Sites } from './sites';
 import type { Terrain } from './terrain';
-import { type PlanPoint, townDistance } from './town';
+import { type PlanPoint } from './town';
 
-export const PAINT_SIZE = MAP_HALF;
+/** Two metres to a texel. */
+const TEXEL = 2;
+export const PAINT_W = MAP_W / TEXEL;
+export const PAINT_H = MAP_D / TEXEL;
 
 type Rgb = readonly [number, number, number];
 const hex = (h: number): Rgb => [(h >> 16) & 255, (h >> 8) & 255, h & 255];
@@ -46,13 +50,13 @@ const PALETTE = {
 /** Colour and vegetation-density maps covering the whole playable area. */
 export class GroundPaint {
   /** sRGB ground colour, with the strength of drilled crop rows in alpha. */
-  readonly color = new Uint8Array(PAINT_SIZE * PAINT_SIZE * 4);
+  readonly color = new Uint8Array(PAINT_W * PAINT_H * 4);
   /** R: tall crops, G: grass tufts, B: flowers, A: flower hue (0 poppy .. 255 daisy). */
-  readonly mask = new Uint8Array(PAINT_SIZE * PAINT_SIZE * 4);
+  readonly mask = new Uint8Array(PAINT_W * PAINT_H * 4);
   /** R: lavender, G: sunflowers, B: ferns, A: reeds and dune grass. */
-  readonly flora = new Uint8Array(PAINT_SIZE * PAINT_SIZE * 4);
+  readonly flora = new Uint8Array(PAINT_W * PAINT_H * 4);
 
-  private readonly wear = new Uint8Array(PAINT_SIZE * PAINT_SIZE);
+  private readonly wear = new Uint8Array(PAINT_W * PAINT_H);
 
   constructor(
     private readonly terrain: Terrain,
@@ -64,12 +68,11 @@ export class GroundPaint {
   buildRows(from: number, to: number): void {
     const info: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
     const plan: PlanPoint = { u: 0, v: 0 };
-    const px = (MAP_HALF * 2) / PAINT_SIZE;
-    for (let j = from; j < Math.min(to, PAINT_SIZE); j++) {
-      const z = (j + 0.5) * px - MAP_HALF;
-      for (let i = 0; i < PAINT_SIZE; i++) {
-        const x = (i + 0.5) * px - MAP_HALF;
-        this.texel((j * PAINT_SIZE + i) * 4, x, z, info, plan);
+    for (let j = from; j < Math.min(to, PAINT_H); j++) {
+      const z = (j + 0.5) * TEXEL + MAP.z0;
+      for (let i = 0; i < PAINT_W; i++) {
+        const x = (i + 0.5) * TEXEL + MAP.x0;
+        this.texel((j * PAINT_W + i) * 4, x, z, info, plan);
       }
     }
   }
@@ -78,6 +81,11 @@ export class GroundPaint {
     const h = this.terrain.height(x, z);
     if (h < -8) {
       this.color.set([...PALETTE.seabed, 0], k);
+      return;
+    }
+    // Under the paving nobody sees it.
+    if (townDistance(x, z, plan) < -5) {
+      this.color.set([...PALETTE.dust, 0], k);
       return;
     }
     const slope = this.terrain.slope(x, z);
@@ -310,9 +318,9 @@ export class GroundPaint {
   }
 
   private index(x: number, z: number): number {
-    const at = (w: number): number =>
-      clamp(Math.floor(((w + MAP_HALF) / (MAP_HALF * 2)) * PAINT_SIZE), 0, PAINT_SIZE - 1);
-    return (at(z) * PAINT_SIZE + at(x)) * 4;
+    const i = clamp(Math.floor((x - MAP.x0) / TEXEL), 0, PAINT_W - 1);
+    const j = clamp(Math.floor((z - MAP.z0) / TEXEL), 0, PAINT_H - 1);
+    return (j * PAINT_W + i) * 4;
   }
 
   /** Ground colour at a world position as sRGB bytes. */

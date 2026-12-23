@@ -5,12 +5,15 @@
  * one lane to some place along another, so a journey is just a chain of exits.
  */
 import { angleDelta, clamp, lerp } from '../core/math';
+import { CENTRE, DISTRICTS } from '../world/city';
+import type { District, Street } from '../world/district';
 import type { Road } from '../world/roads';
+import { junctionOf, stopShort } from '../world/signals';
 import { Surface } from '../world/surfaces';
-import { AVENUE, planToWorld, type Street, STREETS } from '../world/town';
 import type { GroundSample, World } from '../world/world';
 
-export type LaneKind = 'motorway' | 'highway' | 'country' | 'pass' | 'ramp' | 'avenue' | 'street' | 'turn';
+export type LaneKind =
+  'motorway' | 'highway' | 'country' | 'pass' | 'ramp' | 'avenue' | 'block' | 'street' | 'turn';
 
 export interface Exit {
   /** Metres along this lane where it leaves, and where it arrives on the next. */
@@ -36,6 +39,7 @@ const PACE: Record<LaneKind, number> = {
   pass: 11.5,
   ramp: 13,
   avenue: 10.5,
+  block: 9.5,
   street: 7.5,
   turn: 6.5,
 };
@@ -58,6 +62,8 @@ export class Lane {
   readonly conflicts = new Set<Lane>();
   /** Traffic to give way to before setting off. */
   yields: { lane: Lane; s: number } | null = null;
+  /** The traffic light to wait for. */
+  signal: { axis: Street['axis']; offset: number } | null = null;
 
   constructor(
     readonly id: number,
@@ -129,14 +135,10 @@ export class Lane {
   }
 }
 
-/** Which way each side street runs; the outer ring goes round clockwise. */
-const ONE_WAY: Record<Street['axis'], Record<number, 1 | -1>> = {
-  v: { [-165]: 1, [-88]: -1, [84]: 1, [160]: -1 },
-  u: { [-200]: -1, [-122]: 1, [-42]: -1, [40]: -1, [118]: 1, [200]: 1 },
-};
-/** Side streets have a parked row on one side, so traffic keeps to the other. */
-const STREET_LAT = -0.95;
-const AVENUE_LAT = 2.6;
+/** One-way streets have a parked row on one side, so traffic keeps to the other. */
+const ONE_WAY_LAT = -0.95;
+/** Where traffic drives on a street that goes both ways, right of its middle. */
+const rightOf = (s: Street): number => (s.main ? 2.6 : s.half > 4.5 ? 1.55 : 1.9);
 
 /** Lane centres to the right of the middle, inner first, with room to overtake. */
 const LATS: Record<Road['kind'], readonly { lat: number; pass: number }[]> = {
@@ -185,7 +187,8 @@ export function buildLanes(world: World): Lane[] {
     const d = Math.hypot(b.x - a.x, b.z - a.z);
     const bend = Math.abs(angleDelta(a.yaw, b.yaw));
     // Country corners are cut close, to stay off the grass.
-    const hug = Math.abs(from.lane.pose(from.s, 0, pose).x) > 230 ? 0.56 : 0.4;
+    const paved = (l: Lane): boolean => l.kind === 'avenue' || l.kind === 'street' || l.kind === 'block';
+    const hug = paved(from.lane) || paved(to.lane) ? 0.4 : 0.56;
     const k = d * lerp(0.34, hug, bend / (Math.PI / 2));
     const px = [a.x, a.x + Math.cos(a.yaw) * k, b.x - Math.cos(b.yaw) * k, b.x];
     const pz = [a.z, a.z + Math.sin(a.yaw) * k, b.z - Math.sin(b.yaw) * k, b.z];
@@ -243,8 +246,7 @@ export function buildLanes(world: World): Lane[] {
   /** How far short of each end of a road its lanes stop, leaving room for the turns. */
   const trim = (road: Road, end: 0 | 1): number => {
     if (road.kind === 'ramp') return 30;
-    if (road.id === 'highway') return 10;
-    if (road.id === 'cypress' && end === 0) return 9;
+    if (road.gates[end]) return road.half > 5 ? 10 : 9;
     const t = end ? road.n - 1 : 0;
     const host = world.roads.nearest(road.x[t]!, road.z[t]!, (r) => r !== road && r.kind !== 'ramp')!.road;
     return host.half + (road.half > 9 ? 17 : 11);
@@ -280,8 +282,8 @@ export function buildLanes(world: World): Lane[] {
       const p = road.at(t);
       const hit = world.roads.nearest(p.x, p.z, (r) => {
         if (r.kind === 'ramp') return false;
-        const h = new Set(['motorway', 'highway', 'hills']);
-        return h.has(r.id) && Math.abs(world.roads.around(p.x, p.z).find((k) => k.road === r)!.y - p.y) < 2;
+        const wide = r.kind === 'motorway' || r.kind === 'highway' || r.id === 'hills';
+        return wide && Math.abs(world.roads.around(p.x, p.z).find((k) => k.road === r)!.y - p.y) < 2;
       })!;
       const h = hit.road.at(hit.t);
       const dir = h.tx * p.tx + h.tz * p.tz > 0 ? 1 : -1;
@@ -299,9 +301,9 @@ export function buildLanes(world: World): Lane[] {
 
   // Side roads: traffic turns right on to and off the near side of the road they meet.
   for (const road of world.roads.roads) {
-    if (road.kind === 'ramp' || road.id === 'highway') continue;
+    if (road.kind === 'ramp') continue;
     for (const end of [0, 1] as const) {
-      if (road.id === 'cypress' && end === 0) continue;
+      if (road.gates[end]) continue;
       const t = end ? road.n - 1 : 0;
       const hit = world.roads.nearest(road.x[t]!, road.z[t]!, (r) => r !== road && r.kind !== 'ramp')!;
       const back = road.at(end ? t - 30 / road.step : 30 / road.step);
@@ -326,61 +328,59 @@ export function buildLanes(world: World): Lane[] {
 
   // --- Town streets, cut at every crossing ---
   interface Node {
-    into: End[];
+    into: (End & { axis: Street['axis'] })[];
     out: End[];
+    lights: { offset: number } | undefined;
   }
   const nodes = new Map<string, Node>();
-  const node = (u: number, v: number): Node => {
-    const key = `${u},${v}`;
+  const node = (d: District, a: Street, b: Street): Node => {
+    const [u, v] = a.axis === 'u' ? [a, b] : [b, a];
+    const key = `${d.id},${u.at},${v.at}`;
     let n = nodes.get(key);
-    if (!n) nodes.set(key, (n = { into: [], out: [] }));
+    if (!n) nodes.set(key, (n = { into: [], out: [], lights: junctionOf(d, u, v) }));
     return n;
   };
-  const crossingsOf = (s: Street): Street[] =>
-    STREETS.filter((o) => o.axis !== s.axis).sort((a, b) => a.at - b.at);
-  for (const street of STREETS) {
-    const wide = street === AVENUE;
-    const across = crossingsOf(street);
-    const tracks = wide
-      ? ([
-          [1, AVENUE_LAT],
-          [-1, -AVENUE_LAT],
-        ] as const)
-      : ([[ONE_WAY[street.axis][street.at]!, STREET_LAT]] as const);
-    for (let i = 0; i < across.length - 1; i++) {
-      const a = across[i]!;
-      const b = across[i + 1]!;
-      const lo = a.at + a.half + 2.6;
-      const hi = b.at - b.half - 2.6;
-      for (const [dir, lat] of tracks) {
-        const points = [];
-        const count = Math.ceil((hi - lo) / 2);
-        for (let k = 0; k <= count; k++) {
-          const along = dir > 0 ? lerp(lo, hi, k / count) : lerp(hi, lo, k / count);
-          const [u, v] = street.axis === 'u' ? [street.at + lat, along] : [along, street.at + lat];
-          const p = planToWorld(u, v);
-          points.push({ ...p, y: world.ground(p.x, 1e4, p.z, sample).y });
+  for (const d of DISTRICTS) {
+    for (const street of d.streets) {
+      const across = street.axis === 'u' ? d.vStreets : d.uStreets;
+      const kind = street.main ? 'avenue' : d === CENTRE ? 'block' : 'street';
+      const wide = d === CENTRE || street.main === true;
+      const pass = street.main ? -3 : 0;
+      const short = (o: Street): number => (junctionOf(d, street, o) ? stopShort(o) + 0.8 : o.half + 2.6);
+      for (let i = 0; i < across.length - 1; i++) {
+        const a = across[i]!;
+        const b = across[i + 1]!;
+        for (const dir of street.way ? [street.way] : ([1, -1] as const)) {
+          // Traffic stops short of a crossing with lights, but drives on right from the corner.
+          const lo = a.at + (dir > 0 ? a.half + 2.6 : short(a));
+          const hi = b.at - (dir > 0 ? short(b) : b.half + 2.6);
+          const lat = street.way ? ONE_WAY_LAT : (street.axis === 'v' ? dir : -dir) * rightOf(street);
+          const points = [];
+          const count = Math.ceil((hi - lo) / 2);
+          for (let k = 0; k <= count; k++) {
+            const q = d.on(street, dir > 0 ? lerp(lo, hi, k / count) : lerp(hi, lo, k / count), lat);
+            const p = d.toWorld(q.u, q.v);
+            points.push({ ...p, y: world.ground(p.x, 1e4, p.z, sample).y });
+          }
+          const lane = add(kind, points, pass, wide);
+          node(d, street, dir > 0 ? a : b).out.push({ lane, s: 0 });
+          node(d, street, dir > 0 ? b : a).into.push({ lane, s: lane.length, axis: street.axis });
         }
-        const lane = add(wide ? 'avenue' : 'street', points, wide ? -3 : 0, wide);
-        const at = (o: Street): Node => (street.axis === 'u' ? node(street.at, o.at) : node(o.at, street.at));
-        at(dir > 0 ? a : b).out.push({ lane, s: 0 });
-        at(dir > 0 ? b : a).into.push({ lane, s: lane.length });
       }
     }
   }
-  // The three gates, where country roads take over from the street.
-  const highway = world.road('highway');
-  const cypress = world.road('cypress');
-  for (const k of of(highway, 1)) {
-    node(200, 0).out.push({ lane: k.lane, s: 0 });
-    node(-200, 0).into.push({ lane: k.lane, s: k.lane.length });
+  // The gates, where country roads take over from the street.
+  for (const road of world.roads.roads) {
+    for (const end of [0, 1] as const) {
+      const gate = road.gates[end];
+      if (!gate) continue;
+      const n = node(gate.district, gate.street, gate.last);
+      for (const k of of(road, end ? -1 : 1)) n.out.push({ lane: k.lane, s: 0 });
+      for (const k of of(road, end ? 1 : -1)) {
+        n.into.push({ lane: k.lane, s: k.lane.length, axis: gate.street.axis });
+      }
+    }
   }
-  for (const k of of(highway, -1)) {
-    node(-200, 0).out.push({ lane: k.lane, s: 0 });
-    node(200, 0).into.push({ lane: k.lane, s: k.lane.length });
-  }
-  node(40, -165).out.push({ lane: of(cypress, 1)[0]!.lane, s: 0 });
-  node(40, -165).into.push({ lane: of(cypress, -1)[0]!.lane, s: of(cypress, -1)[0]!.lane.length });
 
   for (const n of nodes.values()) {
     const turns: Lane[] = [];
@@ -390,7 +390,9 @@ export function buildLanes(world: World): Lane[] {
         const bend = Math.abs(angleDelta(a, to.lane.pose(to.s, 0, pose).yaw));
         if (bend > 2.4) continue;
         const straight = bend < 0.6;
-        turns.push(turn(from, to, straight ? 2.4 : 1, straight && from.lane.wide && to.lane.wide));
+        const lane = turn(from, to, straight ? 2.4 : 1, straight && from.lane.wide && to.lane.wide);
+        if (n.lights) lane.signal = { axis: from.axis, offset: n.lights.offset };
+        turns.push(lane);
       }
     }
     crossing(turns);

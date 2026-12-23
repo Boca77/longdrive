@@ -1,9 +1,11 @@
 /** Placement of everything that stands on the ground: trees, lamps, props, parked cars. */
+import { generateHomes, type Homes, townDistance } from './city';
+import { furnishCity, signCity } from './streetscape';
 import { hash2, lerp, noise2, Rng, smoothstep, TAU } from '../core/math';
 import { FIELD_ANGLE, inMap, Land, landAt, type LandInfo } from './land';
-import { MAP_HALF, shoreDistance } from './nature';
+import { MAP, shoreDistance } from './nature';
 import type { River } from './river';
-import { type Road, SAMPLE_STEP, type RoadNetwork } from './roads';
+import { CITY_ROADS, type Road, SAMPLE_STEP, type RoadNetwork } from './roads';
 import type { Sites } from './sites';
 import type { Terrain } from './terrain';
 import { Surface } from './surfaces';
@@ -20,7 +22,6 @@ import {
   type Street,
   STREETS,
   TOWN,
-  townDistance,
   townHeight,
   WALLS,
 } from './town';
@@ -71,7 +72,12 @@ export interface Lamp {
   z: number;
   /** Direction the arm reaches, world angle. */
   angle: number;
+  /** A tall steel lamp of the city, rather than an iron one. */
+  tall?: boolean;
 }
+
+/** Height of the light of a tall lamp, and how far out from its column it hangs. */
+export const TALL_LAMP = { height: 7.85, reach: 2 } as const;
 
 export interface ParkedCar {
   x: number;
@@ -145,6 +151,7 @@ export interface Scatter {
   benches: Bench[];
   signs: RoadSign[];
   farms: Building[];
+  homes: Homes;
 }
 
 export const PARKED_COLORS = [
@@ -172,11 +179,13 @@ export function generateScatter(terrain: Terrain, roads: RoadNetwork, sites: Sit
     benches: [],
     signs: [],
     farms: [],
+    homes: generateHomes(),
   };
   placeFarms(s, terrain, roads, sites);
   placeCountryTrees(s, terrain, roads, sites, river);
   placeRoadside(s, terrain, roads, sites);
   placeTown(s);
+  furnishCity(s, terrain, roads);
   placeSigns(s, roads);
   s.trees = s.trees.filter((t) => s.signs.every((g) => Math.hypot(g.x - t.x, g.z - t.z) > 3));
   return s;
@@ -187,11 +196,35 @@ function clearOf(farms: readonly Building[], x: number, z: number, pad: number):
 }
 
 function placeFarms(s: Scatter, terrain: Terrain, roads: RoadNetwork, sites: Sites): void {
-  const rng = new Rng(4242);
+  const open = roads.roads.filter((r) => r.kind === 'highway' || r.kind === 'country');
+  const old = open.filter(
+    (r) => !CITY_ROADS.has(r.id) && !r.gates.some((g) => g && g.district.id !== 'town'),
+  );
+  farmsAlong(old, 34, new Rng(4242), s, terrain, roads, sites);
+  farmsAlong(
+    open.filter((r) => r.id === 'riviera' || r.id === 'levante'),
+    s.farms.length + 14,
+    new Rng(4343),
+    s,
+    terrain,
+    roads,
+    sites,
+  );
+}
+
+function farmsAlong(
+  along: readonly Road[],
+  most: number,
+  rng: Rng,
+  s: Scatter,
+  terrain: Terrain,
+  roads: RoadNetwork,
+  sites: Sites,
+): void {
   const plan: PlanPoint = { u: 0, v: 0 };
   const info: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
-  for (let attempt = 0; attempt < 1600 && s.farms.length < 34; attempt++) {
-    const road = rng.pick(roads.roads.filter((r) => r.kind === 'highway' || r.kind === 'country'));
+  for (let attempt = 0; attempt < 1600 && s.farms.length < most; attempt++) {
+    const road = rng.pick(along);
     const t = rng.range(20, road.n - 20);
     const side = rng.chance(0.5) ? 1 : -1;
     const lat = side * (road.half + rng.range(20, 62));
@@ -310,9 +343,8 @@ function placeCountryTrees(
 
   // Jittered scatter for wild land, hedgerows and lone trees.
   const step = 9;
-  const span = Math.floor(MAP_HALF / step);
-  for (let gx = -span; gx <= span; gx++) {
-    for (let gz = -span; gz <= Math.ceil(600 / step); gz++) {
+  for (let gx = Math.ceil(MAP.x0 / step); gx <= Math.floor(MAP.x1 / step); gx++) {
+    for (let gz = Math.ceil(MAP.z0 / step); gz <= Math.ceil(600 / step); gz++) {
       const h = (k: number): number => hash2(gx, gz, 700 + k);
       const x = (gx + h(0) * 0.9) * step;
       const z = (gz + h(1) * 0.9) * step;
@@ -843,4 +875,5 @@ function placeSigns(s: Scatter, roads: RoadNetwork): void {
   link(highway, motorway.x[last(motorway)]!, motorway.z[last(motorway)]!, 'Autostrada', 'green', true);
   link(hills, pass.x[0]!, pass.z[0]!, 'Passo', 'blue');
   link(hills, pass.x[last(pass)]!, pass.z[last(pass)]!, 'Passo', 'blue');
+  signCity(roads, add);
 }

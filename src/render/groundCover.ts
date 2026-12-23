@@ -16,9 +16,9 @@ import {
 } from 'three';
 import { Rng } from '../core/math';
 import { FIELD_ANGLE } from '../world/land';
-import { MAP_HALF } from '../world/nature';
-import { type GroundPaint, PAINT_SIZE } from '../world/paint';
-import { GRID_SIZE, GRID_STEP, type Terrain } from '../world/terrain';
+import { MAP, MAP_D, MAP_W } from '../world/nature';
+import { type GroundPaint, PAINT_H, PAINT_W } from '../world/paint';
+import { GRID_H, GRID_W, GRID_STEP, type Terrain } from '../world/terrain';
 import { AIR, LIGHT, NOISE_GLSL } from './light';
 import { openAir } from './openAir';
 import { shared, UNFLIPPED_NORMALS } from './materials';
@@ -340,7 +340,8 @@ function reeds(far = false): BufferGeometry {
 
 /** Side of one square tile of plants, metres. A whole number of them spans the map. */
 const TILE = 25.6;
-const TILES = Math.round((MAP_HALF * 2) / TILE);
+const TILES_X = Math.round(MAP_W / TILE);
+const TILES_Z = Math.round(MAP_D / TILE);
 /** Heading sunflowers turn to. */
 const TO_SUN = Math.atan2(LIGHT.sunDir.z, LIGHT.sunDir.x);
 
@@ -570,7 +571,7 @@ export class GroundCover {
           varying vec3 vTint;
           ${NOISE_GLSL}
           const float TILE = ${TILE.toFixed(1)};
-          const float MAP = ${(MAP_HALF * 2).toFixed(1)};`,
+          const vec4 MAP = vec4(${MAP.x0.toFixed(1)}, ${MAP.z0.toFixed(1)}, ${MAP_W.toFixed(1)}, ${MAP_D.toFixed(1)});`,
         )
         .replace(
           '#include <beginnormal_vertex>',
@@ -591,7 +592,7 @@ ${
           plant += over * ((floor(line) + 0.5 - line) * ${spec.row.toFixed(2)} + (luck.x - 0.5) * 0.24);`
     : ''
 }
-          vec2 groundUv = (plant + MAP * 0.5) / MAP;
+          vec2 groundUv = (plant - MAP.xy) / MAP.zw;
           vec4 cover = texture2D(uMask, groundUv);
           float eye = distance(plant, cameraPosition.xz);
           float fade = 1.0 - smoothstep(${(spec.reach * 0.68).toFixed(1)}, ${spec.reach.toFixed(1)}, (eye + luck.z * 8.0) / uSpread);
@@ -626,7 +627,7 @@ ${
           transformed.xz += lean * bend;
           transformed.y *= 1.0 - 0.86 * press;
           transformed.y -= dot(lean, lean) * bend * 0.35;
-          vec2 heightUv = ((plant + ${MAP_HALF.toFixed(1)}) / ${GRID_STEP.toFixed(1)} + 0.5) / ${GRID_SIZE.toFixed(1)};
+          vec2 heightUv = ((plant - MAP.xy) / ${GRID_STEP.toFixed(1)} + 0.5) / vec2(${GRID_W.toFixed(1)}, ${GRID_H.toFixed(1)});
           float ground = texture2D(uHeight, heightUv).r;
           transformed += vec3(plant.x - corner.x, ground - 0.03, plant.y - corner.y);
           vec3 soil = texture2D(uTint, groundUv).rgb;
@@ -679,11 +680,11 @@ ${
   }
 
   private tile(i: number, j: number): TileInfo {
-    const key = j * TILES + i;
+    const key = j * TILES_X + i;
     let info = this.tiles.get(key);
     if (info) return info;
-    const x = i * TILE - MAP_HALF;
-    const z = j * TILE - MAP_HALF;
+    const x = i * TILE + MAP.x0;
+    const z = j * TILE + MAP.z0;
     let lo = Infinity;
     let hi = -Infinity;
     for (let a = 0; a <= 4; a++) {
@@ -694,12 +695,12 @@ ${
       }
     }
     const peak = this.layers.map(() => 0);
-    const px = PAINT_SIZE / TILES;
+    const px = PAINT_W / TILES_X;
     for (let b = Math.floor(j * px) - 1; b <= (j + 1) * px + 1; b++) {
       for (let a = Math.floor(i * px) - 1; a <= (i + 1) * px + 1; a++) {
-        if (a < 0 || b < 0 || a >= PAINT_SIZE || b >= PAINT_SIZE) continue;
+        if (a < 0 || b < 0 || a >= PAINT_W || b >= PAINT_H) continue;
         this.layers.forEach(({ spec }, k) => {
-          const v = this.paint[spec.map][(b * PAINT_SIZE + a) * 4 + 'rgba'.indexOf(spec.channel)]!;
+          const v = this.paint[spec.map][(b * PAINT_W + a) * 4 + 'rgba'.indexOf(spec.channel)]!;
           peak[k] = Math.max(peak[k]!, v / 255);
         });
       }
@@ -731,12 +732,12 @@ ${
       let near = 0;
       let far = 0;
       const span = Math.ceil(reach / TILE);
-      const ci = Math.floor((ex + MAP_HALF) / TILE);
-      const cj = Math.floor((ez + MAP_HALF) / TILE);
-      for (let j = Math.max(0, cj - span); j <= Math.min(TILES - 1, cj + span); j++) {
-        for (let i = Math.max(0, ci - span); i <= Math.min(TILES - 1, ci + span); i++) {
-          const x = i * TILE - MAP_HALF;
-          const z = j * TILE - MAP_HALF;
+      const ci = Math.floor((ex - MAP.x0) / TILE);
+      const cj = Math.floor((ez - MAP.z0) / TILE);
+      for (let j = Math.max(0, cj - span); j <= Math.min(TILES_Z - 1, cj + span); j++) {
+        for (let i = Math.max(0, ci - span); i <= Math.min(TILES_X - 1, ci + span); i++) {
+          const x = i * TILE + MAP.x0;
+          const z = j * TILE + MAP.z0;
           const dx = Math.max(x - ex, 0, ex - x - TILE);
           const dz = Math.max(z - ez, 0, ez - z - TILE);
           const d = Math.hypot(dx, dz);

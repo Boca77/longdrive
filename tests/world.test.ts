@@ -6,11 +6,13 @@ import { beach } from '../src/render/props/beach';
 import { farmyard } from '../src/render/props/farm';
 import { landmarks } from '../src/render/props/landmarks';
 import { woodlandFloor } from '../src/render/props/wild';
+import { DISTRICTS, districtAt, SUBURBS } from '../src/world/city';
 import { circleContact } from '../src/world/colliders';
-import { MAP_HALF, STREAM } from '../src/world/nature';
+import { MAP, STREAM } from '../src/world/nature';
 import type { Road } from '../src/world/roads';
+import { aspectOf, JUNCTIONS, ROUND } from '../src/world/signals';
 import { Surface } from '../src/world/surfaces';
-import { GRID_SIZE, GRID_STEP } from '../src/world/terrain';
+import { GRID_W, GRID_STEP } from '../src/world/terrain';
 import { BLOCKS, classifyPlan, cornerAt, planToWorld, STREETS, TOWN, worldToPlan } from '../src/world/town';
 import { type GroundSample, laneOf, World } from '../src/world/world';
 
@@ -72,6 +74,85 @@ describe('town plan', () => {
   });
 });
 
+describe('the city', () => {
+  it('has a centre with towers and three suburbs of houses', () => {
+    expect(world.towers.length).toBeGreaterThan(100);
+    expect(Math.max(...world.towers.map((t) => t.top))).toBeGreaterThan(80);
+    expect(SUBURBS.length).toBe(3);
+    expect(world.scatter.homes.houses.length).toBeGreaterThan(250);
+  });
+
+  it('maps every district to the world and back', () => {
+    const rng = new Rng(2);
+    for (const d of DISTRICTS) {
+      for (let i = 0; i < 200; i++) {
+        const u = rng.range(d.bounds.u0 - 20, d.bounds.u1 + 20);
+        const v = rng.range(d.bounds.v0 - 20, d.bounds.v1 + 20);
+        const p = d.toWorld(u, v);
+        const q = d.toPlan(p.x, p.z);
+        expect(q.u).toBeCloseTo(u, 4);
+        expect(q.v).toBeCloseTo(v, 4);
+      }
+    }
+  });
+
+  it('keeps both lanes of every street open', () => {
+    const blocked: string[] = [];
+    for (const d of DISTRICTS) {
+      if (d.id === 'town') continue;
+      for (const s of d.streets) {
+        const [lo, hi] = s.axis === 'u' ? [d.bounds.v0, d.bounds.v1] : [d.bounds.u0, d.bounds.u1];
+        for (let a = lo + 4; a < hi - 4; a += 1.5) {
+          for (const lat of [-1.7, 0, 1.7]) {
+            const q = d.on(s, a, lat);
+            const p = d.toWorld(q.u, q.v);
+            blocked.push(...blockers(p.x, p.z, world.ground(p.x, 100, p.z, sample).y, 1.1));
+          }
+        }
+      }
+    }
+    expect(blocked).toEqual([]);
+  });
+
+  it('builds nothing on the streets, and nobody into anyone else', () => {
+    const wrong: string[] = [];
+    const plan = { u: 0, v: 0 };
+    for (const h of world.scatter.homes.houses) {
+      const near = world.scatter.homes.houses.filter(
+        (o) => o !== h && Math.hypot(o.x - h.x, o.z - h.z) < Math.min(o.width, h.width) / 2 + 1,
+      );
+      if (near.length || districtAt(h.x, h.z, plan) === null) wrong.push(`${h.x},${h.z}`);
+    }
+    for (const t of world.towers) {
+      for (const x of [t.tiers[0]!.x0 + 0.1, t.tiers[0]!.x1 - 0.1]) {
+        for (const z of [t.tiers[0]!.z0 + 0.1, t.tiers[0]!.z1 - 0.1]) {
+          const wx = t.x + x * Math.cos(t.angle) - z * Math.sin(t.angle);
+          const wz = t.z + x * Math.sin(t.angle) + z * Math.cos(t.angle);
+          if (world.ground(wx, 1e4, wz, sample).surface !== Surface.Pavement) wrong.push(`tower ${wx},${wz}`);
+        }
+      }
+    }
+    expect(wrong).toEqual([]);
+  });
+
+  it('gives every direction its turn at the lights, and never two at once', () => {
+    expect(JUNCTIONS.length).toBe(35);
+    for (const { offset } of JUNCTIONS) {
+      let u = 0;
+      let v = 0;
+      for (let t = 0; t < ROUND; t += 0.1) {
+        const a = aspectOf('u', offset, t);
+        const b = aspectOf('v', offset, t);
+        if (a !== 'red') expect(b).toBe('red');
+        u += a === 'green' ? 0.1 : 0;
+        v += b === 'green' ? 0.1 : 0;
+      }
+      expect(u).toBeGreaterThan(8);
+      expect(v).toBeGreaterThan(8);
+    }
+  });
+});
+
 describe('roads', () => {
   it('are free of obstacles across their full width', () => {
     const blocked: string[] = [];
@@ -93,8 +174,8 @@ describe('roads', () => {
       for (let i = 6; i < road.n - 6; i += 0.5) {
         if (road.isTunnel(Math.floor(i)) || road.isTunnel(Math.ceil(i))) continue;
         const open = (x: number, z: number): boolean => {
-          const cell = (v: number): number => Math.floor((v + MAP_HALF) / GRID_STEP);
-          return world.terrain.holes.has(cell(z) * GRID_SIZE + cell(x));
+          const cell = (v: number, from: number): number => Math.floor((v - from) / GRID_STEP);
+          return world.terrain.holes.has(cell(z, MAP.z0) * GRID_W + cell(x, MAP.x0));
         };
         for (const lat of [-road.half, 0, road.half]) {
           const p = road.offset(i, lat);
@@ -273,6 +354,14 @@ describe('driving the map', () => {
     ['motorway', -1, 44],
     ['pass', 1, 20],
     ['pass', -1, 20],
+    ['riviera', 1, 36],
+    ['riviera', -1, 36],
+    ['levante', 1, 36],
+    ['levante', -1, 36],
+    ['ring', 1, 40],
+    ['ring', -1, 40],
+    ['corso', 1, 24],
+    ['ponente', -1, 24],
   ] as const)('%s, direction %i, at up to %i m/s', (id, direction, cruise) => {
     const { hits, worst } = autopilot(world.road(id), direction, cruise);
     expect(hits).toBe(0);
@@ -281,7 +370,7 @@ describe('driving the map', () => {
 
   it('every slip road, at up to 18 m/s', () => {
     const slips = world.roads.roads.filter((r) => r.kind === 'ramp');
-    expect(slips.length).toBe(16);
+    expect(slips.length).toBe(48);
     for (const road of slips) {
       const { hits, worst } = autopilot(road, 1, 18);
       expect([road.id, hits]).toEqual([road.id, 0]);
@@ -289,22 +378,29 @@ describe('driving the map', () => {
     }
   });
 
-  it.each(['town', 'coast', 'fields', 'motorway', 'mountain'] as const)('starts cleanly at %s', (id) => {
-    const car = new Car();
-    const pose = world.spawn(id);
-    car.place(pose, world);
-    expect(blockers(car.x, car.z, car.y, 2.3)).toEqual([]);
-    for (let i = 0; i < 240; i++) {
-      car.step({ throttle: 0, brake: 0, steer: 0, handbrake: false }, world);
-    }
-    expect(Math.hypot(car.x - pose.x, car.z - pose.z)).toBeLessThan(0.5);
-    expect(car.wheels.every((w) => w.grounded)).toBe(true);
-  });
+  it.each(['city', 'town', 'coast', 'fields', 'motorway', 'mountain'] as const)(
+    'starts cleanly at %s',
+    (id) => {
+      const car = new Car();
+      const pose = world.spawn(id);
+      car.place(pose, world);
+      expect(blockers(car.x, car.z, car.y, 2.3)).toEqual([]);
+      for (let i = 0; i < 240; i++) {
+        car.step({ throttle: 0, brake: 0, steer: 0, handbrake: false }, world);
+      }
+      expect(Math.hypot(car.x - pose.x, car.z - pose.z)).toBeLessThan(0.5);
+      expect(car.wheels.every((w) => w.grounded)).toBe(true);
+    },
+  );
 
   it('recovers from anywhere to a clear spot on a road', () => {
     const rng = new Rng(77);
-    for (let i = 0; i < 300; i++) {
-      const pose = world.recover(rng.range(-1380, 1380), rng.range(-1380, 1380), rng.range(-3, 3));
+    for (let i = 0; i < 700; i++) {
+      const pose = world.recover(
+        rng.range(MAP.x0 + 28, MAP.x1 - 28),
+        rng.range(MAP.z0 + 28, MAP.z1 - 28),
+        rng.range(-3, 3),
+      );
       const g = world.ground(pose.x, pose.y ?? 1e4, pose.z, sample);
       expect(g.surface).toBe(Surface.Asphalt);
       expect(blockers(pose.x, pose.z, g.y, SPEC.collisionRadius + 0.2)).toEqual([]);
