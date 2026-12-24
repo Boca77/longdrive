@@ -190,6 +190,10 @@ export function landmarkColliders(sites: Sites, terrain: Terrain): Collider[] {
         round(cross.x, cross.z, 0.9, 5);
         break;
       }
+      case 'lighthouse':
+        round(0, 0, 2.7, 20);
+        box(4.9, 0, 2.6, 2.1, 0, 4);
+        break;
       case 'airfield':
         airfieldColliders(box, round);
         break;

@@ -1,10 +1,13 @@
 /** Untouched landscape: the height the land would have if nobody had built on it. */
 import { clamp01, fbm, lerp, noise2, smoothstep, swirl2 } from '../core/math';
+import { isleDistance, isleHeight } from './isle';
 import { PLAIN_NORTH, plainDistance, plainHeight } from './plain';
 import { carveVale } from './vale';
 
 /** The playable map, in metres. Both sides are whole numbers of 128 m squares. */
-export const MAP = { x0: -3712, x1: 1664, z0: -1408, z1: 1408 } as const;
+export const MAP = { x0: -3712, x1: 2560, z0: -1408, z1: 1408 } as const;
+/** North of the first and east of the second there are only mountains to look at, and nothing to drive on. */
+export const BEYOND = { z: 640, x: 1664 } as const;
 export const MAP_W = MAP.x1 - MAP.x0;
 export const MAP_D = MAP.z1 - MAP.z0;
 export const SEA_LEVEL = 0;
@@ -19,7 +22,8 @@ export const shoreDistance = (x: number, z: number): number =>
   z - (492 + 30 * noise2(x * 0.0045, 3.7, 11) + 9 * noise2(x * 0.021, 8.1, 12));
 
 /** Metres out to sea, or on the lagoon, from whichever land is closest; negative on dry land. */
-export const offshore = (x: number, z: number): number => Math.min(shoreDistance(x, z), plainDistance(x, z));
+export const offshore = (x: number, z: number): number =>
+  Math.min(shoreDistance(x, z), plainDistance(x, z), isleDistance(x, z));
 
 /** Eases the slope near the waterline into a beach. */
 const beach = (h: number): number => h * (0.34 + 0.66 * clamp01(Math.abs(h) / BEACH));
@@ -109,6 +113,8 @@ export function naturalHeight(x: number, z: number, gorge = true): number {
   if (z > PLAIN_NORTH) {
     const d = plainDistance(x, z);
     if (d < 90) h = Math.max(h, beach(plainHeight(x, z, d)));
+    const e = isleDistance(x, z);
+    if (e < 70) h = Math.max(h, beach(isleHeight(x, z, e)));
   }
   return h;
 }

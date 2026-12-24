@@ -329,7 +329,7 @@ function autopilot(
 describe('landmarks and animals', () => {
   it('are all on the map, on dry land and off the road', () => {
     const kinds = new Set(world.sites.places.map((p) => p.kind));
-    expect(kinds.size).toBe(15);
+    expect(kinds.size).toBe(16);
     const wrong = world.sites.places.filter((p) => {
       // The aqueduct strides over a road on purpose.
       const near = p.kind === 'aqueduct' ? null : world.roads.nearest(p.x, p.z);
@@ -575,6 +575,7 @@ describe('driving the map', () => {
     'forest',
     'straight',
     'airfield',
+    'island',
   ] as const)('starts cleanly at %s', (id) => {
     const car = new Car();
     const pose = world.spawn(id);

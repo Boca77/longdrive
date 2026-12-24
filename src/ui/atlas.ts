@@ -32,6 +32,7 @@ const LABELS: readonly (Vec2 & { text: string; big: boolean })[] = [
   { x: 937, z: -540, text: 'Belvedere', big: false },
   { x: -1560, z: 940, text: 'Long Straight', big: true },
   { x: 620, z: 850, text: 'Airfield', big: true },
+  { x: 2120, z: 800, text: 'Island', big: true },
   { x: -150, z: 520, text: 'Coast Road', big: false },
   { x: 560, z: -60, text: 'River', big: false },
 ];
@@ -86,7 +87,7 @@ export class Atlas {
   /** The widest view: the land from one side to the other. */
   private get widest(): number {
     const { w, h } = this.free;
-    return Math.min(w / (MAP_W * 0.94), h / (MAP_D * 0.62));
+    return Math.min(w / MAP_W, h / (MAP_D * 0.62));
   }
 
   private get least(): number {

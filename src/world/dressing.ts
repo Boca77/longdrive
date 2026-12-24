@@ -4,8 +4,7 @@ import type { District } from './district';
 import { hash2, noise2, Rng, TAU } from '../core/math';
 import { inMap, Land, landAt, type LandInfo } from './land';
 import { cowSpots, toWorld } from './landmarks';
-import { MAP } from './nature';
-import { plainDistance } from './plain';
+import { MAP, offshore } from './nature';
 import type { Road, RoadNetwork } from './roads';
 import type { Scatter } from './scatter';
 import type { Sites } from './sites';
@@ -318,7 +317,7 @@ function dressCountry(out: Dressing, terrain: Terrain, roads: RoadNetwork, s: Sc
       const h = (k: number): number => hash2(gx, gz, 900 + k);
       const x = (gx + h(0)) * step;
       const z = (gz + h(1)) * step;
-      if (!inMap(x, z) || (z > 560 && plainDistance(x, z) > 20)) continue;
+      if (!inMap(x, z) || (z > 560 && offshore(x, z) > 20)) continue;
       const { land } = landAt(x, z, info);
       const wild =
         land === Land.Mountain || (land === Land.Forest && terrain.height(x, z) > 150)

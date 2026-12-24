@@ -3,6 +3,7 @@ import { clamp, lerp, smoothstep } from '../core/math';
 import { MAP, MAP_D, MAP_W, naturalHeight } from './nature';
 import type { RoadNetwork } from './roads';
 import { DISTRICTS } from './city';
+import { groundAtDocks } from './docks';
 import { type PlanPoint, townBlend } from './town';
 
 export const GRID_STEP = 4;
@@ -110,7 +111,7 @@ export class Terrain {
         if (fill < 1 && edge < 6) h = Math.min(h, target - 1.5 * (1 - fill));
         else if (edge < 5.7) cap = Math.min(cap, target);
       }
-      h = Math.min(h, cap);
+      h = groundAtDocks(x, z, Math.min(h, cap));
     }
     return h;
   }

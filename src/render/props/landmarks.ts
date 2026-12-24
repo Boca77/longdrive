@@ -1,5 +1,7 @@
 /** The big things worth driving to: windmills, ruins, chapels, a filling station, a campsite. */
 import { airfield } from './airfield';
+import { harbour } from './harbour';
+import { lighthouse } from './seascape';
 import { hash2, lerp, noise2, TAU } from '../../core/math';
 import {
   AQUEDUCT,
@@ -55,10 +57,12 @@ export function landmarks(world: World, solid: ChunkedBuilder, fine: ChunkedBuil
     else if (p.kind === 'station') station(g, f);
     else if (p.kind === 'camp') camp(g, f, ground);
     else if (p.kind === 'belvedere') belvedere(g, f, ground);
+    else if (p.kind === 'lighthouse') lighthouse(g);
     g.reset();
     f.reset();
   }
   airfield(world, solid, fine);
+  harbour(world, solid, fine);
 }
 
 function windmill(g: GeoBuilder, f: GeoBuilder): void {

@@ -2,6 +2,7 @@
 import { airfieldToWorld } from '../world/airfield';
 import { DISTRICTS } from '../world/city';
 import type { District, Vec2 } from '../world/district';
+import { dockOutlines } from '../world/docks';
 import { MAP, MAP_W } from '../world/nature';
 import { PAINT_H, PAINT_W } from '../world/paint';
 import type { World } from '../world/world';
@@ -89,6 +90,14 @@ export class Chart {
     this.towns(c);
     for (const { corners } of world.terrain.paving.slabs) {
       const slab = lineOf(corners.map(([x, z]) => airfieldToWorld(x, z)));
+      slab.closePath();
+      c.fillStyle = c.strokeStyle = '#e6d5b8';
+      c.lineWidth = 1;
+      c.fill(slab);
+      c.stroke(slab);
+    }
+    for (const corners of dockOutlines()) {
+      const slab = lineOf(corners);
       slab.closePath();
       c.fillStyle = c.strokeStyle = '#e6d5b8';
       c.lineWidth = 1;

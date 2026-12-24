@@ -4,7 +4,8 @@ const PORT = 4179;
 
 export default defineConfig({
   testDir: 'e2e',
-  timeout: 90_000,
+  // Without a graphics card a frame can take half a second, and no two machines are equally slow.
+  timeout: 210_000,
   expect: { timeout: 30_000 },
   forbidOnly: !!process.env['CI'],
   retries: process.env['CI'] ? 1 : 0,

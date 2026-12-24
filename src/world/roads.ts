@@ -169,8 +169,16 @@ const BUILD: Record<RoadKind, Build> = {
 /** Cover needed over the carriageway before tunnelling beats a cutting. */
 const TUNNEL_COVER = 12.5;
 
-/** The side roads across the lagoon to the straight; see spit.ts. */
-export const PLAIN_ROADS: ReadonlySet<string> = new Set(['saline', 'laguna', 'faro', 'aeroporto']);
+/** The side roads across the lagoon to the straight, and those on the island; see spit.ts and isleRoads.ts. */
+const QUIET_ROADS: ReadonlySet<string> = new Set([
+  'saline',
+  'laguna',
+  'faro',
+  'aeroporto',
+  'isola',
+  'ritorno',
+  'cala',
+]);
 
 /** Calls back with every run of set samples. */
 function runs(flags: Uint8Array, visit: (from: number, to: number) => void): void {
@@ -216,7 +224,7 @@ export class Road {
     over: readonly Crossing[] = [],
   ) {
     this.gates = [start.gate ?? null, end.gate ?? null];
-    this.quiet = kind === 'trail' || kind === 'straight' || kind === 'runway' || PLAIN_ROADS.has(id);
+    this.quiet = kind === 'trail' || kind === 'straight' || kind === 'runway' || QUIET_ROADS.has(id);
     const pts = resample(points, SAMPLE_STEP);
     const n = (this.n = pts.length);
     const build = BUILD[kind];

@@ -41,7 +41,7 @@ export const SOWN = [
 ] as const;
 
 /** Metres along the straight, and north of it. */
-const along = (x: number, z: number): { s: number; n: number } => ({
+export const alongStraight = (x: number, z: number): { s: number; n: number } => ({
   s: ((x - STRAIGHT.x0) * DX + (z - STRAIGHT.z0) * DZ) / LENGTH,
   n: ((x - STRAIGHT.x0) * DZ - (z - STRAIGHT.z0) * DX) / LENGTH,
 });
@@ -49,7 +49,7 @@ const along = (x: number, z: number): { s: number; n: number } => ({
 /** The sown field a place is in, and how far in from its edge. */
 export function sownAt(x: number, z: number): { crop: (typeof SOWN)[number]['crop']; edge: number } | null {
   if (x < 300 || z < PLAIN_NORTH) return null;
-  const { s, n } = along(x, z);
+  const { s, n } = alongStraight(x, z);
   for (const f of SOWN) {
     const edge = Math.min(s - f.s0, f.s1 - s, n - f.n0, f.n1 - n);
     if (edge > 0) return { crop: f.crop, edge };
@@ -90,7 +90,7 @@ export function plainDistance(x: number, z: number): number {
   }
   if (x > 200) {
     const { from, to, north, round } = HEADLAND;
-    const { s, n } = along(x, z);
+    const { s, n } = alongStraight(x, z);
     const dx = Math.max(from - s, 0, s - to);
     const dn = Math.max(-n, 0, n - north);
     d = Math.min(d, Math.hypot(dx, dn) - round);

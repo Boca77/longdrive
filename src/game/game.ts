@@ -29,6 +29,8 @@ import { createRoads } from '../render/roadMesh';
 import { createSky } from '../render/sky';
 import { createMotorway } from '../render/motorway';
 import { createGroundTextures, TerrainMesh } from '../render/terrainMesh';
+import { type Pier, pierAt, runUp } from '../world/docks';
+import { HEADING } from '../world/plain';
 import { createWater } from '../render/water';
 import { RaceMarks } from '../render/raceMarks';
 import type { Rival } from '../race/rival';
@@ -80,6 +82,7 @@ const TITLE_SHOTS = {
   mountain: { yaw: 2.5, pitch: 0.16, distance: 8.6, fov: 42 },
   straight: { yaw: 2.75, pitch: 0.12, distance: 8.8, fov: 46 },
   airfield: { yaw: 2.7, pitch: 0.1, distance: 9, fov: 48 },
+  island: { yaw: 2.75, pitch: 0.12, distance: 9, fov: 48 },
   motorway: { yaw: 2.7, pitch: 0.2, distance: 9.4, fov: 44 },
 } as const;
 
@@ -168,6 +171,8 @@ export class Game {
   };
   private readonly church = planToWorld(CHURCH.u, CHURCH.v);
   private readonly plot: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
+  /** The pier the car last drove on, and how fast, until it comes down somewhere else. */
+  private leap: { pier: Pier; speed: number } | null = null;
   private teleport: { pose: Pose; then?: () => void } | null = null;
   private photoBlur = 0.6;
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
@@ -1044,6 +1049,7 @@ export class Game {
       this.remember();
       car.step(pedals, world);
       race?.step(this.atmosphere.now.grip);
+      this.followLeap();
       this.accumulator -= FIXED_DT;
     }
     this.updateRace(dt);
@@ -1088,7 +1094,8 @@ export class Game {
     }
     if (!this.teleport && world.outOfBounds(car.x, car.y, car.z)) {
       if (car.y < 1) this.splash();
-      this.recover();
+      if (this.leap && car.y < 1) this.again(this.leap);
+      else this.recover();
     }
     if (car.stranded) this.recover();
     this.input.purr(this.target.rough * smoothstep(2, 16, car.speed) * 0.5);
@@ -1097,6 +1104,28 @@ export class Game {
     for (const { rival, owed } of this.field) {
       if (Math.hypot(rival.car.x - car.x, rival.car.z - car.z) < 90) this.trail(dt, rival.car, owed, 0.5);
     }
+  }
+
+  /** Keeps track of the pier the car was last driving on, for as long as it is in the air after that. */
+  private followLeap(): void {
+    const { car } = this;
+    if (!car.grounded) return;
+    const on = pierAt(car.x, car.z);
+    this.leap =
+      on && on.pier.dir * Math.cos(car.yaw - HEADING) > 0.5 ? { pier: on.pier, speed: car.speed } : null;
+  }
+
+  /** After falling short: back to where there is room to get faster, unless in a race. */
+  private again({ pier, speed }: { pier: Pier; speed: number }): void {
+    this.leap = null;
+    if (this.teleport) return;
+    if (this.racing.race) return this.recover();
+    const [had, needs] = [speed, pier.needs].map((v) => Math.round(v / this.unit));
+    const name = this.settings.units === 'kmh' ? 'km/h' : 'mph';
+    this.teleport = {
+      pose: runUp(pier),
+      then: () => this.ui.hint(`You left the dock at ${had} ${name}. It takes about ${needs}.`, 6),
+    };
   }
 
   private splash(): void {

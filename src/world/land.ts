@@ -1,6 +1,7 @@
 /** Land use: which crop, meadow, wood or shore covers each patch of countryside. */
 import { hash2, noise2, smoothstep } from '../core/math';
-import { gorgeX, MAP, mountain, shoreDistance } from './nature';
+import { BEYOND, gorgeX, MAP, mountain, shoreDistance } from './nature';
+import { ISLE_FIELDS, isleDistance, onHill } from './isle';
 import { plainDistance, sownAt } from './plain';
 import { inVale } from './vale';
 
@@ -63,6 +64,8 @@ const SOWN_AS = {
   lavender: Land.Lavender,
   sunflowers: Land.Sunflowers,
   wheat: Land.Wheat,
+  meadow: Land.Meadow,
+  wood: Land.Wood,
 } as const;
 
 /** Whether a place is close to the city or its suburbs, where nothing is farmed. */
@@ -76,6 +79,17 @@ function urban(x: number, z: number): boolean {
     [-2040, -428],
     [-1960, 236],
   ].some(([cx, cz]) => Math.hypot(x - cx!, z - cz!) < reach + 85);
+}
+
+/** Finds the field a place is in, how far from its edge, and its random value, which it returns. */
+function patch(fu: number, fv: number, out: LandInfo): number {
+  const row = Math.floor(fv / FIELD_H);
+  const shifted = fu + hash2(row, 7, 56) * FIELD_W;
+  const col = Math.floor(shifted / FIELD_W);
+  const lu = shifted - col * FIELD_W;
+  const lv = fv - row * FIELD_H;
+  out.edge = Math.min(lu, FIELD_W - lu, lv, FIELD_H - lv);
+  return (out.id = hash2(col, row, 57));
 }
 
 export function landAt(x: number, z: number, out: LandInfo): LandInfo {
@@ -103,6 +117,17 @@ export function landAt(x: number, z: number, out: LandInfo): LandInfo {
     }
     return out;
   }
+  const isle = isleDistance(x, z);
+  if (isle < 60) {
+    out.land = Land.Shore;
+    if (isle > -22 + 6 * noise2(x * 0.03, z * 0.03, 62)) return out;
+    out.land = Land.Scrub;
+    if (onHill(x, z) > 0.06) return out;
+    const r = patch(fu, fv, out);
+    out.land = SOWN_AS[ISLE_FIELDS.find(([, upTo]) => r < upTo)![0]];
+    out.edge = Math.min(out.edge, -22 - isle);
+    return out;
+  }
   if (mountain(x, z) > 0.13 + 0.07 * noise2(x * 0.012, z * 0.012, 53)) {
     out.land = Land.Mountain;
     return out;
@@ -126,16 +151,10 @@ export function landAt(x: number, z: number, out: LandInfo): LandInfo {
     return out;
   }
 
-  const row = Math.floor(fv / FIELD_H);
-  const shifted = fu + hash2(row, 7, 56) * FIELD_W;
-  const col = Math.floor(shifted / FIELD_W);
-  const lu = shifted - col * FIELD_W;
-  const lv = fv - row * FIELD_H;
-  out.edge = Math.min(lu, FIELD_W - lu, lv, FIELD_H - lv);
-  const r = (out.id = hash2(col, row, 57));
+  const r = patch(fu, fv, out);
   out.land = FIELDS.find(([, upTo]) => r < upTo)![0];
   return out;
 }
 
 export const inMap = (x: number, z: number): boolean =>
-  x > MAP.x0 + 8 && x < MAP.x1 - 8 && z > MAP.z0 + 8 && z < MAP.z1 - 8;
+  x > MAP.x0 + 8 && x < MAP.x1 - 8 && z > MAP.z0 + 8 && z < MAP.z1 - 8 && (x < BEYOND.x - 8 || z > BEYOND.z);

@@ -5,7 +5,10 @@
  * unpaved. No traffic uses them.
  */
 import type { Vec2 } from './district';
-import { attach, buildRoads, resample, Road, RoadNetwork } from './roads';
+import { naturalHeight } from './nature';
+import { onStraight } from './plain';
+import { attach, buildRoads, resample, Road, RoadNetwork, type RoadPin } from './roads';
+import { addIsleRoads } from './isleRoads';
 import { addSpit } from './spit';
 
 const HALF = 2.7;
@@ -301,5 +304,13 @@ export function buildWays(): RoadNetwork {
     [-2200, -632],
   ]);
   addSpit(roads);
+  addIsleRoads(roads);
+  // Up the hill on the island, once round it, to the lighthouse.
+  const cala = roads.find((r) => r.id === 'cala')!;
+  const climb = [[5254, 104], [5222, 98], [5188, 118], [5144, 138], [5092, 142], [5046, 124], [5030, 88], [5044, 52], [5082, 34], [5122, 44], [5140, 72], [5126, 90], [5111, 88]]; // prettier-ignore
+  const up = climb.map(([s, lat]) => onStraight(s!, lat));
+  const foot = attach(cala, up[0]!.x, up[0]!.z);
+  const top: RoadPin = { reach: -1, heightAt: naturalHeight };
+  roads.push(new Road('lanterna', 'trail', HALF, rounded([foot.at, ...up.slice(1)]), foot.pin, top));
   return new RoadNetwork(roads);
 }

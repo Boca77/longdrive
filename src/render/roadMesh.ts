@@ -1,4 +1,5 @@
 import { airfieldPaving } from './apron';
+import { quayPaving } from './props/harbour';
 import { MeshBasicMaterial } from 'three';
 import { clamp, hash2, lerp, TAU } from '../core/math';
 import { GORE_END, type Road } from '../world/roads';
@@ -71,6 +72,7 @@ export function createRoads(world: World): DetailGroup {
   }
   for (const b of BLOCKS) if (b.kind === 'plaza') plazaPaving(deck, b);
   airfieldPaving(world, deck, lines);
+  quayPaving(deck);
   avenueCrossings(lines);
   junctionLines(lines);
   roads.addLayers([

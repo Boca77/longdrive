@@ -14,7 +14,7 @@ import {
   SRGBColorSpace,
   UnsignedByteType,
 } from 'three';
-import { MAP, MAP_D, MAP_W } from '../world/nature';
+import { BEYOND, MAP, MAP_D, MAP_W } from '../world/nature';
 import { type GroundPaint, PAINT_H, PAINT_W } from '../world/paint';
 import { GRID_H, GRID_STEP, GRID_W, type Terrain } from '../world/terrain';
 import { FIELD_ANGLE, ROW_SPACING } from '../world/land';
@@ -158,6 +158,8 @@ export class TerrainMesh {
     const blocks = new Map<string, Chunk[]>();
     for (let cj = 0; cj < GRID_H - 1; cj += CHUNK) {
       for (let ci = 0; ci < GRID_W - 1; ci += CHUNK) {
+        // The backdrop takes care of the mountains out there.
+        if (ci * GRID_STEP + MAP.x0 >= BEYOND.x && cj * GRID_STEP + MAP.z0 < BEYOND.z) continue;
         const n = row * row;
         const pos = new Float32Array(n * 3);
         const nor = new Float32Array(n * 3);

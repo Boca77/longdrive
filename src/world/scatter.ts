@@ -5,8 +5,9 @@ import { furnishCity, signCity } from './streetscape';
 import { hash2, lerp, noise2, Rng, smoothstep, TAU } from '../core/math';
 import { FIELD_ANGLE, inMap, Land, landAt, type LandInfo } from './land';
 import { BELVEDERE, toWorld } from './landmarks';
-import { MAP, shoreDistance } from './nature';
-import { HEADING, onStraight, plainDistance, RUNWAY_FROM } from './plain';
+import { onPier, onQuay, pierHalf, pierHeight, PIERS, quayHeight, QUAYS } from './docks';
+import { MAP, offshore } from './nature';
+import { HEADING, onStraight, RUNWAY_FROM } from './plain';
 import { SUMMIT, VALE_BOX } from './vale';
 import type { River } from './river';
 import { CITY_ROADS, type Road, SAMPLE_STEP, type RoadNetwork } from './roads';
@@ -193,6 +194,7 @@ export function generateScatter(terrain: Terrain, roads: RoadNetwork, sites: Sit
   placeSigns(s, roads);
   furnishBelvedere(s, terrain, sites);
   furnishAirfield(s, terrain);
+  furnishDocks(s);
   s.trees = s.trees.filter((t) => s.signs.every((g) => Math.hypot(g.x - t.x, g.z - t.z) > 3));
   return s;
 }
@@ -216,6 +218,13 @@ function placeFarms(s: Scatter, terrain: Terrain, roads: RoadNetwork, sites: Sit
     roads,
     sites,
   );
+  isleFarms(s, terrain, roads, sites);
+}
+
+/** Farmhouses on the island, once all the others have their places. */
+function isleFarms(s: Scatter, terrain: Terrain, roads: RoadNetwork, sites: Sites): void {
+  const isle = roads.roads.filter((r) => r.id === 'isola' || r.id === 'cala');
+  farmsAlong(isle, s.farms.length + 9, new Rng(4444), s, terrain, roads, sites);
 }
 
 function farmsAlong(
@@ -240,7 +249,7 @@ function farmsAlong(
     if (near && near.dist < near.road.half + 17) continue;
     if (road.isBridge(t) || terrain.slope(p.x, p.z) > 0.13) continue;
     const { land } = landAt(p.x, p.z, info);
-    if (land === Land.Mountain || shoreDistance(p.x, p.z) > -24 || sites.taken(p.x, p.z, 14)) continue;
+    if (land === Land.Mountain || offshore(p.x, p.z) > -24 || sites.taken(p.x, p.z, 14)) continue;
     if (!s.farms.every((f) => Math.hypot(f.x - p.x, f.z - p.z) > 88)) continue;
     // Facade towards the road.
     const angle = Math.atan2(p.tz, p.tx) + (side > 0 ? Math.PI : 0);
@@ -410,7 +419,7 @@ function placeCountryTrees(
       const h = (k: number): number => hash2(gx, gz, 700 + k);
       const x = (gx + h(0) * 0.9) * step;
       const z = (gz + h(1) * 0.9) * step;
-      if (z > 600 && plainDistance(x, z) > 0) continue;
+      if (z > 600 && offshore(x, z) > 0) continue;
       const { land, edge } = landAt(x, z, info);
       const roll = h(2);
       const pick = h(3);
@@ -971,6 +980,9 @@ function placeSigns(s: Scatter, roads: RoadNetwork): void {
     laguna: ['Rettilineo', 'Costa'],
     faro: ['Rettilineo', 'Costa'],
     aeroporto: ['Aeroporto', 'Costa'],
+    cala: ['Faro', 'Faro'],
+    ritorno: ['Aeroporto', ''],
+    lanterna: ['Faro', ''],
   };
   for (const trail of roads.roads) {
     const names = NAMES[trail.id];
@@ -1077,6 +1089,59 @@ function furnishAirfield(s: Scatter, terrain: Terrain): void {
     }
   }
   for (const x of [2, 12, 20]) s.benches.push({ ...on(terminal.x + x, front + 1.6), angle: HEADING });
+}
+
+/** What stands about on the quays, all of it off to the sides, and the lamps along the piers. */
+function furnishDocks(s: Scatter): void {
+  const rng = new Rng(6161);
+  for (const p of PIERS) {
+    for (let u = 13; u < p.long; u += 26) {
+      for (const side of [-1, 1]) {
+        const at = onPier(p, u, side * (pierHalf(p, u) + 0.05));
+        s.lamps.push({ ...at, y: pierHeight(u), angle: HEADING - (side * Math.PI) / 2, tall: false });
+      }
+    }
+  }
+  for (const q of QUAYS) {
+    const on = (u: number, v: number): { x: number; y: number; z: number } => ({
+      ...onQuay(q, u, v),
+      y: quayHeight(q, u),
+    });
+    for (const u of [20, 56, 92]) {
+      for (const side of [-1, 1]) {
+        s.lamps.push({ ...on(u, side * (q.half - 1.6)), angle: HEADING - (side * Math.PI) / 2, tall: true });
+      }
+    }
+    // Fish boxes and barrels, waiting to be fetched.
+    for (const [u, v] of [
+      [74, 19],
+      [75.2, 19.3],
+      [74.4, 20.4],
+      [40, -19.6],
+      [41.3, -19.2],
+      [60, 20],
+    ] as const) {
+      s.props.push({ kind: 'crate', ...on(u, v), rot: rng.range(0, 1), tint: rng.next() });
+    }
+    for (const [u, v] of [
+      [43, -20],
+      [43.8, -19.3],
+      [62, 19.2],
+    ] as const) {
+      s.props.push({ kind: 'barrel', ...on(u, v), rot: 0, tint: rng.next() });
+    }
+    s.benches.push({ ...on(12, q.half - 2), angle: HEADING + Math.PI });
+    s.benches.push({ ...on(12, 2 - q.half), angle: HEADING });
+    for (const u of [8, 15]) {
+      const v = q.half - 5;
+      s.parasols.push({ ...on(u, v), tint: u % 2 });
+      s.props.push({ kind: 'table', ...on(u + 1.2, v), rot: 0, tint: rng.next() });
+      for (const a of [0.4, 2.5, 4.6]) {
+        const c = on(u + 1.2 + Math.cos(a) * 0.8, v + Math.sin(a) * 0.8);
+        s.props.push({ kind: 'chair', ...c, rot: a, tint: rng.next() });
+      }
+    }
+  }
 }
 
 /** Cars, benches and a table or two at the top of the mountain. */

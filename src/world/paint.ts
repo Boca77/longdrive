@@ -1,7 +1,7 @@
 import { townDistance } from './city';
 import { clamp, clamp01, hash2, noise2, smoothstep } from '../core/math';
 import { Land, landAt, type LandInfo } from './land';
-import { MAP, MAP_D, MAP_W } from './nature';
+import { BEYOND, MAP, MAP_D, MAP_W } from './nature';
 import type { River } from './river';
 import type { RoadNetwork } from './roads';
 import type { Sites } from './sites';
@@ -72,6 +72,12 @@ export class GroundPaint {
       const z = (j + 0.5) * TEXEL + MAP.z0;
       for (let i = 0; i < PAINT_W; i++) {
         const x = (i + 0.5) * TEXEL + MAP.x0;
+        // Out where nobody comes, one in sixteen will do for the map.
+        if (x > BEYOND.x + 16 && z < BEYOND.z - 16 && (i % 4 || j % 4)) {
+          const from = ((j - (j % 4)) * PAINT_W + i - (i % 4)) * 4;
+          this.color.copyWithin((j * PAINT_W + i) * 4, from, from + 4);
+          continue;
+        }
         this.texel((j * PAINT_W + i) * 4, x, z, info, plan);
       }
     }

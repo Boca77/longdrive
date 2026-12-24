@@ -7,6 +7,8 @@ import { shoreDistance } from './nature';
 import { HEADING, onStraight } from './plain';
 import type { Road, RoadNetwork } from './roads';
 import type { Terrain } from './terrain';
+import { dockDistance, onLanding } from './docks';
+import { HILL } from './isle';
 import { SUMMIT } from './vale';
 import { type PlanPoint } from './town';
 
@@ -25,7 +27,8 @@ export type PlaceKind =
   | 'scarecrow'
   | 'haystacks'
   | 'belvedere'
-  | 'airfield';
+  | 'airfield'
+  | 'lighthouse';
 
 export interface Place {
   kind: PlaceKind;
@@ -95,6 +98,7 @@ export class Sites {
     this.placeBelvedere();
     this.placeAirfield();
     this.furnishPlain();
+    this.furnishIsle();
   }
 
   add(kind: PlaceKind, x: number, z: number, angle: number, r: number): void {
@@ -111,7 +115,8 @@ export class Sites {
     return (
       this.placeDistance(x, z) < pad ||
       this.trackDistance(x, z, pad) < pad ||
-      this.terrain.paving.distance(x, z) < pad + 0.6
+      this.terrain.paving.distance(x, z) < pad + 0.6 ||
+      onLanding(x, z, pad)
     );
   }
 
@@ -357,9 +362,26 @@ export class Sites {
     }
   }
 
+  /** The lighthouse on its hill, a windmill, and grazing in the fields between the roads of the island. */
+  private furnishIsle(): void {
+    for (const [kind, s, lat, r, turn] of [
+      ['lighthouse', HILL.s, HILL.lat, 8, 2.4],
+      ['windmill', 5296, -126, 9, 0],
+      ['herd', 5170, -132, 13, 0],
+      ['flock', 5042, -128, 13, 0],
+      ['tractor', 5216, -32, 5, 0.4],
+      ['haystacks', 5290, 96, 8, 0],
+      ['hives', 4984, 70, 5, 0],
+    ] as const) {
+      const p = onStraight(s, lat);
+      this.add(kind, p.x, p.z, HEADING + turn, r);
+      if (kind === 'windmill') this.lead(p.x, p.z, r * 0.62);
+    }
+  }
+
   /** How bare the ground is worn, 0..1. */
   worn(x: number, z: number): number {
-    const paved = this.terrain.paving.distance(x, z);
+    const paved = Math.min(this.terrain.paving.distance(x, z), dockDistance(x, z));
     if (paved > 3 && !this.nearby(x, z)) return 0;
     const rough = noise2(x * 0.4, z * 0.4, 403) * 0.5;
     let w = clamp01(0.6 - (Math.min(paved, this.trackDistance(x, z, 3)) + rough) * 0.8);

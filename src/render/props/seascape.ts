@@ -3,6 +3,7 @@ import { Group, Mesh } from 'three';
 import { clamp01, lerp, noise2, Rng } from '../../core/math';
 import { bar, lathe, lens, roundBox, sheet, steps, torus, unit3 } from '../curves';
 import { blend, frame, GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
+import { HEADING, onStraight } from '../../world/plain';
 import { surfaceMaterial } from '../materials';
 
 const WOOD = rgb(0xa9764e);
@@ -77,8 +78,18 @@ export function createSeascape(): Group {
   islet(-700, 1590, 60, 26, 9);
   islet(640, 1660, 46, 20, 10);
 
-  // Lighthouse on the nearest islet.
   g.at = frame(-250, 4.6, 640);
+  lighthouse(g);
+
+  const group = new Group();
+  const mesh = new Mesh(g.build(), surfaceMaterial({ mottle: 0.08 }));
+  mesh.receiveShadow = true;
+  group.add(mesh);
+  return group;
+}
+
+/** A lighthouse with red and white bands, and the cottage of its keeper beside it. */
+export function lighthouse(g: GeoBuilder): void {
   const white = rgb(0xfdf4e3);
   const red = rgb(0xdb5a3f);
   const radius = (t: number): number => 2.5 - 1.4 * t ** 0.7;
@@ -181,12 +192,6 @@ export function createSeascape(): Group {
     );
   }
   for (const x of [3.6, 6.2]) lens(g, [x, 1.6, 2.01], [0, 0, 1], 0.4, 0.05, rgb(0x4c5f78), 16, 2);
-
-  const group = new Group();
-  const mesh = new Mesh(g.build(), surfaceMaterial({ mottle: 0.08 }));
-  mesh.receiveShadow = true;
-  group.add(mesh);
-  return group;
 }
 
 const HULLS = [0xfaf0dc, 0x4f7f9b, 0xd9593f, 0x3b8583] as const;
@@ -390,10 +395,20 @@ interface Vessel {
   phase: number;
 }
 
+/** Boats tied up at the quays: metres along the line of the straight, and to the south of it. */
+const MOORED = [
+  { s: 4764, lat: 26.4, turn: 0, working: true },
+  { s: 4744, lat: 26.6, turn: Math.PI, working: false },
+  { s: 4758, lat: -26.6, turn: Math.PI, working: true },
+  { s: 4638, lat: -35.4, turn: 0, working: false },
+  { s: 4624, lat: -84.4, turn: Math.PI, working: true },
+] as const;
+
 /** Boats under way, each on its own slow oval off the coast. */
 export class Fleet {
   readonly group = new Group();
   private readonly vessels: Vessel[] = [];
+  private readonly moored: { mesh: Mesh; x: number; z: number; yaw: number; phase: number }[] = [];
   private time = 0;
 
   constructor() {
@@ -418,11 +433,22 @@ export class Fleet {
         phase: rng.range(0, 6),
       });
     }
+    // And some made fast along the quays by the runway and on the island.
+    for (const [i, { s, lat, turn, working }] of MOORED.entries()) {
+      const mesh = new Mesh(working ? trawler : sails[i % sails.length], material);
+      mesh.receiveShadow = true;
+      this.group.add(mesh);
+      this.moored.push({ mesh, ...onStraight(s, lat), yaw: HEADING + turn, phase: i * 1.7 });
+    }
     this.update(0);
   }
 
   update(dt: number): void {
     this.time += dt;
+    for (const m of this.moored) {
+      m.mesh.position.set(m.x, 0.08 + Math.sin(this.time * 0.8 + m.phase) * 0.06, m.z);
+      m.mesh.rotation.set(Math.sin(this.time * 0.6 + m.phase) * 0.035, -m.yaw, 0);
+    }
     for (const v of this.vessels) {
       const a = v.phase + this.time * v.rate;
       const x = v.x + Math.cos(a) * v.rx;

@@ -6,7 +6,7 @@ import { dress, type Dressing } from './dressing';
 import { SIGNAL_POSTS } from './signals';
 import { Land, landAt, type LandInfo } from './land';
 import { landmarkColliders } from './landmarks';
-import { MAP } from './nature';
+import { BEYOND, MAP } from './nature';
 import { GroundPaint, PAINT_H } from './paint';
 import { River } from './river';
 import { GORE, GORE_END, type Road, type RoadHit, type RoadNetwork } from './roads';
@@ -14,6 +14,7 @@ import { CHURCH, FOUNTAIN, generateScatter, type Scatter } from './scatter';
 import { Sites } from './sites';
 import { Surface } from './surfaces';
 import { GRID_H, Terrain } from './terrain';
+import { dockColliders, dockUnder } from './docks';
 import { airfieldToWorld } from './airfield';
 import { HEADING, onStraight } from './plain';
 import { buildWays } from './trails';
@@ -64,7 +65,16 @@ export interface Nose {
 }
 
 export type SpawnId =
-  'city' | 'town' | 'coast' | 'fields' | 'motorway' | 'mountain' | 'forest' | 'straight' | 'airfield';
+  | 'city'
+  | 'town'
+  | 'coast'
+  | 'fields'
+  | 'motorway'
+  | 'mountain'
+  | 'forest'
+  | 'straight'
+  | 'airfield'
+  | 'island';
 
 /** How high above the lower ground a bridge deck starts to count as "above you". */
 const DECK_CLEARANCE = 2.2;
@@ -193,6 +203,12 @@ export class World implements DrivingWorld {
       if (s === null) continue;
       out.surface = s;
       out.y = d.height(x, z) + surfaceLift(s);
+      return out;
+    }
+    const dock = dockUnder(x, y, z);
+    if (dock) {
+      out.y = dock.y;
+      out.surface = dock.wood ? Surface.Asphalt : Surface.Pavement;
       return out;
     }
     const low = this.terrain.height(x, z);
@@ -327,6 +343,10 @@ export class World implements DrivingWorld {
       // On the apron, before the row of big aircraft.
       return { ...airfieldToWorld(-176, 32), yaw: HEADING };
     }
+    if (id === 'island') {
+      // Just off the quay, where the leap from the mainland ends.
+      return this.poseOn(this.road('isola'), 6, 1);
+    }
     const road = this.road('cypress');
     return this.poseOn(road, 12, -1);
   }
@@ -393,6 +413,7 @@ export class World implements DrivingWorld {
 
   /** Whether a position has left the playable area. */
   outOfBounds(x: number, y: number, z: number): boolean {
+    if (x > BEYOND.x - 24 && z < BEYOND.z) return true;
     return x < MAP.x0 + 24 || x > MAP.x1 - 24 || Math.abs(z) > MAP.z1 - 24 || y < -1.3;
   }
 
@@ -628,6 +649,7 @@ export class World implements DrivingWorld {
       }
     }
     for (const c of landmarkColliders(this.sites, this.terrain)) grid.add(c);
+    for (const c of dockColliders()) grid.add(c);
     // Bridge piers.
     for (const p of this.bridgePiers()) {
       grid.add(boxCollider(p.x, p.z, 0.9, p.half * 0.72, p.angle, p.bottom, p.top - 0.5));

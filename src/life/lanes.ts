@@ -324,8 +324,8 @@ export function buildLanes(world: World): Lane[] {
       if (road.gates[end]) continue;
       const t = end ? road.n - 1 : 0;
       const hit = hostOf(road, end);
-      if (road.kind === 'runway' && (end === 1 || !hit)) {
-        // Nowhere to go but round and back.
+      if ((road.kind === 'runway' && end === 1) || (road.quiet && !hit)) {
+        // At the end of the runway, at a dock or on top of a hill: nowhere to go but round and back.
         const [out, back] = [of(road, end ? 1 : -1)[0]!.lane, of(road, end ? -1 : 1)[0]!.lane];
         turn({ lane: out, s: out.length }, { lane: back, s: 0 }, 1, true);
         continue;

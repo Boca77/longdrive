@@ -1,7 +1,7 @@
 /** The mountains that carry on past the edge of the map, to be looked at from the tops. */
 import { BufferAttribute, BufferGeometry, Group, Mesh } from 'three';
 import { clamp01, noise2, smoothstep } from '../core/math';
-import { MAP, naturalHeight, shoreDistance } from '../world/nature';
+import { BEYOND, MAP, naturalHeight, shoreDistance } from '../world/nature';
 import { handOver } from './lod';
 import { surfaceMaterial } from './materials';
 import { blend, type Rgb, rgb } from './geo';
@@ -32,7 +32,7 @@ function colour(x: number, z: number, h: number, slope: number): Rgb {
 function ring(step: number, inner: number, outer: number): BufferGeometry {
   const x0 = MAP.x0 - outer;
   const z0 = MAP.z0 - outer;
-  const cols = (MAP.x1 + outer - x0) / step + 1;
+  const cols = (BEYOND.x + outer - x0) / step + 1;
   const rows = (MAP.z1 - z0) / step + 1;
   const ids = new Int32Array(cols * rows).fill(-1);
   const pos: number[] = [];
@@ -40,7 +40,7 @@ function ring(step: number, inner: number, outer: number): BufferGeometry {
   const col: number[] = [];
   const index: number[] = [];
   /** Metres inside the hole in the middle; negative out on the ring. */
-  const depth = (x: number, z: number): number => Math.min(x - MAP.x0, MAP.x1 - x, z - MAP.z0) + inner;
+  const depth = (x: number, z: number): number => Math.min(x - MAP.x0, BEYOND.x - x, z - MAP.z0) + inner;
   const vertex = (i: number, j: number): number => {
     const k = j * cols + i;
     if (ids[k]! >= 0) return ids[k]!;
