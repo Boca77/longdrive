@@ -5,8 +5,9 @@ const PORT = 4179;
 export default defineConfig({
   testDir: 'e2e',
   // Without a graphics card a frame can take half a second, and no two machines are equally slow.
-  timeout: 210_000,
-  expect: { timeout: 30_000 },
+  timeout: 300_000,
+  // Three seconds of the game are at least thirty frames, however long those take.
+  expect: { timeout: 75_000 },
   forbidOnly: !!process.env['CI'],
   retries: process.env['CI'] ? 1 : 0,
   // Every page renders on the CPU here, so more workers would only starve each other.
