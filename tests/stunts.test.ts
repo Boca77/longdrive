@@ -76,6 +76,24 @@ describe('stunts', () => {
     expect(new Stunts().log).toEqual(stunts.log);
   });
 
+  it('pays for a hoop that is flown through, not for one that is driven through', () => {
+    for (const [ledge, hoops] of [
+      [4, 1],
+      [0, 0],
+    ] as const) {
+      store.clear();
+      const world = flat(undefined, (x) => (x < 30 && ledge ? ledge + x * 0.12 : 0));
+      const stunts = new Stunts();
+      const car = setOff(world, 26);
+      watch(stunts, car, world, 1.6);
+      expect(car.x).toBeGreaterThan(32);
+      stunts.hoop();
+      const news = watch(stunts, car, world, 7);
+      expect(news.filter((n) => n.type === 'done' && n.kind === 'hoop').length).toBe(hoops);
+      expect(stunts.log.hoop).toBe(hoops);
+    }
+  });
+
   it('knows a slide on the handbrake in every car', () => {
     for (const id of CAR_IDS) {
       const world = flat();
@@ -111,7 +129,7 @@ describe('stunts', () => {
   });
 
   it('starts afresh from a damaged save', () => {
-    const none = { points: 0, best: 0, jump: 0, slide: 0, near: 0 };
+    const none = { points: 0, best: 0, jump: 0, slide: 0, near: 0, hoop: 0 };
     for (const raw of [null, 3, 'x', [], { points: 'lots', best: NaN, jump: -4, near: Infinity }]) {
       expect(sanitiseStunts(raw)).toEqual(none);
     }

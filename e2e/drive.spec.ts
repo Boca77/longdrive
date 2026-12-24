@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { open, speed } from './helpers';
+import { LOADING, open, speed } from './helpers';
 
 test('drives, pauses and takes a photo', async ({ page }) => {
   const errors = await open(page);
@@ -178,7 +178,7 @@ test('remembers settings and survives a damaged save', async ({ page }) => {
   await expect(page.getByRole('checkbox', { name: 'Breakable scenery' })).not.toBeChecked();
   await page.getByRole('checkbox', { name: 'Breakable scenery' }).check();
   await page.reload();
-  await expect(page.locator('#ui')).toHaveAttribute('data-mode', 'title', { timeout: 60_000 });
+  await expect(page.locator('#ui')).toHaveAttribute('data-mode', 'title', { timeout: LOADING });
   await expect(page.getByRole('radio', { name: 'Lagoon' })).toBeChecked();
   await expect(page.getByRole('radio', { name: 'Mulo' })).toBeChecked();
   await expect(card).toContainText('97 mph');
@@ -251,6 +251,34 @@ test('finds places, and changes the station', async ({ page }) => {
   await page.keyboard.press('Escape');
   await expect(page.locator('#journey-places')).toHaveText('1 of 28');
   await expect(page.getByRole('combobox', { name: 'Radio' })).toHaveValue('costa');
+  expect(errors).toEqual([]);
+});
+
+test('builds a ramp and drives over it', async ({ page }) => {
+  const errors = await open(page);
+  await page.getByRole('button', { name: 'Drive' }).click();
+  await expect(page.locator('#hud')).toBeVisible();
+  await page.keyboard.press('KeyV');
+  await expect(page.getByRole('region', { name: 'Ramp studio' })).toBeVisible();
+  const { width, height } = page.viewportSize()!;
+  await page.mouse.click(width / 2, height / 2);
+  await expect(page.locator('#studio-count')).toHaveText('1 of 120');
+
+  // Change it, take it away, and think better of that.
+  await page.getByRole('button', { name: 'Change' }).click();
+  await page.mouse.click(width / 2, height / 2);
+  await page.getByRole('slider', { name: 'Length' }).fill('20');
+  await page.getByRole('button', { name: 'Remove' }).click();
+  await expect(page.locator('#studio-count')).toHaveText('0 of 120');
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await expect(page.locator('#studio-count')).toHaveText('1 of 120');
+  await page.mouse.click(width / 2, height / 2);
+  await expect(page.getByRole('slider', { name: 'Length' })).toHaveValue('20');
+
+  await page.getByRole('button', { name: 'Try it' }).click();
+  await expect(page.locator('#hud')).toBeVisible();
+  const saved = await page.evaluate(() => localStorage.getItem('cruisetta:works:v1'));
+  expect(JSON.parse(saved!)).toMatchObject([{ kind: 'ramp', long: 20 }]);
   expect(errors).toEqual([]);
 });
 
@@ -347,6 +375,8 @@ test('is played start to finish with a controller', async ({ page }) => {
   await expect(page.locator('#hud')).toBeVisible();
   await tap(MENU);
   await tap(DOWN);
+  await tap(DOWN);
+  await expect(page.getByRole('button', { name: 'Build ramps' })).toBeFocused();
   await tap(DOWN);
   await expect(page.getByRole('button', { name: 'Photo mode' })).toBeFocused();
   await tap(A);

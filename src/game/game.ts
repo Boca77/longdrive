@@ -71,6 +71,10 @@ import { type Action, Input } from './input';
 import { Props } from './props';
 import { type Goal, Racing } from './racing';
 import { Password } from './cheat';
+import { loadPieces, Studio } from './studio';
+import { WorksView } from '../render/works';
+import { StudioPanel } from '../ui/studioPanel';
+import { PIECE_KINDS } from '../world/works';
 import { Flight } from './flight';
 import { Wreckage } from './wreckage';
 import { Governor, guessTier, TIERS } from './quality';
@@ -193,6 +197,8 @@ export class Game {
   /** How a race went, shown until the winner has had enough of it. */
   private outcome: { offer: Offer; race: number; trial: boolean; left: number } | null = null;
   private readonly flight: Flight;
+  private readonly studio: Studio;
+  private readonly built: WorksView;
   /** The best run against the clock, driving along. */
   private ghost: CarModel | null = null;
   /** How one is doing against it. */
@@ -269,7 +275,10 @@ export class Game {
     this.racing = scenery.racing;
     this.racing.garages = world.sites.workshops.map((w) => ({ ...workshopPose(w.place), r: 8.5 }));
     this.journey = new Journey(findSights(world));
+    this.studio = new Studio(world);
+    this.built = new WorksView(world.works, (x, z, y) => world.footAt(x, z, y));
     this.scene.add(this.effects.group, this.props.group, this.wreckage.group, this.marks.group);
+    this.scene.add(this.built.group);
     this.checkOut();
     this.model = this.take(settings.car);
     const gpu = this.gpuName();
@@ -342,6 +351,25 @@ export class Game {
         },
         flight: () => this.takeOff(),
         leaveFlight: () => this.leaveFlight(),
+        studio: () => this.openStudio(),
+        building: {
+          pick: (tool) => this.studio.pick(tool),
+          measure: (what, value) => this.studio.measure(what, value),
+          paint: (coat) => this.studio.paint(coat),
+          turn: (degrees) => this.studio.turn(degrees),
+          speed: (value) => {
+            this.studio.speed = value;
+            this.ui.showStudio(this.studio.state);
+          },
+          place: () => this.studio.place(),
+          move: () => this.studio.move(),
+          copy: () => this.studio.copy(),
+          remove: () => this.studio.remove(),
+          undo: () => this.studio.undo(),
+          clear: () => this.studio.clear(),
+          tryOut: () => this.tryOut(),
+          done: () => this.leaveStudio(),
+        },
         dropCar: () => this.dropCar(),
         pickPlace: (i) => this.pickPlace(i),
         guidePlace: (i) => {
@@ -367,6 +395,7 @@ export class Game {
     const chart = new Chart(world);
     this.minimap = new Minimap(this.ui.map, chart);
     this.atlas = new Atlas(this.ui.atlas, chart, () => this.ui.mapInset);
+    this.atlas.works = world.works.pieces;
     this.atlas.onPick = (i) => this.pickRace(i);
     this.atlas.onPin = (i) => this.pickPlace(i);
     this.atlas.onGarage = (i) => {
@@ -376,6 +405,7 @@ export class Game {
     const { height } = world.terrain;
     this.flight = new Flight((x, z) => Math.max(0, height.call(world.terrain, x, z), world.river.over(x, z)));
     this.flight.bind(this.canvas, (dx, dy) => stage.local(dx, dy));
+    this.bindStudio();
     window.addEventListener('keydown', (e) => {
       if (this.mode === 'garage' && !e.repeat && this.password.press(e)) this.letBorisIn();
     });
@@ -565,13 +595,15 @@ export class Game {
     this.input.active = mode === 'drive';
     this.input.menu = mode === 'title' || mode === 'pause' || mode === 'map' || mode === 'garage';
     if (from === 'flight') this.flight.end();
+    if (from === 'studio') this.studio.end();
     this.sound.hush(mode !== 'drive');
     if (mode === 'pause') this.showJourney();
     if (from === 'drive') {
       this.journey.save();
       this.stunts.save();
     }
-    this.canvas.style.cursor = mode === 'photo' || mode === 'flight' ? 'grab' : '';
+    this.canvas.style.cursor =
+      mode === 'photo' || mode === 'flight' ? 'grab' : mode === 'studio' ? 'crosshair' : '';
     if (mode === 'photo') {
       const c = this.rig.camera.position;
       const o = this.rig.orbit;
@@ -583,8 +615,7 @@ export class Game {
       o.panX = o.panY = 0;
     }
     if (mode === 'garage') this.enterGarage(from);
-    if (mode === 'drive' && (from === 'title' || from === 'photo' || from === 'garage' || from === 'flight'))
-      this.rig.snap(this.target);
+    if (mode === 'drive' && from !== 'pause' && from !== 'map') this.rig.snap(this.target);
     this.ui.show(mode);
     // Only now is it known how much room there is.
     if (mode === 'garage') this.composeGarage();
@@ -673,6 +704,8 @@ export class Game {
     } else if (mode === 'flight') {
       if (b === 'menu' || b === 'b') this.leaveFlight();
       else if (b === 'x') this.dropCar();
+    } else if (mode === 'studio') {
+      this.pressInStudio(b);
     } else if (mode === 'photo') {
       if (b === 'a' && this.ui.canSave) this.savePhoto();
       else if (b === 'b' || b === 'view') this.setMode('drive');
@@ -697,6 +730,11 @@ export class Game {
         else if (mode === 'pause' || mode === 'photo' || mode === 'map') this.setMode('drive');
         else if (mode === 'garage') this.leaveGarage();
         else if (mode === 'flight') this.leaveFlight();
+        else if (mode === 'studio') this.leaveStudio();
+        break;
+      case 'build':
+        if (mode === 'drive' || mode === 'pause') this.openStudio();
+        else if (mode === 'studio') this.leaveStudio();
         break;
       case 'photo':
         if (mode === 'drive') this.setMode('photo');
@@ -920,6 +958,116 @@ export class Game {
     this.teleport = { pose: { x, y: on + 1, z, yaw }, then: () => this.start() };
   }
 
+  // --- Ramp studio -----------------------------------------------------------------------------
+
+  private bindStudio(): void {
+    const { studio, world, built } = this;
+    studio.flight.bind(this.canvas, (dx, dy) => stage.local(dx, dy));
+    studio.onNotice = (text) => this.ui.notice(text);
+    studio.onChanged = (p) => built.sync(p);
+    studio.onState = () => {
+      built.sync();
+      built.choose(studio.chosen);
+      if (this.mode === 'studio') this.ui.showStudio(studio.state);
+    };
+    studio.onBuilt = () => this.settleWorks();
+    window.addEventListener('keydown', (e) => {
+      if (this.mode !== 'studio' || this.teleport) return;
+      if ((e.ctrlKey || e.metaKey) && e.code === 'KeyZ') {
+        e.preventDefault();
+        studio.undo();
+        return;
+      }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const digit = /^(?:Digit|Numpad)(\d)$/.exec(e.code);
+      if (e.code === 'KeyR') studio.turn(e.shiftKey ? -15 : 15);
+      else if (e.code === 'Delete' || e.code === 'Backspace') studio.remove();
+      else if (e.repeat) return;
+      else if (e.code === 'Enter') {
+        // A button that has been reached with Tab is what Enter is for then.
+        if (!(e.target instanceof HTMLElement && e.target.matches('button:focus-visible'))) {
+          e.preventDefault();
+          studio.press();
+        }
+      } else if (e.code === 'KeyT') this.tryOut();
+      else if (digit) {
+        const n = Number(digit[1]);
+        if (n === 0) studio.pick('change');
+        else if (PIECE_KINDS[n - 1]) studio.pick(PIECE_KINDS[n - 1]!);
+      }
+    });
+    for (const p of loadPieces()) world.works.add(p);
+    built.sync();
+    this.settleWorks();
+  }
+
+  /** Trees and lamps make room for what has been built, and traffic keeps clear of it. */
+  private settleWorks(): void {
+    const { works } = this.world;
+    this.wreckage.makeRoom(() => works.things());
+    this.scenery.life.traffic.survey();
+  }
+
+  private openStudio(): void {
+    if (this.teleport || this.blown) return;
+    if (this.racing.race) {
+      this.ui.hint('Finish the race first', 2.5);
+      return;
+    }
+    this.studio.begin(this.rig.camera, this.car);
+    this.setMode('studio');
+    this.ui.showStudio(this.studio.state);
+    this.built.plans.visible = true;
+  }
+
+  private leaveStudio(): void {
+    if (this.teleport) return;
+    this.setMode('drive');
+    this.outOfStudio();
+    // It may have been built upon where it stood.
+    const { car, world } = this;
+    const top = world.works.over(car.x, car.y + 2.5, car.z);
+    if (top && top.y > car.y) this.placeCar({ x: car.x, y: top.y + 1, z: car.z, yaw: car.yaw });
+    else this.scenery.life.arrive(car, true);
+  }
+
+  private outOfStudio(): void {
+    this.built.plans.visible = false;
+    this.built.hold(null);
+    this.built.choose(null);
+  }
+
+  /** Puts the car in front of what was built last, with some road to get going on. */
+  private tryOut(): void {
+    const pose = this.studio.runUp();
+    if (!pose || this.teleport) return;
+    this.teleport = {
+      pose,
+      then: () => {
+        this.start();
+        this.outOfStudio();
+        this.scenery.life.arrive(this.car, true);
+        this.ui.hint(`Off you go. ${this.input.device === 'keys' ? 'V' : 'The menu'} takes you back.`, 4);
+      },
+    };
+  }
+
+  private pressInStudio(b: PadButton): void {
+    const { studio } = this;
+    if (b === 'menu' || b === 'b') this.leaveStudio();
+    else if (b === 'a') studio.press();
+    else if (b === 'x') studio.remove();
+    else if (b === 'y') this.tryOut();
+    else if (b === 'view') studio.undo();
+    else if (b === 'lb' || b === 'rb') studio.turn(b === 'rb' ? 15 : -15);
+    else if (b === 'left' || b === 'right')
+      studio.pick(StudioPanel.next(studio.tool, b === 'right' ? 1 : -1));
+    else if (b === 'up' || b === 'down') {
+      const { piece } = studio.state;
+      if (piece) studio.measure('high', piece.high * (b === 'up' ? 1.15 : 1 / 1.15));
+    }
+  }
+
   /** Gives back what has not been earned, should the settings say otherwise. */
   private checkOut(): void {
     const { settings } = this;
@@ -995,7 +1143,12 @@ export class Game {
       return ui.showStunt(n.best ? 'Your best yet' : 'In the bank', `${n.points} points`, 2.4, n.best);
     }
     const times = n.chain > 1 ? ` ×${n.chain}` : '';
-    const what = n.kind === 'near' ? 'Near miss' : `${STUNTS[n.kind]}, ${ui.span(n.metres)}`;
+    const what =
+      n.kind === 'near'
+        ? 'Near miss'
+        : n.kind === 'hoop'
+          ? 'Through the hoop'
+          : `${STUNTS[n.kind]}, ${ui.span(n.metres)}`;
     ui.showStunt(what, `+${n.points}${times}`, 4.2);
     sound.chime([2 + 2 * n.chain]);
   }
@@ -1189,6 +1342,9 @@ export class Game {
     this.endRace();
     const { racing, car, world, settings, scenery } = this;
     scenery.life.closeRoads(true);
+    // Everybody races over the same ground.
+    world.works.store(true);
+    this.built.sync();
     const race = racing.begin(i, car, settings.car, world, trial ? 0 : TIERS[this.governor.tier].rivals);
     world.movers = race.movers;
     this.placeCar(race.grid);
@@ -1259,6 +1415,8 @@ export class Game {
     life.racers = [];
     life.closeRoads(false);
     this.world.movers = life.traffic.vehicles;
+    this.world.works.store(false);
+    this.built.sync();
   }
 
   private updateRace(dt: number): void {
@@ -1869,6 +2027,7 @@ export class Game {
       this.remember();
       car.step(pedals, world);
       race?.step(this.atmosphere.now.grip);
+      if (world.works.through(this.before, car)) this.stunts.hoop();
       this.followLeap();
       this.accumulator -= FIXED_DT;
     }
@@ -2217,6 +2376,12 @@ export class Game {
     } else if (mode === 'flight') {
       this.flight.update(dt, this.input.pad.now);
       this.flight.look(rig.camera);
+    } else if (mode === 'studio') {
+      const pad = this.input.device === 'pad' ? this.input.pad.now : null;
+      this.studio.update(dt, rig.camera, pad);
+      this.built.hold(this.studio.held);
+      this.built.trace(this.studio.leap());
+      this.built.update(dt);
     } else if (mode === 'photo') {
       const pad = this.input.pad.now;
       const o = rig.orbit;
@@ -2230,9 +2395,11 @@ export class Game {
     }
     this.updateTeleport(dt);
     // The world holds still while paused or posing.
-    const live = mode === 'drive' || mode === 'title' || mode === 'flight';
+    const live = mode === 'drive' || mode === 'title' || mode === 'flight' || mode === 'studio';
     /** Whoever the world turns round. */
-    const soul = mode === 'flight' ? { ...this.flight, vx: 0, vz: 0 } : this.car;
+    const ghost = mode === 'flight' ? this.flight : mode === 'studio' ? this.studio.flight : null;
+    const { car } = this;
+    const soul = ghost ? { x: ghost.x, y: ghost.y, z: ghost.z, yaw: ghost.yaw, vx: 0, vz: 0 } : car;
     if (live) {
       this.time += dt;
       // Gusts ease in and out with the weather, without making anything jump.
@@ -2386,7 +2553,10 @@ export class Game {
     this.ui.showCruise(this.cruise.target);
     if (this.tilting) this.ui.showSteer(this.input.state.steer);
     if (this.settings.map && this.frame % 2 === 0) {
-      this.minimap.draw(this.target.x, this.target.z, this.target.yaw, car.speed, this.racing.nearby());
+      this.minimap.draw(this.target.x, this.target.z, this.target.yaw, car.speed, {
+        ...this.racing.nearby(),
+        works: this.world.works.pieces,
+      });
     }
   }
 

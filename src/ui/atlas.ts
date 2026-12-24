@@ -1,4 +1,5 @@
 /** The whole map on the whole screen: drag, zoom and pick a race. */
+import type { Piece } from '../world/works';
 import { clamp, damp } from '../core/math';
 import { DISTRICTS } from '../world/city';
 import type { Vec2 } from '../world/district';
@@ -11,6 +12,7 @@ import {
   drawLines,
   drawPin,
   drawSpot,
+  drawWorks,
   INK,
   type Overlay,
   PAPER,
@@ -58,6 +60,8 @@ const CLOSEST = 1.1;
 const SLACK = 0.25;
 
 export class Atlas {
+  /** What the player has built, whatever else there is to see. */
+  works: readonly Piece[] = [];
   /** What to draw over the map; its spots can be picked by their index. */
   over: Overlay = { way: [], track: [], gates: [], spots: [], rivals: [] };
   car = { x: 0, z: 0, yaw: 0 };
@@ -302,6 +306,7 @@ export class Atlas {
     c.drawImage(this.chart.sheet, 0, 0);
     c.setTransform(k * ratio, 0, 0, k * ratio, ox, oy);
     this.chart.drawRoads(c, 2.2 / k);
+    drawWorks(c, this.works, 1 / k);
     drawLines(c, over, 1 / k);
 
     c.setTransform(ratio, 0, 0, ratio, 0, 0);

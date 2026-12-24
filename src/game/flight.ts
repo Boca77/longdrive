@@ -2,7 +2,7 @@
 import type { PerspectiveCamera } from 'three';
 import { clamp, damp } from '../core/math';
 import { MAP } from '../world/nature';
-import type { Reading } from './gamepad';
+import type { PadButton, Reading } from './gamepad';
 
 const KEYS: Record<string, readonly [forward: number, right: number, up: number]> = {
   KeyW: [1, 0, 0],
@@ -35,6 +35,14 @@ export class Flight {
   pitch = 0;
   /** What the wheel makes of the speed. */
   pace = 1;
+  /** Takes the wheel instead of the pace, where there is a better use for it. */
+  onWheel: ((turn: number) => void) | null = null;
+  /** A click or a tap: where, from -1 to 1 across the picture and up it. */
+  onTap: ((x: number, y: number, touch: boolean) => void) | null = null;
+  /** Where the mouse is over the picture, or `null` with fingers and controllers. */
+  pointer: { x: number; y: number } | null = null;
+  /** Buttons on a controller that make it go faster. */
+  rush: readonly PadButton[] = ['a', 'rb'];
   private vx = 0;
   private vy = 0;
   private vz = 0;
@@ -42,8 +50,8 @@ export class Flight {
   /** Under the left thumb. */
   private readonly thumb = { id: -1, x: 0, y: 0 };
 
-  /** `height` is that of the ground, or of the water over it. */
-  constructor(private readonly height: (x: number, z: number) => number) {}
+  /** `height` is that of the ground under a height, or of the water over it. */
+  constructor(private readonly height: (x: number, z: number, y: number) => number) {}
 
   begin(camera: PerspectiveCamera): void {
     const { x, y, z } = camera.position;
@@ -64,7 +72,7 @@ export class Flight {
   /** `local` turns a distance on the screen into one on the page, which may lie on its side. */
   bind(canvas: HTMLElement, local: (dx: number, dy: number) => { x: number; y: number }): void {
     window.addEventListener('keydown', (e) => {
-      if (!this.on || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (!this.on || e.ctrlKey || e.metaKey || e.altKey || e.target instanceof HTMLInputElement) return;
       if (e.code in KEYS || e.code in TURNS || e.code.startsWith('Shift')) {
         e.preventDefault();
         this.held.add(e.code);
@@ -73,18 +81,32 @@ export class Flight {
     window.addEventListener('keyup', (e) => this.held.delete(e.code));
     window.addEventListener('blur', () => this.held.clear());
     const last = new Map<number, { x: number; y: number }>();
+    /** Presses that have not turned into a drag so far. */
+    const still = new Map<number, { x: number; y: number; at: number }>();
+    /** From the middle of the picture, as it lies on the page. */
+    const from = (e: PointerEvent): { x: number; y: number } => {
+      const r = canvas.getBoundingClientRect();
+      return local(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
+    };
+    const share = (e: PointerEvent): { x: number; y: number } => {
+      const { x, y } = from(e);
+      return { x: (2 * x) / canvas.clientWidth, y: (-2 * y) / canvas.clientHeight };
+    };
     canvas.addEventListener('pointerdown', (e) => {
       if (!this.on) return;
       canvas.setPointerCapture(e.pointerId);
       last.set(e.pointerId, { x: e.clientX, y: e.clientY });
-      const r = canvas.getBoundingClientRect();
-      const from = local(e.clientX - r.left - r.width / 2, e.clientY - r.top - r.height / 2);
-      if (e.pointerType === 'touch' && from.x < 0 && this.thumb.id < 0)
+      if (e.button === 0) still.set(e.pointerId, { x: e.clientX, y: e.clientY, at: e.timeStamp });
+      if (e.pointerType === 'touch' && from(e).x < 0 && this.thumb.id < 0)
         Object.assign(this.thumb, { id: e.pointerId, x: 0, y: 0 });
     });
     canvas.addEventListener('pointermove', (e) => {
+      this.pointer = e.pointerType === 'touch' ? null : share(e);
       const p = last.get(e.pointerId);
       if (!p || !this.on) return;
+      const s = still.get(e.pointerId);
+      if (s && Math.hypot(e.clientX - s.x, e.clientY - s.y) < 6) return;
+      still.delete(e.pointerId);
       const d = local(e.clientX - p.x, e.clientY - p.y);
       if (e.pointerId === this.thumb.id) {
         // A stick wherever the thumb came down.
@@ -99,13 +121,24 @@ export class Flight {
       last.delete(e.pointerId);
       if (e.pointerId === this.thumb.id) Object.assign(this.thumb, { id: -1, x: 0, y: 0 });
     };
-    canvas.addEventListener('pointerup', drop);
-    canvas.addEventListener('pointercancel', drop);
+    canvas.addEventListener('pointerup', (e) => {
+      const s = still.get(e.pointerId);
+      still.delete(e.pointerId);
+      drop(e);
+      if (!s || !this.on || e.timeStamp - s.at > 500) return;
+      const at = share(e);
+      this.onTap?.(at.x, at.y, e.pointerType === 'touch');
+    });
+    canvas.addEventListener('pointercancel', (e) => {
+      still.delete(e.pointerId);
+      drop(e);
+    });
     canvas.addEventListener(
       'wheel',
       (e) => {
         if (!this.on) return;
         e.preventDefault();
+        if (this.onWheel) return this.onWheel(clamp(e.deltaY / 100, -1, 1));
         this.pace = clamp(this.pace * Math.exp(clamp(-e.deltaY, -120, 120) * 0.0016), 0.15, 5);
       },
       { passive: false },
@@ -132,10 +165,10 @@ export class Flight {
       right += pad.left.x;
       up += pad.throttle - pad.brake;
       this.turn(pad.right.x * dt * 2.1, -pad.right.y * dt * 1.5);
-      fast ||= pad.held.has('a') || pad.held.has('rb');
+      fast ||= this.rush.some((b) => pad.held.has(b));
     }
     const reach = Math.max(1, Math.hypot(forward, right, up));
-    const over = this.y - this.height(this.x, this.z);
+    const over = this.y - this.height(this.x, this.z, this.y);
     // Quicker high up, where everything seems to go by slowly.
     const v = (PACE * this.pace * (fast ? RUSH : 1) * (1 + clamp(over, 0, 400) / 130)) / reach;
     const [cy, sy, cp, sp] = [
@@ -149,7 +182,7 @@ export class Flight {
     this.vy = damp(this.vy, (forward * sp + up) * v, 6, dt);
     this.x = clamp(this.x + this.vx * dt, MAP.x0 - MARGIN, MAP.x1 + MARGIN);
     this.z = clamp(this.z + this.vz * dt, MAP.z0 - MARGIN, MAP.z1 + MARGIN);
-    const floor = this.height(this.x, this.z) + 1.1;
+    const floor = this.height(this.x, this.z, this.y) + 1.1;
     this.y = clamp(this.y + this.vy * dt, floor, Math.max(CEILING, floor));
   }
 

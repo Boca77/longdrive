@@ -9,7 +9,7 @@
  * positive yaw rate, steer and lateral offset all mean "right".
  */
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
-import { circleContact, type Collider, type Contact, type Mover } from '../world/colliders';
+import { circleContact, clearOf, type Collider, type Contact, type Mover } from '../world/colliders';
 import { Surface, SURFACES } from '../world/surfaces';
 import type { DrivingWorld, GroundSample, Pose } from '../world/world';
 import { CARS, type CarSpec } from './specs';
@@ -482,7 +482,8 @@ export class Car {
       w.surface = this.sample.surface;
       const velocity = this.vy + f * this.pitchRate + r * this.rollRate;
       // The road rises to meet a moving car: damp relative to the slope being climbed.
-      const climb = this.speed > 0.5 ? this.groundRate(world, wx, mount, wz, w.ground) : 0;
+      const most = this.sample.built ? 30 : 6;
+      const climb = this.speed > 0.5 ? this.groundRate(world, wx, mount, wz, w.ground, most) : 0;
       const force = Math.max(0, this.spec.springRate * (c + rest) - this.spec.damping * (velocity - climb));
       lift += force;
       pitchTorque += force * f;
@@ -521,12 +522,19 @@ export class Car {
   }
 
   /** Vertical speed of the ground under a wheel as the car moves over it. */
-  private groundRate(world: DrivingWorld, x: number, y: number, z: number, here: number): number {
+  private groundRate(
+    world: DrivingWorld,
+    x: number,
+    y: number,
+    z: number,
+    here: number,
+    most: number,
+  ): number {
     const e = 0.35 / Math.max(this.speed, 1);
     const ahead = world.ground(x + this.vx * e, y, z + this.vz * e, this.sample).y;
     // Ignore kerbs and ledges; those should thump.
     const d = ahead - here;
-    return Math.abs(d) > 0.3 ? 0 : clamp(d / e, -6, 6);
+    return Math.abs(d) > 0.3 ? 0 : clamp(d / e, -most, most);
   }
 
   private collide(world: DrivingWorld): void {
@@ -534,7 +542,9 @@ export class Car {
       const px = Math.cos(this.yaw) * offset;
       const pz = Math.sin(this.yaw) * offset;
       world.colliders.query(this.x + px, this.z + pz, this.spec.collisionRadius, (c) => {
-        if (this.y > c.y1 || this.y + 1.2 < c.y0) return;
+        if (c.bears?.(this.x, this.y, this.z)) return;
+        const y = c.top ? this.y + offset * Math.sin(this.pitch) : this.y;
+        if (y > clearOf(c, this.x + px, this.z + pz) || this.y + 1.2 < c.y0) return;
         const hit = circleContact(c, this.x + px, this.z + pz, this.spec.collisionRadius);
         if (!hit) return;
         if (this.plough(world, c, px, pz, hit)) return;

@@ -25,9 +25,11 @@ import { clamp } from '../core/math';
 import { clockText, ORDINALS } from '../race/race';
 import { bindInstall } from './install';
 import { isTouch, stage } from './stage';
+import { type StudioEvents, StudioPanel } from './studioPanel';
+import type { StudioState } from '../game/studio';
 
 export type Mode =
-  'loading' | 'title' | 'drive' | 'pause' | 'map' | 'photo' | 'garage' | 'flight' | 'failure';
+  'loading' | 'title' | 'drive' | 'pause' | 'map' | 'photo' | 'garage' | 'flight' | 'studio' | 'failure';
 
 /** What is listed beside the map. */
 export type Tab = 'races' | 'places' | 'garages';
@@ -147,6 +149,9 @@ export interface UiEvents {
   guideGarage(garage: number): void;
   travelGarage(garage: number): void;
   flight(): void;
+  /** Opens the ramp studio; the rest is what one does there. */
+  studio(): void;
+  building: StudioEvents;
   leaveFlight(): void;
   dropCar(): void;
   radio(): void;
@@ -169,8 +174,10 @@ export class Ui {
     photo: el('photo'),
     garage: el('garage'),
     flight: el('flight'),
+    studio: el('studio'),
     failure: el('failure'),
   };
+  private readonly studio: StudioPanel;
   private readonly speed = el('speed');
   private readonly unit = el('unit');
   private readonly gear = el('gear');
@@ -192,6 +199,11 @@ export class Ui {
     input: Input,
   ) {
     document.body.classList.toggle('touch', isTouch);
+    this.studio = new StudioPanel(events.building, {
+      span: (metres) => this.span(metres),
+      pace: (speed) =>
+        `${Math.round((speed * this.perUnit) / 5) * 5} ${this.settings.units === 'kmh' ? 'km/h' : 'mph'}`,
+    });
     this.buildTitle();
     this.buildPause();
     this.buildPhoto();
@@ -938,6 +950,7 @@ export class Ui {
     });
     for (const id of ['boris-fly', 'open-flight'])
       el(id).addEventListener('click', () => this.events.flight());
+    el('open-studio').addEventListener('click', () => this.events.studio());
     el('flight-drop').addEventListener('click', () => this.events.dropCar());
     el('flight-done').addEventListener('click', () => this.events.leaveFlight());
   }
@@ -1050,6 +1063,7 @@ export class Ui {
     s.photo.hidden = mode !== 'photo';
     s.garage.hidden = mode !== 'garage';
     s.flight.hidden = mode !== 'flight';
+    s.studio.hidden = mode !== 'studio';
     if (mode === 'flight') el('flight-help').textContent = this.flightHelp();
     s.atlas.hidden = mode !== 'map';
     if (mode !== 'loading' && !s.loading.hidden && !s.loading.classList.contains('done')) {
@@ -1086,11 +1100,16 @@ export class Ui {
     this.revs.classList.toggle('hot', revs > 0.9);
   }
 
+  showStudio(state: StudioState): void {
+    this.studio.show(state);
+  }
+
   private pad = false;
 
   /** Shows the controls that go with whatever the driver is using. */
   setDevice(device: Device): void {
     this.pad = device === 'pad';
+    this.studio.setDevice(device);
     document.body.classList.toggle('pad', this.pad);
     this.offered = '';
     el('atlas-help').textContent = this.pad

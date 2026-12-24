@@ -7,6 +7,7 @@ import {
   drawLines,
   drawRival,
   drawSpot,
+  drawWorks,
   type Overlay,
   SHEET,
 } from './chart';
@@ -43,6 +44,7 @@ export class Minimap {
     c.setTransform(k / SHEET, 0, 0, k / SHEET, w / 2 - (x - MAP.x0) * k, h / 2 - (z - MAP.z0) * k);
     c.drawImage(this.chart.sheet, 0, 0);
     c.setTransform(k, 0, 0, k, w / 2 - x * k, h / 2 - z * k);
+    drawWorks(c, over.works ?? [], 1.5 / k);
     drawLines(c, over, 1.5 / k);
     c.setTransform(1, 0, 0, 1, w / 2, h / 2);
     const rim = w / 2 - 30;

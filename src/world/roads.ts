@@ -19,6 +19,7 @@ export interface RoadHit {
 
 export const SAMPLE_STEP = 4;
 const CELL = 40;
+const VERGE = 8;
 /** How far the masonry of a portal stands out in front of the hill. */
 export const PORTAL_APRON = 6;
 /** Where two roads part, the wedge between them is paved over until it is this wide. */
@@ -528,10 +529,11 @@ export class RoadNetwork {
     return best && levelled(best, x, z);
   }
 
-  /** The closest point of every road within about 36 m, farthest edge first. */
-  around(x: number, z: number): RoadHit[] {
+  /** The closest point of every road within about 36 m, or whose edge is within `reach`, farthest edge first. */
+  around(x: number, z: number, reach = Infinity): RoadHit[] {
     const out: RoadHit[] = [];
     this.scan(x, z, (road, i, f, dist, lat) => {
+      if (dist > road.half + reach) return;
       let hit = out.find((h) => h.road === road);
       if (!hit) out.push((hit = { road, t: 0, lat: 0, dist: Infinity, y: 0 }));
       if (dist >= hit.dist) return;
@@ -541,6 +543,25 @@ export class RoadNetwork {
     });
     for (const h of out) levelled(h, x, z);
     return out.length > 1 ? out.sort((a, b) => b.dist - b.road.half - (a.dist - a.road.half)) : out;
+  }
+
+  /** Small squares within a few metres of any road's edge, so that open country costs next to nothing. */
+  private verges: Set<number> | null = null;
+
+  /** Whether a road's edge may be within ten metres. Never says no when one is. */
+  close(x: number, z: number): boolean {
+    if (!this.verges) {
+      this.verges = new Set();
+      for (const road of this.roads) {
+        const r = road.half + 10 + road.step;
+        for (let i = 0; i < road.n; i++) {
+          const [x0, x1] = [road.x[i]! - r, road.x[i]! + r].map((v) => Math.floor(v / VERGE) + 2048);
+          const [z0, z1] = [road.z[i]! - r, road.z[i]! + r].map((v) => Math.floor(v / VERGE) + 2048);
+          for (let a = x0!; a <= x1!; a++) for (let b = z0!; b <= z1!; b++) this.verges.add(a * 4096 + b);
+        }
+      }
+    }
+    return this.verges.has((Math.floor(x / VERGE) + 2048) * 4096 + Math.floor(z / VERGE) + 2048);
   }
 
   /** As {@link around}, and also where a road that passes over itself, as loops do, is close by twice. */
@@ -620,7 +641,8 @@ export class RoadNetwork {
           const f = clamp(((x - ax) * dx + (z - az) * dz) / len2, 0, 1);
           const px = x - (ax + dx * f);
           const pz = z - (az + dz * f);
-          const dist = Math.hypot(px, pz);
+          // Not `hypot`, which takes ten times as long, and this is asked millions of times.
+          const dist = Math.sqrt(px * px + pz * pz);
           visit(road, i, f, dist, px * -dz + pz * dx > 0 ? dist : -dist);
         }
       }

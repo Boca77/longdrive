@@ -197,6 +197,7 @@
             <button type="button" class="primary" id="resume">Keep driving</button>
             <button type="button" id="leave-race" hidden>Leave the race</button>
             <button type="button" id="open-atlas">Map, places and races</button>
+            <button type="button" id="open-studio">Build ramps</button>
             <button type="button" id="open-photo">Photo mode</button>
             <button type="button" id="open-garage-too">Find a garage</button>
             <button type="button" id="open-flight" hidden>Fly as a ghost</button>
@@ -314,6 +315,10 @@
             <div>
               <dt><kbd>F</kbd></dt>
               <dd>Cruise control on or off</dd>
+            </div>
+            <div>
+              <dt><kbd>V</kbd></dt>
+              <dd>Ramp studio</dd>
             </div>
             <div>
               <dt><kbd>Q</kbd><kbd>E</kbd></dt>
@@ -437,6 +442,30 @@
           <button type="button" id="flight-drop">Put the car here</button>
           <button type="button" class="primary" id="flight-done">Back to the car</button>
         </div>
+      </section>
+
+      <section id="studio" aria-label="Ramp studio" data-device="keys" hidden>
+        <header>
+          <div>
+            <h2>Ramp studio</h2>
+            <p id="studio-help"></p>
+          </div>
+          <div class="acts">
+            <span id="studio-count"></span>
+            <button type="button" id="studio-undo">Undo</button>
+            <button type="button" id="studio-clear">Clear all</button>
+            <button type="button" id="studio-try">Try it</button>
+            <button type="button" class="primary" id="studio-done">Drive</button>
+          </div>
+        </header>
+        <i id="studio-aim" aria-hidden="true"></i>
+        <div id="studio-panel">
+          <h3 id="studio-name"></h3>
+          <div id="studio-sizes"></div>
+          <div id="studio-coats" role="group" aria-label="Colour"></div>
+          <div id="studio-acts"></div>
+        </div>
+        <div id="studio-tools" role="group" aria-label="What to build"></div>
       </section>
 
       <section id="photo" aria-label="Photo mode" hidden>

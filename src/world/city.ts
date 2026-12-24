@@ -111,6 +111,10 @@ export function townDistance(x: number, z: number, scratch: PlanPoint): number {
   return best;
 }
 
+/** Whether any paved district may be within `pad` metres; much quicker to ask. */
+export const townNear = (x: number, z: number, pad: number): boolean =>
+  DISTRICTS.some((d) => d.around(x, z, pad));
+
 // --- The centre ----------------------------------------------------------------------------------
 
 /** One box of a high building, around the middle of it, in metres. */

@@ -14,6 +14,7 @@ import { River } from './river';
 import { GORE, GORE_END, type Road, type RoadHit, type RoadNetwork } from './roads';
 import { CHURCH, FOUNTAIN, generateScatter, type Scatter } from './scatter';
 import { Sites } from './sites';
+import { Works } from './works';
 import { Surface } from './surfaces';
 import { GRID_H, Terrain } from './terrain';
 import { dockColliders, dockUnder } from './docks';
@@ -33,6 +34,8 @@ import {
 export interface GroundSample {
   y: number;
   surface: Surface;
+  /** Whether it is something the player has built. */
+  built?: boolean;
 }
 
 /** Everything the car simulation needs to know about the world. */
@@ -143,10 +146,13 @@ export class World implements DrivingWorld {
   readonly dressing: Dressing;
   smash: DrivingWorld['smash'] = null;
   readonly colliders = new ColliderGrid();
+  /** What the player has built. */
+  readonly works = new Works(this.colliders, (x, z, y) => this.footAt(x, z, y));
   movers: readonly Mover[] = [];
   /** Where a tunnel is walled, and where a barrier divides the carriageways. */
   readonly medians: Span[];
   private readonly plan: PlanPoint = { u: 0, v: 0 };
+  private readonly foot: GroundSample = { y: 0, surface: Surface.Asphalt };
   private readonly land: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
 
   private constructor(
@@ -202,6 +208,24 @@ export class World implements DrivingWorld {
   }
 
   ground(x: number, y: number, z: number, out: GroundSample): GroundSample {
+    this.bare(x, y, z, out);
+    out.built = false;
+    const on = this.works.over(x, y, z);
+    if (on && on.y > out.y) {
+      out.y = on.y;
+      out.surface = Surface.Asphalt;
+      out.built = true;
+    }
+    return out;
+  }
+
+  /** What there is to build on: the highest ground or water at or under `y`. */
+  footAt(x: number, z: number, y = 1e4): number {
+    return Math.max(0.1, this.bare(x, y, z, this.foot).y, this.river.over(x, z));
+  }
+
+  /** As it is without anything the player has built. */
+  bare(x: number, y: number, z: number, out: GroundSample): GroundSample {
     for (const d of DISTRICTS) {
       if (!d.around(x, z)) continue;
       const { u, v } = d.toPlan(x, z, this.plan);

@@ -16,7 +16,17 @@ export interface Collider {
   thing?: Thing;
   /** Knocked over: no longer in anybody's way. */
   gone?: boolean;
+  /** For slopes: how high it is at some place, or at its nearest edge. Else it is `y1` everywhere. */
+  top?: (x: number, z: number) => number;
+  /** Whether something there is standing on it, and so cannot run into it. */
+  bears?: (x: number, y: number, z: number) => boolean;
+  /** How much higher than the car it may be there for the car to get onto it. */
+  reach?: number;
 }
+
+/** How high something would have to be to clear it. */
+export const clearOf = (c: Collider, x: number, z: number): number =>
+  c.top ? c.top(x, z) - (c.reach ?? 0) : c.y1;
 
 /** Something solid that gets about, such as other traffic. */
 export interface Mover extends Collider {
@@ -119,6 +129,16 @@ export class ColliderGrid {
     }
   }
 
+  remove(c: Collider): void {
+    for (const [key, list] of this.cells) {
+      const i = list.indexOf(c);
+      if (i < 0) continue;
+      list.splice(i, 1);
+      if (!list.length) this.cells.delete(key);
+    }
+    this.count--;
+  }
+
   /** Visits each collider whose cells touch the circle, once. */
   query(x: number, z: number, r: number, visit: (c: Collider) => void): void {
     this.found.clear();
@@ -136,7 +156,8 @@ export class ColliderGrid {
   blocks(x: number, y: number, z: number, r: number): boolean {
     let hit = false;
     this.query(x, z, r, (c) => {
-      if (!hit && c.solid && y > c.y0 - r && y < c.y1 + r && circleContact(c, x, z, r)) hit = true;
+      if (!hit && c.solid && y > c.y0 - r && y < (c.top?.(x, z) ?? c.y1) + r && circleContact(c, x, z, r))
+        hit = true;
     });
     return hit;
   }

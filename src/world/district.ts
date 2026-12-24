@@ -187,7 +187,8 @@ export class District {
 
   /** Whether a point could be inside at all, without the cost of finding out. */
   around(x: number, z: number, pad = 0): boolean {
-    return Math.hypot(x - this.x, z - this.z) < this.reach + pad;
+    const [dx, dz, r] = [x - this.x, z - this.z, this.reach + pad];
+    return dx * dx + dz * dz < r * r;
   }
 
   /** Signed distance (metres, approximately) outside the paved rectangle; negative inside. */

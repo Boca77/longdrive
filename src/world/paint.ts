@@ -1,4 +1,4 @@
-import { townDistance } from './city';
+import { townDistance, townNear } from './city';
 import { clamp, clamp01, hash2, noise2, smoothstep } from '../core/math';
 import { coldAt } from './neve';
 import { Land, landAt, type LandInfo } from './land';
@@ -11,6 +11,8 @@ import { type PlanPoint } from './town';
 
 /** Two metres to a texel. */
 const TEXEL = 2;
+/** Texels that are asked together whether there is a town about. */
+const STRETCH = 16;
 export const PAINT_W = MAP_W / TEXEL;
 export const PAINT_H = MAP_D / TEXEL;
 
@@ -72,27 +74,31 @@ export class GroundPaint {
     const plan: PlanPoint = { u: 0, v: 0 };
     for (let j = from; j < Math.min(to, PAINT_H); j++) {
       const z = (j + 0.5) * TEXEL + MAP.z0;
+      let town = false;
       for (let i = 0; i < PAINT_W; i++) {
         const x = (i + 0.5) * TEXEL + MAP.x0;
+        // Towns are asked about once for every stretch of the row.
+        if (i % STRETCH === 0) town = townNear(x + (STRETCH / 2) * TEXEL, z, STRETCH * TEXEL + 30);
         // Out where nobody comes, one in sixteen will do for the map.
         if (x > BEYOND.x + 16 && z < BEYOND.z - 16 && (i % 4 || j % 4)) {
           const from = ((j - (j % 4)) * PAINT_W + i - (i % 4)) * 4;
           this.color.copyWithin((j * PAINT_W + i) * 4, from, from + 4);
           continue;
         }
-        this.texel((j * PAINT_W + i) * 4, x, z, info, plan);
+        this.texel((j * PAINT_W + i) * 4, x, z, info, town ? plan : null);
       }
     }
   }
 
-  private texel(k: number, x: number, z: number, info: LandInfo, plan: PlanPoint): void {
+  private texel(k: number, x: number, z: number, info: LandInfo, plan: PlanPoint | null): void {
     const h = this.terrain.height(x, z);
     if (h < -8) {
       this.color.set([...PALETTE.seabed, 0], k);
       return;
     }
     // Under the paving nobody sees it.
-    if (townDistance(x, z, plan) < -5) {
+    const town = plan ? townDistance(x, z, plan) : 200;
+    if (town < -5) {
       this.color.set([...PALETTE.dust, 0], k);
       return;
     }
@@ -297,7 +303,7 @@ export class GroundPaint {
     }
 
     let clear = 1;
-    for (const road of this.roads.around(x, z)) {
+    for (const road of this.roads.close(x, z) ? this.roads.around(x, z, 10) : []) {
       const e = road.dist - road.road.half + n1 * 0.5;
       if (e > 9) continue;
       if (road.road.kind === 'trail') {
@@ -341,7 +347,6 @@ export class GroundPaint {
     reed *= clear;
     rows *= clear;
 
-    const town = townDistance(x, z, plan);
     if (town < 12) {
       mix(PALETTE.dust, smoothstep(5, 0.5, town + n1));
       const open = smoothstep(1.5, 5, town);

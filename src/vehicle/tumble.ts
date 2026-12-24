@@ -6,7 +6,7 @@
  * car on its wheels does.
  */
 import { clamp } from '../core/math';
-import { circleContact, type Collider, type Mover } from '../world/colliders';
+import { circleContact, clearOf, type Collider, type Mover } from '../world/colliders';
 import { Surface } from '../world/surfaces';
 import type { DrivingWorld, GroundSample } from '../world/world';
 
@@ -294,7 +294,8 @@ export class Tumbling {
       const c = this.out(vec(o, 0, 0));
       const [x, y, z] = [this.at.x + c.x, this.at.y + c.y, this.at.z + c.z];
       const meets = (m: Collider, other?: Mover): void => {
-        if (y - 0.35 > m.y1 || y + 0.6 < m.y0) return;
+        if (m.bears?.(this.at.x, this.at.y - 0.35, this.at.z)) return;
+        if (y - 0.35 > clearOf(m, x, z) || y + 0.6 < m.y0) return;
         const hit = circleContact(m, x, z, radius);
         if (!hit) return;
         const { nx, nz, depth } = hit;

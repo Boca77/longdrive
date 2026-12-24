@@ -61,6 +61,8 @@ export interface Breakages {
 export class Wreckage {
   readonly group = new Group();
   private readonly gone: Collider[] = [];
+  /** What has been taken away for something to be built there. */
+  private readonly cleared: Collider[] = [];
   private readonly fallen: Fallen[] = [];
   private readonly q = new Quaternion();
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
@@ -178,16 +180,35 @@ export class Wreckage {
 
   /** Whether a bench or a stall that stood here has been knocked away. */
   toppled(x: number, z: number): boolean {
-    return this.gone.some((c) => c.thing!.kind === 'bench' && Math.hypot(c.x - x, c.z - z) < 1);
+    return [...this.gone, ...this.cleared].some(
+      (c) => c.thing!.kind === 'bench' && Math.hypot(c.x - x, c.z - z) < 1,
+    );
   }
 
   get broken(): number {
     return this.gone.length;
   }
 
-  /** Puts everything back as it was. */
-  restore(): void {
-    if (!this.gone.length) return;
+  /** Takes away what is in the way of building, and brings back what no longer is. */
+  makeRoom(things: () => readonly Collider[]): void {
+    const were = this.cleared.length;
+    for (const c of this.cleared) c.gone = false;
+    this.cleared.length = 0;
+    this.restore(were > 0);
+    this.cleared.push(...things());
+    this.sweep();
+  }
+
+  private sweep(): void {
+    for (const c of this.cleared) {
+      c.gone = true;
+      this.take(c.thing!.kind, c.thing!.index, this.foot(c));
+    }
+  }
+
+  /** Puts everything back as it was, but for what has made room. */
+  restore(anyway = false): void {
+    if (!this.gone.length && !anyway) return;
     for (const c of this.gone) c.gone = false;
     this.gone.length = 0;
     for (const f of this.fallen) this.clear(f);
@@ -195,6 +216,7 @@ export class Wreckage {
     const { street, country, foliage, signs, lamplight } = this.from;
     for (const s of [street, country, foliage, lamplight]) s.restore();
     for (const s of signs.children) s.visible = true;
+    this.sweep();
   }
 
   update(dt: number, x: number, z: number): void {

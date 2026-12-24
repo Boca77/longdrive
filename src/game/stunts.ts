@@ -21,7 +21,7 @@ const MOST = 5;
 /** A knock this hard is the end of a chain. */
 const CRASH = 4;
 
-export type StuntKind = 'jump' | 'slide' | 'near';
+export type StuntKind = 'jump' | 'slide' | 'near' | 'hoop';
 
 /** What the car is doing, as far as this is concerned. */
 export interface Driving {
@@ -51,6 +51,8 @@ export interface StuntLog {
   jump: number;
   slide: number;
   near: number;
+  /** Hoops flown through. */
+  hoop: number;
 }
 
 /** Accepts anything and keeps only what makes sense. */
@@ -66,6 +68,7 @@ export function sanitiseStunts(raw: unknown): StuntLog {
     jump: count('jump'),
     slide: count('slide'),
     near: count('near'),
+    hoop: count('hoop'),
   };
 }
 
@@ -90,6 +93,7 @@ export class Stunts {
   readonly log: StuntLog;
   /** Metres slid so far, while that is going on. */
   sliding = 0;
+  private hoops = 0;
   private air = 0;
   private leap = 0;
   /** It has to touch the ground first after being put somewhere. */
@@ -112,8 +116,13 @@ export class Stunts {
   /** The car has been put somewhere else. What had been done until then still counts. */
   reset(): void {
     this.settled = this.slide = false;
-    this.air = this.leap = this.sliding = 0;
+    this.air = this.leap = this.sliding = this.hoops = 0;
     this.passing.clear();
+  }
+
+  /** It has gone through a hoop, which only counts in the air. */
+  hoop(): void {
+    if (this.air > 0) this.hoops++;
   }
 
   /** Once a frame. `hit` is the hardest knock since the last, `handbrake` whether it is pulled. */
@@ -131,10 +140,11 @@ export class Stunts {
       chain.points += points;
       chain.count++;
       chain.left = CHAIN;
-      if (kind === 'near') log.near++;
+      if (kind === 'near' || kind === 'hoop') log[kind]++;
       else log[kind] = Math.max(log[kind], Math.round(metres));
       news.push({ type: 'done', kind, metres, points, chain: Math.min(chain.count, MOST) });
     };
+    for (; this.hoops > 0; this.hoops--) add('hoop', 0, 150);
     this.jumping(dt, car, speed, add);
     this.skidding(dt, car, speed, handbrake, add);
     this.squeezing(car, speed, movers, hit, add);

@@ -402,6 +402,8 @@ export class Traffic {
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
   private readonly nearby: Vehicle[] = [];
   private census = 0;
+  /** Where lanes are built over, in metres along them. */
+  private readonly shut = new Map<Lane, number[]>();
   private wanted = 0;
 
   constructor(
@@ -426,6 +428,32 @@ export class Traffic {
     this.honks.length = this.crashes.length = 0;
     this.count(player);
     for (let i = 0; i < this.wanted * 3 && this.vehicles.length < this.wanted; i++) this.spawn(player, true);
+  }
+
+  /** Goes round to see where the player has built something in the road. */
+  survey(): void {
+    const { works } = this.world;
+    this.shut.clear();
+    if (!works.any) return;
+    const near = works.pieces.map((p) => ({ x: p.x, z: p.z, r: p.long + p.wide + 6 }));
+    for (const lane of this.lanes) {
+      const at: number[] = [];
+      for (let s = 0; s < lane.length; s += 2) {
+        const p = lane.pose(s, 0, this.pose);
+        if (!near.some((n) => Math.abs(n.x - p.x) < n.r && Math.abs(n.z - p.z) < n.r)) continue;
+        if (works.blocks(p.x, p.y, p.z, 1, 3.4)) at.push(s);
+      }
+      if (at.length) this.shut.set(lane, at);
+    }
+    for (let i = this.vehicles.length - 1; i >= 0; i--) {
+      const v = this.vehicles[i]!;
+      if (works.blocks(v.x, v.y, v.z, v.hx, 3.4)) this.vehicles.splice(i, 1);
+    }
+  }
+
+  /** The next place along a lane that is built over. */
+  private closed(lane: Lane, from: number): number {
+    return this.shut.get(lane)?.find((s) => s >= from) ?? Infinity;
   }
 
   /** Removes anyone standing where the player is about to be put. */
@@ -480,6 +508,7 @@ export class Traffic {
         if (d < (ahead ? (hidden ? 95 : town ? 175 : 230) : 80)) continue;
       }
       const s = clamp(spot.s + rng.range(-8, 8), 2, spot.lane.length - 2);
+      if (this.closed(spot.lane, s - 14) < Infinity) continue;
       const p = spot.lane.pose(s, 0, this.pose);
       if (this.vehicles.some((o) => Math.hypot(o.x - p.x, o.z - p.z) < 24 && Math.abs(o.y - p.y) < 4))
         continue;
@@ -520,6 +549,8 @@ export class Traffic {
     const { rng } = this;
     const fits = (e: Exit): boolean => {
       const onto = e.lane.exits[0]?.lane;
+      if (this.shut.size && [e, e.lane.exits[0]].some((n) => n && this.closed(n.lane, n.s) < Infinity))
+        return false;
       if (v.spec.big && (!e.lane.wide || onto?.wide === false)) return false;
       const slow = v.spec.top < 18;
       return !(slow && (onto?.kind === 'motorway' || onto?.kind === 'ramp'));
@@ -560,6 +591,7 @@ export class Traffic {
         d > (NEAR_IN_TOWN[v.lane.kind] ? 275 : FAR) ||
         (behind && d > (NEAR_IN_TOWN[v.lane.kind] ? 130 : 230)) ||
         (v.rest > CLEARED && (behind ? d > 25 : d > 90)) ||
+        (v.waiting > 4 && d > 45 && this.shut.has(v.lane)) ||
         (v.waiting > 30 && v.v < 1 && !v.bothered && d > (behind ? 50 : 150));
       if (lost) this.vehicles.splice(i, 1);
     }
@@ -791,7 +823,7 @@ export class Traffic {
     let allow = Infinity;
     let gap = Infinity;
     let lead = 0;
-    let who: Vehicle | 'player' | 'gate' | null = null;
+    let who: Vehicle | 'player' | 'gate' | 'works' | null = null;
     let lane = v.lane;
     let shift = 0;
     let leg = 0;
@@ -816,6 +848,14 @@ export class Traffic {
             lead = 0;
             who = 'gate';
           }
+        }
+      }
+      if (this.shut.size) {
+        const room = d + this.closed(lane, s) - s - v.hx - 2;
+        if (d >= v.hx && room < Math.min(gap, horizon)) {
+          gap = Math.max(0, room);
+          lead = 0;
+          who = 'works';
         }
       }
       const pace = this.cruise(v, lane, s);

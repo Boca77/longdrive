@@ -1,4 +1,5 @@
 /** What both maps share: the painted ground, the roads, and everything marked on them. */
+import { lengthOf, type Piece, toWorldOf } from '../world/works';
 import { airfieldToWorld } from '../world/airfield';
 import { DISTRICTS } from '../world/city';
 import type { District, Vec2 } from '../world/district';
@@ -44,6 +45,8 @@ export interface Overlay {
   /** Places, on the big map. */
   pins?: readonly Pin[];
   garages?: readonly (Vec2 & { on: boolean })[];
+  /** What the player has built. */
+  works?: readonly Piece[];
 }
 
 interface Stretch {
@@ -234,6 +237,33 @@ export class Chart {
 }
 
 /** Lays things over a map already set up to draw in metres; `px` is the size of a pixel there. */
+/** What the player has built, as it lies. */
+export function drawWorks(c: CanvasRenderingContext2D, pieces: readonly Piece[], px: number): void {
+  c.lineJoin = 'round';
+  for (const p of pieces) {
+    // Small ones are drawn a little larger than they are, or they could not be made out.
+    const long = Math.max(lengthOf(p), 5 * px);
+    const half = Math.max(p.wide / 2, 2 * px);
+    const corners = [
+      [0, -half],
+      [long, -half],
+      [long, half],
+      [0, half],
+    ] as const;
+    c.beginPath();
+    for (const [u, v] of corners) {
+      const w = toWorldOf(p, u, v);
+      c.lineTo(w.x, w.z);
+    }
+    c.closePath();
+    c.strokeStyle = PAPER;
+    c.lineWidth = 3 * px;
+    c.stroke();
+    c.fillStyle = POPPY;
+    c.fill();
+  }
+}
+
 export function drawLines(c: CanvasRenderingContext2D, o: Overlay, px: number): void {
   c.lineJoin = c.lineCap = 'round';
   const line = (points: readonly Vec2[], color: string, width: number): void => {

@@ -137,6 +137,6 @@ export class Terrain {
     const e = GRID_STEP;
     const dx = this.height(x + e, z) - this.height(x - e, z);
     const dz = this.height(x, z + e) - this.height(x, z - e);
-    return Math.hypot(dx, dz) / (2 * e);
+    return Math.sqrt(dx * dx + dz * dz) / (2 * e);
   }
 }
