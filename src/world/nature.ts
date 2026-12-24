@@ -2,6 +2,7 @@
 import { clamp01, fbm, lerp, noise2, smoothstep, swirl2 } from '../core/math';
 import { isleDistance, isleHeight } from './isle';
 import { PLAIN_NORTH, plainDistance, plainHeight } from './plain';
+import { carveNeve } from './neve';
 import { carveVale } from './vale';
 
 /** The playable map, in metres. Both sides are whole numbers of 128 m squares. */
@@ -94,7 +95,7 @@ export function naturalHeight(x: number, z: number, gorge = true): number {
     h += m * (16 + 128 * main * main + (18 + 52 * main) * spur * spur + (6 + 20 * main * spur) * rib);
     h += m * m * 6 * swirl2(x * 0.035, z * 0.035, 46);
   }
-  h = carveVale(x, z, h);
+  h = carveNeve(x, z, carveVale(x, z, h));
 
   // River gorge.
   const g = (x - gorgeX(z)) / 40;

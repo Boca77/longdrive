@@ -166,10 +166,15 @@ const BUILD: Record<RoadKind, Build> = {
   runway: { radius: 60, ease: 1, camber: 0, cap: Infinity, grade: 0.02 },
 };
 
+/** Roads that go through a mountain rather than over it, and how high they get. */
+const CAPS: Readonly<Record<string, number>> = { neve: 158 };
+/** How steeply such a road climbs to get there from where it starts. */
+const CAP_RISE = 0.092;
+
 /** Cover needed over the carriageway before tunnelling beats a cutting. */
 const TUNNEL_COVER = 12.5;
 
-/** The side roads across the lagoon to the straight, and those on the island; see spit.ts and isleRoads.ts. */
+/** The side roads across the lagoon to the straight, those on the island, and the lane round the lake; see spit.ts, isleRoads.ts and neveRoads.ts. */
 const QUIET_ROADS: ReadonlySet<string> = new Set([
   'saline',
   'laguna',
@@ -178,6 +183,7 @@ const QUIET_ROADS: ReadonlySet<string> = new Set([
   'isola',
   'ritorno',
   'cala',
+  'lago',
 ]);
 
 /** Calls back with every run of set samples. */
@@ -331,7 +337,11 @@ export class Road {
     end: RoadPin,
     over: readonly Crossing[],
   ): Float64Array {
-    const raw = rim.map((h) => clamp(h, 6.5, build.cap));
+    const cap = CAPS[this.id];
+    const foot = cap ? start.heightAt(this.x[0]!, this.z[0]!) : 0;
+    const raw = rim.map((h, i) =>
+      clamp(h, 6.5, cap ? Math.min(cap, foot + i * this.step * CAP_RISE) : build.cap),
+    );
     let profile = smoothArray(raw, build.radius, 3);
     const heights = over.map(({ road, gap, ease }) => {
       const c = meet(this, road);
@@ -515,7 +525,7 @@ export class RoadNetwork {
       bestEdge = edge;
       best = { road, t: i + f, lat, dist, y: 0 };
     });
-    return best && levelled(best);
+    return best && levelled(best, x, z);
   }
 
   /** The closest point of every road within about 36 m, farthest edge first. */
@@ -529,7 +539,7 @@ export class RoadNetwork {
       hit.dist = dist;
       hit.lat = lat;
     });
-    for (const h of out) levelled(h);
+    for (const h of out) levelled(h, x, z);
     return out.length > 1 ? out.sort((a, b) => b.dist - b.road.half - (a.dist - a.road.half)) : out;
   }
 
@@ -541,7 +551,7 @@ export class RoadNetwork {
     const over: RoadHit[] = [];
     this.scan(x, z, (road, i, f, dist, lat) => {
       if (dist > road.half + 6 || !crossers.has(road)) return;
-      const hit = levelled({ road, t: i + f, lat, dist, y: 0 });
+      const hit = levelled({ road, t: i + f, lat, dist, y: 0 }, x, z);
       if (Math.abs(out.find((h) => h.road === road)!.y - hit.y) < LEVEL) return;
       const k = over.findIndex((h) => h.road === road);
       if (k < 0) over.push(hit);
@@ -629,8 +639,14 @@ function crossesItself(road: Road): boolean {
   return false;
 }
 
-function levelled(hit: RoadHit): RoadHit {
-  const { road, t, lat } = hit;
+function levelled(hit: RoadHit, x: number, z: number): RoadHit {
+  const { road, t } = hit;
+  let { lat } = hit;
+  if (t <= 0 || t >= road.n - 1) {
+    // Past the end, only what is off to the side counts, not how far past it is.
+    const k = Math.round(t);
+    lat = (z - road.z[k]!) * road.tx[k]! - (x - road.x[k]!) * road.tz[k]!;
+  }
   const i = Math.min(Math.floor(t), road.n - 2);
   const f = t - i;
   hit.y =

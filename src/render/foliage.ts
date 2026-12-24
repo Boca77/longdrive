@@ -498,6 +498,7 @@ function speckGeometry(kind: TreeKind): BufferGeometry {
   const wide = Math.max(...s.blobs.map((b) => Math.hypot(b.x, b.z) + Math.max(b.rx, b.rz))) * 0.96;
   // A vine is long rather than round.
   const deep = s.blobs.length === 1 ? s.blobs[0]!.rz : wide;
+  if (pointed) return joined([spire(s, lo, hi, wide), stem(s)]);
   const g: BufferGeometry = new IcosahedronGeometry(1, 1);
   g.deleteAttribute('uv');
   const pos = g.getAttribute('position') as BufferAttribute;
@@ -506,7 +507,7 @@ function speckGeometry(kind: TreeKind): BufferGeometry {
   for (let i = 0; i < pos.count; i++) {
     const [x, y, z] = [pos.getX(i), pos.getY(i), pos.getZ(i)];
     const bump = 1 + 0.3 * noise2(x * 2.1 + 3, z * 2.1 + y * 1.7, 87);
-    const k = (pointed ? 1.25 * (1 - (y + 1) / 2) : 1) * bump;
+    const k = bump;
     const up = lerp(lo, hi, (y * bump + 1) / 2);
     pos.setXYZ(i, x * wide * k, up, z * deep * k);
     nor.set([x, y, z], i * 3);
@@ -516,9 +517,33 @@ function speckGeometry(kind: TreeKind): BufferGeometry {
   g.setAttribute('color', new BufferAttribute(new Float32Array(col.map((c) => c * 1.1)), 3));
   plain(g);
   if (!s.trunk || lo < 1.2) return joined([g]);
+  return joined([g, stem(s)]);
+}
+
+/** What little can be seen of a trunk from there. */
+function stem(s: Species): BufferGeometry {
   const t = new GeoBuilder();
-  t.cylinder(0, -0.6, 0, s.trunk.r0, s.trunk.height, s.trunk.r1, 3, rgb(s.trunk.color), { cap: false });
-  return joined([g, plain(t.build(false).toNonIndexed())]);
+  const { height, r0, r1, color } = s.trunk!;
+  t.cylinder(0, -0.6, 0, r0, height, r1, 3, rgb(color), { cap: false });
+  return plain(t.build(false).toNonIndexed());
+}
+
+/** Two skirts one over the other, which is all that is left of a fir. */
+function spire(s: Species, lo: number, hi: number, wide: number): BufferGeometry {
+  const g = new GeoBuilder();
+  const tint = (y: number): Rgb => {
+    const c: number[] = [];
+    crownColor(s, y, 0.04, c);
+    return [c[0]! * 1.1, c[1]! * 1.1, c[2]! * 1.1];
+  };
+  const skirts = [
+    [lo, lerp(lo, hi, 0.68), wide],
+    [lerp(lo, hi, 0.4), hi, wide * 0.68],
+  ] as const;
+  for (const [y0, y1, r] of skirts) {
+    g.cylinder(0, y0, 0, r, y1, 0.02, 7, tint(y0), { cap: false, top: tint(y1) });
+  }
+  return plain(g.build(false).toNonIndexed());
 }
 
 /** All trees, with leaves and roundness lost by distance. */
@@ -532,6 +557,8 @@ export class Foliage {
   constructor(private readonly trees: readonly Tree[]) {
     const material = surfaceMaterial({
       mottle: 0.05,
+      // Boughs catch more of it than walls do.
+      snow: 1.3,
       sway: 0.006,
       unflipped: true,
       side: DoubleSide,

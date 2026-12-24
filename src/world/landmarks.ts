@@ -69,6 +69,48 @@ export function workshopPose(p: Place): { x: number; z: number; yaw: number } {
   return { ...toWorld(p, spot.x, spot.z), yaw: p.angle + Math.PI / 2 + spot.turn };
 }
 
+/** What a house in the snow measures, worked out from its seed alone. */
+export function chaletPlan(seed: number): {
+  width: number;
+  depth: number;
+  floors: number;
+  chimney: { x: number; y: number; z: number };
+} {
+  const h = (k: number): number => hash2(seed, k, 610);
+  const width = 8 + h(1) * 2.6;
+  const depth = 7.6 + h(2) * 1.6;
+  const floors = h(3) < 0.3 ? 3 : 2;
+  const ridge = 3.1 + (floors - 1) * 2.6 + (width / 2 + 1.1) * 0.52;
+  return {
+    width,
+    depth,
+    floors,
+    chimney: { x: (h(4) < 0.5 ? -1 : 1) * width * 0.2, y: ridge + 0.75, z: -depth * 0.22 },
+  };
+}
+
+/** The church of the village, its tower in front. */
+export const KIRK = { width: 8.4, depth: 14, tower: { half: 2.1, height: 13.4 } } as const;
+
+/** The market square: how tall the tree is, where the stalls stand and which way they look, and the posts. */
+export const SQUARE = {
+  tree: 11,
+  stalls: [
+    { x: -9.6, z: 2.2, angle: -Math.PI / 2 },
+    { x: -8.4, z: -5.4, angle: -0.7 },
+    { x: 8.4, z: -5.4, angle: 0.7 },
+    { x: 9.6, z: 2.2, angle: Math.PI / 2 },
+  ],
+  posts: [
+    [-7.4, 8],
+    [-12, -1.6],
+    [-3.6, -9.4],
+    [3.6, -9.4],
+    [12, -1.6],
+    [7.4, 8],
+  ],
+} as const;
+
 export const CAMP = {
   van: { x: -7, z: -3, angle: 0.35 },
   tents: [
@@ -183,6 +225,22 @@ export function landmarkColliders(sites: Sites, terrain: Terrain): Collider[] {
         round(drums[0], drums[1], 0.5, 1);
         break;
       }
+      case 'chalet': {
+        const { width, depth, floors } = chaletPlan(p.seed);
+        box(0, 0, width / 2, depth / 2, 0, 3 + floors * 2.6);
+        break;
+      }
+      case 'kirk': {
+        const { width, depth, tower } = KIRK;
+        box(0, 0, width / 2, depth / 2, 0, 9);
+        box(0, depth / 2 - 0.4 + tower.half, tower.half, tower.half, 0, 25);
+        break;
+      }
+      case 'square':
+        round(0, 0, 2.1, 12);
+        for (const s of SQUARE.stalls) box(s.x, s.z, 1.55, 1.05, s.angle, 3);
+        for (const [x, z] of SQUARE.posts) round(x, z, 0.12, 4.2);
+        break;
       case 'camp':
         box(CAMP.van.x, CAMP.van.z, 2.2, 0.95, CAMP.van.angle, 2.1);
         for (const t of CAMP.tents) round(t.x, t.z, 1.4, 1.3);

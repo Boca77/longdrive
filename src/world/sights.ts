@@ -1,6 +1,7 @@
 /** Places worth finding, with a name each. */
 import { SUBURBS, CENTRE } from './city';
 import { PIERS, onPier } from './docks';
+import { LAKE } from './neve';
 import type { PlaceKind } from './sites';
 import { SUMMIT } from './vale';
 import type { World } from './world';
@@ -155,5 +156,13 @@ export function findSights(world: World): Sight[] {
     1193,
     45,
   );
+  site(
+    ['nevola', 'Nevola', 'Snow in August', 'Through a tunnel off the mountain pass'],
+    'square',
+    LAKE.x,
+    LAKE.z,
+    60,
+  );
+  add(['ice', 'The Frozen Lake', 'It holds. Probably', 'Under the highest mountain'], LAKE.x, LAKE.z, 40);
   return out;
 }

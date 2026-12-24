@@ -488,7 +488,11 @@ export class Traffic {
       const v = new Vehicle(kind, rng.pick(spec.colors), rng.range(0.9, 1.08), spot.lane, s);
       v.crash = this.crash;
       this.plan(v);
-      v.v = this.cruise(v, v.lane, v.s) * 0.9;
+      // No faster than lets it stop at a junction just ahead, which may be at red.
+      const next = v.route[0]!;
+      const held = next.lane.signal || next.lane.yields || next.lane.conflicts.size > 0;
+      const room = held ? Math.max(0, next.at - v.s - v.hx - 1.5) : Infinity;
+      v.v = Math.min(this.cruise(v, v.lane, v.s) * 0.9, Math.sqrt(room * 6));
       this.settle(v, 0);
       this.vehicles.push(v);
       return;

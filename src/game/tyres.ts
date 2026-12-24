@@ -41,6 +41,10 @@ export function kickedUp(
 ): Partial<Record<Stuff, number>> {
   const roll = smoothstep(3, 18, speed);
   const fast = smoothstep(7, 30, speed);
+  if (surface === Surface.Snow) snow = 1;
+  if (surface === Surface.Ice) {
+    return worthwhile({ powder: fast * 8 + slip * 26, snow: roll * 8 + slip * 110 });
+  }
   if (surface === Surface.Water) {
     const wade = smoothstep(0.8, 9, speed);
     return worthwhile({ drops: wade * 340 + slip * 40, mist: wade * 52 });
@@ -323,7 +327,8 @@ export const BIT_MAKES: Record<Bit, BitMake> = {
 
 /** Colour of the track a tyre leaves behind. */
 export function trackTone(surface: Surface, snow: number): Rgb {
-  if (snow > 0.35) return [0.2, 0.22, 0.29];
+  if (surface === Surface.Ice) return [0.72, 0.8, 0.88];
+  if (snow > 0.35 || surface === Surface.Snow) return [0.2, 0.22, 0.29];
   switch (surface) {
     case Surface.Grass:
       return [0.1, 0.095, 0.03];

@@ -4,9 +4,10 @@ import { generateHomes, type Homes, townDistance } from './city';
 import { furnishCity, signCity } from './streetscape';
 import { hash2, lerp, noise2, Rng, smoothstep, TAU } from '../core/math';
 import { FIELD_ANGLE, inMap, Land, landAt, type LandInfo } from './land';
-import { BELVEDERE, toWorld } from './landmarks';
+import { BELVEDERE, SQUARE, toWorld } from './landmarks';
 import { onPier, onQuay, pierHalf, pierHeight, PIERS, quayHeight, QUAYS } from './docks';
 import { MAP, offshore } from './nature';
+import { LAKE, NEVE_BOX, shoreOf } from './neve';
 import { HEADING, onStraight, RUNWAY_FROM } from './plain';
 import { SUMMIT, VALE_BOX } from './vale';
 import type { River } from './river';
@@ -195,6 +196,7 @@ export function generateScatter(terrain: Terrain, roads: RoadNetwork, sites: Sit
   furnishBelvedere(s, terrain, sites);
   furnishAirfield(s, terrain);
   furnishDocks(s);
+  furnishNevola(s, terrain, roads, sites);
   s.trees = s.trees.filter((t) => s.signs.every((g) => Math.hypot(g.x - t.x, g.z - t.z) > 3));
   return s;
 }
@@ -399,6 +401,28 @@ function placeCountryTrees(
     }
   }
 
+  /** Firs in the snow: thick on the slopes, in clumps on the floor, none out on the ice. */
+  function plantSnow(): void {
+    const gap = 7;
+    const { x0, x1, z0, z1 } = NEVE_BOX;
+    for (let gx = Math.ceil(x0 / gap); gx <= x1 / gap; gx++) {
+      for (let gz = Math.ceil(z0 / gap); gz <= z1 / gap; gz++) {
+        const h = (k: number): number => hash2(gx, gz, 780 + k);
+        const x = (gx + h(0) * 0.8) * gap;
+        const z = (gz + h(1) * 0.8) * gap;
+        if (!inMap(x, z) || landAt(x, z, info).land !== Land.Snow || shoreOf(x, z) < 7) continue;
+        const up = terrain.height(x, z) + 12 * noise2(x * 0.016, z * 0.016, 83);
+        const slope = terrain.slope(x, z);
+        const clump = smoothstep(0.05, 0.5, noise2(x * 0.017, z * 0.017, 84));
+        const thick = lerp(0.05 + 0.5 * clump, 0.72, smoothstep(163, 180, up)) * smoothstep(262, 205, up);
+        if (h(2) > thick * smoothstep(1.15, 0.75, slope)) continue;
+        // The view across the lake to the church stays open.
+        if (Math.abs(x - LAKE.x) < 26 && z < LAKE.z && up < 172) continue;
+        put('fir', x, z, 0.75 + h(4) * 0.75, h(5) * TAU, h(6));
+      }
+    }
+  }
+
   /** Rows of umbrella pines here and there along the straight, standing well back from it. */
   function plantStraight(): void {
     for (let s = 60; s < RUNWAY_FROM - 160; s += 21) {
@@ -440,6 +464,7 @@ function placeCountryTrees(
             );
           break;
         case Land.Forest:
+        case Land.Snow:
           break;
         case Land.Mountain:
           {
@@ -543,6 +568,7 @@ function placeCountryTrees(
   }
 
   plantForest();
+  plantSnow();
   plantStraight();
 
   // Planted rows, aligned with the field grid.
@@ -681,6 +707,31 @@ function placeRoadside(s: Scatter, terrain: Terrain, roads: RoadNetwork, sites: 
   s.trees = s.trees.filter(
     (t) => t.kind === 'vine' || s.poles.every((p) => Math.hypot(p.x - t.x, p.z - t.z) > 3.4),
   );
+}
+
+/** Lamps along the road through the village and round the lake, and benches that look out over the ice. */
+function furnishNevola(s: Scatter, terrain: Terrain, roads: RoadNetwork, sites: Sites): void {
+  const lamps = (id: string, from: number, to: number, gap: number): void => {
+    const road = roads.roads.find((r) => r.id === id)!;
+    for (let i = from, k = 0; i < Math.min(to, road.n - 6); i += gap, k++) {
+      const side = k % 2 ? 1 : -1;
+      const p = road.offset(i, side * (road.half + 1.7));
+      const near = roads.nearest(p.x, p.z);
+      if ((near && near.dist < near.road.half + 1.3) || sites.placeDistance(p.x, p.z) < -4) continue;
+      const angle = Math.atan2(p.tz, p.tx) - (side * Math.PI) / 2;
+      s.lamps.push({ x: p.x, y: terrain.height(p.x, p.z), z: p.z, angle });
+    }
+  };
+  const neve = roads.roads.find((r) => r.id === 'neve')!;
+  const middle = Math.round(roads.nearest(LAKE.x, -1045, (r) => r === neve)!.t);
+  lamps('neve', middle - 40, middle + 40, 6);
+  lamps('lago', 8, Infinity, 9);
+  const [square] = sites.of('square');
+  if (!square) return;
+  for (const x of [-4.2, 0, 4.2]) {
+    const p = toWorld(square, x, SQUARE.posts[2][1] - 2.6);
+    s.benches.push({ ...p, y: terrain.height(p.x, p.z), angle: square.angle + Math.PI });
+  }
 }
 
 /** Distance along a street to the closest junction with a crossing street. */

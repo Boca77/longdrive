@@ -238,18 +238,18 @@ test('finds places, and changes the station', async ({ page }) => {
   await page.getByRole('button', { name: 'Drive' }).click();
   // The city is a place itself.
   await expect(page.locator('#arrival-name')).toHaveText('City Centre');
-  await expect(page.locator('#arrival-new')).toHaveText('New place, 1 of 26');
+  await expect(page.locator('#arrival-new')).toHaveText('New place, 1 of 28');
   await page.keyboard.press('KeyH');
   await page.keyboard.press('KeyT');
   await expect(page.locator('#tune')).toContainText('Costa FM');
 
   await page.keyboard.press('KeyM');
-  await page.getByRole('button', { name: 'Places 1/26' }).click();
-  await expect(page.locator('#race-list li')).toHaveCount(26);
+  await page.getByRole('button', { name: 'Places 1/28' }).click();
+  await expect(page.locator('#race-list li')).toHaveCount(28);
   await page.getByRole('button', { name: /Follow the smoke/ }).click();
   await page.getByRole('button', { name: 'Show the way' }).click();
   await page.keyboard.press('Escape');
-  await expect(page.locator('#journey-places')).toHaveText('1 of 26');
+  await expect(page.locator('#journey-places')).toHaveText('1 of 28');
   await expect(page.getByRole('combobox', { name: 'Radio' })).toHaveValue('costa');
   expect(errors).toEqual([]);
 });

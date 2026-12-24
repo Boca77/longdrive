@@ -8,6 +8,7 @@ import { SIGNAL_POSTS } from './signals';
 import { Land, landAt, type LandInfo } from './land';
 import { landmarkColliders } from './landmarks';
 import { BEYOND, MAP } from './nature';
+import { ICE, LAKE, shoreOf } from './neve';
 import { GroundPaint, PAINT_H } from './paint';
 import { River } from './river';
 import { GORE, GORE_END, type Road, type RoadHit, type RoadNetwork } from './roads';
@@ -77,7 +78,8 @@ export type SpawnId =
   | 'forest'
   | 'straight'
   | 'airfield'
-  | 'island';
+  | 'island'
+  | 'snow';
 
 /** How high above the lower ground a bridge deck starts to count as "above you". */
 const DECK_CLEARANCE = 2.2;
@@ -244,14 +246,17 @@ export class World implements DrivingWorld {
       return out;
     }
     out.y = low;
-    if (low < -0.15 || low < this.river.over(x, z) - 0.15) {
+    if (low < ICE && shoreOf(x, z) < 8) {
+      out.y = ICE;
+      out.surface = Surface.Ice;
+    } else if (low < -0.15 || low < this.river.over(x, z) - 0.15) {
       out.surface = Surface.Water;
     } else if (low < 2) {
       out.surface = Surface.Sand;
     } else {
       const { land, edge } = landAt(x, z, this.land);
       const crop = CROPS.includes(land);
-      out.surface = crop && edge > 3 ? Surface.Field : Surface.Grass;
+      out.surface = land === Land.Snow ? Surface.Snow : crop && edge > 3 ? Surface.Field : Surface.Grass;
       if (this.paint.worn(x, z) > 0.45) out.surface = Surface.Dirt;
     }
     return out;
@@ -350,6 +355,11 @@ export class World implements DrivingWorld {
     if (id === 'island') {
       // Just off the quay, where the leap from the mainland ends.
       return this.poseOn(this.road('isola'), 6, 1);
+    }
+    if (id === 'snow') {
+      // Out of the tunnel, with the village and the lake ahead.
+      const road = this.road('neve');
+      return this.poseOn(road, this.roads.nearest(LAKE.x + 96, -1050, (r) => r === road)!.t, 1);
     }
     const road = this.road('cypress');
     return this.poseOn(road, 12, -1);
@@ -457,7 +467,7 @@ export class World implements DrivingWorld {
           if (deckNear ? this.opens(road, i, side) : this.near(road, p, 5)) return false;
           if (road.isTunnel(i) || this.sites.trackDistance(p.x, p.z) < 2.5) return false;
           if (deckNear) return true;
-          if (road.id === 'cypress') return false;
+          if (road.id === 'cypress' || road.id === 'lago') return false;
           // Outside of a real bend, or a steep drop just past the verge.
           if (road.curvature[i]! * side < -0.0042) return true;
           const q = road.offset(i, side * (road.half + 11));

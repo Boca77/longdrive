@@ -42,8 +42,8 @@ export const PAINTS = [
   paint('sky', 'Open sky', 0x6fb7d9, ['finished', 1]),
   paint('tangerine', 'Tangerine', 0xf2762e, ['slide', 40]),
   paint('liquorice', 'Liquorice', 0x2b2730, ['points', 3000]),
-  paint('silver', 'Silver', 0xd5d8dc, ['won', 9], 0.9),
-  paint('gold', 'Gold', 0xffc440, ['places', 26], 0.72),
+  paint('silver', 'Silver', 0xd5d8dc, ['won', 10], 0.9),
+  paint('gold', 'Gold', 0xffc440, ['places', 28], 0.72),
 ] as const;
 export type PaintId = (typeof PAINTS)[number]['id'];
 
@@ -136,13 +136,13 @@ export const has = (item: Item, deeds: Deeds): boolean => !item.need || deeds[it
 export function wants([what, n]: Need, span: (metres: number) => string): string {
   switch (what) {
     case 'places':
-      return n === 26 ? 'Find all the places' : `Find ${n} places`;
+      return n === 28 ? 'Find all the places' : `Find ${n} places`;
     case 'driven':
       return `Drive ${n} km`;
     case 'finished':
       return n === 1 ? 'Finish a race' : `Finish ${n} races`;
     case 'won':
-      return n === 1 ? 'Win a race' : n === 9 ? 'Win all nine races' : `Win ${n} different races`;
+      return n === 1 ? 'Win a race' : n === 10 ? 'Win all ten races' : `Win ${n} different races`;
     case 'points':
       return `Earn ${n.toLocaleString('en')} stunt points`;
     case 'jump':

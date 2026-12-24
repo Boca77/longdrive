@@ -15,6 +15,8 @@ describe('what tyres throw up', () => {
     expect(on(Surface.Dirt)).toBe('pebbles');
     expect(on(Surface.Sand)).toBe('sand');
     expect(on(Surface.Water)).toBe('drops');
+    expect(on(Surface.Snow)).toBe('snow');
+    expect(on(Surface.Ice)).toBe('snow');
     expect(on(Surface.Cobble)).toBe('grit');
   });
 
@@ -28,6 +30,8 @@ describe('what tyres throw up', () => {
   it('is spray and mud in the rain, without dust or smoke', () => {
     const rain = { ...cruising, slip: 0.8, wet: 1 };
     for (const surface of Object.values(Surface)) {
+      // Where it is too cold for rain.
+      if (surface === Surface.Snow || surface === Surface.Ice) continue;
       const { dust, haze, smoke, soil, drops } = kickedUp(surface, rain);
       expect([dust, haze, smoke, soil]).toEqual([undefined, undefined, undefined, undefined]);
       expect(drops).toBeGreaterThan(0);

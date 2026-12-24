@@ -119,6 +119,18 @@ export const COURSES = [
     ],
   },
   {
+    id: 'snow',
+    name: 'Snow Climb',
+    about: 'Up from the city into winter',
+    laps: 1,
+    via: [
+      { x: -1737, z: -693, yaw: E },
+      { x: -1478, z: -942 },
+      { x: -912, z: -1044, yaw: E },
+      { x: -652, z: -1100, yaw: E },
+    ],
+  },
+  {
     id: 'tour',
     name: 'Grand Tour',
     about: 'The whole map in one go',

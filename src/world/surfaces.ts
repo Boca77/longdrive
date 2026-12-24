@@ -8,6 +8,8 @@ export const Surface = {
   Dirt: 6,
   Sand: 7,
   Water: 8,
+  Snow: 9,
+  Ice: 10,
 } as const;
 
 export type Surface = (typeof Surface)[keyof typeof Surface];
@@ -33,4 +35,6 @@ export const SURFACES: Record<Surface, SurfaceProps> = {
   [Surface.Dirt]: { grip: 0.74, drag: 0.6, rough: 0.5, paved: false },
   [Surface.Sand]: { grip: 0.58, drag: 2.3, rough: 0.45, paved: false },
   [Surface.Water]: { grip: 0.4, drag: 6, rough: 0.3, paved: false },
+  [Surface.Snow]: { grip: 0.66, drag: 0.6, rough: 0.2, paved: false },
+  [Surface.Ice]: { grip: 0.46, drag: 0.03, rough: 0.03, paved: false },
 };

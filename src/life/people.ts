@@ -8,7 +8,7 @@
 import { angleDelta, clamp, damp, hash2, lerp, Rng, TAU } from '../core/math';
 import { CENTRE, OBELISK, SUBURBS } from '../world/city';
 import type { District } from '../world/district';
-import { BELVEDERE, CAMP, CASTLE, GARAGE, STATION, toWorld } from '../world/landmarks';
+import { BELVEDERE, CAMP, CASTLE, GARAGE, SQUARE, STATION, toWorld } from '../world/landmarks';
 import { Surface } from '../world/surfaces';
 import { BLOCKS, OLD_TOWN, planFrame, planToWorld } from '../world/town';
 import type { GroundSample, World } from '../world/world';
@@ -579,6 +579,28 @@ export class People {
           const overalls = { ...dressUp(rng), style: 4 as const, hair: 0x5a4636 };
           put(p, GARAGE.left + 1.5, GARAGE.back + 1.5, -out, 'stand', overalls);
           put(p, GARAGE.right - 1.2, GARAGE.front + 1.4, out, 'stand', dressUp(rng), { roam: 2 });
+          break;
+        }
+        case 'square': {
+          // Round the stalls, and one behind each counter.
+          const warm = (): Outfit => ({
+            ...dressUp(rng),
+            style: 4,
+            hair: rng.pick(CAPS),
+            skirt: false,
+            shorts: false,
+            sleeves: true,
+          });
+          for (const s of SQUARE.stalls) {
+            const [c, k] = [Math.cos(s.angle), Math.sin(s.angle)];
+            put(p, s.x + 2.3 * -k, s.z + 2.3 * c, s.angle - out, 'stand', warm());
+          }
+          for (let i = 0; i < 9; i++) {
+            const a = (i / 9) * TAU;
+            put(p, Math.cos(a) * 4.6, Math.sin(a) * 4.6 - 0.6, a + (i % 2 ? Math.PI : 0), 'stand', warm(), {
+              roam: i % 3 ? 3 : 0,
+            });
+          }
           break;
         }
         case 'camp':

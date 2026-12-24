@@ -77,7 +77,7 @@ describe('the places', () => {
   const sights = findSights(world);
 
   it('are all there, and each is itself', () => {
-    expect(sights).toHaveLength(26);
+    expect(sights).toHaveLength(28);
     for (const key of ['id', 'name', 'clue', 'line'] as const) {
       expect(new Set(sights.map((s) => s[key])).size, key).toBe(sights.length);
     }

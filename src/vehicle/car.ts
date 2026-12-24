@@ -30,6 +30,8 @@ const ROUGH = 9;
 const HARD = 12;
 /** One knock this hard is the end of any car: 125 km/h into something solid. */
 const FATAL = 35;
+/** What any tyre keeps of its grip on any ground. */
+const LEAST_GRIP = 0.28;
 
 export interface CarInput {
   /** 0..1 */
@@ -239,7 +241,8 @@ export class Car {
       contacts++;
       const firm = p.paved ? 0 : this.spec.offroad;
       drag += p.drag * (1 - 0.75 * firm);
-      const bite = lerp(p.grip, 1, firm) * this.traction;
+      // The worst of tyres still find something to hold on to, be it on ice.
+      const bite = Math.max(LEAST_GRIP, lerp(p.grip, 1, firm)) * this.traction;
       if (i < 2) {
         frontContacts++;
         grip += bite;

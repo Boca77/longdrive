@@ -3,6 +3,7 @@ import { hash2, noise2, smoothstep } from '../core/math';
 import { BEYOND, gorgeX, MAP, mountain, shoreDistance } from './nature';
 import { ISLE_FIELDS, isleDistance, onHill } from './isle';
 import { plainDistance, sownAt } from './plain';
+import { inNeve } from './neve';
 import { inVale } from './vale';
 
 export const Land = {
@@ -23,6 +24,8 @@ export const Land = {
   Forest: 13,
   /** The dry grass of the long plain in the south. */
   Plain: 14,
+  /** The high basin where it is always winter. */
+  Snow: 15,
 } as const;
 export type Land = (typeof Land)[keyof typeof Land];
 
@@ -104,6 +107,10 @@ export function landAt(x: number, z: number, out: LandInfo): LandInfo {
 
   if (inVale(x, z) > 0.12 + 0.06 * noise2(x * 0.02, z * 0.02, 60)) {
     out.land = Land.Forest;
+    return out;
+  }
+  if (inNeve(x, z) > 0.62 + 0.08 * noise2(x * 0.02, z * 0.02, 63)) {
+    out.land = Land.Snow;
     return out;
   }
   const plain = plainDistance(x, z);

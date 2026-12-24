@@ -106,8 +106,8 @@ describe('Traffic', () => {
     },
   );
 
-  it('stops at red lights, and goes on green', () => {
-    const traffic = new Traffic(world, 3);
+  it.each([1, 3, 4])('stops at red lights, and goes on green (%i)', (seed) => {
+    const traffic = new Traffic(world, seed);
     const me = on('block');
     traffic.populate(me);
     let through = 0;

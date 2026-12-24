@@ -14,7 +14,7 @@ import { Fleet } from '../render/props/seascape';
 import { createSmoke, type Plume } from '../render/props/smoke';
 import { vehicleMatrix, VehicleModels } from '../render/props/vehicles';
 import { CENTRE, OBELISK } from '../world/city';
-import { CAMP, toWorld } from '../world/landmarks';
+import { CAMP, chaletPlan, toWorld } from '../world/landmarks';
 import type { World } from '../world/world';
 import type { Settings } from './settings';
 
@@ -85,6 +85,11 @@ export class Life {
     for (const p of world.sites.of('camp')) {
       const w = toWorld(p, CAMP.fire.x, CAMP.fire.z);
       plumes.push({ x: w.x, y: world.terrain.height(w.x, w.z) + 0.5, z: w.z, size: 1.2 });
+    }
+    for (const [i, p] of world.sites.of('chalet').entries()) {
+      const { chimney } = chaletPlan(p.seed);
+      if (i % 2 === 0)
+        plumes.push({ ...toWorld(p, chimney.x, chimney.z), y: p.y + chimney.y + 0.2, size: 1.1 });
     }
     // Steam from under the streets of the centre.
     for (const s of CENTRE.streets) {

@@ -9,6 +9,7 @@ import { naturalHeight } from './nature';
 import { onStraight } from './plain';
 import { attach, buildRoads, resample, Road, RoadNetwork, type RoadPin } from './roads';
 import { addIsleRoads } from './isleRoads';
+import { addNeveRoads } from './neveRoads';
 import { addSpit } from './spit';
 
 const HALF = 2.7;
@@ -312,5 +313,6 @@ export function buildWays(): RoadNetwork {
   const foot = attach(cala, up[0]!.x, up[0]!.z);
   const top: RoadPin = { reach: -1, heightAt: naturalHeight };
   roads.push(new Road('lanterna', 'trail', HALF, rounded([foot.at, ...up.slice(1)]), foot.pin, top));
+  addNeveRoads(roads);
   return new RoadNetwork(roads);
 }

@@ -4,6 +4,7 @@ import { MeshBasicMaterial } from 'three';
 import { clamp, hash2, lerp, TAU } from '../core/math';
 import { GORE_END, type Road } from '../world/roads';
 import { FOUNTAIN } from '../world/scatter';
+import { coldAt } from '../world/neve';
 import { Surface } from '../world/surfaces';
 import { DISTRICTS } from '../world/city';
 import { type Block, type Corner, CURB, type District, surfaceLift } from '../world/district';
@@ -211,7 +212,8 @@ function roadSurface(
     }
     if (road.isTunnel(i)) continue;
     // Skirts tuck the road edge into the verge.
-    const dirt = rgb(0xcdb083);
+    const { x: ex, y: ey, z: ez } = road.offset(i, 0);
+    const dirt = blend(rgb(0xcdb083), rgb(0xe9edf4), 0.92 * coldAt(ex, ez, ey));
     const isPaved = (t: number, side: number): boolean => {
       const p = road.offset(t, side * (h + 0.4));
       return world.terrain.paving.distance(p.x, p.z) < 0;

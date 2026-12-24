@@ -1,6 +1,6 @@
 # Cruisetta
 
-A relaxed driving game for the browser. Seven retro cars, one of them a monster truck, and a big sunny map: a city with towers, boulevards and traffic lights, three suburbs, a ring motorway with cloverleaf interchanges and tunnels, a coast road, an old town with narrow alleys, golden fields, a mountain pass, a dense forest in a ring of mountain tops, and a long straight across a coastal plain that ends on an old runway. Just drive, or look for a race on the map.
+A relaxed driving game for the browser. Seven retro cars, one of them a monster truck, and a big sunny map: a city with towers, boulevards and traffic lights, three suburbs, a ring motorway with cloverleaf interchanges and tunnels, a coast road, an old town with narrow alleys, golden fields, a mountain pass, a village in the snow by a frozen lake, a dense forest in a ring of mountain tops, and a long straight across a coastal plain that ends on an old runway. Just drive, or look for a race on the map.
 
 It is a lived-in place. Cars, vans, coaches, scooters, bicycles and tractors share the roads, keep their distance, stop at red lights, give way, overtake and hoot if you block them. People stroll, shop, sit at cafés, sunbathe, fish and cheer at the bends, and they always jump clear. There are dogs, cats, hens, horses, deer, goats, sheep and birds. Traffic can be thinned out or switched off in the pause menu.
 
@@ -12,9 +12,11 @@ The airfield lies on a broad headland of open grass, with fields of lavender, su
 
 Past the end of the runway a wooden pier runs out over the sea, climbing a little as it goes. Beyond the gap lies an island with fields, farms, a windmill and a lighthouse on a hill, and roads round all of it. A car that leaves the pier at about 175 km/h or more comes down on the quay on the other side; one that does not gets wet and is put back on the runway for another go. A second pier leads home, and asks for less. Choose **Island** as the start to begin over there.
 
+Halfway up the mountain pass a tunnel leads off through the rock and comes out in winter. In a high basin under a ring of white peaks lies Nevola: timbered houses with balconies along the road, a market round a big lit tree, and a church across the frozen lake. It always snows a little there, whatever the weather down below, and rain falls as snow. The ice bears a car, though it gives the tyres little to hold on to, and a lane leads all the way round it. The far end of the village road winds down the mountain to the city. Choose **Snowy village** as the start to begin there.
+
 ## Places and the radio
 
-There are 26 places to discover, from the Old Mill to the lighthouse on the island. Coming to one for the first time is celebrated with its name and a chime, and the pause menu keeps count, along with the distance driven and the races won. The **Places** tab beside the map lists them all: those you have been to by name, the others by a clue and a question mark, and **Show the way** leads to any of them. Finding the last one is worth a firework. All of it is kept in the browser.
+There are 28 places to discover, from the Old Mill to the lighthouse on the island. Coming to one for the first time is celebrated with its name and a chime, and the pause menu keeps count, along with the distance driven and the races won. The **Places** tab beside the map lists them all: those you have been to by name, the others by a clue and a question mark, and **Show the way** leads to any of them. Finding the last one is worth a firework. All of it is kept in the browser.
 
 The car has a radio with four stations: Radio Sole (sunny guitars), Costa FM (synths for the open road), Radio Notte (slow beats) and Onda Vento (hardly anything at all). The music is made up as you go, song after song, so it never runs out. Reception is poor in tunnels, and it turns itself down for street musicians. **T** goes to the next station and then off; the pause menu has its volume.
 
@@ -28,7 +30,7 @@ Jumps, slides on the handbrake and near misses with other traffic earn points. A
 
 ## The garages
 
-Seven workshops stand by the road, each marked with a spanner on the map: on the coast road, by the city, near the sea, in the hills, at the edge of the forest, next to the airfield and on the island. Drive up to one and go in. **Find a garage** in the pause menu, or the Garages tab beside the map, shows the way or takes you straight there, and the **Garage** button on the title screen opens the nearest.
+Eight workshops stand by the road, each marked with a spanner on the map: on the coast road, by the city, near the sea, in the hills, at the edge of the forest, next to the airfield, on the island and up in the snow. Drive up to one and go in. **Find a garage** in the pause menu, or the Garages tab beside the map, shows the way or takes you straight there, and the **Garage** button on the title screen opens the nearest.
 
 **Looks** has paint, stickers for the flanks, and horns. **Tuning** has engines, gears, brakes, tyres and ride height, for each car on its own, and shows what the car does with them after a run on a test track. Rivals in races are always a match for the car as it is tuned.
 
@@ -44,7 +46,7 @@ The game can be put on the home screen, where it opens full screen with an icon 
 
 ## Races
 
-Open the map with **M**, by clicking the small map, or from the pause menu. Drag and zoom it, and pick one of nine races from the list or by its flag. **Show the way** draws a route there that follows you if you turn off; **Go straight there** takes you at once. Every start also stands in the world as a column of light with a chequered flag, so you can come across them.
+Open the map with **M**, by clicking the small map, or from the pause menu. Drag and zoom it, and pick one of ten races from the list or by its flag. **Show the way** draws a route there that follows you if you turn off; **Go straight there** takes you at once. Every start also stands in the world as a column of light with a chequered flag, so you can come across them.
 
 At a start, press **Enter** (X on a controller, or the button on a phone). The road is cleared of traffic, three rivals in cars like yours line up ahead of you, and the way is marked by gates that have to be driven through in order. Your best time and place are kept in the browser.
 

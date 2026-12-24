@@ -1,10 +1,11 @@
 /** What weather and lamplight do to every lit surface: wet, snowed on, or in the beam of a headlight. */
 import type { Material, WebGLProgramParametersWithUniforms } from 'three';
 import { MAP, MAP_D, MAP_W } from '../world/nature';
+import { COLD, NEVE } from '../world/neve';
 import { AIR, SKY_GLSL, skyUniforms, uNoise } from './light';
 
 export interface OpenAirOptions {
-  /** Share of the snow that stays lying, and of the rain that soaks in. */
+  /** Share of the snow that stays lying, more than 1 where it sticks to slopes too; and of the rain that soaks in. */
   snow?: number;
   soak?: number;
   /** Puddles that mirror the sky. For roads. */
@@ -24,6 +25,16 @@ uniform float uLamps;
 uniform sampler2D uLampMap;
 uniform vec3 uBeamAt;
 uniform vec3 uBeamDir;
+// The high basin where winter stays, as coldAt has it, with a ragged edge to it.
+float winter(vec3 at) {
+  float away = distance(at.xz, vec2(${NEVE.x.toFixed(1)}, ${NEVE.z.toFixed(1)}));
+  if (away > 1500.0) return 0.0;
+  float ragged = texture2D(uNoise, at.xz * 0.006).r - 0.5;
+  float basin = smoothstep(${COLD.far.toFixed(1)}, ${COLD.near.toFixed(1)}, away + ragged * 60.0)
+              * smoothstep(${COLD.low.toFixed(1)}, ${COLD.high.toFixed(1)}, at.y + ragged * 26.0);
+  // The peaks round about have some too.
+  return max(basin, smoothstep(205.0, 262.0, at.y + ragged * 70.0) * smoothstep(1500.0, 1200.0, away));
+}
 // Lamplight at a point: pools under the street lamps, and the headlights of the car.
 vec3 lamplight(vec3 at, vec3 n, vec3 up) {
   vec4 spot = texture2D(uLampMap, (at.xz - vec2(${MAP.x0.toFixed(1)}, ${MAP.z0.toFixed(1)})) / vec2(${MAP_W.toFixed(1)}, ${MAP_D.toFixed(1)}));
@@ -62,10 +73,11 @@ const surface = (snow: number, soak: number): string => /* glsl */ `
   }
   ${
     snow > 0
-      ? `if (uSnow > 0.0) {
+      ? `float white = max(uSnow, winter(airAt));
+  if (white > 0.0) {
     float drift = texture2D(uNoise, airAt.xz * 0.0031).r * 0.6 + texture2D(uNoise, airAt.xz * 0.017).r * 0.4;
-    float lies = smoothstep(0.3, 0.62, airFlat + (drift - 0.5) * 0.7) * ${snow < 1 ? `smoothstep(${(0.62 - snow).toFixed(2)}, ${(1.5 - snow).toFixed(2)}, drift * 0.7 + texture2D(uNoise, airAt.xz * 0.08).r * 0.3)` : '1.0'};
-    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), lies * uSnow * ${snow < 1 ? '0.8' : '0.94'});
+    float lies = smoothstep(0.3, 0.62, airFlat${snow > 1 ? ` + ${(snow - 1).toFixed(2)}` : ''} + (drift - 0.5) * 0.7) * ${snow < 1 ? `smoothstep(${(0.62 - snow).toFixed(2)}, ${(1.5 - snow).toFixed(2)}, drift * 0.7 + texture2D(uNoise, airAt.xz * 0.08).r * 0.3)` : '1.0'};
+    diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), lies * white * ${snow < 1 ? '0.8' : '0.94'});
   }`
       : ''
   }

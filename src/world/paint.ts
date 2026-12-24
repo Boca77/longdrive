@@ -1,5 +1,6 @@
 import { townDistance } from './city';
 import { clamp, clamp01, hash2, noise2, smoothstep } from '../core/math';
+import { coldAt } from './neve';
 import { Land, landAt, type LandInfo } from './land';
 import { BEYOND, MAP, MAP_D, MAP_W } from './nature';
 import type { River } from './river';
@@ -36,6 +37,7 @@ const PALETTE = {
   alpine: hex(0x9aa953),
   limestone: hex(0xdcc7ae),
   snow: hex(0xf6efe6),
+  shadow: hex(0xcfd9ea),
   gravel: hex(0xcdbba4),
   scrub: hex(0xb8ab55),
   rock: hex(0xbb9b86),
@@ -203,6 +205,10 @@ export class GroundPaint {
         flower = clamp01(n2 - 0.05) * 0.35 * smoothstep(214, 170, h);
         hue = 235;
         break;
+      case Land.Snow:
+        set(PALETTE.snow);
+        mix(PALETTE.shadow, clamp01(n1 * 0.5 + n2 * 0.4 + 0.1) * 0.5);
+        break;
       case Land.Scrub:
         set(PALETTE.scrub);
         mix(PALETTE.meadow, clamp01(n1 + 0.2));
@@ -250,7 +256,7 @@ export class GroundPaint {
       flower = Math.max(flower * inField, w * 0.4 * clamp01(n2 + 0.5));
     }
 
-    const alpine = info.land === Land.Mountain || info.land === Land.Forest;
+    const alpine = [Land.Mountain, Land.Forest, Land.Snow].some((l) => l === info.land);
     const wall = alpine ? 0.3 : 0;
     const steep = smoothstep(0.42 + wall, 0.75 + wall * 1.4, slope + n1 * 0.08);
     if (steep > 0) {
@@ -260,6 +266,15 @@ export class GroundPaint {
       flower *= 1 - steep;
       tall *= 1 - steep;
       fern *= 1 - steep;
+    }
+    // Winter: white all over but for the cliffs, and nothing comes up through it.
+    const cold = coldAt(x, z, h + n1 * 9);
+    if (cold > 0) {
+      mix(PALETTE.snow, cold * (1 - 0.75 * steep));
+      const left = 1 - smoothstep(0.1, 0.7, cold);
+      tuft *= left;
+      flower *= left;
+      fern *= left;
     }
     const beach = smoothstep(3.4, 1.6, h + n1 * 0.5);
     if (beach > 0) {
@@ -301,9 +316,9 @@ export class GroundPaint {
         continue;
       }
       if (road.road.isBridge(road.t) && road.y - h > 2) continue;
-      const verge = smoothstep(9, 4.5, e);
+      const verge = smoothstep(9, 4.5, e) * (1 - cold);
       mix(PALETTE.verge, verge * 0.7);
-      mix(PALETTE.dust, smoothstep(3.4, 1.6, e));
+      mix(PALETTE.dust, smoothstep(3.4, 1.6, e) * (1 - 0.8 * cold));
       const open = smoothstep(3.2, 5.6, e);
       clear = Math.min(clear, open);
       tuft = tuft * smoothstep(1.6, 3.4, e) + verge * smoothstep(1.4, 3, e) * 0.35;
@@ -311,7 +326,7 @@ export class GroundPaint {
     }
     const bare = this.sites.worn(x, z);
     if (bare > 0) {
-      mix(PALETTE.dust, bare * 0.95);
+      mix(PALETTE.dust, bare * 0.95 * (1 - 0.8 * cold));
       const left = 1 - smoothstep(0.1, 0.6, bare);
       clear = Math.min(clear, left);
       tuft *= left;

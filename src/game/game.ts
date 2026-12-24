@@ -13,6 +13,7 @@ import { Foliage } from '../render/foliage';
 import { GroundCover } from '../render/groundCover';
 import { Atmosphere } from '../render/atmosphere';
 import { createBackdrop } from '../render/backdrop';
+import { createIce } from '../render/ice';
 import { HORIZON } from '../render/lod';
 import { Lamplight } from '../render/lamplight';
 import { AIR, LIGHT } from '../render/light';
@@ -45,6 +46,7 @@ import { Cruise } from '../vehicle/cruise';
 import { type CarId, CARS } from '../vehicle/specs';
 import { lift, STOCK } from '../vehicle/tuning';
 import { CENTRE, SUBURBS } from '../world/city';
+import { coldAt } from '../world/neve';
 import { inMap, Land, landAt, type LandInfo } from '../world/land';
 import { CHURCH } from '../world/scatter';
 import type { Collider } from '../world/colliders';
@@ -102,6 +104,7 @@ const TITLE_SHOTS = {
   straight: { yaw: 2.75, pitch: 0.12, distance: 8.8, fov: 46 },
   airfield: { yaw: 2.7, pitch: 0.1, distance: 9, fov: 48 },
   island: { yaw: 2.75, pitch: 0.12, distance: 9, fov: 48 },
+  snow: { yaw: 2.6, pitch: 0.1, distance: 8.8, fov: 46 },
   motorway: { yaw: 2.7, pitch: 0.2, distance: 9.4, fov: 44 },
 } as const;
 
@@ -448,7 +451,12 @@ export class Game {
     parts.push(
       [
         'Rolling out the hills',
-        () => scene.add((terrain = new TerrainMesh(world.terrain, textures)).group, createBackdrop()),
+        () =>
+          scene.add(
+            (terrain = new TerrainMesh(world.terrain, textures)).group,
+            createBackdrop(),
+            createIce(),
+          ),
       ],
       ['Laying tarmac', () => scene.add((roads = createRoads(world)).group, createMotorway(world))],
       ['Building the old town', () => scene.add((buildings = new Buildings(world)).group)],
@@ -809,6 +817,9 @@ export class Game {
     this.garage = i;
     this.teleport = { pose: this.garagePose(i), then: () => this.setMode('garage') };
   }
+
+  /** How wintry it is where the camera is. */
+  private cold = 0;
 
   /** Which one the car is at. */
   private garage = 0;
@@ -1977,7 +1988,7 @@ export class Game {
     const speed = car.speed;
     const open = this.enclosed <= 1;
     const wet = open ? this.atmosphere.now.wet : 0;
-    const snow = open ? this.atmosphere.now.snow : 0;
+    const snow = open ? Math.max(this.atmosphere.now.snow, coldAt(car.x, car.z, car.y)) : 0;
     const { kick } = TIERS[this.governor.tier];
     // How the ground rises along x and z.
     const [climb, lean] = [Math.tan(car.pitch), Math.tan(car.roll)];
@@ -2285,7 +2296,16 @@ export class Game {
     country.sunny = fine;
     pipeline.shine = (1 - now.cover) * (1 - now.stars) * 0.9;
     this.scenery.balloons.group.visible = now.rain + now.flakes < 0.3;
-    this.precipitation.update(dt, now, camera, this.enclosed > 1);
+    // Up in the snow it never quite stops, and rain does not come down as rain.
+    const at = camera.position;
+    this.cold = damp(this.cold, coldAt(at.x, at.z, at.y), 1.5, dt || 1);
+    const { cold } = this;
+    const falling = {
+      rain: now.rain * (1 - cold),
+      flakes: Math.max(now.flakes, now.rain * cold, 0.2 * cold),
+      wind: now.wind,
+    };
+    this.precipitation.update(dt, falling, camera, this.enclosed > 1);
     const { around } = this;
     const fall = clamp01(now.rain + now.flakes);
     this.drift.update(
@@ -2297,7 +2317,7 @@ export class Game {
         day: (1 - now.stars) * (1 - 0.6 * now.cover),
         dark: now.stars,
         foul: fall,
-        snow: now.snow,
+        snow: Math.max(now.snow, cold),
       },
       camera,
       this.target.y,
@@ -2443,7 +2463,7 @@ export class Game {
       around.church = near(Math.hypot(car.x - this.church.x, car.z - this.church.z), 20, 420);
       const plot = landAt(car.x, car.z, this.plot);
       around.woods = plot.land === Land.Wood || plot.land === Land.Forest ? 1 : 0.35 * around.country;
-      around.country *= 1 - Math.max(around.city, 0.6 * around.homes);
+      around.country *= 1 - Math.max(around.city, 0.6 * around.homes, 0.85 * this.cold);
       around.herd = 0;
       for (const p of world.sites.places) {
         if (p.kind !== 'flock' && p.kind !== 'herd') continue;
@@ -2468,7 +2488,7 @@ export class Game {
         gravel,
         grounded: car.grounded,
         enclosed: this.enclosed,
-        rain: this.atmosphere.now.rain,
+        rain: this.atmosphere.now.rain * (1 - this.cold),
         gale: clamp01(this.atmosphere.now.wind - 1.2),
         night: this.settings.time === 'night' ? 1 : 0,
         wet: this.atmosphere.now.wet,

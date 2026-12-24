@@ -9,6 +9,7 @@ import type { Road, RoadNetwork } from './roads';
 import type { Terrain } from './terrain';
 import { dockDistance, onLanding } from './docks';
 import { HILL } from './isle';
+import { LAKE, shoreOf } from './neve';
 import { SUMMIT } from './vale';
 import { type PlanPoint } from './town';
 
@@ -19,6 +20,9 @@ export type PlaceKind =
   | 'chapel'
   | 'station'
   | 'garage'
+  | 'chalet'
+  | 'kirk'
+  | 'square'
   | 'camp'
   | 'aqueduct'
   | 'flock'
@@ -91,6 +95,7 @@ const WORKSHOPS: readonly { name: string; about: string; road: string; x: number
   { name: 'Officina Bosco', about: 'At the edge of the forest', road: 'bosco', x: 1047, z: -867 },
   { name: 'Officina Volo', about: 'Next to the airfield', road: 'aeroporto', x: 440, z: 992 },
   { name: 'Officina Isola', about: 'On the island', road: 'isola', x: 1821, z: 1101 },
+  { name: 'Officina Neve', about: 'Up in the snow, by the frozen lake', road: 'neve', x: -1085, z: -1058 },
 ];
 
 export class Sites {
@@ -119,7 +124,10 @@ export class Sites {
     this.placeAirfield();
     this.furnishPlain();
     this.furnishIsle();
+    // The workshops before the houses, which would leave them no room.
+    const houses = this.placeVillage();
     this.placeWorkshops();
+    houses();
   }
 
   add(kind: PlaceKind, x: number, z: number, angle: number, r: number): void {
@@ -313,6 +321,55 @@ export class Sites {
       this.workshops.push({ name, about, place: this.places.at(-1)! });
       this.layBy(road, best.i, best.side, 9.5);
     }
+  }
+
+  /** Nevola: its square between the road and the ice, and the church across the lake. Returns what puts the houses there. */
+  private placeVillage(): () => void {
+    const [neve, lago] = ['neve', 'lago'].map((id) => this.roads.roads.find((r) => r.id === id)!);
+    const near = (road: Road, x: number, z: number): number => {
+      let best = 0;
+      for (let i = 1; i < road.n; i++) {
+        if (Math.hypot(road.x[i]! - x, road.z[i]! - z) < Math.hypot(road.x[best]! - x, road.z[best]! - z))
+          best = i;
+      }
+      return best;
+    };
+    /** Beside a road, looking at it. */
+    const put = (kind: PlaceKind, road: Road, i: number, side: number, back: number, r: number): boolean => {
+      const p = road.offset(i, side * (road.half + back));
+      const other = this.roads.nearest(p.x, p.z);
+      if (other && other.dist < other.road.half + r) return false;
+      if (this.placeDistance(p.x, p.z) < r + 1 || shoreOf(p.x, p.z) < r - 2) return false;
+      if (this.tilt(p.x, p.z, r * 0.8) > 2.4 || road.isTunnel(i) || road.isBridge(i)) return false;
+      this.add(kind, p.x, p.z, Math.atan2(p.tz, p.tx) + (side > 0 ? Math.PI : 0), r);
+      return true;
+    };
+    const middle = near(neve!, LAKE.x, -1045);
+    // Which side of either road the lake is on.
+    const towards = (road: Road, i: number): number => {
+      const p = road.offset(i, 1);
+      const q = road.offset(i, -1);
+      return Math.hypot(p.x - LAKE.x, p.z - LAKE.z) < Math.hypot(q.x - LAKE.x, q.z - LAKE.z) ? 1 : -1;
+    };
+    const lake = towards(neve!, middle);
+    put('square', neve!, middle, lake, 14.5, 13);
+    const top = near(lago!, LAKE.x - 4, -1240);
+    put('kirk', lago!, top, -towards(lago!, top), 16, 10.5);
+    // Close together along the road, fewer and further back round the lake.
+    return () => {
+      for (const side of [-lake, lake]) {
+        let next = middle - 38;
+        for (let i = next; i <= middle + 34; i++) {
+          const h = hash2(i, side, 620);
+          // On the water's side they stand further apart, for the view.
+          if (i < next || !put('chalet', neve!, i, side, 8.4 + 5 * hash2(i, side, 622), 7.2)) continue;
+          next = i + (side === lake ? 5 + Math.floor(h * 7) : h < 0.3 ? 7 : 4);
+        }
+      }
+      for (let i = 14; i < lago!.n - 14; i += 5) {
+        put('chalet', lago!, i, -towards(lago!, i), 10 + 5 * hash2(i, 3, 621), 9);
+      }
+    };
   }
 
   /** Roman arches striding across the hill road, one of them over the tarmac. */

@@ -23,6 +23,7 @@ describe('the workshops', () => {
       'Bosco',
       'Volo',
       'Isola',
+      'Neve',
     ]);
   });
 
