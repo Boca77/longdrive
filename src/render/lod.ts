@@ -29,7 +29,9 @@ export function handOver(geometry: BufferGeometry): BufferGeometry {
   const drop = function (this: { array: unknown }): void {
     this.array = null;
   };
-  for (const a of [geometry.index, ...Object.values(geometry.attributes)]) {
+  // What can lose pieces has to be able to say which corners are left.
+  const index = geometry.userData['pieces'] ? null : geometry.index;
+  for (const a of [index, ...Object.values(geometry.attributes)]) {
     if (a instanceof BufferAttribute) a.onUpload(drop);
   }
   return geometry;
@@ -53,6 +55,9 @@ export class DetailGroup {
   readonly group = new Group();
   private readonly blocks = new Map<string, Block>();
   private last = { x: Infinity, z: Infinity };
+  private readonly pieces = new Map<string, { index: BufferAttribute; from: number; count: number }[]>();
+  /** What has been taken away, and the corners it had. */
+  private readonly taken = new Map<string, Uint16Array[]>();
 
   constructor(
     /** How far fine detail carries, in metres from the edge of a map square. */
@@ -86,6 +91,34 @@ export class DetailGroup {
     }
     block.parts.push({ object, range });
     block.group.add(object);
+  }
+
+  /** Takes away everything marked with a name. */
+  take(name: string): void {
+    const places = this.pieces.get(name);
+    if (!places || this.taken.has(name)) return;
+    this.taken.set(
+      name,
+      places.map(({ index, from, count }) => {
+        const corners = index.array.slice(from, from + count) as Uint16Array;
+        index.array.fill(0, from, from + count);
+        index.addUpdateRange(from, count);
+        index.needsUpdate = true;
+        return corners;
+      }),
+    );
+  }
+
+  /** Puts back all that was taken away. */
+  restore(): void {
+    for (const [name, corners] of this.taken) {
+      for (const [i, { index, from, count }] of this.pieces.get(name)!.entries()) {
+        index.array.set(corners[i]!, from);
+        index.addUpdateRange(from, count);
+        index.needsUpdate = true;
+      }
+    }
+    this.taken.clear();
   }
 
   private mesh(geometry: BufferGeometry, material: Material, casts: boolean): Mesh {
@@ -122,6 +155,12 @@ export class DetailGroup {
       const paint = material ?? surfaceMaterial({ mottle, ...(road && ROAD) });
       for (const { x, z, geometry } of chunks.buildPlaced()) {
         this.add(x, z, chunks.size, size, this.mesh(geometry, paint, casts), range);
+        const marked = geometry.userData['pieces'] as Map<string, [number, number]> | undefined;
+        for (const [name, [from, count]] of marked ?? []) {
+          const list = this.pieces.get(name) ?? [];
+          list.push({ index: geometry.index!, from, count });
+          this.pieces.set(name, list);
+        }
         if (!cell) continue;
         const whole = around(x, z, size);
         const key = `${whole.x},${whole.z}`;

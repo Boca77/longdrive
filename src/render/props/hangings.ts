@@ -125,6 +125,7 @@ const SIGN_COLORS = {
   white: ['#fdf5e4', '#3a3344'],
 } as const;
 
+/** The painted faces, each in the place that its post has in the list. */
 export function createSigns(signs: readonly RoadSign[]): Group {
   const group = new Group();
   const cache = new Map<string, MeshLambertMaterial>();

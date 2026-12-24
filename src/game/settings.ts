@@ -46,6 +46,10 @@ export interface Settings {
   /** Rumble in the controller. */
   vibration: boolean;
   map: boolean;
+  /** Whether knocks leave dents in the car and cost it power. */
+  carDamage: boolean;
+  /** Whether lamps, trees, fences and the like give way to it. */
+  sceneryDamage: boolean;
   traffic: (typeof TRAFFIC)[number];
   /** On phones: turn the phone, or slide a knob. */
   steering: (typeof STEERING)[number];
@@ -69,6 +73,8 @@ export const defaults = (reducedMotion = false): Settings => ({
   calm: reducedMotion,
   vibration: true,
   map: true,
+  carDamage: false,
+  sceneryDamage: false,
   traffic: 'normal',
   steering: 'tilt',
   tiltResponse: 1,
@@ -105,6 +111,8 @@ export function sanitise(raw: unknown, base: Settings): Settings {
   out.calm = bool(r['calm'], base.calm);
   out.vibration = bool(r['vibration'], base.vibration);
   out.map = bool(r['map'], base.map);
+  out.carDamage = bool(r['carDamage'], base.carDamage);
+  out.sceneryDamage = bool(r['sceneryDamage'], base.sceneryDamage);
   const within = (v: unknown, low: number, high: number, fallback: number): number =>
     typeof v === 'number' && Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : fallback;
   out.volume = within(r['volume'], 0, 1, base.volume);

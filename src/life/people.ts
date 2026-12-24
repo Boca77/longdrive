@@ -481,7 +481,7 @@ export class People {
           b.angle + Math.PI / 2,
           'sit',
           dressUp(this.rng),
-          { y: b.y, seat: 0.54 },
+          { y: b.y, seat: 0.54, onChair: true },
         );
       }
     }

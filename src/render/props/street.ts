@@ -9,12 +9,22 @@ import {
   Vector3,
 } from 'three';
 import { clamp, hash2, lerp, noise2, Rng } from '../../core/math';
-import { TALL_LAMP } from '../../world/scatter';
+import {
+  type Bale,
+  type Bench,
+  type Lamp,
+  type Parasol,
+  type Pole,
+  type RoadSign,
+  TALL_LAMP,
+} from '../../world/scatter';
+import type { Stall } from '../../world/dressing';
+import type { ThingKind } from '../../world/things';
 import type { World } from '../../world/world';
 import type { CarGeometry } from '../carModel';
 import { bar, ellipsoid, lathe, lens, roundBox, sheet, steps, torus, unit3 } from '../curves';
-import { blend, ChunkedBuilder, frame, GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
-import { type Copy, InstanceField } from '../field';
+import { blend, ChunkedBuilder, frame, gathered, GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
+import { type Copy, InstanceField, type Stock } from '../field';
 import { DetailGroup } from '../lod';
 import { surfaceMaterial } from '../materials';
 import { BLOOMS, LEAF, STONE, TERRACOTTA } from '../town/palette';
@@ -37,25 +47,37 @@ interface Pair {
   fine: ChunkedBuilder;
 }
 
+const nothing = (): Pair => ({
+  lasting: new ChunkedBuilder(SIZE),
+  solid: new ChunkedBuilder(SIZE),
+  fine: new ChunkedBuilder(SIZE),
+});
+
 export class StreetFurniture {
   readonly group: Group;
   private readonly detail = new DetailGroup(80, 220, 400);
   private readonly cars = new InstanceField();
   private readonly pots = new InstanceField();
 
-  constructor(world: World, nearCar: CarGeometry, farCar: CarGeometry) {
-    const out: Pair = {
-      lasting: new ChunkedBuilder(SIZE),
-      solid: new ChunkedBuilder(SIZE),
-      fine: new ChunkedBuilder(SIZE),
-    };
-    lamps(world, out);
-    poles(world, out);
-    parasols(world, out);
-    benches(world, out);
-    bales(world, out);
-    signPosts(world, out);
-    stalls(world, out);
+  /** The bodies and the works of the scooters. */
+  private readonly rides: Stock[] = [];
+  /** Which model each planter is, and which of its kind. */
+  private readonly tubs: { stock: Stock; k: number }[] = [];
+  private readonly loose = surfaceMaterial({ mottle: 0.06 });
+
+  constructor(
+    private readonly world: World,
+    nearCar: CarGeometry,
+    farCar: CarGeometry,
+  ) {
+    const out = nothing();
+    lamps(world.scatter.lamps, out);
+    poles(world.scatter.poles, out);
+    parasols(world.scatter.parasols, out);
+    benches(world.scatter.benches, out);
+    bales(world.scatter.bales, out);
+    signPosts(world.scatter.signs, out);
+    stalls(world.dressing.stalls, out);
     arches(world, out);
     bunting(world, out);
     manholes(world, out);
@@ -80,7 +102,7 @@ export class StreetFurniture {
       near: BufferGeometry,
       far: BufferGeometry,
       m: Material,
-    ): void =>
+    ): Stock =>
       field.add(copies, [
         { models: [{ geometry: near, material: m }], casts: true },
         { models: [{ geometry: far, material: m }], casts: true },
@@ -101,23 +123,26 @@ export class StreetFurniture {
     const rides = scooters.map((c) => ({ matrix: place(c.x, c.y, c.z, c.yaw), color: c.color }));
     const near = scooterGeometry(0.72);
     const far = scooterGeometry(0.28);
-    spread(this.cars, rides, near.paint, far.paint, material);
-    spread(
-      this.cars,
-      rides.map(({ matrix }) => ({ matrix })),
-      near.trim,
-      far.trim,
-      material,
+    this.rides.push(
+      spread(this.cars, rides, near.paint, far.paint, material),
+      spread(
+        this.cars,
+        rides.map(({ matrix }) => ({ matrix })),
+        near.trim,
+        far.trim,
+        material,
+      ),
     );
     for (let kind = 0; kind < 3; kind++) {
       const mine = planters.filter((p) => p.seed % 3 === kind);
-      spread(
+      const stock = spread(
         this.pots,
         mine.map((p) => ({ matrix: place(p.x, p.y, p.z, p.seed) })),
         planterGeometry(kind, 1),
         planterGeometry(kind, 0.4),
         material,
       );
+      for (const [k, p] of mine.entries()) this.tubs[planters.indexOf(p)] = { stock, k };
       const rocks = boulders.filter((b) => b.shape === kind);
       const rough = surfaceMaterial({ mottle: 0.12 });
       spread(
@@ -133,6 +158,57 @@ export class StreetFurniture {
     }
     this.group = this.detail.group;
     this.group.add(this.cars.group, this.pots.group);
+  }
+
+  /** Takes something from where it stands, and returns it standing at the origin. */
+  take(kind: ThingKind, i: number): Group | null {
+    const { scatter, dressing } = this.world;
+    if (kind === 'scooter') {
+      const [body, works] = this.rides.map((s) => s.take(i));
+      return body!.add(works!);
+    }
+    if (kind === 'planter') {
+      const { stock, k } = this.tubs[i]!;
+      return stock.take(k);
+    }
+    this.detail.take(`${kind}:${i}`);
+    const out = nothing();
+    const one = <T extends { x: number; y: number; z: number }>(
+      list: readonly T[],
+      build: (list: readonly T[], out: Pair) => void,
+    ): Group => {
+      const it = list[i]!;
+      build([it], out);
+      return gathered([out.solid, out.fine], it, this.loose);
+    };
+    switch (kind) {
+      case 'lamp':
+        return one(scatter.lamps, lamps);
+      case 'pole':
+        // The wires on both sides come down with it.
+        this.detail.take(`wire:${i}`);
+        this.detail.take(`wire:${i - 1}`);
+        return one(scatter.poles, poles);
+      case 'parasol':
+        return one(scatter.parasols, parasols);
+      case 'bench':
+        return one(scatter.benches, benches);
+      case 'bale':
+        return one(scatter.bales, bales);
+      case 'sign':
+        return one(scatter.signs, signPosts);
+      case 'stall':
+        return one(dressing.stalls, stalls);
+      default:
+        return null;
+    }
+  }
+
+  /** Puts back all that was taken. */
+  restore(): void {
+    this.detail.restore();
+    this.cars.restore();
+    this.pots.restore();
   }
 
   /** Metres to which fine detail shows, and to which anything small is drawn at all. */
@@ -151,10 +227,12 @@ export class StreetFurniture {
 }
 
 /** Swan-neck street lamps on fluted bases. */
-function lamps(world: World, out: Pair): void {
-  for (const l of world.scatter.lamps) {
+function lamps(list: readonly Lamp[], out: Pair): void {
+  for (const [i, l] of list.entries()) {
     const g = out.solid.for(l.x, l.z);
     const f = out.fine.for(l.x, l.z);
+    g.mark(`lamp:${i}`);
+    f.mark(`lamp:${i}`);
     g.at = f.at = frame(l.x, l.y, l.z, l.angle);
     if (l.tall) {
       tallLamp(g);
@@ -278,13 +356,13 @@ function tallLamp(g: GeoBuilder): void {
   g.glow = 0;
 }
 
-function poles(world: World, out: Pair): void {
-  const s = world.scatter;
+function poles(list: readonly Pole[], out: Pair): void {
   const wood = rgb(0x8c6a57);
-  for (let i = 0; i < s.poles.length; i++) {
-    const p = s.poles[i]!;
+  for (const [i, p] of list.entries()) {
     const g = out.solid.for(p.x, p.z);
     const f = out.fine.for(p.x, p.z);
+    g.mark(`pole:${i}`);
+    f.mark(`pole:${i}`);
     g.at = f.at = frame(p.x, p.y, p.z, p.angle);
     lathe(
       g,
@@ -354,9 +432,10 @@ function poles(world: World, out: Pair): void {
       );
       ellipsoid(f, [0.25, 5.95, 0], [0.16, 0.26, 0.16], rgb(0xa9a3a6), 12, 8);
     }
-    const next = s.poles[i + 1];
+    const next = list[i + 1];
     if (!p.linked || !next) continue;
     g.reset();
+    g.mark(`wire:${i}`);
     const end = (q: typeof p, z: number): P3 => [
       q.x - Math.sin(q.angle) * z,
       q.y + 7.66,
@@ -380,14 +459,16 @@ function poles(world: World, out: Pair): void {
   }
 }
 
-function parasols(world: World, out: Pair): void {
+function parasols(list: readonly Parasol[], out: Pair): void {
   const canopies = [
     [0xe2603f, 0xfdf1da],
     [0x3f8a86, 0xfdf1da],
   ] as const;
-  for (const p of world.scatter.parasols) {
+  for (const [i, p] of list.entries()) {
     const g = out.solid.for(p.x, p.z);
     const f = out.fine.for(p.x, p.z);
+    g.mark(`parasol:${i}`);
+    f.mark(`parasol:${i}`);
     g.at = f.at = frame(p.x, p.y, p.z);
     lathe(
       g,
@@ -482,10 +563,12 @@ function parasols(world: World, out: Pair): void {
   }
 }
 
-function benches(world: World, out: Pair): void {
-  for (const b of world.scatter.benches) {
+function benches(list: readonly Bench[], out: Pair): void {
+  for (const [i, b] of list.entries()) {
     const g = out.solid.for(b.x, b.z);
     const f = out.fine.for(b.x, b.z);
+    g.mark(`bench:${i}`);
+    f.mark(`bench:${i}`);
     g.at = f.at = frame(b.x, b.y, b.z, b.angle);
     // Seat and back are one continuous curve of slats.
     const line = (t: number): P3 => {
@@ -565,12 +648,14 @@ function benches(world: World, out: Pair): void {
   }
 }
 
-function bales(world: World, out: Pair): void {
+function bales(list: readonly Bale[], out: Pair): void {
   const side = rgb(0xe3b04a);
   const face = rgb(0xf0c96a);
-  for (const b of world.scatter.bales) {
+  for (const [i, b] of list.entries()) {
     const g = out.solid.for(b.x, b.z);
     const f = out.fine.for(b.x, b.z);
+    g.mark(`bale:${i}`);
+    f.mark(`bale:${i}`);
     g.at = f.at = frame(b.x, b.y + 0.76, b.z, b.rot);
     lathe(
       g,
@@ -614,10 +699,11 @@ function bales(world: World, out: Pair): void {
   }
 }
 
-function signPosts(world: World, out: Pair): void {
+function signPosts(list: readonly RoadSign[], out: Pair): void {
   const metal = rgb(0xa9a3a6);
-  for (const s of world.scatter.signs) {
+  for (const [i, s] of list.entries()) {
     const g = out.solid.for(s.x, s.z);
+    g.mark(`sign:${i}`);
     g.at = frame(s.x, s.y, s.z, s.angle);
     for (const z of [-0.7, 0.7]) {
       bar(
@@ -636,11 +722,13 @@ function signPosts(world: World, out: Pair): void {
 }
 
 /** Market stalls: barrel-vaulted canvas over heaps of fruit. */
-function stalls(world: World, out: Pair): void {
-  for (const s of world.dressing.stalls) {
+function stalls(list: readonly Stall[], out: Pair): void {
+  for (const [i, s] of list.entries()) {
     const rng = new Rng(s.seed);
     const g = out.solid.for(s.x, s.z);
     const f = out.fine.for(s.x, s.z);
+    g.mark(`stall:${i}`);
+    f.mark(`stall:${i}`);
     g.at = f.at = frame(s.x, s.y, s.z, s.angle);
     const hue = rgb(rng.pick([0xd9543f, 0x3b8583, 0xe5a93c, 0x55729b]));
     const pale = rgb(0xfdf3df);

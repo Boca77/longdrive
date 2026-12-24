@@ -1,4 +1,4 @@
-import { BufferAttribute, BufferGeometry, Color } from 'three';
+import { BufferAttribute, BufferGeometry, Color, Group, type Material, Mesh } from 'three';
 
 export type Rgb = readonly [number, number, number];
 
@@ -50,6 +50,9 @@ export class GeoBuilder {
   private readonly nor: number[] = [];
   private readonly col: number[] = [];
   private readonly idx: number[] = [];
+  /** Which corners belong to things that can be taken away again: `[from, count]` by name. */
+  private readonly pieces = new Map<string, [number, number]>();
+  private open: { name: string; from: number } | null = null;
   /** Current transform applied to incoming points. */
   at: Frame = IDENTITY;
   /** How strongly incoming points shine once the lamps are on, 0..1. */
@@ -62,6 +65,16 @@ export class GeoBuilder {
   reset(): void {
     this.at = IDENTITY;
     this.glow = 0;
+    this.mark(null);
+  }
+
+  /** Everything from here to the next mark or reset can be taken away by this name. */
+  mark(name: string | null): void {
+    const { open } = this;
+    if (open && this.idx.length > open.from) {
+      this.pieces.set(open.name, [open.from, this.idx.length - open.from]);
+    }
+    this.open = name === null ? null : { name, from: this.idx.length };
   }
 
   vertex(p: P3, n: P3, c: Rgb): number {
@@ -206,7 +219,9 @@ export class GeoBuilder {
    * colours. Merging needs it off, and then nothing glows.
    */
   build(packed = true): BufferGeometry {
+    this.mark(null);
     const g = new BufferGeometry();
+    if (this.pieces.size) g.userData['pieces'] = this.pieces;
     g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
     if (packed) {
       const n = this.pos.length / 3;
@@ -247,6 +262,23 @@ function normalOf(a: P3, b: P3, c: P3, d: P3): P3 {
   const z = ux * vy - uy * vx;
   const l = Math.hypot(x, y, z) || 1;
   return [x / l, y / l, z / l];
+}
+
+/** What a few builders hold, drawn as one thing with its origin at a point of the map. */
+export function gathered(
+  chunks: readonly ChunkedBuilder[],
+  at: { x: number; y: number; z: number },
+  material: Material,
+): Group {
+  const out = new Group();
+  for (const geometry of chunks.flatMap((c) => c.build())) {
+    geometry.userData['own'] = true;
+    const mesh = new Mesh(geometry, material);
+    mesh.position.set(-at.x, -at.y, -at.z);
+    mesh.castShadow = mesh.receiveShadow = true;
+    out.add(mesh);
+  }
+  return out;
 }
 
 /** One builder per square of the map, so the GPU only sees what is near the view. */

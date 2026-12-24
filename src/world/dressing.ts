@@ -22,7 +22,7 @@ import {
   townHeight,
 } from './town';
 
-interface Spot {
+export interface Spot {
   x: number;
   y: number;
   z: number;
@@ -50,14 +50,17 @@ export interface BeachThing extends Spot {
   tint: number;
 }
 
+export type Stall = Spot & { angle: number; seed: number };
+type Scooter = Spot & { yaw: number; color: number };
+
 export interface Dressing {
   /** Masonry arches between the walls of an alley. */
   arches: Span[];
   /** Strings of little flags and bulbs across a street. */
   bunting: Span[];
-  scooters: (Spot & { yaw: number; color: number })[];
+  scooters: Scooter[];
   planters: (Spot & { seed: number })[];
-  stalls: (Spot & { angle: number; seed: number })[];
+  stalls: Stall[];
   manholes: (Spot & { angle: number })[];
   pigeons: (Spot & { yaw: number })[];
   boulders: (Spot & { r: number; rot: number; shape: number; tint: number })[];

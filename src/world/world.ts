@@ -1,6 +1,7 @@
 import { clamp, smoothstep } from '../core/math';
 import { CENTRE, DISTRICTS, districtAt, generateTowers, OBELISK, type Tower } from './city';
-import { boxCollider, circleCollider, ColliderGrid, type Mover } from './colliders';
+import { boxCollider, circleCollider, type Collider, ColliderGrid, type Mover } from './colliders';
+import { breakable, fellable, fenceIndex } from './things';
 import { type District, type Street, surfaceLift } from './district';
 import { dress, type Dressing } from './dressing';
 import { SIGNAL_POSTS } from './signals';
@@ -39,6 +40,8 @@ export interface DrivingWorld {
   colliders: ColliderGrid;
   /** Things that move about and can be bumped into. */
   movers: readonly Mover[];
+  /** Told of what the car has just knocked over. Without it, nothing gives way. */
+  smash?: ((c: Collider, vx: number, vz: number) => void) | null;
 }
 
 export interface Pose {
@@ -136,6 +139,7 @@ export class World implements DrivingWorld {
   readonly rails: Rail[];
   readonly noses: Nose[];
   readonly dressing: Dressing;
+  smash: DrivingWorld['smash'] = null;
   readonly colliders = new ColliderGrid();
   movers: readonly Mover[] = [];
   /** Where a tunnel is walled, and where a barrier divides the carriageways. */
@@ -559,18 +563,28 @@ export class World implements DrivingWorld {
     grid.add(circleCollider(f.x, f.z, 3.7, cy - 2, cy + 3));
 
     const s = this.scatter;
-    for (const t of s.trees) {
+    for (const [i, t] of s.trees.entries()) {
       if (t.kind === 'bush' || t.kind === 'vine' || t.kind === 'oleander') continue;
       const r = t.kind === 'cypress' ? 0.42 : t.kind === 'oak' ? 0.55 : t.kind === 'citrus' ? 0.2 : 0.32;
-      grid.add(circleCollider(t.x, t.z, r * t.scale, t.y - 1, t.y + 5));
+      grid.add(fellable(circleCollider(t.x, t.z, r * t.scale, t.y - 1, t.y + 5), i));
     }
-    for (const l of s.lamps) grid.add(circleCollider(l.x, l.z, 0.13, l.y - 1, l.y + 5));
-    for (const p of s.poles) grid.add(circleCollider(p.x, p.z, 0.17, p.y - 1, p.y + 8));
-    for (const p of s.parasols) grid.add(circleCollider(p.x, p.z, 0.08, p.y - 1, p.y + 2));
-    for (const g of s.signs) grid.add(circleCollider(g.x, g.z, 0.1, g.y - 1, g.y + 3));
-    for (const b of s.bales) grid.add(circleCollider(b.x, b.z, 0.85, b.y - 1, b.y + 1.6));
-    for (const b of s.benches) {
-      grid.add(boxCollider(b.x, b.z, 0.95, 0.32, b.angle, b.y - 1, b.y + 1, false));
+    for (const [i, l] of s.lamps.entries()) {
+      grid.add(breakable(circleCollider(l.x, l.z, 0.13, l.y - 1, l.y + 5), 'lamp', i));
+    }
+    for (const [i, p] of s.poles.entries()) {
+      grid.add(breakable(circleCollider(p.x, p.z, 0.17, p.y - 1, p.y + 8), 'pole', i));
+    }
+    for (const [i, p] of s.parasols.entries()) {
+      grid.add(breakable(circleCollider(p.x, p.z, 0.08, p.y - 1, p.y + 2), 'parasol', i));
+    }
+    for (const [i, g] of s.signs.entries()) {
+      grid.add(breakable(circleCollider(g.x, g.z, 0.1, g.y - 1, g.y + 3), 'sign', i));
+    }
+    for (const [i, b] of s.bales.entries()) {
+      grid.add(breakable(circleCollider(b.x, b.z, 0.85, b.y - 1, b.y + 1.6), 'bale', i));
+    }
+    for (const [i, b] of s.benches.entries()) {
+      grid.add(breakable(boxCollider(b.x, b.z, 0.95, 0.32, b.angle, b.y - 1, b.y + 1, false), 'bench', i));
     }
     for (const p of s.cars) {
       grid.add(boxCollider(p.x, p.z, 2.05, 0.84, p.yaw, p.y - 1, p.y + 1.4, false));
@@ -610,21 +624,27 @@ export class World implements DrivingWorld {
       const p = g.road.offset(g.t, g.ahead * (g.road.half + 1.6));
       grid.add(circleCollider(p.x, p.z, 0.3, p.y - 1, p.y + 7));
     }
-    for (const run of d.fences) {
+    for (const [r, run] of d.fences.entries()) {
       for (let i = 1; i < run.length; i++) {
         const a = run[i - 1]!;
         const b = run[i]!;
         const angle = Math.atan2(b.z - a.z, b.x - a.x);
         const half = Math.hypot(b.x - a.x, b.z - a.z) / 2;
         const y = (a.y + b.y) / 2;
-        grid.add(boxCollider((a.x + b.x) / 2, (a.z + b.z) / 2, half, 0.1, angle, y - 1, y + 1, false));
+        const [x, z] = [(a.x + b.x) / 2, (a.z + b.z) / 2];
+        const rail = boxCollider(x, z, half, 0.1, angle, y - 1, y + 1, false);
+        grid.add(breakable(rail, 'fence', fenceIndex(r, i)));
       }
     }
-    for (const p of d.scooters) {
-      grid.add(boxCollider(p.x, p.z, 0.8, 0.2, p.yaw, p.y - 1, p.y + 1, false));
+    for (const [i, p] of d.scooters.entries()) {
+      grid.add(breakable(boxCollider(p.x, p.z, 0.8, 0.2, p.yaw, p.y - 1, p.y + 1, false), 'scooter', i));
     }
-    for (const p of d.planters) grid.add(circleCollider(p.x, p.z, 0.44, p.y - 1, p.y + 1.4));
-    for (const p of d.stalls) grid.add(boxCollider(p.x, p.z, 1.35, 0.7, p.angle, p.y - 1, p.y + 2, false));
+    for (const [i, p] of d.planters.entries()) {
+      grid.add(breakable(circleCollider(p.x, p.z, 0.44, p.y - 1, p.y + 1.4), 'planter', i));
+    }
+    for (const [i, p] of d.stalls.entries()) {
+      grid.add(breakable(boxCollider(p.x, p.z, 1.35, 0.7, p.angle, p.y - 1, p.y + 2, false), 'stall', i));
+    }
     for (const b of d.boulders) {
       if (b.r > 0.45) grid.add(circleCollider(b.x, b.z, b.r * 0.85, b.y - 1, b.y + b.r));
     }

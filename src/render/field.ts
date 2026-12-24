@@ -52,12 +52,20 @@ const SPARSE = 260;
 /** How far a shadow reaches from the foot of what casts it, for the tallest trees. */
 const THROW = 20;
 
+/** Copies of one model, any of which can be taken out of its place. */
+export interface Stock {
+  /** Leaves its place empty, and returns a copy of its own that stands at the origin. */
+  take(k: number): Group;
+}
+
 export class InstanceField {
   readonly group = new Group();
   shadowReach = 100;
   private limits: number[] = [];
   private share = 1;
   private readonly species: Species[] = [];
+  /** Puts back what was taken. */
+  private readonly undo: (() => void)[] = [];
   private stale = true;
   private readonly eye = new Vector3(Infinity, 0, 0);
   private readonly aim = new Quaternion();
@@ -73,8 +81,17 @@ export class InstanceField {
     this.group.updateMatrixWorld = () => undefined;
   }
 
-  add(copies: readonly Copy[], levels: readonly Level[]): void {
-    if (!copies.length) return;
+  /** Puts everything taken back in its place. */
+  restore(): void {
+    if (this.undo.length) this.stale = true;
+    for (const put of this.undo) put();
+    this.undo.length = 0;
+  }
+
+  add(copies: readonly Copy[], levels: readonly Level[]): Stock {
+    const slots = new Map<Copy, number>();
+    const stock: Stock = { take: () => new Group() };
+    if (!copies.length) return stock;
     const squares = new Map<string, Copy[]>();
     for (const c of copies) {
       const e = c.matrix.elements;
@@ -100,6 +117,7 @@ export class InstanceField {
       for (const c of list) {
         const e = c.matrix.elements;
         matrices.set(e, i * 16);
+        slots.set(c, i);
         if (colors && c.color !== undefined) color.set(c.color).toArray(colors, i * 3);
         for (let k = 0; k < 3; k++) {
           lo[k] = Math.min(lo[k]!, e[12 + k]!);
@@ -144,6 +162,27 @@ export class InstanceField {
         return level;
       }),
     });
+    stock.take = (k) => {
+      const copy = copies[k]!;
+      const at = slots.get(copy)! * 16;
+      // Shrunk to nothing where it stood.
+      matrices.fill(0, at, at + 12);
+      this.stale = true;
+      this.undo.push(() => matrices.set(copy.matrix.elements, at));
+      const out = new Group();
+      const own = copy.matrix.clone().setPosition(0, 0, 0);
+      // Drawn like the others, so that the renderer has nothing new to prepare.
+      for (const { geometry, material } of levels[0]!.models) {
+        const mesh = new InstancedMesh(geometry, material, 1);
+        mesh.setMatrixAt(0, own);
+        if (colors) mesh.setColorAt(0, color.set(copy.color ?? 0xffffff));
+        mesh.castShadow = mesh.receiveShadow = true;
+        mesh.frustumCulled = false;
+        out.add(mesh);
+      }
+      return out;
+    };
+    return stock;
   }
 
   /**

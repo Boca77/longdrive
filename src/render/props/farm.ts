@@ -1,6 +1,7 @@
 /** Livestock, machinery and the odds and ends of the fields. */
 import { TAU } from '../../core/math';
 import { hiveSpots, stackSpots } from '../../world/landmarks';
+import type { Spot } from '../../world/dressing';
 import type { World } from '../../world/world';
 import { bar, ellipsoid, lathe, lens, roundBox, sheet, steps, torus, unit3 } from '../curves';
 import { type ChunkedBuilder, frame, GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
@@ -31,10 +32,15 @@ export function farmyard(world: World, solid: ChunkedBuilder, fine: ChunkedBuild
     g.reset();
     f.reset();
   }
-  for (const run of world.dressing.fences) {
-    for (let i = 0; i < run.length; i++) {
-      const a = run[i]!;
+  fences(world.dressing.fences, solid);
+}
+
+/** Posts and the rails between them, each to be taken away by itself. */
+export function fences(runs: readonly (readonly Spot[])[], solid: ChunkedBuilder): void {
+  for (const [r, run] of runs.entries()) {
+    for (const [i, a] of run.entries()) {
       const g = solid.for(a.x, a.z);
+      g.mark(`post:${r}:${i}`);
       bar(
         g,
         [
@@ -47,6 +53,7 @@ export function farmyard(world: World, solid: ChunkedBuilder, fine: ChunkedBuild
       );
       const b = run[i + 1];
       if (!b) continue;
+      g.mark(`rail:${r}:${i}`);
       for (const h of [0.5, 0.98]) {
         bar(
           g,

@@ -465,6 +465,8 @@ export class Ui {
         s.muted = s.volume === 0;
       }
       s.map = el<HTMLInputElement>('set-map').checked;
+      s.carDamage = el<HTMLInputElement>('set-car-damage').checked;
+      s.sceneryDamage = el<HTMLInputElement>('set-scenery-damage').checked;
       s.blur = el<HTMLInputElement>('set-blur').checked;
       s.vibration = el<HTMLInputElement>('set-vibration').checked;
       s.calm = el<HTMLInputElement>('set-calm').checked;
@@ -576,6 +578,8 @@ export class Ui {
     el('row-response').hidden = s.steering !== 'tilt';
     el<HTMLInputElement>('set-volume').value = String(s.muted ? 0 : Math.round(s.volume * 100));
     el<HTMLInputElement>('set-map').checked = s.map;
+    el<HTMLInputElement>('set-car-damage').checked = s.carDamage;
+    el<HTMLInputElement>('set-scenery-damage').checked = s.sceneryDamage;
     el<HTMLInputElement>('set-blur').checked = s.blur;
     el<HTMLInputElement>('set-calm').checked = s.calm;
     el<HTMLInputElement>('set-vibration').checked = s.vibration;

@@ -2,13 +2,14 @@
 import { Group, InstancedMesh, Matrix4, Mesh, type PerspectiveCamera, Quaternion, Vector3 } from 'three';
 import { damp, hash2, TAU } from '../../core/math';
 import { cowSpots, toWorld } from '../../world/landmarks';
+import { fenceAt } from '../../world/things';
 import type { World } from '../../world/world';
-import { ChunkedBuilder } from '../geo';
+import { ChunkedBuilder, gathered } from '../geo';
 import { InstanceField } from '../field';
 import { DetailGroup } from '../lod';
 import { surfaceMaterial } from '../materials';
 import { beach } from './beach';
-import { cowGeometry, farmyard, sheepGeometry } from './farm';
+import { cowGeometry, farmyard, fences, sheepGeometry } from './farm';
 import { landmarks, sailsGeometry } from './landmarks';
 import { Butterflies, createStream, woodlandFloor } from './wild';
 
@@ -38,6 +39,7 @@ export class Countryside {
   private readonly tilt = new Quaternion();
   private readonly v = new Vector3();
   private readonly s = new Vector3();
+  private readonly loose = surfaceMaterial({ mottle: 0.08 });
   private time = 0;
 
   constructor(private readonly world: World) {
@@ -117,6 +119,20 @@ export class Countryside {
       createStream(world),
     );
     this.animate(0, 1e6, 1e6, 0);
+  }
+
+  /** Takes away a length of fence, and returns it standing at the origin. */
+  takeFence(index: number, at: { x: number; y: number; z: number }): Group {
+    const { run, post } = fenceAt(index);
+    for (const p of [post - 1, post]) this.detail.take(`post:${run}:${p}`);
+    this.detail.take(`rail:${run}:${post - 1}`);
+    const solid = new ChunkedBuilder(64);
+    fences([this.world.dressing.fences[run]!.slice(post - 1, post + 1)], solid);
+    return gathered([solid], at, this.loose);
+  }
+
+  restore(): void {
+    this.detail.restore();
   }
 
   setDistances(detail: number, reach: number, simple: number, shadows: number): void {

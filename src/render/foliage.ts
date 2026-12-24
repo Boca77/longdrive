@@ -3,6 +3,7 @@ import {
   BufferGeometry,
   Color,
   DoubleSide,
+  type Group,
   IcosahedronGeometry,
   Matrix4,
   type PerspectiveCamera,
@@ -12,7 +13,7 @@ import {
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp01, lerp, noise2, Rng } from '../core/math';
 import type { Tree, TreeKind } from '../world/scatter';
-import { type Copy, InstanceField, type Level } from './field';
+import { type Copy, InstanceField, type Level, type Stock } from './field';
 import { rgb, GeoBuilder, type P3, type Rgb } from './geo';
 import { HORIZON } from './lod';
 import { leafSheet, onSheet, type Spray } from './leaves';
@@ -524,8 +525,11 @@ function speckGeometry(kind: TreeKind): BufferGeometry {
 export class Foliage {
   private readonly field = new InstanceField();
   readonly group = this.field.group;
+  private readonly stocks = new Map<TreeKind, Stock>();
+  /** Which of its kind each tree is. */
+  private readonly nth: number[] = [];
 
-  constructor(trees: readonly Tree[]) {
+  constructor(private readonly trees: readonly Tree[]) {
     const material = surfaceMaterial({
       mottle: 0.05,
       sway: 0.006,
@@ -546,22 +550,33 @@ export class Foliage {
       const matrix = new Matrix4().compose(new Vector3(t.x, t.y, t.z), q, new Vector3(t.scale, h, t.scale));
       const color = new Color(lo).lerp(other.setHex(hi), t.tint);
       color.multiplyScalar(0.9 + ((t.tint * 13.7) % 1) * 0.22);
-      const list = kinds.get(t.kind);
-      if (list) list.push({ matrix, color });
-      else kinds.set(t.kind, [{ matrix, color }]);
+      const list = kinds.get(t.kind) ?? [];
+      this.nth.push(list.length);
+      list.push({ matrix, color });
+      kinds.set(t.kind, list);
     }
     for (const [kind, copies] of kinds) {
       const level = (geometry: BufferGeometry, casts: boolean): Level => ({
         models: [{ geometry, material }],
         casts,
       });
-      this.field.add(copies, [
+      const stock = this.field.add(copies, [
         level(treeGeometry(kind, 0), true),
         level(treeGeometry(kind, 1), true),
         level(treeGeometry(kind, 2), false),
         level(speckGeometry(kind), false),
       ]);
+      this.stocks.set(kind, stock);
     }
+  }
+
+  /** Fells one of the trees, and returns it standing at the origin. */
+  take(i: number): Group {
+    return this.stocks.get(this.trees[i]!.kind)!.take(this.nth[i]!);
+  }
+
+  restore(): void {
+    this.field.restore();
   }
 
   /** How far loose leaves, round crowns and simple crowns carry, and the share of trees far off. */

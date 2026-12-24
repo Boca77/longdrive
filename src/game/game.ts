@@ -1,4 +1,4 @@
-import { Color, HemisphereLight, Scene, WebGLRenderer } from 'three';
+import { Color, type Group, HemisphereLight, Scene, WebGLRenderer } from 'three';
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
 import { Buildings } from '../render/buildingMesh';
 import { Suburbs } from '../render/city/homes';
@@ -45,6 +45,8 @@ import { type CarId, CARS } from '../vehicle/specs';
 import { CENTRE, SUBURBS } from '../world/city';
 import { Land, landAt, type LandInfo } from '../world/land';
 import { CHURCH } from '../world/scatter';
+import type { Collider } from '../world/colliders';
+import type { ThingKind } from '../world/things';
 import { planToWorld } from '../world/town';
 import { Surface, SURFACES } from '../world/surfaces';
 import { type Bit, BIT_MAKES, type Cloud, CLOUD_MAKES, kickedUp, type Stuff, trackTone } from './tyres';
@@ -59,6 +61,7 @@ import { LABELS, type PadButton } from './gamepad';
 import { type Action, Input } from './input';
 import { Props } from './props';
 import { Racing } from './racing';
+import { Wreckage } from './wreckage';
 import { Governor, guessTier, TIERS } from './quality';
 import { loadSettings, PAINTS, saveSettings, type Settings } from './settings';
 
@@ -112,12 +115,29 @@ interface Scenery {
   foliage: Foliage;
   cover: GroundCover;
   street: StreetFurniture;
+  /** The painted faces of the road signs. */
+  signs: Group;
   balloons: Balloons;
   birds: Birds;
   country: Countryside;
   life: Life;
   racing: Racing;
 }
+
+/** What flies off things as they break, how much of it, and how bright they sound, 0..1. */
+const DEBRIS: Record<ThingKind, readonly [keyof typeof PALETTE, number, number]> = {
+  tree: ['grass', 34, 0.3],
+  lamp: ['spark', 16, 0.9],
+  pole: ['splinter', 18, 0.4],
+  sign: ['spark', 6, 1],
+  parasol: ['splinter', 8, 0.8],
+  bale: ['wheat', 40, 0.1],
+  bench: ['splinter', 18, 0.6],
+  fence: ['splinter', 14, 0.7],
+  planter: ['grass', 20, 0.5],
+  stall: ['poppy', 30, 0.6],
+  scooter: ['spark', 14, 0.9],
+};
 
 export class Game {
   private readonly pipeline: Pipeline;
@@ -174,6 +194,9 @@ export class Game {
   /** The pier the car last drove on, and how fast, until it comes down somewhere else. */
   private leap: { pier: Pier; speed: number } | null = null;
   private teleport: { pose: Pose; then?: () => void } | null = null;
+  private readonly wreckage: Wreckage;
+  /** Puffs of smoke that a battered engine still owes. */
+  private fumes = 0;
   private photoBlur = 0.6;
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
   private readonly target: Target = {
@@ -203,12 +226,13 @@ export class Game {
     this.pipeline = new Pipeline(renderer);
     this.rig = new CameraRig(world, world.colliders);
     this.props = new Props(world);
-    scenery.life.people.toppled = (x, z) => this.props.toppled(x, z);
     this.lamplight = new Lamplight(world);
+    this.wreckage = new Wreckage(world, { ...scenery, lamplight: this.lamplight });
+    scenery.life.people.toppled = (x, z) => this.props.toppled(x, z) || this.wreckage.toppled(x, z);
     this.scene.add(this.lamplight.group, this.precipitation.group, this.drift.mesh);
     atmosphere.onThunder = (delay, near) => this.mode === 'drive' && this.sound.thunder(delay, near);
     this.racing = scenery.racing;
-    this.scene.add(this.effects.group, this.props.group, this.marks.group);
+    this.scene.add(this.effects.group, this.props.group, this.wreckage.group, this.marks.group);
     this.model = this.take(settings.car);
     const gpu = this.gpuName();
     this.governor = this.createGovernor(gpu);
@@ -332,6 +356,7 @@ export class Game {
     let foliage!: Foliage;
     let cover!: GroundCover;
     let street!: StreetFurniture;
+    let signs!: Group;
     let balloons!: Balloons;
     let birds!: Birds;
     let country!: Countryside;
@@ -358,7 +383,7 @@ export class Game {
         'Growing wheat',
         () => scene.add((cover = new GroundCover(textures, world.terrain, world.paint)).group),
       ],
-      ['Painting the road signs', () => scene.add(createSigns(world.scatter.signs))],
+      ['Painting the road signs', () => scene.add((signs = createSigns(world.scatter.signs)))],
       [
         'Hanging out the washing',
         () => {
@@ -399,6 +424,7 @@ export class Game {
       foliage,
       cover,
       street,
+      signs,
       balloons,
       birds,
       country,
@@ -498,6 +524,7 @@ export class Game {
     this.racing.guide(null, this.car);
     this.placeCar(this.world.spawn(this.settings.spawn));
     this.props.restoreAll();
+    this.wreckage.restore();
     this.setMode('title');
     this.frameTitle();
   }
@@ -795,6 +822,9 @@ export class Game {
     this.model.setPaint(PAINTS.find((p) => p.id === s.paint)!.hex);
     this.rig.calm = s.calm;
     this.input.vibration = s.vibration;
+    this.world.smash = s.sceneryDamage ? (c, vx, vz) => this.broke(c, vx, vz) : null;
+    if (!s.sceneryDamage) this.wreckage.restore();
+    if (!s.carDamage) this.mend();
     this.atmosphere.calm = s.calm;
     this.atmosphere.set(s.time, s.weather);
     this.sound.setLevel(s.muted ? 0 : s.volume);
@@ -822,6 +852,8 @@ export class Game {
 
   /** Gets into one of the cars. Those driven before are kept, so going back to them is instant. */
   private take(id: CarId): CarModel {
+    // The one left behind may yet be driven by somebody else.
+    if (this.model) this.mend();
     const model = this.modelOf(id);
     model.setDetail(true);
     if (this.model) this.scene.remove(this.model.root);
@@ -996,6 +1028,7 @@ export class Game {
   private placeCar(pose: Pose): void {
     const afar = Math.hypot(pose.x - this.before.x, pose.z - this.before.z) > 120;
     this.car.place(pose, this.world);
+    this.mend();
     this.remember();
     this.scenery.life.arrive(this.car, afar);
     this.accumulator = 0;
@@ -1003,6 +1036,63 @@ export class Game {
     this.effects.skids.lift();
     this.updateTarget(1);
     this.rig.snap(this.target);
+  }
+
+  /** Beats out the dents and gets the engine going again. */
+  private mend(): void {
+    this.car.wear = 0;
+    this.model.mend();
+  }
+
+  /** What a knock of so many metres a second does to the car, if that is wanted. */
+  private batter(hit: number): void {
+    const { car } = this;
+    if (!this.settings.carDamage || hit < 2.5) return;
+    const k = clamp01((hit - 2.5) / 20);
+    this.model.dent(car.knock, k);
+    const was = car.wear;
+    car.wear = Math.min(1, was + 0.01 + 0.5 * k);
+    if (was < 0.5 && car.wear >= 0.5) {
+      this.ui.hint('The engine is struggling. Put the car back on the road to mend it.', 5);
+    }
+  }
+
+  /** Smoke from under the bonnet of a car that has taken a beating. */
+  private fume(dt: number): void {
+    const { car, effects } = this;
+    const bad = smoothstep(0.35, 1, car.wear);
+    if (!bad) return;
+    this.fumes += dt * (3 + 16 * bad);
+    const c = Math.cos(car.yaw);
+    const s = Math.sin(car.yaw);
+    for (; this.fumes >= 1; this.fumes--) {
+      const side = (Math.random() - 0.5) * 0.9;
+      effects.puffs.emit(
+        car.x + c * 1.4 - s * side,
+        car.y + 0.55,
+        car.z + s * 1.4 + c * side,
+        car.vx * 0.5 + (Math.random() - 0.5) * 0.6,
+        1 + Math.random() * 0.9,
+        car.vz * 0.5 + (Math.random() - 0.5) * 0.6,
+        this.tone.copy(PALETTE.smoke).multiplyScalar(lerp(0.75, 0.2, bad)),
+        0.22 + 0.3 * bad,
+        0.4 + Math.random() * 0.4,
+        0.9 + Math.random() * 0.7,
+      );
+    }
+  }
+
+  /** Something has given way to the car. */
+  private broke(c: Collider, vx: number, vz: number): void {
+    const { kind } = c.thing!;
+    const [color, count, bright] = DEBRIS[kind];
+    const k = clamp01(Math.hypot(vx, vz) / 30);
+    this.wreckage.smash(c, vx, vz);
+    this.effects.burst(c.x, this.car.y + 0.4, c.z, vx, vz, PALETTE[color], count);
+    if (kind === 'tree') this.effects.burst(c.x, this.car.y + 0.2, c.z, vx, vz, PALETTE.splinter, 16);
+    this.sound.hit(0.35 + k * 0.6, bright);
+    this.rig.kick(0.15 + k * 0.3);
+    this.input.rumble(0.3 + 0.5 * k, 130);
   }
 
   /** Fades out, moves the car to the nearest road, fades back in. */
@@ -1070,8 +1160,11 @@ export class Game {
       }
     });
     this.props.update(dt, car.x, car.z);
+    this.wreckage.update(dt, car.x, car.z);
 
     const hit = car.takeImpact();
+    this.batter(hit);
+    this.fume(dt);
     if (hit > 1.2) {
       const k = clamp01(hit / 16);
       this.sound.hit(0.2 + k, 0.1);

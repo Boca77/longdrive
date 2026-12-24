@@ -66,6 +66,9 @@ test('remembers settings and survives a damaged save', async ({ page }) => {
   await page.getByRole('combobox', { name: /Speed/ }).selectOption('mph');
   await page.getByRole('combobox', { name: /Traffic/ }).selectOption('Light');
   await page.locator('#set-weather').selectOption('Snow');
+  await expect(page.getByRole('checkbox', { name: 'Car damage' })).not.toBeChecked();
+  await expect(page.getByRole('checkbox', { name: 'Breakable scenery' })).not.toBeChecked();
+  await page.getByRole('checkbox', { name: 'Breakable scenery' }).check();
   await page.reload();
   await expect(page.locator('#ui')).toHaveAttribute('data-mode', 'title', { timeout: 60_000 });
   await expect(page.getByRole('radio', { name: 'Lagoon' })).toBeChecked();
@@ -73,6 +76,8 @@ test('remembers settings and survives a damaged save', async ({ page }) => {
   await expect(card).toContainText('97 mph');
   await expect(page.locator('#unit')).toHaveText('mph');
   await expect(page.locator('#set-traffic')).toHaveValue('light');
+  await expect(page.locator('#set-car-damage')).not.toBeChecked();
+  await expect(page.locator('#set-scenery-damage')).toBeChecked();
   await expect(page.locator('#pick-weather')).toHaveValue('snow');
 
   await page.evaluate(() => localStorage.setItem('longdrive:settings:v1', '{"quality":"ultra","volume":"x"'));

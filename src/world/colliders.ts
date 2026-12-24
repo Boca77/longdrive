@@ -1,3 +1,5 @@
+import type { Thing } from './things';
+
 export interface Collider {
   x: number;
   z: number;
@@ -10,6 +12,10 @@ export interface Collider {
   y1: number;
   /** Blocks the chase camera as well as the car. */
   solid: boolean;
+  /** What stands here, if it is something that can be knocked over. */
+  thing?: Thing;
+  /** Knocked over: no longer in anybody's way. */
+  gone?: boolean;
 }
 
 /** Something solid that gets about, such as other traffic. */
@@ -123,7 +129,7 @@ export class ColliderGrid {
         for (const c of list) this.found.add(c);
       }
     }
-    for (const c of this.found) visit(c);
+    for (const c of this.found) if (!c.gone) visit(c);
   }
 
   /** Whether a point, padded by `r`, lies inside a camera-blocking collider. */

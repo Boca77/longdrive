@@ -9,7 +9,7 @@
  * positive yaw rate, steer and lateral offset all mean "right".
  */
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
-import { circleContact, type Mover } from '../world/colliders';
+import { circleContact, type Collider, type Contact, type Mover } from '../world/colliders';
 import { Surface, SURFACES } from '../world/surfaces';
 import type { DrivingWorld, GroundSample, Pose } from '../world/world';
 import { CARS, type CarSpec } from './specs';
@@ -111,6 +111,10 @@ export class Car {
 
   /** Impulse strength of the hardest hit since last read (m/s). */
   private impact = 0;
+  /** Where on the car that was, forward and right of its middle, and which way it was pushed. */
+  readonly knock = { f: 0, r: 0, nf: 0, nr: 0 };
+  /** 0..1 how badly the car has been knocked about; it costs power. */
+  wear = 0;
   /** Seconds it has been hanging on something. */
   private hung = 0;
   /** Metres travelled since spawning. */
@@ -397,7 +401,8 @@ export class Car {
     if (this.reversing) {
       return v > 9 ? 0 : -throttle * Math.min(4300, this.spec.mass * 4.1);
     }
-    const force = Math.min(this.spec.maxDriveForce, this.spec.power / Math.max(v, 4));
+    const worn = 1 - 0.5 * this.wear;
+    const force = worn * Math.min(this.spec.maxDriveForce, this.spec.power / Math.max(v, 4));
     const limiter = 1 - smoothstep(this.spec.topSpeed - 4, this.spec.topSpeed, v);
     const engineBrake = throttle < 0.05 ? -Math.sign(vf) * Math.min(this.spec.mass / 2, v * 90) : 0;
     return throttle * force * cut * limiter + engineBrake;
@@ -486,6 +491,7 @@ export class Car {
         if (this.y > c.y1 || this.y + 1.2 < c.y0) return;
         const hit = circleContact(c, this.x + px, this.z + pz, this.spec.collisionRadius);
         if (!hit) return;
+        if (this.plough(world, c, px, pz, hit)) return;
         this.x += hit.nx * hit.depth;
         this.z += hit.nz * hit.depth;
         this.resolve(px, pz, hit.nx, hit.nz);
@@ -508,7 +514,36 @@ export class Car {
     this.vz += jz / this.spec.mass;
     const spin = ((x - this.x) * jz - (z - this.z) * jx) / this.spec.yawInertia;
     this.yawRate += clamp(spin, -1, 1) * 0.6;
-    this.impact = Math.max(this.impact, Math.hypot(jx, jz) / this.spec.mass);
+    const j = Math.hypot(jx, jz) || 1;
+    this.feel(j / this.spec.mass, x - this.x, z - this.z, jx / j, jz / j);
+  }
+
+  /** Keeps the hardest hit, `px`, `pz` from the middle of the car and pushing it along `nx`, `nz`. */
+  private feel(strength: number, px: number, pz: number, nx: number, nz: number): void {
+    if (strength <= this.impact) return;
+    this.impact = strength;
+    const c = Math.cos(this.yaw);
+    const s = Math.sin(this.yaw);
+    this.knock.f = px * c + pz * s;
+    this.knock.r = pz * c - px * s;
+    this.knock.nf = nx * c + nz * s;
+    this.knock.nr = nz * c - nx * s;
+  }
+
+  /** Knocks over what gives way at this speed, and loses a little of it. Never turned off course by it. */
+  private plough(world: DrivingWorld, c: Collider, px: number, pz: number, { nx, nz }: Contact): boolean {
+    const { thing } = c;
+    if (!thing || !world.smash) return false;
+    const vn = -(this.vx * nx + this.vz * nz);
+    if (vn < thing.needs) return false;
+    c.gone = true;
+    world.smash(c, this.vx, this.vz);
+    const lost = (vn * thing.mass) / (thing.mass + this.spec.mass);
+    this.vx += nx * lost;
+    this.vz += nz * lost;
+    const reach = this.spec.collisionRadius;
+    this.feel(lost, px - nx * reach, pz - nz * reach, nx, nz);
+    return true;
   }
 
   /** Bounces off a surface at `px`, `pz` from the centre; `other` is what it belongs to, if it moves. */
@@ -535,9 +570,9 @@ export class Car {
     this.vx += jt * tx * invM;
     this.vz += jt * tz * invM;
     this.yawRate += armT * jt * invI * 0.5;
-    this.impact = Math.max(this.impact, -vn);
-    if (!other) return;
     const reach = this.spec.collisionRadius;
+    this.feel(-vn, px - nx * reach, pz - nz * reach, nx, nz);
+    if (!other) return;
     other.struck(-jn * nx, -jn * nz, this.x + px - nx * reach, this.z + pz - nz * reach);
   }
 }

@@ -87,33 +87,38 @@ function bulbs(world: World): { bulbs: Bulb[]; pools: Pool[] } {
 const MAP_ACROSS = 1856;
 const MAP_DOWN = 1024;
 
+/** Adds the light of one lamp to the map of them all, or takes it out again. */
+function shine(data: Uint8Array, pool: Pool, sign: 1 | -1, nearest?: Float32Array): void {
+  const { x, z, y, r, raised } = pool;
+  const cx = MAP_W / MAP_ACROSS;
+  const cz = MAP_D / MAP_DOWN;
+  // The height reaches a little further than the light, so that it is right up to the edge.
+  const reach = r + cx * 2;
+  const i1 = Math.min(MAP_ACROSS - 1, Math.ceil((x + reach - MAP.x0) / cx));
+  const j1 = Math.min(MAP_DOWN - 1, Math.ceil((z + reach - MAP.z0) / cz));
+  for (let j = Math.max(0, Math.floor((z - reach - MAP.z0) / cz)); j <= j1; j++) {
+    for (let i = Math.max(0, Math.floor((x - reach - MAP.x0) / cx)); i <= i1; i++) {
+      const d = Math.hypot((i + 0.5) * cx + MAP.x0 - x, (j + 0.5) * cz + MAP.z0 - z);
+      if (d > reach) continue;
+      const k = (j * MAP_ACROSS + i) * 2 + (raised ? 1 : 0);
+      const t = Math.max(0, 1 - (d / r) ** 2);
+      const more = t * t * (r > 14 ? 140 : 215);
+      data[k * 2] = Math.max(0, Math.min(255, data[k * 2]! + sign * more));
+      if (!nearest || d >= nearest[k]!) continue;
+      nearest[k] = d;
+      data[k * 2 + 1] = Math.max(0, Math.min(255, ((y - LAMP_FLOOR) / LAMP_RISE) * 255));
+    }
+  }
+}
+
 /**
  * Lamplight on the ground, seen from above: strength in red, height of that ground in green. The same
  * for what is up on bridges in blue and alpha, as one road may well be lit right above another.
  */
 export function lampMap(pools: readonly Pool[]): DataTexture {
   const data = new Uint8Array(MAP_ACROSS * MAP_DOWN * 4);
-  const cx = MAP_W / MAP_ACROSS;
-  const cz = MAP_D / MAP_DOWN;
   const nearest = new Float32Array(MAP_ACROSS * MAP_DOWN * 2).fill(Infinity);
-  for (const { x, z, y, r, raised } of pools) {
-    // The height reaches a little further than the light, so that it is right up to the edge.
-    const reach = r + cx * 2;
-    const i1 = Math.min(MAP_ACROSS - 1, Math.ceil((x + reach - MAP.x0) / cx));
-    const j1 = Math.min(MAP_DOWN - 1, Math.ceil((z + reach - MAP.z0) / cz));
-    for (let j = Math.max(0, Math.floor((z - reach - MAP.z0) / cz)); j <= j1; j++) {
-      for (let i = Math.max(0, Math.floor((x - reach - MAP.x0) / cx)); i <= i1; i++) {
-        const d = Math.hypot((i + 0.5) * cx + MAP.x0 - x, (j + 0.5) * cz + MAP.z0 - z);
-        if (d > reach) continue;
-        const k = (j * MAP_ACROSS + i) * 2 + (raised ? 1 : 0);
-        const t = Math.max(0, 1 - (d / r) ** 2);
-        data[k * 2] = Math.min(255, data[k * 2]! + t * t * (r > 14 ? 140 : 215));
-        if (d >= nearest[k]!) continue;
-        nearest[k] = d;
-        data[k * 2 + 1] = Math.max(0, Math.min(255, ((y - LAMP_FLOOR) / LAMP_RISE) * 255));
-      }
-    }
-  }
+  for (const pool of pools) shine(data, pool, 1, nearest);
   const t = new DataTexture(data, MAP_ACROSS, MAP_DOWN, RGBAFormat);
   t.minFilter = t.magFilter = LinearFilter;
   t.needsUpdate = true;
@@ -211,6 +216,12 @@ class Halos {
     );
   }
 
+  /** Puts out the light added at a place in the list. */
+  douse(i: number): void {
+    this.look.array[i * 4 + 3] = 0;
+    this.look.needsUpdate = true;
+  }
+
   begin(): void {
     this.count = 0;
   }
@@ -263,13 +274,44 @@ export class Lamplight {
   private readonly m = new Matrix4();
   private readonly p = new Vector3();
 
+  private readonly lit: Bulb[];
+  private readonly pools: Pool[];
+  private readonly map: DataTexture;
+  /** The light on the ground as it was before any lamp went out. */
+  private whole: Uint8Array | null = null;
+
   constructor(world: World) {
     const { bulbs: lit, pools } = bulbs(world);
-    AIR.uLampMap.value = lampMap(pools);
+    this.lit = lit;
+    this.pools = pools;
+    this.map = lampMap(pools);
+    AIR.uLampMap.value = this.map;
     this.fixed = new Halos(lit.length);
-    for (const b of lit) this.fixed.add(b.x, b.y, b.z, b.up, b.color, 1, b.size);
-    this.fixed.end();
+    this.light();
     this.group.add(this.fixed.group, this.moving.group);
+  }
+
+  private light(): void {
+    this.fixed.begin();
+    for (const b of this.lit) this.fixed.add(b.x, b.y, b.z, b.up, b.color, 1, b.size);
+    this.fixed.end();
+  }
+
+  /** Puts out one of the lamps in the streets. */
+  douse(lamp: number): void {
+    const data = this.map.image.data as Uint8Array;
+    this.whole ??= data.slice();
+    this.fixed.douse(lamp);
+    shine(data, this.pools[lamp]!, -1);
+    this.map.needsUpdate = true;
+  }
+
+  restore(): void {
+    if (!this.whole) return;
+    (this.map.image.data as Uint8Array).set(this.whole);
+    this.whole = null;
+    this.map.needsUpdate = true;
+    this.light();
   }
 
   /** The four lamps of a car. */

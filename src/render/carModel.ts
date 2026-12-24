@@ -1,5 +1,6 @@
 /** The player's car, whichever it is, and the parked cousins of the coupe, built from code. */
 import {
+  Box3,
   BufferAttribute,
   type BufferGeometry,
   CanvasTexture,
@@ -13,10 +14,11 @@ import {
   MeshStandardMaterial,
   SRGBColorSpace,
 } from 'three';
-import { lerp } from '../core/math';
+import { clamp, lerp } from '../core/math';
 import { CARS, type CarId } from '../vehicle/specs';
 import { buildBody, buildInterior, type CarParts } from './car/body';
 import { openAir } from './openAir';
+import { type Blow, Shell } from './car/dents';
 import { DESIGNS } from './car/design';
 import { across, D, flank, shaped } from './car/shape';
 import { caliperGeometry, kerbWheel, wheelGeometry } from './car/wheel';
@@ -120,6 +122,10 @@ export class CarModel {
   private readonly wheels: { steer: Group; spin: Group }[] = [];
   /** Parts nobody misses from far away. */
   private readonly fine: Object3D[] = [];
+  /** The bodywork, which can be dented. */
+  private readonly shells: Shell[] = [];
+  private readonly size = new Box3();
+  private dented = false;
   private readonly paint = new MeshPhysicalMaterial({
     vertexColors: true,
     roughness: 0.5,
@@ -222,6 +228,13 @@ export class CarModel {
       }
     }
 
+    for (const o of this.body.children) {
+      if (!(o instanceof Mesh) || o === seats) continue;
+      const geometry = o.geometry as BufferGeometry;
+      this.shells.push(new Shell(geometry, o.material === this.paint));
+      if (o.material === this.paint) this.size.copy(geometry.boundingBox!);
+    }
+
     const tyre = wheelGeometry(spec.wheelRadius, D.wheels);
     const caliper = caliperGeometry().scale(spec.wheelRadius / 0.315, spec.wheelRadius / 0.315, 1);
     const rubber = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, envMapIntensity: 0.5 });
@@ -253,6 +266,32 @@ export class CarModel {
       mesh.castShadow = true;
       this.body.add(mesh);
     }
+  }
+
+  /**
+   * Leaves a dent, `strength` 0..1, at a place forward and right of the middle, pushed in along
+   * `nf`, `nr`.
+   */
+  dent(at: { f: number; r: number; nf: number; nr: number }, strength: number): void {
+    const { min, max } = this.size;
+    const blow: Blow = {
+      x: clamp(at.f, min.x, max.x),
+      y: lerp(min.y, max.y, 0.4),
+      z: clamp(at.r, min.z, max.z),
+      nx: at.nf,
+      nz: at.nr,
+      depth: 0.04 + 0.26 * strength,
+      reach: 0.55 + 0.55 * strength,
+    };
+    for (const s of this.shells) s.dent(blow);
+    this.dented = true;
+  }
+
+  /** Beats out every dent. */
+  mend(): void {
+    if (!this.dented) return;
+    for (const s of this.shells) s.mend();
+    this.dented = false;
   }
 
   setPose(x: number, y: number, z: number, yaw: number, pitch: number, roll: number): void {
