@@ -1,4 +1,6 @@
 /** Plans of the landmarks, shared by their models and their colliders. */
+import { FREIGHTER, HOLD, JET, PROPLINER } from './aircraft';
+import { AIRFIELD } from './airfield';
 import { hash2, TAU } from '../core/math';
 import { boxCollider, circleCollider, type Collider } from './colliders';
 import type { Place, Sites } from './sites';
@@ -69,19 +71,6 @@ export const BELVEDERE = {
   cross: { x: 17.6, z: -9.5 },
 } as const;
 
-/** The old airfield; its front looks out over the apron to the runway. */
-export const AIRFIELD = {
-  hangar: { x: -10, z: -15, width: 21, depth: 15, height: 7.6 },
-  hut: { x: 14, z: -15, width: 8, depth: 6 },
-  plane: { x: -13, z: 6, angle: 0.42 },
-  sock: { x: 24, z: 10 },
-  barrels: [
-    [3.4, -9],
-    [4.3, -8.6],
-    [3.7, -7.9],
-  ],
-} as const;
-
 /** Posts of the railing, from one end to the other. */
 export const railPosts = (): { x: number; z: number }[] => {
   const { r, from, to, posts } = BELVEDERE.rail;
@@ -124,10 +113,11 @@ export function landmarkColliders(sites: Sites, terrain: Terrain): Collider[] {
       angle: number,
       tall: number,
       solid = true,
+      low = -3,
     ): void => {
       const w = toWorld(p, x, z);
       const y = terrain.height(w.x, w.z);
-      out.push(boxCollider(w.x, w.z, hx, hz, p.angle + angle, y - 3, y + tall, solid));
+      out.push(boxCollider(w.x, w.z, hx, hz, p.angle + angle, y + low, y + tall, solid));
     };
     switch (p.kind) {
       case 'windmill':
@@ -200,24 +190,109 @@ export function landmarkColliders(sites: Sites, terrain: Terrain): Collider[] {
         round(cross.x, cross.z, 0.9, 5);
         break;
       }
-      case 'airfield': {
-        const { hangar, hut, plane, sock, barrels } = AIRFIELD;
-        // Three walls, open at the front.
-        const { x, z, width, depth, height } = hangar;
-        for (const side of [-1, 1]) box(x + side * (width / 2 - 0.3), z, 0.3, depth / 2, 0, height * 0.6);
-        box(x, z - depth / 2 + 0.3, width / 2, 0.3, 0, height);
-        box(hut.x, hut.z, hut.width / 2, hut.depth / 2, 0, 6);
-        box(plane.x, plane.z, 3, 0.6, plane.angle, 1.8, false);
-        const c = Math.cos(plane.angle);
-        const s = Math.sin(plane.angle);
-        box(plane.x + 0.7 * c, plane.z + 0.7 * s, 0.75, 4.9, plane.angle, 1.9, false);
-        round(sock.x, sock.z, 0.14, 6);
-        for (const [bx, bz] of barrels) round(bx, bz, 0.34, 1);
+      case 'airfield':
+        airfieldColliders(box, round);
         break;
-      }
       case 'flock':
         break;
     }
   }
   return out;
+}
+
+type Box = (
+  x: number,
+  z: number,
+  hx: number,
+  hz: number,
+  angle: number,
+  tall: number,
+  solid?: boolean,
+  low?: number,
+) => void;
+
+/** The buildings of the airfield, and its aircraft: a car fits under the bodies of the biggest. */
+function airfieldColliders(box: Box, round: (x: number, z: number, r: number, tall: number) => void): void {
+  const f = AIRFIELD;
+  for (const { x, z, width, depth, height } of f.hangars) {
+    // Three walls, open at the front but for the doors slid back to either side.
+    for (const side of [-1, 1]) {
+      box(x + side * (width / 2 - 0.3), z, 0.3, depth / 2, 0, height * 0.6);
+      const door = width * 0.099;
+      box(x + side * (width / 2 - door), z + depth / 2 + 0.1, door, 0.3, 0, height * 0.6);
+    }
+    box(x, z - depth / 2 + 0.3, width / 2, 0.3, 0, height);
+  }
+  for (const b of [f.hut, f.terminal]) box(b.x, b.z, b.width / 2, b.depth / 2, 0, 6);
+  const { station } = f;
+  box(station.x, station.z - 1, station.width / 2, station.depth / 2 - 1, 0, station.height);
+  round(f.tower.x, f.tower.z, f.tower.radius + 0.5, f.tower.height);
+  for (const t of f.tanks) round(t.x, t.z, t.r + 0.1, 5);
+  round(f.radar.x, f.radar.z, 1.5, 12);
+  for (const q of [...f.socks, ...f.flags]) round(q.x, q.z, 0.14, 6);
+  for (const [x, z] of f.barrels) round(x, z, 0.34, 1);
+  for (const q of f.stairs) box(q.x, q.z, 2.6, 1, q.angle, 3, false);
+  for (const q of f.tankers) box(q.x, q.z, 4.3, 1.25, q.angle, 3, false);
+  for (const q of f.engines) box(q.x, q.z, 3.9, 1.25, q.angle, 3, false);
+  const { tug } = f;
+  const long = 2.1 + tug.carts * 1.45;
+  const back = 1.2 - long;
+  box(
+    tug.x + back * Math.cos(tug.angle),
+    tug.z + back * Math.sin(tug.angle),
+    long,
+    0.8,
+    tug.angle,
+    1.6,
+    false,
+  );
+  for (const q of [...f.light, f.biplane]) {
+    const [c, s] = [Math.cos(q.angle), Math.sin(q.angle)];
+    box(q.x, q.z, 3, 0.6, q.angle, 1.8, false);
+    box(q.x + 0.7 * c, q.z + 0.7 * s, 0.75, 4.9, q.angle, 1.9, false);
+  }
+  for (const [at, plane] of [
+    [f.liner, JET],
+    [f.propliner, PROPLINER],
+    [f.repair, PROPLINER],
+    [f.wreck, PROPLINER],
+    [f.freighter, FREIGHTER],
+  ] as const) {
+    const on = (u: number, v: number, hu: number, hv: number, tall: number, low = -3): void =>
+      box(
+        at.x + u * Math.cos(at.angle) - v * Math.sin(at.angle),
+        at.z + u * Math.sin(at.angle) + v * Math.cos(at.angle),
+        hu,
+        hv,
+        at.angle,
+        tall,
+        false,
+        low,
+      );
+    const { gear, engines } = plane;
+    if (at === f.wreck) {
+      // Down on its belly.
+      on(1, 0, 14, 1.5, 3);
+      on(1.6, 0, 2.4, 13, 1.7);
+      continue;
+    }
+    if (plane === FREIGHTER) {
+      // Two sides with room between them, and the end of the hold.
+      for (const side of [-1, 1]) {
+        on((HOLD.from + HOLD.to) / 2, side * (HOLD.half + 0.5), (HOLD.to - HOLD.from) / 2 + 0.4, 0.4, 5);
+        on(HOLD.from - 2.2, side * (HOLD.half + 0.14), 2.2, 0.12, 1.1);
+      }
+      on((HOLD.to + plane.nose) / 2 - 0.3, 0, (plane.nose - HOLD.to) / 2 - 0.3, 1.9, 5);
+      continue;
+    }
+    on((plane.nose + plane.back) / 2, 0, (plane.nose - plane.back) / 2, plane.radius * 0.8, 5, 2.05);
+    on(gear.nose, 0, 0.6, 0.35, 3);
+    for (const side of [-1, 1]) {
+      on(gear.x, side * gear.z, 0.7 * gear.pairs, 0.5, 3);
+      for (const e of engines) {
+        if (plane === JET) on(e.x, side * e.z, 2.1, 0.8, e.y + 0.8, e.y - 0.85);
+        else on(e.x + 1.9, side * e.z, 0.2, 1.3, e.y + 1.7, e.y - 1.7);
+      }
+    }
+  }
 }

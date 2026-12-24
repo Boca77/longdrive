@@ -55,10 +55,10 @@ export function landmarks(world: World, solid: ChunkedBuilder, fine: ChunkedBuil
     else if (p.kind === 'station') station(g, f);
     else if (p.kind === 'camp') camp(g, f, ground);
     else if (p.kind === 'belvedere') belvedere(g, f, ground);
-    else if (p.kind === 'airfield') airfield(g, f, ground);
     g.reset();
     f.reset();
   }
+  airfield(world, solid, fine);
 }
 
 function windmill(g: GeoBuilder, f: GeoBuilder): void {

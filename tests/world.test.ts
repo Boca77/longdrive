@@ -565,20 +565,27 @@ describe('driving the map', () => {
     }
   });
 
-  it.each(['city', 'town', 'coast', 'fields', 'motorway', 'mountain', 'forest', 'straight'] as const)(
-    'starts cleanly at %s',
-    (id) => {
-      const car = new Car();
-      const pose = world.spawn(id);
-      car.place(pose, world);
-      expect(blockers(car.x, car.z, car.y, 2.3)).toEqual([]);
-      for (let i = 0; i < 240; i++) {
-        car.step({ throttle: 0, brake: 0, steer: 0, handbrake: false }, world);
-      }
-      expect(Math.hypot(car.x - pose.x, car.z - pose.z)).toBeLessThan(0.5);
-      expect(car.wheels.every((w) => w.grounded)).toBe(true);
-    },
-  );
+  it.each([
+    'city',
+    'town',
+    'coast',
+    'fields',
+    'motorway',
+    'mountain',
+    'forest',
+    'straight',
+    'airfield',
+  ] as const)('starts cleanly at %s', (id) => {
+    const car = new Car();
+    const pose = world.spawn(id);
+    car.place(pose, world);
+    expect(blockers(car.x, car.z, car.y, 2.3)).toEqual([]);
+    for (let i = 0; i < 240; i++) {
+      car.step({ throttle: 0, brake: 0, steer: 0, handbrake: false }, world);
+    }
+    expect(Math.hypot(car.x - pose.x, car.z - pose.z)).toBeLessThan(0.5);
+    expect(car.wheels.every((w) => w.grounded)).toBe(true);
+  });
 
   it('along every parapet, leaning on it, without tipping over', () => {
     const tipped: string[] = [];

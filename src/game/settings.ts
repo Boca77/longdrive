@@ -21,6 +21,7 @@ export const SPAWNS = [
   'mountain',
   'forest',
   'straight',
+  'airfield',
   'motorway',
 ] as const;
 

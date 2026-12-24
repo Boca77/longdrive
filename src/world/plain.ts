@@ -28,6 +28,35 @@ export const PLAIN_NORTH = 440;
 /** How high it lies, just above the lowest a road is ever built. */
 const LEVEL = 5.7;
 
+/** The broad headland the airfield stands on: how far it runs along the straight, and out to the north. */
+const HEADLAND = { from: 3550, to: 4270, north: 235, round: 130 } as const;
+
+/** Fields sown on the headland, by how far along the straight they lie and how far north of it. */
+export const SOWN = [
+  { crop: 'poppies', s0: 3440, s1: 3700, n0: 214, n1: 330 },
+  { crop: 'lavender', s0: 3712, s1: 3868, n0: 214, n1: 340 },
+  { crop: 'sunflowers', s0: 3985, s1: 4120, n0: 74, n1: 205 },
+  { crop: 'wheat', s0: 4134, s1: 4330, n0: 74, n1: 205 },
+  { crop: 'poppies', s0: 3985, s1: 4180, n0: 219, n1: 340 },
+] as const;
+
+/** Metres along the straight, and north of it. */
+const along = (x: number, z: number): { s: number; n: number } => ({
+  s: ((x - STRAIGHT.x0) * DX + (z - STRAIGHT.z0) * DZ) / LENGTH,
+  n: ((x - STRAIGHT.x0) * DZ - (z - STRAIGHT.z0) * DX) / LENGTH,
+});
+
+/** The sown field a place is in, and how far in from its edge. */
+export function sownAt(x: number, z: number): { crop: (typeof SOWN)[number]['crop']; edge: number } | null {
+  if (x < 300 || z < PLAIN_NORTH) return null;
+  const { s, n } = along(x, z);
+  for (const f of SOWN) {
+    const edge = Math.min(s - f.s0, f.s1 - s, n - f.n0, f.n1 - n);
+    if (edge > 0) return { crop: f.crop, edge };
+  }
+  return null;
+}
+
 /** The neck of land the road comes down, from the coast road to the bend. */
 const NECK = [
   { x: -3215, z: 400 },
@@ -58,6 +87,13 @@ export function plainDistance(x: number, z: number): number {
       const [a, b] = [NECK[i - 1]!, NECK[i]!];
       d = Math.min(d, offLine(x, z, a.x, a.z, b.x, b.z) - 105);
     }
+  }
+  if (x > 200) {
+    const { from, to, north, round } = HEADLAND;
+    const { s, n } = along(x, z);
+    const dx = Math.max(from - s, 0, s - to);
+    const dn = Math.max(-n, 0, n - north);
+    d = Math.min(d, Math.hypot(dx, dn) - round);
   }
   return d + wave;
 }

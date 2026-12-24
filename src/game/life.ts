@@ -1,10 +1,11 @@
-/** Keeps the living world going: traffic, people, animals, boats, smoke and the red biplane. */
+/** Keeps the living world going: traffic, people, animals, boats, smoke, the red biplane and the airliner. */
 import { type Camera, Frustum, Group, Matrix4, Sphere } from 'three';
 import { clamp, clamp01, hash2, Rng, smoothstep } from '../core/math';
 import { Animals } from '../life/animals';
 import { dressUp, type Outfit, People } from '../life/people';
 import { type Driver, Traffic, type Vehicle } from '../life/traffic';
 import { BeastModels } from '../render/props/beasts';
+import { Airliner } from '../render/props/airliner';
 import { Airship } from '../render/props/airship';
 import { Biplane } from '../render/props/biplane';
 import { Fireworks } from '../render/props/fireworks';
@@ -62,6 +63,7 @@ export class Life {
   private readonly fleet = new Fleet();
   private readonly biplane = new Biplane();
   private readonly airship = new Airship();
+  private readonly airliner = new Airliner();
   private readonly fireworks: Fireworks;
   private readonly riders = new WeakMap<Vehicle, Outfit>();
   private readonly rng = new Rng(616);
@@ -101,6 +103,7 @@ export class Life {
     ]);
     this.group.add(
       this.airship.group,
+      this.airliner.group,
       this.fireworks.points,
       this.vehicles.group,
       this.folk.group,
@@ -155,6 +158,7 @@ export class Life {
     this.fleet.update(calm ? 0 : dt);
     this.biplane.update(calm ? 0 : dt);
     this.airship.update(calm ? 0 : dt);
+    this.airliner.update(calm ? 0 : dt);
     this.fireworks.update(dt, calm ? 0 : dark, car.x, car.z);
     this.listen(car);
   }

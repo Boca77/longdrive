@@ -1,3 +1,4 @@
+import { Paving } from './airfield';
 import { clamp, lerp, smoothstep } from '../core/math';
 import { MAP, MAP_D, MAP_W, naturalHeight } from './nature';
 import type { RoadNetwork } from './roads';
@@ -21,7 +22,12 @@ export class Terrain {
   /** Grid squares left out of the drawn ground, where a tunnel mouth opens through it. */
   readonly holes = new Set<number>();
 
-  constructor(private readonly roads: RoadNetwork) {}
+  /** What is paved at the airfield. */
+  readonly paving: Paving;
+
+  constructor(private readonly roads: RoadNetwork) {
+    this.paving = new Paving(roads);
+  }
 
   /** Finds the squares that would hang across tunnel mouths. Call once the heights are in. */
   openTunnels(): void {
@@ -81,6 +87,12 @@ export class Terrain {
     if (town > -2) {
       // Nothing may stand proud of a road bed, whatever a neighbouring bank is doing.
       let cap = Infinity;
+      const paved = this.paving.distance(x, z);
+      if (paved < 26) {
+        const target = this.paving.level(x, z) - ROAD_CLEARANCE;
+        h = lerp(h, target, smoothstep(26, 5.7, paved));
+        if (paved < 5.7) cap = target;
+      }
       // Farthest first, so the road underfoot has the last word on its own bed.
       for (const hit of this.roads.around(x, z)) {
         const { road, t } = hit;

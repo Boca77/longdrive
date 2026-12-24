@@ -1,9 +1,10 @@
 /** Landmarks off the road and the dirt tracks that lead to them. Planned before anything is planted. */
+import { AIRFIELD } from './airfield';
 import { townDistance } from './city';
 import { clamp, clamp01, hash2, lerp, noise2, Rng } from '../core/math';
 import { inMap, Land, landAt, type LandInfo } from './land';
 import { shoreDistance } from './nature';
-import { HEADING, onStraight, RUNWAY_FROM } from './plain';
+import { HEADING, onStraight } from './plain';
 import type { Road, RoadNetwork } from './roads';
 import type { Terrain } from './terrain';
 import { SUMMIT } from './vale';
@@ -107,7 +108,11 @@ export class Sites {
 
   /** Whether a spot is on a track or inside a landmark's grounds, give or take `pad` metres. */
   taken(x: number, z: number, pad: number): boolean {
-    return this.placeDistance(x, z) < pad || this.trackDistance(x, z, pad) < pad;
+    return (
+      this.placeDistance(x, z) < pad ||
+      this.trackDistance(x, z, pad) < pad ||
+      this.terrain.paving.distance(x, z) < pad + 0.6
+    );
   }
 
   placeDistance(x: number, z: number): number {
@@ -289,20 +294,9 @@ export class Sites {
     });
   }
 
-  /** A hangar and a hut beside the old runway, with an apron out to it. */
+  /** The paving takes care of the grounds; the place itself is only the middle of the apron. */
   private placeAirfield(): void {
-    const s = RUNWAY_FROM + 520;
-    const p = onStraight(s, -50);
-    this.add('airfield', p.x, p.z, HEADING, 31);
-    const points = [onStraight(s, -14), onStraight(s, -40)];
-    this.tracks.push({
-      points,
-      half: 11,
-      x0: Math.min(...points.map((q) => q.x)),
-      x1: Math.max(...points.map((q) => q.x)),
-      z0: Math.min(...points.map((q) => q.z)),
-      z1: Math.max(...points.map((q) => q.z)),
-    });
+    this.add('airfield', AIRFIELD.middle.x, AIRFIELD.middle.z, HEADING, 40);
   }
 
   /** Grazing on the plain, and an old watchtower among the dunes. */
@@ -313,10 +307,17 @@ export class Sites {
       ['herd', 2560, -72, 13],
       ['haystacks', 1900, -48, 8],
       ['watchtower', 1720, 104, 8],
+      // Round the airfield.
+      ['herd', 3286, -118, 13],
+      ['windmill', 3930, -262, 9],
+      ['haystacks', 4236, -236, 8],
+      ['flock', 3420, 62, 13],
+      ['tractor', 4262, -150, 6],
+      ['herd', 4390, -110, 13],
     ] as const) {
       const p = onStraight(s, lat);
       this.add(kind, p.x, p.z, HEADING + (kind === 'watchtower' ? Math.PI : 0), r);
-      if (kind === 'watchtower') this.lead(p.x, p.z, r * 0.62);
+      if (kind === 'watchtower' || kind === 'windmill') this.lead(p.x, p.z, r * 0.62);
     }
   }
 
@@ -358,11 +359,12 @@ export class Sites {
 
   /** How bare the ground is worn, 0..1. */
   worn(x: number, z: number): number {
-    if (!this.nearby(x, z)) return 0;
+    const paved = this.terrain.paving.distance(x, z);
+    if (paved > 3 && !this.nearby(x, z)) return 0;
     const rough = noise2(x * 0.4, z * 0.4, 403) * 0.5;
-    let w = clamp01(0.6 - (this.trackDistance(x, z, 3) + rough) * 0.8);
+    let w = clamp01(0.6 - (Math.min(paved, this.trackDistance(x, z, 3)) + rough) * 0.8);
     for (const p of this.places) {
-      if (p.kind === 'flock' || p.kind === 'herd' || p.kind === 'aqueduct') continue;
+      if (p.kind === 'flock' || p.kind === 'herd' || p.kind === 'aqueduct' || p.kind === 'airfield') continue;
       const d = Math.hypot(p.x - x, p.z - z);
       if (d < p.r + 3) w = Math.max(w, clamp01((p.r * 0.8 - d) * 0.35 + 0.5 + rough));
     }

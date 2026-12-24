@@ -1,7 +1,7 @@
 /** Land use: which crop, meadow, wood or shore covers each patch of countryside. */
 import { hash2, noise2, smoothstep } from '../core/math';
 import { gorgeX, MAP, mountain, shoreDistance } from './nature';
-import { plainDistance } from './plain';
+import { plainDistance, sownAt } from './plain';
 import { inVale } from './vale';
 
 export const Land = {
@@ -58,6 +58,13 @@ const FIELDS: readonly (readonly [Land, number])[] = [
   [Land.Fallow, 1.01],
 ];
 
+const SOWN_AS = {
+  poppies: Land.Poppies,
+  lavender: Land.Lavender,
+  sunflowers: Land.Sunflowers,
+  wheat: Land.Wheat,
+} as const;
+
 /** Whether a place is close to the city or its suburbs, where nothing is farmed. */
 function urban(x: number, z: number): boolean {
   if (x > -1660) return false;
@@ -85,8 +92,15 @@ export function landAt(x: number, z: number, out: LandInfo): LandInfo {
     out.land = Land.Forest;
     return out;
   }
-  if (plainDistance(x, z) < -26 + 8 * noise2(x * 0.03, z * 0.03, 61)) {
+  const plain = plainDistance(x, z);
+  if (plain < -26 + 8 * noise2(x * 0.03, z * 0.03, 61)) {
     out.land = Land.Plain;
+    const sown = plain < -34 ? sownAt(x, z) : null;
+    if (sown) {
+      out.land = SOWN_AS[sown.crop];
+      out.edge = Math.min(sown.edge, -34 - plain);
+      out.id = 0.2;
+    }
     return out;
   }
   if (mountain(x, z) > 0.13 + 0.07 * noise2(x * 0.012, z * 0.012, 53)) {

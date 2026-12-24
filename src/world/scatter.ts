@@ -1,11 +1,12 @@
 /** Placement of everything that stands on the ground: trees, lamps, props, parked cars. */
+import { AIRFIELD, airfieldToWorld, CAR_PARK } from './airfield';
 import { generateHomes, type Homes, townDistance } from './city';
 import { furnishCity, signCity } from './streetscape';
 import { hash2, lerp, noise2, Rng, smoothstep, TAU } from '../core/math';
 import { FIELD_ANGLE, inMap, Land, landAt, type LandInfo } from './land';
 import { BELVEDERE, toWorld } from './landmarks';
 import { MAP, shoreDistance } from './nature';
-import { onStraight, plainDistance, RUNWAY_FROM } from './plain';
+import { HEADING, onStraight, plainDistance, RUNWAY_FROM } from './plain';
 import { SUMMIT, VALE_BOX } from './vale';
 import type { River } from './river';
 import { CITY_ROADS, type Road, SAMPLE_STEP, type RoadNetwork } from './roads';
@@ -191,6 +192,7 @@ export function generateScatter(terrain: Terrain, roads: RoadNetwork, sites: Sit
   furnishCity(s, terrain, roads);
   placeSigns(s, roads);
   furnishBelvedere(s, terrain, sites);
+  furnishAirfield(s, terrain);
   s.trees = s.trees.filter((t) => s.signs.every((g) => Math.hypot(g.x - t.x, g.z - t.z) > 3));
   return s;
 }
@@ -343,6 +345,8 @@ function placeCountryTrees(
     if (road && road.dist < road.road.half + pad + swift) return;
     if (road && road.dist < road.road.half + pad) return;
     if (sites.taken(x, z, kind === 'vine' || kind === 'bush' ? 0.8 : 1.6)) return;
+    // Aircraft need a clear way out.
+    if (terrain.paving.distance(x, z) < (low ? 7 : 17)) return;
     if (townDistance(x, z, plan) < 6) return;
     if (!clearOf(s.farms, x, z, kind === 'round' || kind === 'pine' ? 4 : 2)) return;
     const y = terrain.height(x, z);
@@ -984,6 +988,95 @@ function placeSigns(s: Scatter, roads: RoadNetwork): void {
       add(hit.road, hit.t + m(30), -1, text, right ? 'left' : 'right', color);
     }
   }
+}
+
+/** Lamps along the front of the airfield, cars behind it, and cones round what is parked there. */
+function furnishAirfield(s: Scatter, terrain: Terrain): void {
+  const rng = new Rng(5151);
+  const on = (x: number, z: number): { x: number; y: number; z: number } => {
+    const w = airfieldToWorld(x, z);
+    return { ...w, y: terrain.paving.level(w.x, w.z) };
+  };
+  for (const x of AIRFIELD.lamps) s.lamps.push({ ...on(x, -49), angle: HEADING + Math.PI / 2, tall: true });
+  for (const x of [-190, -84, 84, 186]) {
+    s.lamps.push({ ...on(x, 45.2), angle: HEADING - Math.PI / 2, tall: true });
+  }
+  const { x0, x1, z0, z1 } = CAR_PARK;
+  s.lamps.push({ ...on(x0 - 1.4, (z0 + z1) / 2), angle: HEADING, tall: true });
+  for (let i = 0; i * 3.2 < x1 - x0 - 4; i++) {
+    for (const back of [true, false]) {
+      if (rng.chance(back ? 0.28 : 0.55)) continue;
+      s.cars.push({
+        ...on(x0 + 3 + i * 3.2, back ? z0 + 3.6 : z0 + 15.4),
+        yaw: HEADING + (rng.chance(0.7) ? 1 : -1) * (Math.PI / 2) + rng.range(-0.03, 0.03),
+        pitch: 0,
+        color: rng.pick(PARKED_COLORS),
+      });
+    }
+  }
+  const { liner, propliner, freighter, terminal } = AIRFIELD;
+  for (const [at, spots] of [
+    [
+      liner,
+      [
+        [23, 0],
+        [9, 12],
+        [9, -12],
+        [-9, 21],
+        [-9, -21],
+      ],
+    ],
+    [
+      propliner,
+      [
+        [18, 0],
+        [9, 8],
+        [9, -8],
+        [2, 19],
+        [2, -19],
+      ],
+    ],
+    [
+      freighter,
+      [
+        [17, 0],
+        [10.6, 8],
+        [10.6, -8],
+        [4, 21.4],
+        [4, -21.4],
+        [-13, 3.4],
+        [-13, -3.4],
+      ],
+    ],
+  ] as const) {
+    const [c, q] = [Math.cos(at.angle), Math.sin(at.angle)];
+    for (const [u, v] of spots) {
+      const p = on(at.x + u * c - v * q, at.z + u * q + v * c);
+      s.props.push({ kind: 'cone', ...p, rot: 0, tint: 0 });
+    }
+  }
+  // Freight on its way to the ramp.
+  for (const [x, z] of [
+    [-126, -14],
+    [-127.2, -14.2],
+    [-126.4, -15.4],
+    [-128, 9],
+    [-129.1, 8.6],
+  ] as const) {
+    s.props.push({ kind: 'crate', ...on(x, z), rot: rng.range(0, 1), tint: rng.next() });
+  }
+  // A place to sit and watch.
+  const front = terminal.z + terminal.depth / 2;
+  for (let i = 0; i < 4; i++) {
+    const x = terminal.x - 24 + i * 5.2;
+    s.parasols.push({ ...on(x, front + 3.4), tint: i % 2 });
+    s.props.push({ kind: 'table', ...on(x + 1.2, front + 3.4), rot: 0, tint: rng.next() });
+    for (const a of [0.4, 2.5, 4.6]) {
+      const p = on(x + 1.2 + Math.cos(a) * 0.8, front + 3.4 + Math.sin(a) * 0.8);
+      s.props.push({ kind: 'chair', ...p, rot: a, tint: rng.next() });
+    }
+  }
+  for (const x of [2, 12, 20]) s.benches.push({ ...on(terminal.x + x, front + 1.6), angle: HEADING });
 }
 
 /** Cars, benches and a table or two at the top of the mountain. */

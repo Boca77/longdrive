@@ -1,4 +1,5 @@
 /** What both maps share: the painted ground, the roads, and everything marked on them. */
+import { airfieldToWorld } from '../world/airfield';
 import { DISTRICTS } from '../world/city';
 import type { District, Vec2 } from '../world/district';
 import { MAP, MAP_W } from '../world/nature';
@@ -86,6 +87,14 @@ export class Chart {
     this.paint(c, world);
     c.setTransform(SHEET, 0, 0, SHEET, -MAP.x0 * SHEET, -MAP.z0 * SHEET);
     this.towns(c);
+    for (const { corners } of world.terrain.paving.slabs) {
+      const slab = lineOf(corners.map(([x, z]) => airfieldToWorld(x, z)));
+      slab.closePath();
+      c.fillStyle = c.strokeStyle = '#e6d5b8';
+      c.lineWidth = 1;
+      c.fill(slab);
+      c.stroke(slab);
+    }
     this.drawRoads(c, 0);
   }
 

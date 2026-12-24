@@ -14,7 +14,8 @@ import { CHURCH, FOUNTAIN, generateScatter, type Scatter } from './scatter';
 import { Sites } from './sites';
 import { Surface } from './surfaces';
 import { GRID_H, Terrain } from './terrain';
-import { onStraight } from './plain';
+import { airfieldToWorld } from './airfield';
+import { HEADING, onStraight } from './plain';
 import { buildWays } from './trails';
 import {
   type Building,
@@ -62,7 +63,8 @@ export interface Nose {
   points: { x: number; y: number; z: number }[];
 }
 
-export type SpawnId = 'city' | 'town' | 'coast' | 'fields' | 'motorway' | 'mountain' | 'forest' | 'straight';
+export type SpawnId =
+  'city' | 'town' | 'coast' | 'fields' | 'motorway' | 'mountain' | 'forest' | 'straight' | 'airfield';
 
 /** How high above the lower ground a bridge deck starts to count as "above you". */
 const DECK_CLEARANCE = 2.2;
@@ -194,7 +196,20 @@ export class World implements DrivingWorld {
       return out;
     }
     const low = this.terrain.height(x, z);
+    const { paving } = this.terrain;
+    const paved = paving.distance(x, z);
+    const hold = paved < 0 ? paving.hold(x, y, z) : null;
+    if (hold !== null) {
+      out.y = hold;
+      out.surface = Surface.Pavement;
+      return out;
+    }
     const hit = this.roadUnder(x, y, z, low);
+    if (paved < 1 && !(hit && hit.dist - hit.road.half < 0.25)) {
+      out.y = Math.max(low, paving.level(x, z) - 0.3 * smoothstep(0.1, 1, paved));
+      out.surface = paved < 0.1 ? Surface.Asphalt : Surface.Dirt;
+      return out;
+    }
     if (hit) {
       const edge = hit.dist - hit.road.half;
       const tunnel = hit.road.isRoofed(hit.t);
@@ -275,7 +290,7 @@ export class World implements DrivingWorld {
         return h.y + tunnelRise(h.road, h.lat);
       }
     }
-    return Infinity;
+    return this.terrain.paving.roof(x, y, z);
   }
 
   spawn(id: SpawnId): Pose {
@@ -307,6 +322,10 @@ export class World implements DrivingWorld {
       const p = onStraight(70);
       const road = this.road('rettilineo');
       return this.poseOn(road, this.roads.nearest(p.x, p.z, (r) => r === road)!.t, 1);
+    }
+    if (id === 'airfield') {
+      // On the apron, before the row of big aircraft.
+      return { ...airfieldToWorld(-176, 32), yaw: HEADING };
     }
     const road = this.road('cypress');
     return this.poseOn(road, 12, -1);

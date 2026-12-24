@@ -16,6 +16,7 @@ import {
   Vector3,
 } from 'three';
 import type { Vehicle, VehicleKind } from '../life/traffic';
+import { airfieldToWorld, fieldLamps } from '../world/airfield';
 import { MAP, MAP_D, MAP_W } from '../world/nature';
 import { TALL_LAMP } from '../world/scatter';
 import type { World } from '../world/world';
@@ -69,6 +70,13 @@ function bulbs(world: World): { bulbs: Bulb[]; pools: Pool[] } {
       out.push({ x, y: m.y + 11.5, z, up: 11.5, size: 3, color: PALE });
     }
     pools.push({ x: m.x, z: m.z, y: m.y, r: 25, raised: raised(m.x, m.y, m.z) });
+  }
+  // In the ground at the airfield.
+  const marks = { edge: PALE, end: RED, taxiway: [0.35, 0.6, 1] } as const;
+  for (const l of fieldLamps()) {
+    const p = airfieldToWorld(l.x, l.z);
+    const y = world.terrain.height(p.x, p.z) + 0.3;
+    out.push({ ...p, y, up: 0.3, size: 1.9, color: marks[l.marks] });
   }
   // The lighthouse, see seascape.ts.
   out.push({ x: -250, y: 23.8, z: 640, up: 23.8, size: 11, color: PALE });

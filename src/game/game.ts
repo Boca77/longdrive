@@ -79,6 +79,7 @@ const TITLE_SHOTS = {
   forest: { yaw: 2.5, pitch: 0.1, distance: 8.4, fov: 44 },
   mountain: { yaw: 2.5, pitch: 0.16, distance: 8.6, fov: 42 },
   straight: { yaw: 2.75, pitch: 0.12, distance: 8.8, fov: 46 },
+  airfield: { yaw: 2.7, pitch: 0.1, distance: 9, fov: 48 },
   motorway: { yaw: 2.7, pitch: 0.2, distance: 9.4, fov: 44 },
 } as const;
 

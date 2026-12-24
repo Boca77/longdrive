@@ -1,3 +1,4 @@
+import { airfieldPaving } from './apron';
 import { MeshBasicMaterial } from 'three';
 import { clamp, hash2, lerp, TAU } from '../core/math';
 import { GORE_END, type Road } from '../world/roads';
@@ -69,6 +70,7 @@ export function createRoads(world: World): DetailGroup {
     streetLines(d, lines);
   }
   for (const b of BLOCKS) if (b.kind === 'plaza') plazaPaving(deck, b);
+  airfieldPaving(world, deck, lines);
   avenueCrossings(lines);
   junctionLines(lines);
   roads.addLayers([
@@ -208,6 +210,10 @@ function roadSurface(
     if (road.isTunnel(i)) continue;
     // Skirts tuck the road edge into the verge.
     const dirt = rgb(0xcdb083);
+    const isPaved = (t: number, side: number): boolean => {
+      const p = road.offset(t, side * (h + 0.4));
+      return world.terrain.paving.distance(p.x, p.z) < 0;
+    };
     /** How far the verge reaches: up to the edge of another road, if that is closer. Null on top of one. */
     const room = (t: number, side: number): number | null => {
       const p = road.offset(t, side * h);
@@ -228,6 +234,8 @@ function roadSurface(
     const foot = ([x, y, z]: P3): P3 => [x, Math.min(y, world.terrain.height(x, z) - 0.3), z];
     for (const side of [-1, 1] as const) {
       if (paved[side > 0 ? 1 : 0]) continue;
+      // Nor any beside a taxiway, which comes right up to the road.
+      if (isPaved(i, side) && isPaved(i + 1, side)) continue;
       const [w0, w1] = [room(i, side), room(i + 1, side)];
       if (w0 === null && w1 === null) continue;
       const a = at(i, side * h);
