@@ -367,6 +367,36 @@ export class CarModel {
     for (const o of this.fine) o.visible = near;
   }
 
+  /** Raises or lowers the body on its springs, in metres. */
+  setLift(by: number): void {
+    this.body.position.y = by - CARS[this.id].spec.ride;
+  }
+
+  /** Makes it a see-through likeness of itself, for good. */
+  haunt(): void {
+    this.root.traverse((o) => {
+      if (!(o instanceof Mesh)) return;
+      if (o.castShadow) o.visible = false;
+      o.material = this.mist;
+      o.receiveShadow = false;
+      o.renderOrder = 2;
+    });
+    this.stickers.visible = false;
+  }
+
+  /** How plain to see the likeness is, 0..1. */
+  fade(amount: number): void {
+    this.mist.opacity = 0.46 * amount;
+    this.root.visible = amount > 0.02;
+  }
+
+  private readonly mist = new MeshLambertMaterial({
+    color: 0xd9efff,
+    emissive: 0x5f8fb0,
+    emissiveIntensity: 0.55,
+    transparent: true,
+  });
+
   /** `metal` is 0 for plain paint, 1 for bare metal. */
   setPaint(hex: number, metal = 0): void {
     this.hex = hex;

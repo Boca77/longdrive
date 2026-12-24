@@ -1,4 +1,6 @@
 /** What can be done to a car, and what has to be done for it first. */
+import type { CarId, CarSpec } from '../vehicle/specs';
+import { type Custom, custom, type Part, PARTS, type Tune, tuned } from '../vehicle/tuning';
 
 /** What somebody has to show for themselves so far. */
 export interface Deeds {
@@ -69,6 +71,59 @@ export const HORNS = [
 ] as const satisfies readonly { id: string; name: string; need: Need | null }[];
 export type HornId = (typeof HORNS)[number]['id'];
 
+/** Parts for tuning: what they are called on the shelf, and what the special ones take. */
+const NAMES: Record<Part, Record<string, string>> = {
+  engine: { standard: 'Standard', street: 'Street', sport: 'Sport', race: 'Race' },
+  gearing: { short: 'Short', standard: 'Standard', long: 'Long' },
+  brakes: { standard: 'Standard', sport: 'Sport', race: 'Race' },
+  tyres: { standard: 'Standard', sport: 'Sport', slick: 'Slicks', offroad: 'Off-road' },
+  ride: { low: 'Low', standard: 'Standard', high: 'High' },
+};
+const TAKES: Record<string, Need> = {
+  'engine sport': ['finished', 3],
+  'engine race': ['won', 4],
+  'brakes race': ['driven', 50],
+  'tyres slick': ['slide', 60],
+};
+const ABOUT: Record<string, string> = {
+  engine: 'More power, for getting away and for top speed',
+  'gearing short': 'Pulls harder, but runs out of breath sooner',
+  'gearing long': 'More top speed, for the long straight',
+  brakes: 'Stops in less road',
+  'tyres sport': 'More grip on the road',
+  'tyres slick': 'The most grip on the road, and none to speak of off it',
+  'tyres offroad': 'For dirt and grass, at a small cost on the road',
+  'ride low': 'Sits closer to the road and corners flatter',
+  'ride high': 'Clears rough ground',
+};
+export const PART_NAMES: Record<Part, string> = {
+  engine: 'Engine',
+  gearing: 'Gears',
+  brakes: 'Brakes',
+  tyres: 'Tyres',
+  ride: 'Ride height',
+};
+export const TUNING = (Object.keys(PARTS) as Part[]).map((part) => ({
+  part,
+  items: PARTS[part].map((id) => ({
+    id: id as string,
+    label: NAMES[part][id]!,
+    // On its own: "Race engine", and "Slicks".
+    name: id === 'slick' ? 'Slicks' : `${NAMES[part][id]!} ${PART_NAMES[part].toLowerCase()}`,
+    about: id === 'standard' ? 'As it left the factory' : (ABOUT[`${part} ${id}`] ?? ABOUT[part]!),
+    need: TAKES[`${part} ${id}`] ?? null,
+  })),
+}));
+
+/** What the workshop has made of a car. */
+export interface Works {
+  tuning: Record<CarId, Tune>;
+  custom: Partial<Record<CarId, Custom>>;
+}
+/** Whether a car runs on made-up numbers. */
+export const madeUp = (w: Works, id: CarId): boolean => Object.keys(w.custom[id] ?? {}).length > 0;
+export const specOf = (w: Works, id: CarId): CarSpec => custom(tuned(id, w.tuning[id]), w.custom[id] ?? {});
+
 export interface Item {
   id: string;
   name: string;
@@ -99,11 +154,14 @@ export function wants([what, n]: Need, span: (metres: number) => string): string
   }
 }
 
+const PRIZED: readonly Item[] = [...PAINTS, ...STICKERS, ...HORNS, ...TUNING.flatMap((t) => t.items)].filter(
+  (i) => i.need,
+);
+
 /** Names of all that has been earned. */
 export function earned(deeds: Deeds): Set<string> {
-  const all: readonly Item[] = [...PAINTS, ...STICKERS, ...HORNS];
-  return new Set(all.filter((i) => i.need && has(i, deeds)).map((i) => i.name));
+  return new Set(PRIZED.filter((i) => has(i, deeds)).map((i) => i.name));
 }
 
-/** Everything there is to earn. */
-export const PRIZES = [...PAINTS, ...STICKERS, ...HORNS].filter((i) => i.need).length;
+/** How much there is to earn. */
+export const PRIZES = PRIZED.length;

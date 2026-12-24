@@ -86,6 +86,11 @@ export class Race implements Runner {
     return this.track.gates[this.next];
   }
 
+  /** Nobody else about: only the clock counts. */
+  get trial(): boolean {
+    return !this.rivals.length;
+  }
+
   /** The player's place, 1 for the lead. */
   get place(): number {
     if (this.result) return this.result.place;

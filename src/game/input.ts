@@ -3,7 +3,7 @@ import type { CarInput } from '../vehicle/car';
 import { Controller, type PadButton } from './gamepad';
 
 export type Action =
-  'camera' | 'reset' | 'pause' | 'photo' | 'map' | 'mute' | 'cruise' | 'accept' | 'radio' | 'horn';
+  'camera' | 'reset' | 'pause' | 'photo' | 'map' | 'mute' | 'cruise' | 'accept' | 'trial' | 'radio' | 'horn';
 
 const DRIVE_KEYS: Record<string, 'up' | 'down' | 'left' | 'right' | 'hand' | 'behind' | 'slower' | 'faster'> =
   {
@@ -32,6 +32,7 @@ const ACTION_KEYS: Record<string, Action> = {
   KeyT: 'radio',
   KeyH: 'horn',
   Enter: 'accept',
+  KeyG: 'trial',
   NumpadEnter: 'accept',
 };
 

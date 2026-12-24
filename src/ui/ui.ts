@@ -12,16 +12,32 @@ import {
   PRIZES,
   STICKERS,
   wants,
+  PART_NAMES,
+  specOf,
+  TUNING,
 } from '../game/garage';
 import type { Settings, TimeOfDay, Weather } from '../game/settings';
 import { STATION_NAMES, STATIONS } from '../radio/score';
-import { CAR_IDS, CARS, type Rating, RATINGS, ratings } from '../vehicle/specs';
+import { measure } from '../vehicle/proving';
+import { CAR_IDS, type CarId, CARS, type Figures, type Rating, RATINGS, ratings } from '../vehicle/specs';
+import { KNOB_IDS, KNOBS, type Part, readKnobs } from '../vehicle/tuning';
 import { clamp } from '../core/math';
 import { clockText, ORDINALS } from '../race/race';
 import { bindInstall } from './install';
 import { isTouch, stage } from './stage';
 
-export type Mode = 'loading' | 'title' | 'drive' | 'pause' | 'map' | 'photo' | 'garage' | 'failure';
+export type Mode =
+  'loading' | 'title' | 'drive' | 'pause' | 'map' | 'photo' | 'garage' | 'flight' | 'failure';
+
+/** What is listed beside the map. */
+export type Tab = 'races' | 'places' | 'garages';
+
+/** A workshop as the map lists it, `away` metres from the car. */
+export interface GarageEntry {
+  name: string;
+  about: string;
+  away: number;
+}
 
 /** A race as the map lists it. */
 export interface RaceEntry {
@@ -30,6 +46,8 @@ export interface RaceEntry {
   metres: number;
   laps: number;
   best: { time: number; place: number } | null;
+  /** Best time against the clock. */
+  ghost: number | null;
 }
 
 /** A place as the map lists it. */
@@ -40,14 +58,21 @@ export interface PlaceEntry {
   found: boolean;
 }
 
+/** What there are shelves for in the garage. */
+type Shelf = 'paint' | 'sticker' | 'horn' | Part;
+
 /** What a card on the road says, and what its button does. */
 export interface Offer {
   title: string;
   text: string;
   action: string;
+  /** What else there is to say yes to. */
+  other: string | null;
 }
 
 export interface RaceState {
+  /** Instead of the place, when there is nobody else. */
+  title: string | null;
   place: number;
   of: number;
   time: number;
@@ -115,14 +140,20 @@ export interface UiEvents {
   guide(race: number): void;
   /** Puts the car at the start of a race. */
   travel(race: number): void;
-  /** Goes between the races and the places beside the map. */
-  tab(places: boolean): void;
+  tab(tab: Tab): void;
   pickPlace(place: number | null): void;
   guidePlace(place: number): void;
+  pickGarage(garage: number | null): void;
+  guideGarage(garage: number): void;
+  travelGarage(garage: number): void;
+  flight(): void;
+  leaveFlight(): void;
+  dropCar(): void;
   radio(): void;
   horn(): void;
   /** Presses the button on the card. */
   accept(): void;
+  acceptOther(): void;
   leaveRace(): void;
 }
 
@@ -137,6 +168,7 @@ export class Ui {
     atlas: el('atlas'),
     photo: el('photo'),
     garage: el('garage'),
+    flight: el('flight'),
     failure: el('failure'),
   };
   private readonly speed = el('speed');
@@ -242,14 +274,19 @@ export class Ui {
     el('open-map').addEventListener('click', () => events.map());
     el('open-atlas').addEventListener('click', () => events.map());
     el('atlas-close').addEventListener('click', () => events.resume());
-    el('tab-races').addEventListener('click', () => events.tab(false));
-    el('tab-places').addEventListener('click', () => events.tab(true));
+    el('tab-races').addEventListener('click', () => events.tab('races'));
+    el('tab-places').addEventListener('click', () => events.tab('places'));
+    el('tab-garages').addEventListener('click', () => events.tab('garages'));
     el('atlas-in').addEventListener('click', () => events.zoom(1.6));
     el('atlas-out').addEventListener('click', () => events.zoom(1 / 1.6));
     el('leave-race').addEventListener('click', () => events.leaveRace());
     el('offer-go').addEventListener('click', () => {
       events.accept();
       el('offer-go').blur();
+    });
+    el('offer-other').addEventListener('click', () => {
+      events.acceptOther();
+      el('offer-other').blur();
     });
     this.sections.atlas.addEventListener('keydown', (e) => this.keepFocus(this.sections.atlas, e));
   }
@@ -267,7 +304,8 @@ export class Ui {
 
   raceOffer(r: RaceEntry): string {
     const best = r.best ? `. Best ${clockText(r.best.time)}` : '';
-    return `${this.facts(r)}${best}`;
+    const ghost = r.ghost ? `. Ghost ${clockText(r.ghost)}` : '';
+    return `${this.facts(r)}${best}${ghost}`;
   }
 
   /** Lists the races beside the map, with the picked one opened up. */
@@ -303,18 +341,33 @@ export class Ui {
     );
   }
 
+  listGarages(garages: readonly GarageEntry[], picked: number | null, guided: number | null): void {
+    const { events } = this;
+    this.list(
+      garages.map((g, i) => ({
+        title: g.name,
+        side: this.length(g.away),
+        more: [g.about, 'Paint, stickers, horn and tuning'],
+        way: guided === i,
+      })),
+      'garage',
+      picked,
+      { pick: events.pickGarage, guide: events.guideGarage, travel: events.travelGarage },
+    );
+  }
+
   /** What the tabs beside the map say, and which of them is open. */
-  setTabs(places: boolean, found: number, of: number): void {
-    el('tab-races').setAttribute('aria-pressed', String(!places));
-    el('tab-places').setAttribute('aria-pressed', String(places));
+  setTabs(tab: Tab, found: number, of: number): void {
+    for (const t of ['races', 'places', 'garages'])
+      el(`tab-${t}`).setAttribute('aria-pressed', String(t === tab));
     el('tab-places').textContent = `Places ${found}/${of}`;
     // In a race the title is its name.
-    if (!el('tabs').hidden) el('atlas-title').textContent = places ? 'Places' : 'Races';
+    if (!el('tabs').hidden) el('atlas-title').textContent = tab[0]!.toUpperCase() + tab.slice(1);
   }
 
   private list(
     rows: readonly { title: string; side: string; more: string[]; way: boolean; dim?: boolean }[],
-    kind: 'race' | 'place',
+    kind: 'race' | 'place' | 'garage',
     picked: number | null,
     on: { pick(i: number | null): void; guide(i: number): void; travel?(i: number): void },
   ): void {
@@ -360,6 +413,9 @@ export class Ui {
   setRacing(name: string | null): void {
     el('leave-race').hidden = name === null;
     el('race-list').hidden = el('tabs').hidden = name !== null;
+    // Nobody leaves a race for the workshop, or their body.
+    this.racing = name !== null;
+    this.refreshSecrets();
     el('atlas-title').textContent = name ?? 'Races';
     if (name === null) this.showRace(null);
   }
@@ -372,20 +428,35 @@ export class Ui {
     return { left: 0, bottom: side.offsetHeight };
   }
 
+  private racing = false;
+
+  private refreshSecrets(): void {
+    el('open-garage-too').hidden = this.racing;
+    el('open-flight').hidden = this.racing || !this.settings.boris;
+    el('bench-boris').hidden = !this.settings.boris;
+  }
+
   private offered = '';
 
   showOffer(o: Offer | null): void {
-    const key = o ? `${o.title}|${o.text}|${o.action}` : '';
+    // Phones have room for only one of them.
+    if (isTouch && el('arrival').classList.contains('show')) o = null;
+    const key = o ? `${o.title}|${o.text}|${o.action}|${o.other}` : '';
     if (key === this.offered) return;
     this.offered = key;
     el('offer').hidden = !o;
     if (!o) return;
     el('offer-title').textContent = o.title;
     el('offer-text').textContent = o.text;
-    const go = el('offer-go');
-    go.textContent = o.action;
-    if (isTouch && !this.pad) return;
-    go.append(Object.assign(document.createElement('kbd'), { textContent: this.pad ? l.x : 'Enter' }));
+    for (const [id, text, key] of [
+      ['offer-go', o.action, this.pad ? l.x : 'Enter'],
+      ['offer-other', o.other, this.pad ? l.y : 'G'],
+    ] as const) {
+      el(id).hidden = text === null;
+      el(id).textContent = text;
+      if (isTouch && !this.pad) continue;
+      el(id).append(Object.assign(document.createElement('kbd'), { textContent: key }));
+    }
   }
 
   private readonly shown = { place: '', time: '', gate: '' };
@@ -394,7 +465,7 @@ export class Ui {
     el('race').hidden = !r;
     if (!r) return;
     const gate = `${r.laps > 1 ? `Lap ${r.lap} of ${r.laps}, ` : ''}${r.gates - r.gate} to go`;
-    const next = { place: `${ORDINALS[r.place - 1]!} of ${r.of}`, time: clockText(r.time), gate };
+    const next = { place: r.title ?? `${ORDINALS[r.place - 1]!} of ${r.of}`, time: clockText(r.time), gate };
     for (const key of ['place', 'time', 'gate'] as const) {
       if (next[key] === this.shown[key]) continue;
       this.shown[key] = next[key];
@@ -563,7 +634,9 @@ export class Ui {
 
   /** Fills in the card about the chosen car. */
   private showCar(): void {
-    const { kind, name, spec, figures } = CARS[this.settings.car];
+    const { kind, name } = CARS[this.settings.car];
+    const spec = specOf(this.settings, this.settings.car);
+    const figures = this.figures(this.settings.car);
     const metric = this.settings.units === 'kmh';
     el('card-name').textContent = name;
     el('card-kind').textContent = kind;
@@ -575,7 +648,10 @@ export class Ui {
       bar.lastElementChild!.textContent = `${outOfTen} out of 10`;
     }
     const top = metric ? `${figures.top} km/h` : `${Math.round(figures.top / 1.60934)} mph`;
-    const sprint = `0–${metric ? 100 : 62} in ${figures.sprint.toFixed(1)} s`;
+    const { sprint: s } = figures;
+    const sprint = Number.isNaN(s)
+      ? `Never gets to ${metric ? 100 : 62}`
+      : `0–${metric ? 100 : 62} in ${s.toFixed(1)} s`;
     const weight = metric ? `${spec.mass} kg` : `${Math.round(spec.mass * 2.20462)} lb`;
     const facts = [top, sprint, `${Math.round(spec.power / 735.5)} hp`, weight];
     el('card-facts').replaceChildren(
@@ -662,58 +738,95 @@ export class Ui {
     el('photo-done').addEventListener('click', () => this.events.resume());
   }
 
-  private readonly tiles: { item: Item; key: 'paint' | 'sticker' | 'horn'; tile: HTMLButtonElement }[] = [];
+  private readonly tiles: { item: Item; key: Shelf; tile: HTMLButtonElement }[] = [];
   private deeds: Deeds | null = null;
+  private bench: 'look' | 'tune' | 'boris' = 'look';
 
   private buildGarage(): void {
     el('open-garage').addEventListener('click', () => this.events.garage());
     el('open-garage-too').addEventListener('click', () => this.events.garage());
     el('garage-done').addEventListener('click', () => this.events.leaveGarage());
     this.sections.garage.addEventListener('keydown', (e) => this.keepFocus(this.sections.garage, e));
+    for (const bench of ['look', 'tune', 'boris'] as const)
+      el(`bench-${bench}`).addEventListener('click', () => this.showBench(bench));
     for (const [key, items] of [
       ['paint', PAINTS],
       ['sticker', STICKERS],
       ['horn', HORNS],
-    ] as const) {
-      const shelf = document.createElement('div');
-      for (const item of items) {
-        const tile = document.createElement('button');
-        tile.type = 'button';
-        tile.className = key;
-        if ('hex' in item) {
-          tile.style.setProperty('--paint', `#${item.hex.toString(16).padStart(6, '0')}`);
-          tile.classList.toggle('metal', item.metal > 0);
-        } else tile.textContent = item.name;
-        tile.addEventListener('click', () => this.pick(key, item));
-        tile.addEventListener('pointerenter', () => this.describe(item));
-        tile.addEventListener('focus', () => this.describe(item));
-        shelf.append(tile);
-        this.tiles.push({ item, key, tile });
-      }
-      el(`shelf-${key}`).append(shelf);
+    ] as const)
+      this.fillShelf(el(`shelf-${key}`), key, items);
+    for (const { part, items } of TUNING) {
+      const shelf = document.createElement('fieldset');
+      shelf.append(Object.assign(document.createElement('legend'), { textContent: PART_NAMES[part] }));
+      this.fillShelf(shelf, part, items);
+      el('shelves-tune').append(shelf);
     }
+    this.buildKnobs();
   }
 
-  private pick(key: 'paint' | 'sticker' | 'horn', item: Item): void {
+  private fillShelf(
+    box: HTMLElement,
+    key: Shelf,
+    items: readonly (Item & { hex?: number; metal?: number; label?: string })[],
+  ): void {
+    const shelf = document.createElement('div');
+    for (const item of items) {
+      const tile = document.createElement('button');
+      tile.type = 'button';
+      tile.className = key;
+      if (item.hex !== undefined) {
+        tile.style.setProperty('--paint', `#${item.hex.toString(16).padStart(6, '0')}`);
+        tile.classList.toggle('metal', item.metal! > 0);
+      } else tile.textContent = item.label ?? item.name;
+      tile.addEventListener('click', () => this.pick(key, item));
+      tile.addEventListener('pointerenter', () => this.describe(item));
+      tile.addEventListener('focus', () => this.describe(item));
+      shelf.append(tile);
+      this.tiles.push({ item, key, tile });
+    }
+    box.append(shelf);
+  }
+
+  /** Goes to another part of the workshop. */
+  showBench(bench: 'look' | 'tune' | 'boris'): void {
+    this.bench = bench;
+    for (const b of ['look', 'tune', 'boris']) {
+      el(`shelves-${b}`).hidden = b !== bench;
+      el(`bench-${b}`).setAttribute('aria-pressed', String(b === bench));
+    }
+    el('garage-note').textContent = '';
+    this.showFacts();
+    this.refreshKnobs();
+  }
+
+  /** What is on the car now, from this shelf. */
+  private fitted(key: Shelf): string {
+    const s = this.settings;
+    return key === 'paint' || key === 'sticker' || key === 'horn' ? s[key] : s.tuning[s.car][key];
+  }
+
+  private pick(key: Shelf, item: Item): void {
     this.describe(item);
     if (!this.deeds || !has(item, this.deeds)) return;
-    Object.assign(this.settings, { [key]: item.id });
+    const s = this.settings;
+    const on = key === 'paint' || key === 'sticker' || key === 'horn' ? s : s.tuning[s.car];
+    Object.assign(on, { [key]: item.id });
     this.events.settings();
     this.showGarage(this.deeds);
     if (key === 'horn') this.events.tryHorn();
   }
 
   /** What something is, or what it takes to have it. */
-  private describe(item: Item): void {
+  private describe(item: Item & { about?: string }): void {
     const { deeds } = this;
     if (!deeds) return;
-    let text = item.name;
+    let text = item.about ? `${item.name}. ${item.about}.` : item.name;
     if (item.need && !has(item, deeds)) {
       const [what, n] = item.need;
       const so = Math.floor(deeds[what]);
       // A single leap is not something one gets nearer to bit by bit.
       const far = what === 'jump' || what === 'slide' ? ` (best ${this.span(so)})` : ` (${so} so far)`;
-      text += `: ${wants(item.need, (m) => this.span(m)).toLowerCase()}${n > 1 && so ? far : ''}`;
+      text = `${item.name}: ${wants(item.need, (m) => this.span(m)).toLowerCase()}${n > 1 && so ? far : ''}`;
     }
     el('garage-note').textContent = text;
   }
@@ -723,9 +836,119 @@ export class Ui {
     el('garage-count').textContent = `${earned(deeds).size} of ${PRIZES} earned`;
     for (const { item, key, tile } of this.tiles) {
       const open = has(item, deeds);
-      tile.setAttribute('aria-pressed', String(this.settings[key] === item.id));
+      tile.setAttribute('aria-pressed', String(this.fitted(key) === item.id));
       tile.setAttribute('aria-disabled', String(!open));
       tile.setAttribute('aria-label', open ? item.name : `${item.name}, locked`);
+    }
+    this.refreshSecrets();
+    this.showFacts();
+    this.refreshKnobs();
+  }
+
+  private flightHelp(): string {
+    if (this.pad) return `Sticks to fly and look, ${l.rt} up, ${l.lt} down, ${l.a} for speed`;
+    if (isTouch) return 'Left thumb flies, right thumb looks around';
+    return 'W A S D to fly, drag or arrow keys to look, Space up, Q down, Shift for speed';
+  }
+
+  private readonly measured = new Map<string, Figures>();
+
+  /** What the car does as it is now, from a run on the test track. */
+  private figures(id: CarId): Figures {
+    const spec = specOf(this.settings, id);
+    const key = JSON.stringify(spec);
+    if (key === JSON.stringify(CARS[id].spec)) return CARS[id].figures;
+    let f = this.measured.get(key);
+    if (!f) {
+      f = measure(spec);
+      this.measured.set(key, f);
+    }
+    return f;
+  }
+
+  /** Under the shelves for tuning: what it has done to the car. */
+  private showFacts(): void {
+    const box = el('garage-facts');
+    box.hidden = this.bench === 'look';
+    if (box.hidden) return;
+    const { car, units } = this.settings;
+    const now = this.figures(car);
+    const own = CARS[car].figures;
+    const metric = units === 'kmh';
+    const k = metric ? 1 : 1 / 1.60934;
+    const rows: [string, (f: Figures) => number, (v: number) => string, less?: boolean][] = [
+      ['Top speed', (f) => f.top * k, (v) => `${Math.round(v)} ${metric ? 'km/h' : 'mph'}`],
+      [
+        `0–${metric ? 100 : 62}`,
+        (f) => f.sprint,
+        (v) => (Number.isNaN(v) ? 'Never' : `${v.toFixed(1)} s`),
+        true,
+      ],
+      ['Grip', (f) => f.corner, (v) => `${v.toFixed(2)} g`],
+      ['Braking', (f) => f.stop, (v) => this.span(v), true],
+    ];
+    box.replaceChildren(
+      ...rows.map(([name, of, say, less]) => {
+        const row = document.createElement('div');
+        const [v, was] = [of(now), of(own)];
+        const more = (v - was) / was;
+        const better = less ? more < 0 : more > 0;
+        const dd = Object.assign(document.createElement('dd'), { textContent: say(v) });
+        if (Number.isNaN(v) || Math.abs(more) > 0.012) dd.className = better ? 'better' : 'worse';
+        row.append(Object.assign(document.createElement('dt'), { textContent: name }), dd);
+        return row;
+      }),
+    );
+  }
+
+  private buildKnobs(): void {
+    for (const k of KNOB_IDS) {
+      const { name, unit, low, high } = KNOBS[k];
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      Object.assign(input, { type: 'number', id: `knob-${k}`, min: low, max: high, step: 'any' });
+      input.inputMode = 'decimal';
+      input.addEventListener('change', () => {
+        const { custom, car } = this.settings;
+        const own = readKnobs(specOf({ ...this.settings, custom: {} }, car))[k];
+        const next = { ...custom[car] };
+        const v = input.valueAsNumber;
+        // Left empty, it goes back to what it was.
+        if (Number.isNaN(v) || v === own) delete next[k];
+        else next[k] = clamp(v, low, high);
+        custom[car] = next;
+        el('garage-note').textContent = v > high || v < low ? `${name} goes from ${low} to ${high}.` : '';
+        this.events.settings();
+        this.refreshKnobs();
+        this.showFacts();
+      });
+      label.append(
+        Object.assign(document.createElement('span'), { textContent: name }),
+        input,
+        Object.assign(document.createElement('small'), { textContent: unit }),
+      );
+      el('knobs').append(label);
+    }
+    el('boris-reset').addEventListener('click', () => {
+      delete this.settings.custom[this.settings.car];
+      this.events.settings();
+      this.refreshKnobs();
+      this.showFacts();
+      el('garage-note').textContent = 'As it was.';
+    });
+    for (const id of ['boris-fly', 'open-flight'])
+      el(id).addEventListener('click', () => this.events.flight());
+    el('flight-drop').addEventListener('click', () => this.events.dropCar());
+    el('flight-done').addEventListener('click', () => this.events.leaveFlight());
+  }
+
+  private refreshKnobs(): void {
+    const { car, custom } = this.settings;
+    const now = readKnobs(specOf(this.settings, car));
+    for (const k of KNOB_IDS) {
+      const input = el<HTMLInputElement>(`knob-${k}`);
+      input.value = String(custom[car]?.[k] ?? now[k]);
+      input.classList.toggle('made-up', custom[car]?.[k] !== undefined);
     }
   }
 
@@ -826,6 +1049,8 @@ export class Ui {
     s.pause.hidden = mode !== 'pause';
     s.photo.hidden = mode !== 'photo';
     s.garage.hidden = mode !== 'garage';
+    s.flight.hidden = mode !== 'flight';
+    if (mode === 'flight') el('flight-help').textContent = this.flightHelp();
     s.atlas.hidden = mode !== 'map';
     if (mode !== 'loading' && !s.loading.hidden && !s.loading.classList.contains('done')) {
       s.loading.classList.add('done');
@@ -892,6 +1117,7 @@ export class Ui {
       ['Horn', l.l3],
       ['Next radio station', l.r3],
       ['Start a race', l.x],
+      ['Race the clock', l.y],
       ['Photo mode', l.view],
     ];
     el('pad-keys').replaceChildren(
@@ -909,8 +1135,8 @@ export class Ui {
 
   /** Moves around the open menu with a controller. */
   navigate(b: PadButton): void {
-    const { title, pause, atlas, garage } = this.sections;
-    const menu = [title, atlas, garage].find((s) => !s.hidden) ?? pause;
+    const { title, pause, atlas, garage, flight } = this.sections;
+    const menu = [title, atlas, garage, flight].find((s) => !s.hidden) ?? pause;
     if (menu.hidden) return;
     const all = [...menu.querySelectorAll<HTMLElement>('button, select, input')].filter(
       (n) => n.offsetParent !== null,
@@ -960,7 +1186,9 @@ export class Ui {
     const to = this.beside(at, all, across, sign, (n) => {
       const g = group(n);
       // A row of choices is entered at the one already made, and walked along from there.
-      return !g || (across && g === group(at)) || (g !== group(at) && (n as HTMLInputElement).checked);
+      if (!g || g === group(at)) return !g || across;
+      const row = all.filter((m) => group(m) === g) as HTMLInputElement[];
+      return n === (row.find((m) => m.checked) ?? row[0]);
     });
     if (!to) return;
     focus(to);
@@ -976,7 +1204,9 @@ export class Ui {
     allowed: (n: HTMLElement) => boolean,
   ): HTMLElement | null {
     const box = (n: HTMLElement): { a0: number; a1: number; c0: number; c1: number } => {
-      const r = n.getBoundingClientRect();
+      // From above or below, a row of choices is as wide as all of them.
+      const row = !across && n !== from && n instanceof HTMLInputElement && n.type === 'radio';
+      const r = ((row && n.closest('fieldset')) || n).getBoundingClientRect();
       const p = stage.local(r.left, r.top);
       const q = stage.local(r.right, r.bottom);
       const [x0, x1] = [Math.min(p.x, q.x), Math.max(p.x, q.x)];

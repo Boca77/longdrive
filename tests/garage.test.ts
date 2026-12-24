@@ -1,5 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { type Deeds, earned, has, HORNS, PAINTS, PLAIN, PRIZES, STICKERS, wants } from '../src/game/garage';
+import {
+  type Deeds,
+  earned,
+  has,
+  HORNS,
+  PAINTS,
+  PLAIN,
+  PRIZES,
+  STICKERS,
+  TUNING,
+  wants,
+} from '../src/game/garage';
 import { hornTones } from '../src/game/horns';
 import { defaults, sanitise } from '../src/game/settings';
 import { COURSES } from '../src/race/courses';
@@ -16,7 +27,7 @@ const nothing: Deeds = {
   slide: 0,
   near: 0,
 };
-const everything = [...PAINTS, ...STICKERS, ...HORNS];
+const everything = [...PAINTS, ...STICKERS, ...HORNS, ...TUNING.flatMap((t) => t.items)];
 
 describe('the garage', () => {
   it('starts with five paints and hands out the rest one by one', () => {
@@ -45,7 +56,7 @@ describe('the garage', () => {
     // The last places and the last race are worth something.
     expect(PAINTS.some((p) => p.need?.[0] === 'places' && p.need[1] === most.places)).toBe(true);
     expect(PAINTS.some((p) => p.need?.[0] === 'won' && p.need[1] === most.won)).toBe(true);
-    expect(PRIZES).toBe(19);
+    expect(PRIZES).toBe(23);
   });
 
   it('keeps the choice between visits, and nothing that does not exist', () => {
@@ -56,6 +67,14 @@ describe('the garage', () => {
       paint: 'gold',
     });
     expect(sanitise({ sticker: 'x', horn: 4, paint: null }, base)).toEqual(base);
+    // Made-up numbers only for those who know the word.
+    const custom = { toro: { power: 900 } };
+    expect(sanitise({ custom }, base).custom).toEqual({});
+    expect(sanitise({ custom, boris: true }, base).custom.toro).toEqual({ power: 900 });
+    expect(sanitise({ tuning: { toro: { engine: 'race' }, nonna: 3 } }, base).tuning).toMatchObject({
+      toro: { engine: 'race', tyres: 'standard' },
+      nonna: { engine: 'standard' },
+    });
   });
 
   it('has horns that come to an end and can be heard', () => {

@@ -7,7 +7,7 @@ import { type Knock, Tumbling } from '../src/vehicle/tumble';
 import { boxCollider } from '../src/world/colliders';
 import { Surface } from '../src/world/surfaces';
 import { type DrivingWorld, World } from '../src/world/world';
-import { coast, flat } from './figures';
+import { coast, flat } from '../src/vehicle/proving';
 
 const at = (world: DrivingWorld, id: CarId, speed: number, crash = true): Car => {
   const car = new Car(CARS[id].spec);

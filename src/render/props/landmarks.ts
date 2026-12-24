@@ -2,6 +2,7 @@
 import { airfield } from './airfield';
 import { harbour } from './harbour';
 import { lighthouse } from './seascape';
+import { workshop } from './workshop';
 import { hash2, lerp, noise2, TAU } from '../../core/math';
 import {
   AQUEDUCT,
@@ -55,6 +56,7 @@ export function landmarks(world: World, solid: ChunkedBuilder, fine: ChunkedBuil
     else if (p.kind === 'chapel') chapel(g, f);
     else if (p.kind === 'aqueduct') aqueduct(g, ground, p);
     else if (p.kind === 'station') station(g, f);
+    else if (p.kind === 'garage') workshop(g, f, ground, p.seed);
     else if (p.kind === 'camp') camp(g, f, ground);
     else if (p.kind === 'belvedere') belvedere(g, f, ground);
     else if (p.kind === 'lighthouse') lighthouse(g);

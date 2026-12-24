@@ -1,6 +1,7 @@
 import { type StationId, STATIONS } from '../radio/score';
 import { HORNS, type HornId, type PaintId, PAINTS, type StickerId, STICKERS } from './garage';
 import { CAR_IDS, type CarId } from '../vehicle/specs';
+import { type Custom, sanitiseCustom, sanitiseTune, type Tune } from '../vehicle/tuning';
 
 export const QUALITIES = ['auto', 'low', 'medium', 'high'] as const;
 export type Quality = (typeof QUALITIES)[number];
@@ -57,6 +58,10 @@ export interface Settings {
   paint: PaintId;
   sticker: StickerId;
   horn: HornId;
+  tuning: Record<CarId, Tune>;
+  /** Numbers of one's own, for those who know the word for it, and whether that is known. */
+  custom: Partial<Record<CarId, Custom>>;
+  boris: boolean;
   spawn: (typeof SPAWNS)[number];
   time: TimeOfDay;
   weather: Weather;
@@ -64,6 +69,11 @@ export interface Settings {
 
 // The game's first name. It stays, or everybody would lose what they have saved.
 const KEY = 'longdrive:settings:v1';
+
+const each = <T>(of: (id: CarId) => T): Record<CarId, T> =>
+  Object.fromEntries(CAR_IDS.map((id) => [id, of(id)])) as Record<CarId, T>;
+const inside = (v: unknown, key: string): unknown =>
+  typeof v === 'object' && v !== null ? (v as Record<string, unknown>)[key] : null;
 
 export const defaults = (reducedMotion = false): Settings => ({
   quality: 'auto',
@@ -86,6 +96,9 @@ export const defaults = (reducedMotion = false): Settings => ({
   paint: 'poppy',
   sticker: 'none',
   horn: 'plain',
+  tuning: each(() => sanitiseTune(null)),
+  custom: {},
+  boris: false,
   spawn: 'city',
   time: 'afternoon',
   weather: 'clear',
@@ -108,6 +121,9 @@ export function sanitise(raw: unknown, base: Settings): Settings {
   out.paint = idOf<PaintId>(r['paint'], PAINTS, base.paint);
   out.sticker = idOf<StickerId>(r['sticker'], STICKERS, base.sticker);
   out.horn = idOf<HornId>(r['horn'], HORNS, base.horn);
+  out.tuning = each((id) => sanitiseTune(inside(r['tuning'], id)));
+  out.boris = bool(r['boris'], base.boris);
+  out.custom = out.boris ? each((id) => sanitiseCustom(inside(r['custom'], id))) : {};
   out.spawn = oneOf(r['spawn'], SPAWNS, base.spawn);
   out.time = oneOf(r['time'], TIMES, base.time);
   out.weather = oneOf(r['weather'], WEATHERS, base.weather);

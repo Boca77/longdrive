@@ -39,12 +39,13 @@ import { clockText, ORDINALS } from '../race/race';
 import { Atlas } from '../ui/atlas';
 import { Chart } from '../ui/chart';
 import { Minimap } from '../ui/minimap';
-import { type Mode, type Offer, type RaceEntry, Ui } from '../ui/ui';
+import { type Mode, type Offer, type RaceEntry, type Tab, Ui } from '../ui/ui';
 import { BURNING, Car, FIXED_DT } from '../vehicle/car';
 import { Cruise } from '../vehicle/cruise';
 import { type CarId, CARS } from '../vehicle/specs';
+import { lift, STOCK } from '../vehicle/tuning';
 import { CENTRE, SUBURBS } from '../world/city';
-import { Land, landAt, type LandInfo } from '../world/land';
+import { inMap, Land, landAt, type LandInfo } from '../world/land';
 import { CHURCH } from '../world/scatter';
 import type { Collider } from '../world/colliders';
 import type { ThingKind } from '../world/things';
@@ -54,6 +55,7 @@ import { type Bit, BIT_MAKES, type Cloud, CLOUD_MAKES, kickedUp, type Stuff, tra
 import { type GroundSample, type Pose, World } from '../world/world';
 import { gorgeX, offshore, STREAM } from '../world/nature';
 import { STATION_NAMES, STATIONS } from '../radio/score';
+import { workshopPose } from '../world/landmarks';
 import { findSights } from '../world/sights';
 import { Sound } from './audio';
 import { Journey } from './journey';
@@ -65,11 +67,13 @@ import { CameraRig, type Target, VIEWS } from './camera';
 import { LABELS, type PadButton } from './gamepad';
 import { type Action, Input } from './input';
 import { Props } from './props';
-import { Racing } from './racing';
+import { type Goal, Racing } from './racing';
+import { Password } from './cheat';
+import { Flight } from './flight';
 import { Wreckage } from './wreckage';
 import { Governor, guessTier, TIERS } from './quality';
 import { share, signed } from './share';
-import { type Deeds, earned, has, HORNS, PAINTS, PLAIN, STICKERS } from './garage';
+import { type Deeds, earned, has, HORNS, madeUp, PAINTS, PLAIN, specOf, STICKERS, TUNING } from './garage';
 import { loadSettings, saveSettings, type Settings } from './settings';
 import { type StuntNews, Stunts } from './stunts';
 
@@ -184,7 +188,12 @@ export class Game {
   /** The cars of the others, while there is a race. */
   private field: { rival: Rival; model: CarModel; owed: Partial<Record<Stuff, number>>[] }[] = [];
   /** How a race went, shown until the winner has had enough of it. */
-  private outcome: { offer: Offer; race: number; left: number } | null = null;
+  private outcome: { offer: Offer; race: number; trial: boolean; left: number } | null = null;
+  private readonly flight: Flight;
+  /** The best run against the clock, driving along. */
+  private ghost: CarModel | null = null;
+  /** How one is doing against it. */
+  private gap: string | null = null;
   private governor: Governor;
   private mode: Mode = 'loading';
   private accumulator = 0;
@@ -255,6 +264,7 @@ export class Game {
     this.scene.add(this.lamplight.group, this.precipitation.group, this.drift.mesh);
     atmosphere.onThunder = (delay, near) => this.mode === 'drive' && this.sound.thunder(delay, near);
     this.racing = scenery.racing;
+    this.racing.garages = world.sites.workshops.map((w) => ({ ...workshopPose(w.place), r: 8.5 }));
     this.journey = new Journey(findSights(world));
     this.scene.add(this.effects.group, this.props.group, this.wreckage.group, this.marks.group);
     this.checkOut();
@@ -274,7 +284,7 @@ export class Game {
         },
         pause: () => this.setMode('pause'),
         photo: () => this.setMode('photo'),
-        garage: () => this.setMode('garage'),
+        garage: () => this.findGarage(),
         leaveGarage: () => this.leaveGarage(),
         tryHorn: () => void this.sound.ready().then(() => this.soundHorn()),
         savePhoto: () => this.savePhoto(),
@@ -309,30 +319,39 @@ export class Game {
           this.setMode('drive');
           this.teleport = { pose: this.racing.startPose(i) };
         },
-        tab: (places) => {
-          this.placesTab = places;
+        tab: (tab) => {
+          this.tab = tab;
           this.listRaces();
-          if (places) this.atlas.overview();
+          if (tab !== 'races') this.atlas.overview();
         },
+        pickGarage: (i) => this.pickGarage(i),
+        guideGarage: (i) => {
+          const goal = this.racing.garages[i]!;
+          if (this.racing.place === goal) {
+            this.racing.guide(null, this.car);
+            this.listRaces();
+          } else this.leadTo(goal);
+        },
+        travelGarage: (i) => {
+          this.racing.guide(null, this.car);
+          this.setMode('drive');
+          this.teleport = { pose: this.garagePose(i) };
+        },
+        flight: () => this.takeOff(),
+        leaveFlight: () => this.leaveFlight(),
+        dropCar: () => this.dropCar(),
         pickPlace: (i) => this.pickPlace(i),
         guidePlace: (i) => {
           const sight = this.journey.sights[i]!;
           if (this.racing.place === sight) {
             this.racing.guide(null, this.car);
             this.listRaces();
-            return;
-          }
-          this.racing.guideTo(sight, this.car);
-          if (!this.settings.map) {
-            this.settings.map = true;
-            this.applySettings();
-          }
-          this.setMode('drive');
-          this.ui.hint('Follow the blue line on the map', 4);
+          } else this.leadTo(sight);
         },
         radio: () => this.act('radio'),
         horn: () => this.act('horn'),
         accept: () => this.act('accept'),
+        acceptOther: () => this.act('trial'),
         leaveRace: () => {
           this.endRace();
           this.setMode('drive');
@@ -347,6 +366,16 @@ export class Game {
     this.atlas = new Atlas(this.ui.atlas, chart, () => this.ui.mapInset);
     this.atlas.onPick = (i) => this.pickRace(i);
     this.atlas.onPin = (i) => this.pickPlace(i);
+    this.atlas.onGarage = (i) => {
+      this.tab = 'garages';
+      this.pickGarage(i);
+    };
+    const { height } = world.terrain;
+    this.flight = new Flight((x, z) => Math.max(0, height.call(world.terrain, x, z), world.river.over(x, z)));
+    this.flight.bind(this.canvas, (dx, dy) => stage.local(dx, dy));
+    window.addEventListener('keydown', (e) => {
+      if (this.mode === 'garage' && !e.repeat && this.password.press(e)) this.letBorisIn();
+    });
     this.input.onAction = (a) => this.act(a);
     this.input.onPad = (b) => this.press(b);
     this.input.onDevice = () => this.applyDevice();
@@ -527,13 +556,14 @@ export class Game {
     this.input.release();
     this.input.active = mode === 'drive';
     this.input.menu = mode === 'title' || mode === 'pause' || mode === 'map' || mode === 'garage';
+    if (from === 'flight') this.flight.end();
     this.sound.hush(mode !== 'drive');
     if (mode === 'pause') this.showJourney();
     if (from === 'drive') {
       this.journey.save();
       this.stunts.save();
     }
-    this.canvas.style.cursor = mode === 'photo' ? 'grab' : '';
+    this.canvas.style.cursor = mode === 'photo' || mode === 'flight' ? 'grab' : '';
     if (mode === 'photo') {
       const c = this.rig.camera.position;
       const o = this.rig.orbit;
@@ -545,7 +575,7 @@ export class Game {
       o.panX = o.panY = 0;
     }
     if (mode === 'garage') this.enterGarage(from);
-    if (mode === 'drive' && (from === 'title' || from === 'photo' || from === 'garage'))
+    if (mode === 'drive' && (from === 'title' || from === 'photo' || from === 'garage' || from === 'flight'))
       this.rig.snap(this.target);
     this.ui.show(mode);
     // Only now is it known how much room there is.
@@ -632,12 +662,16 @@ export class Game {
     } else if (mode === 'garage') {
       if (b === 'menu' || b === 'b') this.leaveGarage();
       else this.ui.navigate(b);
+    } else if (mode === 'flight') {
+      if (b === 'menu' || b === 'b') this.leaveFlight();
+      else if (b === 'x') this.dropCar();
     } else if (mode === 'photo') {
       if (b === 'a' && this.ui.canSave) this.savePhoto();
       else if (b === 'b' || b === 'view') this.setMode('drive');
       else if (b === 'menu') this.setMode('pause');
     } else if (mode === 'drive') {
-      const action = b === 'x' && this.offer() ? 'accept' : PAD_ACTIONS[b];
+      const answer = this.offer() && ({ x: 'accept', y: 'trial' } as const)[b as 'x' | 'y'];
+      const action = answer || PAD_ACTIONS[b];
       if (action) this.act(action);
     }
   }
@@ -654,6 +688,7 @@ export class Game {
         if (mode === 'drive') this.setMode('pause');
         else if (mode === 'pause' || mode === 'photo' || mode === 'map') this.setMode('drive');
         else if (mode === 'garage') this.leaveGarage();
+        else if (mode === 'flight') this.leaveFlight();
         break;
       case 'photo':
         if (mode === 'drive') this.setMode('photo');
@@ -673,7 +708,10 @@ export class Game {
         else if (mode === 'map') this.setMode('drive');
         break;
       case 'accept':
-        if (mode === 'drive') this.acceptOffer();
+        if (mode === 'drive') this.acceptOffer(false);
+        break;
+      case 'trial':
+        if (mode === 'drive') this.acceptOffer(true);
         break;
       case 'horn':
         if (mode === 'drive') this.honk();
@@ -743,28 +781,132 @@ export class Game {
     };
   }
 
+  /** Where a car stands at one of the workshops. */
+  private garagePose(i: number): Pose {
+    return workshopPose(this.world.sites.workshops[i]!.place);
+  }
+
+  /** The workshop nearest to the car. */
+  private get nearestGarage(): number {
+    const { car, racing } = this;
+    const away = racing.garages.map((g) => Math.hypot(g.x - car.x, g.z - car.z));
+    return away.indexOf(Math.min(...away));
+  }
+
+  /** From the title screen straight into the nearest one, and on the road the way there. */
+  private findGarage(): void {
+    if (this.teleport) return;
+    if (this.mode === 'title') {
+      this.goInto(this.nearestGarage);
+      return;
+    }
+    this.tab = 'garages';
+    this.openMap();
+    this.pickGarage(this.nearestGarage);
+  }
+
+  private goInto(i: number): void {
+    this.garage = i;
+    this.teleport = { pose: this.garagePose(i), then: () => this.setMode('garage') };
+  }
+
+  /** Which one the car is at. */
+  private garage = 0;
+
   private enterGarage(from: Mode): void {
     this.outside = from;
+    if (this.racing.place === this.racing.garages[this.garage]) this.racing.guide(null, this.car);
     const o = this.rig.orbit;
-    o.yaw = this.car.yaw + 0.85;
-    o.pitch = 0.13;
-    o.fov = 38;
-    o.height = 0.62;
+    o.pitch = 0.11;
+    o.fov = 40;
+    o.height = 0.85;
     o.panY = 0;
+    this.sway = 0;
+    this.swayGarage(0);
     this.ui.showGarage(this.deeds());
+    this.ui.showBench('look');
+  }
+
+  private sway = 0;
+
+  /** To and fro in front of the workshop, never round the back of it. */
+  private swayGarage(dt: number): void {
+    this.sway += dt;
+    const front = this.world.sites.workshops[this.garage]!.place.angle + Math.PI / 2;
+    this.rig.orbit.yaw = front + 0.18 + 0.62 * Math.sin(this.sway * 0.16 + 0.35);
   }
 
   /** Beside the shelves. */
   private composeGarage(): void {
     const { orbit } = this.rig;
     orbit.panX = this.ui.shelves;
-    orbit.distance = (6.2 * this.rig.size) / (1 - this.ui.shelves) ** 0.8;
+    orbit.distance = (6.4 * this.rig.size) / (1 - this.ui.shelves) ** 0.8;
   }
 
   private leaveGarage(): void {
-    this.setMode(this.outside);
-    if (this.outside === 'title') this.frameTitle();
-    else this.rig.snap(this.target);
+    if (this.teleport) return;
+    if (this.outside === 'title') {
+      this.teleport = {
+        pose: this.world.spawn(this.settings.spawn),
+        then: () => {
+          this.setMode('title');
+          this.frameTitle();
+        },
+      };
+      return;
+    }
+    this.setMode('drive');
+  }
+
+  // --- Boris -----------------------------------------------------------------------------------
+
+  private readonly password = new Password('boris', ['борис']);
+
+  private letBorisIn(): void {
+    const { settings, ui, sound } = this;
+    const again = settings.boris;
+    settings.boris = true;
+    this.applySettings();
+    ui.showGarage(this.deeds());
+    ui.showBench('boris');
+    ui.notice(again ? 'Hello again, Boris' : 'Hello Boris. Help yourself.');
+    sound.chime([0, 4, 7, 12, 16, 19, 24]);
+  }
+
+  /** Leaves the car standing, and the body in it. */
+  private takeOff(): void {
+    if (!this.settings.boris || this.racing.race || this.teleport) return;
+    this.flight.begin(this.rig.camera);
+    this.setMode('flight');
+  }
+
+  private leaveFlight(): void {
+    if (this.teleport) return;
+    // Those who came from the title screen have not started the engine yet.
+    if (this.outside === 'title' && this.fromTitle) this.leaveGarage();
+    else {
+      this.scenery.life.arrive(this.car, true);
+      this.setMode('drive');
+    }
+  }
+
+  /** Whether the flight began in a workshop entered from the title screen. */
+  private get fromTitle(): boolean {
+    const g = this.racing.garages[this.garage]!;
+    return Math.hypot(g.x - this.car.x, g.z - this.car.z) < 1;
+  }
+
+  private dropCar(): void {
+    const { flight, world } = this;
+    const { x, z, yaw } = flight;
+    if (this.teleport) return;
+    const on = inMap(x, z) ? world.ground(x, flight.y, z, this.sample).y : -1;
+    if (on < 0.4 || on < world.river.over(x, z)) {
+      this.ui.notice('The car can’t swim. Find it some dry land.');
+      return;
+    }
+    this.outside = 'drive';
+    this.teleport = { pose: { x, y: on + 1, z, yaw }, then: () => this.start() };
   }
 
   /** Gives back what has not been earned, should the settings say otherwise. */
@@ -776,6 +918,10 @@ export class Game {
     if (!may(PAINTS, settings.paint)) settings.paint = 'poppy';
     if (!may(STICKERS, settings.sticker)) settings.sticker = 'none';
     if (!may(HORNS, settings.horn)) settings.horn = 'plain';
+    for (const tune of Object.values(settings.tuning))
+      for (const { part, items } of TUNING)
+        if (!items.some((i) => i.id === tune[part] && has(i, deeds)))
+          Object.assign(tune, { [part]: STOCK[part] });
     this.owned = earned(deeds);
   }
 
@@ -803,8 +949,9 @@ export class Game {
 
   // --- Places ----------------------------------------------------------------------------------
 
-  /** Whether the places are listed beside the map, and which of them is opened up. */
-  private placesTab = false;
+  /** What is listed beside the map, and which of the places and workshops is opened up. */
+  private tab: Tab = 'races';
+  private pickedGarage: number | null = null;
   private pickedPlace: number | null = null;
 
   private followJourney(dt: number): void {
@@ -850,6 +997,38 @@ export class Game {
     this.ui.showJourney(found.length, journey.sights.length, driven, won, racing.tracks.length, points);
   }
 
+  /** Draws the way to somewhere, and gets going. */
+  private leadTo(goal: Goal): void {
+    this.racing.guideTo(goal, this.car);
+    if (!this.settings.map) {
+      this.settings.map = true;
+      this.applySettings();
+    }
+    this.setMode('drive');
+    this.ui.hint('Follow the blue line on the map', 4);
+  }
+
+  private pickGarage(i: number | null): void {
+    if (this.racing.race) return;
+    this.pickedGarage = i;
+    this.listRaces();
+    if (i === null) this.atlas.overview();
+    else {
+      const { x, z } = this.racing.garages[i]!;
+      const wide = 330;
+      this.atlas.frame([
+        { x: x - wide, z: z - wide },
+        { x: x + wide, z: z + wide },
+      ]);
+    }
+  }
+
+  /** Where in a list of sights or workshops the way leads to, if it does. */
+  private guidedIn(list: readonly Goal[]): number | null {
+    const i = list.indexOf(this.racing.place!);
+    return i < 0 ? null : i;
+  }
+
   private pickPlace(i: number | null): void {
     if (this.racing.race) return;
     this.pickedPlace = i;
@@ -872,13 +1051,14 @@ export class Game {
     if (racing.race?.phase === 'over') this.endRace();
     const { race } = racing;
     racing.picked = race ? null : racing.guided;
-    this.pickedPlace = racing.place ? this.journey.sights.indexOf(racing.place) : null;
+    this.pickedPlace = this.guidedIn(this.journey.sights);
+    this.pickedGarage = this.guidedIn(racing.garages);
     this.listRaces();
     this.setMode('map');
     atlas.car = { x: car.x, z: car.z, yaw: car.yaw };
     atlas.open();
     const shown = race ? racing.tracks.indexOf(race.track) : racing.picked;
-    if (this.placesTab && !race) {
+    if (this.tab !== 'races' && !race) {
       if (racing.place) atlas.frame([racing.place, car]);
     } else if (shown !== null) atlas.frame([...racing.line(shown), car]);
   }
@@ -896,15 +1076,44 @@ export class Game {
     const { racing } = this;
     const track = racing.tracks[i]!;
     const { name, about, laps } = track.course;
-    return { name, about, laps, metres: track.distance, best: racing.resultOf(i) ?? null };
+    return {
+      name,
+      about,
+      laps,
+      metres: track.distance,
+      best: racing.resultOf(i) ?? null,
+      ghost: racing.ghostOf(i)?.time ?? null,
+    };
   }
 
   private listRaces(): void {
     const { racing, journey } = this;
     const { sights, log } = journey;
-    this.ui.setTabs(this.placesTab, log.found.length, sights.length);
-    if (this.placesTab && !racing.race) {
-      const guided = racing.place ? sights.indexOf(racing.place) : null;
+    this.ui.setTabs(this.tab, log.found.length, sights.length);
+    if (this.tab === 'garages' && !racing.race) {
+      const { garages } = racing;
+      const { car, pickedGarage } = this;
+      this.ui.listGarages(
+        this.world.sites.workshops.map(({ name, about }, i) => ({
+          name,
+          about,
+          away: Math.hypot(garages[i]!.x - car.x, garages[i]!.z - car.z),
+        })),
+        pickedGarage,
+        this.guidedIn(garages),
+      );
+      this.atlas.over = {
+        ...racing.everything(),
+        track: [],
+        gates: [],
+        spots: [],
+        garages: garages.map((g, i) => ({ x: g.x, z: g.z, on: i === pickedGarage })),
+      };
+      this.atlas.touch();
+      return;
+    }
+    if (this.tab === 'places' && !racing.race) {
+      const guided = this.guidedIn(sights);
       this.ui.listPlaces(
         sights.map((s) => ({ ...s, found: journey.has(s) })),
         this.pickedPlace,
@@ -934,28 +1143,42 @@ export class Game {
     this.atlas.touch();
   }
 
-  /** What there is to say yes to just now. */
-  private offer(): { offer: Offer; race: number } | null {
+  /** What there is to say yes to just now, and whether the first answer is a race against the clock. */
+  private offer(): { offer: Offer; race: number; trial: boolean; garage?: number } | null {
     if (this.teleport) return null;
     if (this.outcome) return this.outcome;
-    const { here } = this.racing;
+    const { here, garages, race } = this.racing;
+    const { car } = this;
+    const at = race ? -1 : garages.findIndex((g) => Math.hypot(g.x - car.x, g.z - car.z) < g.r);
+    if (at >= 0 && car.speed < 12) {
+      const title = this.world.sites.workshops[at]!.name;
+      const offer = { title, text: 'Paint, stickers, horn and tuning', action: 'Go in', other: null };
+      return { offer, race: 0, trial: false, garage: at };
+    }
     if (here === null) return null;
     const e = this.entry(here);
-    return { offer: { title: e.name, text: this.ui.raceOffer(e), action: 'Race' }, race: here };
+    const other = e.ghost ? 'Beat your ghost' : 'Race the clock';
+    const offer = { title: e.name, text: this.ui.raceOffer(e), action: 'Race', other };
+    return { offer, race: here, trial: false };
   }
 
-  private acceptOffer(): void {
+  private acceptOffer(second: boolean): void {
     const o = this.offer();
     if (!o) return;
     this.outcome = null;
-    this.teleport = { pose: this.racing.startPose(o.race), then: () => this.startRace(o.race) };
+    if (o.garage !== undefined) {
+      if (!second) this.goInto(o.garage);
+      return;
+    }
+    const trial = o.trial !== second;
+    this.teleport = { pose: this.racing.startPose(o.race), then: () => this.startRace(o.race, trial) };
   }
 
-  private startRace(i: number): void {
+  private startRace(i: number, trial: boolean): void {
     this.endRace();
     const { racing, car, world, settings, scenery } = this;
     scenery.life.closeRoads(true);
-    const race = racing.begin(i, car, settings.car, world, TIERS[this.governor.tier].rivals);
+    const race = racing.begin(i, car, settings.car, world, trial ? 0 : TIERS[this.governor.tier].rivals);
     world.movers = race.movers;
     this.placeCar(race.grid);
     this.effects.skids.lift();
@@ -968,17 +1191,53 @@ export class Game {
       this.scene.add(model.root);
       return { rival, model, owed: nothingOwed() };
     });
+    this.gap = null;
+    if (racing.haunt) this.summon(racing.haunt.ghost.car);
     scenery.life.racers = race.rivals.map((r) => r.car);
     this.ui.setRacing(race.track.course.name);
     this.ui.showCount('3');
     this.sound.beep(false);
   }
 
+  private summon(id: CarId): void {
+    if (this.ghost?.id !== id) {
+      this.ghost = new CarModel(id);
+      this.ghost.haunt();
+    }
+    this.ghost.fade(0);
+    this.scene.add(this.ghost.root);
+  }
+
+  /** Moves the ghost to where the car was at this moment of its best run. */
+  private haunt(): void {
+    const { racing, ghost, car } = this;
+    racing.follow(car);
+    if (!ghost || !racing.haunt || !racing.race) return;
+    const { shade: s } = racing;
+    const { clock, phase } = racing.race;
+    ghost.setPose(s.x, s.y, s.z, s.yaw, s.pitch, s.roll);
+    this.rolled += (Math.hypot(s.x - this.shadeAt.x, s.z - this.shadeAt.z) / 0.32) % (Math.PI * 2);
+    Object.assign(this.shadeAt, { x: s.x, z: s.z });
+    for (let i = 0; i < 4; i++) ghost.setWheel(i, 0, this.rolled, 0);
+    // Out of the way when it is right on top of the car, and gone once it is home.
+    const eye = this.rig.camera.position;
+    const clear = Math.min(
+      smoothstep(2.4, 7, Math.hypot(s.x - car.x, s.z - car.z)),
+      smoothstep(3, 8, Math.hypot(s.x - eye.x, s.z - eye.z)),
+    );
+    const left = racing.haunt.ghost.time + 1.5 - clock;
+    ghost.fade(phase === 'count' ? 0 : clear * clamp01(left));
+  }
+
+  private rolled = 0;
+  private readonly shadeAt = { x: 0, z: 0 };
+
   /** Sends everybody home and gives the roads back. */
   private endRace(): void {
     this.outcome = null;
     if (!this.racing.race) return;
     this.racing.end();
+    if (this.ghost) this.scene.remove(this.ghost.root);
     this.ui.setRacing(null);
     for (const f of this.field) {
       this.scene.remove(f.model.root);
@@ -998,6 +1257,7 @@ export class Game {
     const { race } = racing;
     if (race && !this.teleport) {
       race.update(dt);
+      this.haunt();
       for (const e of race.take()) {
         if (e === 'count') {
           ui.showCount(String(Math.ceil(race.clock)));
@@ -1005,7 +1265,7 @@ export class Game {
         } else if (e === 'go') {
           ui.showCount('Go');
           sound.beep(true);
-        } else if (e === 'gate') sound.chime([3, 10]);
+        } else if (e === 'gate') this.passGate();
         else if (e === 'finish') this.finishRace();
         else if (e === 'wrong') ui.hint('You’re going the wrong way', 2.5);
         else ui.hint(`You missed a checkpoint. ${this.backAgain}`, 4);
@@ -1020,6 +1280,7 @@ export class Game {
     ui.showRace(
       on && on.phase !== 'over'
         ? {
+            title: on.trial ? (this.gap ?? 'Time trial') : null,
             place: on.place,
             of: on.rivals.length + 1,
             time: on.phase === 'count' ? 0 : on.clock,
@@ -1033,6 +1294,14 @@ export class Game {
     ui.showOffer(this.offer()?.offer ?? null);
   }
 
+  private passGate(): void {
+    const behind = this.racing.split();
+    if (behind === null) return this.sound.chime([3, 10]);
+    // Up if the ghost is behind, down if it is ahead.
+    this.sound.chime(behind <= 0 ? [3, 10] : [3, -2]);
+    this.gap = `${Math.abs(behind).toFixed(1)} s ${behind <= 0 ? 'ahead' : 'behind'}`;
+  }
+
   /** How to be put back on the road with whatever is in the driver's hands. */
   private get backAgain(): string {
     const { device } = this.input;
@@ -1041,20 +1310,62 @@ export class Game {
   }
 
   private finishRace(): void {
-    const { racing, car } = this;
+    const { racing } = this;
     const race = racing.race!;
     const { time, place } = race.result!;
-    const { best, time: record } = racing.record(race.result!);
     this.cruise.off();
+    // Made-up numbers make for made-up records.
+    const fair = !madeUp(this.settings, this.settings.car);
+    const { beaten, before } = fair ? racing.keep(this.settings.car) : { beaten: false, before: null };
+    if (race.trial) return this.finishTrial(time, beaten, before, fair);
+    const { best, time: record } = fair ? racing.record(race.result!) : { best: false, time };
     this.sound.chime(place === 1 ? [3, 7, 10, 15] : place === 2 ? [3, 7, 10] : [3, 5]);
     this.ui.showCount(ORDINALS[place - 1]!);
     const title = place === 1 ? 'You won' : `${ORDINALS[place - 1]!} of ${race.rivals.length + 1}`;
-    const note = best ? 'your best time yet' : `best ${clockText(record)}`;
+    const note = !fair ? 'on made-up numbers' : best ? 'your best time yet' : `best ${clockText(record)}`;
     this.outcome = {
-      offer: { title, text: `${race.track.course.name}: ${clockText(time)}, ${note}`, action: 'Race again' },
+      offer: {
+        title,
+        text: `${race.track.course.name}: ${clockText(time)}, ${note}`,
+        action: 'Race again',
+        other: 'Beat your ghost',
+      },
       race: racing.tracks.indexOf(race.track),
+      trial: false,
       left: 20,
     };
+    this.cheer();
+  }
+
+  private finishTrial(time: number, beaten: boolean, before: number | null, fair: boolean): void {
+    const { racing } = this;
+    const { track } = racing.race!;
+    this.sound.chime(beaten ? [3, 7, 10, 15] : [3, 5]);
+    this.ui.showCount(clockText(time));
+    const by = before === null ? 0 : Math.abs(time - before).toFixed(1);
+    const [title, note] = !fair
+      ? ['Finished', 'on made-up numbers']
+      : before === null
+        ? ['A time to beat', 'your ghost will be waiting']
+        : beaten
+          ? ['You beat your ghost', `${by} s faster`]
+          : ['Your ghost was faster', `by ${by} s`];
+    this.outcome = {
+      offer: {
+        title,
+        text: `${track.course.name}: ${clockText(time)}, ${note}`,
+        action: 'Try again',
+        other: 'Race others',
+      },
+      race: racing.tracks.indexOf(track),
+      trial: true,
+      left: 20,
+    };
+    if (beaten) this.cheer();
+  }
+
+  private cheer(): void {
+    const { car } = this;
     this.effects.burst(car.x, car.y + 1.5, car.z, car.vx, car.vz, PALETTE.poppy, 16);
     this.effects.burst(car.x, car.y + 1.5, car.z, car.vx, car.vz, PALETTE.wheat, 16);
   }
@@ -1102,6 +1413,7 @@ export class Game {
       this.placeCar({ x, y: y + 1, z, yaw });
       if (this.mode === 'title') this.frameTitle();
     }
+    this.fit();
     const { hex, metal } = PAINTS.find((p) => p.id === s.paint)!;
     this.model.setPaint(hex, metal);
     this.model.setSticker(s.sticker);
@@ -1142,6 +1454,14 @@ export class Game {
       this.models.set(id, model);
     }
     return model;
+  }
+
+  /** Puts the parts on that have been chosen for the car. */
+  private fit(): void {
+    const { car: id, tuning } = this.settings;
+    this.car.spec = specOf(this.settings, id);
+    this.cruise.most = this.car.spec.topSpeed;
+    this.model.setLift(lift(id, tuning[id]));
   }
 
   /** Gets into one of the cars. Those driven before are kept, so going back to them is instant. */
@@ -1881,7 +2201,11 @@ export class Game {
       rig.orbitAround(this.target, dt, this.settings.calm ? 0 : 0.028);
     } else if (mode === 'garage') {
       this.updateTarget(1);
-      rig.orbitAround(this.target, dt, this.settings.calm ? 0 : 0.12);
+      this.swayGarage(this.settings.calm ? 0 : dt);
+      rig.orbitAround(this.target, dt, 0);
+    } else if (mode === 'flight') {
+      this.flight.update(dt, this.input.pad.now);
+      this.flight.look(rig.camera);
     } else if (mode === 'photo') {
       const pad = this.input.pad.now;
       const o = rig.orbit;
@@ -1895,7 +2219,9 @@ export class Game {
     }
     this.updateTeleport(dt);
     // The world holds still while paused or posing.
-    const live = mode === 'drive' || mode === 'title';
+    const live = mode === 'drive' || mode === 'title' || mode === 'flight';
+    /** Whoever the world turns round. */
+    const soul = mode === 'flight' ? { ...this.flight, vx: 0, vz: 0 } : this.car;
     if (live) {
       this.time += dt;
       // Gusts ease in and out with the weather, without making anything jump.
@@ -1903,19 +2229,19 @@ export class Game {
       this.effects.update(dt, (x, y, z) => this.world.ground(x, y, z, this.sample).y);
       this.scenery.balloons.update(this.settings.calm ? 0 : dt);
       const { birds } = this.scenery;
-      this.sound.flutter(birds.update(dt, this.car.x, this.car.z, mode === 'drive' ? this.car.speed : 0));
+      this.sound.flutter(birds.update(dt, soul.x, soul.z, mode === 'drive' ? this.car.speed : 0));
       this.updateFlocks(dt, mode === 'drive' ? this.car.speed : 0);
       this.scenery.country.animate(
         this.settings.calm ? 0 : dt,
-        this.car.x,
-        this.car.z,
+        soul.x,
+        soul.z,
         mode === 'drive' ? this.car.speed : 0,
       );
     }
     if (live) {
       const drift = clamp01(Math.abs(this.car.driftAngle) * 2) * smoothstep(5, 12, this.car.speed);
       const { stars, cover } = this.atmosphere.now;
-      this.scenery.life.update(dt, this.car, drift, this.settings.calm, stars * (1 - cover));
+      this.scenery.life.update(dt, soul, drift, this.settings.calm, stars * (1 - cover));
     }
     this.atmosphere.update(dt, live);
     this.draw(live ? dt : 0);
@@ -2012,7 +2338,8 @@ export class Game {
       l.focus = Math.max(1, d - 0.4);
       l.strength = this.photoBlur;
       l.radius = 5 + this.photoBlur * 19;
-    } else if (this.mode === 'title') {
+    } else if (this.mode === 'flight') l.strength = 0;
+    else if (this.mode === 'title') {
       l.focus = d + 1.5;
       l.far = 60;
       l.near = 1e4;

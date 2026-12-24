@@ -17,6 +17,7 @@ const DIRT = '#9a5f38';
 const POPPY = '#d8402b';
 const SUN = '#f0b140';
 const WAY = '#2b59c3';
+const TEAL = '#1f7f84';
 
 export interface Spot extends Vec2 {
   /** Picked out by the player. */
@@ -42,6 +43,7 @@ export interface Overlay {
   rivals: readonly Vec2[];
   /** Places, on the big map. */
   pins?: readonly Pin[];
+  garages?: readonly (Vec2 & { on: boolean })[];
 }
 
 interface Stretch {
@@ -295,6 +297,35 @@ function drawFlag(
 /** Where a race starts. */
 export function drawSpot(c: CanvasRenderingContext2D, x: number, y: number, k: number, s: Spot): void {
   drawFlag(c, x, y, s.on ? k * 1.35 : k, s.on ? PAPER : SUN, s.on ? POPPY : INK);
+}
+
+/** A workshop: a square badge with a spanner. */
+export function drawGarage(c: CanvasRenderingContext2D, x: number, y: number, k: number, on: boolean): void {
+  const r = (on ? 15 : 12) * k;
+  c.save();
+  c.translate(x, y);
+  c.beginPath();
+  c.roundRect(-r, -r, r * 2, r * 2, r * 0.5);
+  c.fillStyle = on ? POPPY : TEAL;
+  c.fill();
+  c.lineWidth = 2.6 * k;
+  c.strokeStyle = PAPER;
+  c.stroke();
+  c.rotate(Math.PI / 4);
+  c.lineCap = 'butt';
+  c.lineWidth = r * 0.3;
+  c.beginPath();
+  c.moveTo(0, -r * 0.42);
+  c.lineTo(0, r * 0.42);
+  c.stroke();
+  // Open jaws at both ends.
+  for (const s of [-1, 1]) {
+    const mouth = (s * Math.PI) / 2;
+    c.beginPath();
+    c.arc(0, s * r * 0.62, r * 0.27, mouth + 0.75, mouth + Math.PI * 2 - 0.75);
+    c.stroke();
+  }
+  c.restore();
 }
 
 /** A place: a sun if one has been there, and a question if not. */

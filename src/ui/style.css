@@ -586,7 +586,8 @@ body.pad .paints input:focus + span {
   padding-right: 20px;
 }
 
-#tabs {
+#tabs,
+.tabs {
   display: flex;
   gap: 6px;
   margin-right: 20px;
@@ -595,7 +596,8 @@ body.pad .paints input:focus + span {
   background: rgb(255 243 223 / 0.1);
 }
 
-#tabs button {
+#tabs button,
+.tabs button {
   flex: 1;
   min-height: 40px;
   padding: 4px 10px;
@@ -604,7 +606,8 @@ body.pad .paints input:focus + span {
   font-variant-numeric: tabular-nums;
 }
 
-#tabs button[aria-pressed='true'] {
+#tabs button[aria-pressed='true'],
+.tabs button[aria-pressed='true'] {
   background: var(--paper);
   color: var(--ink);
 }
@@ -1109,9 +1112,11 @@ body.touch #race-time {
 /* Between the thumbs. */
 body.touch #offer {
   bottom: calc(var(--safe-b) + 26px);
-  gap: 14px;
-  max-width: calc(100cqw - 500px);
-  padding: 8px 8px 8px 14px;
+  gap: 6px 8px;
+  max-width: calc(100cqw - 470px);
+  flex-wrap: wrap;
+  justify-content: center;
+  padding: 10px;
   font-size: 16px;
   line-height: 1.15;
 }
@@ -1124,9 +1129,16 @@ body.touch #offer h2 {
   font-size: 22px;
 }
 
+body.touch #offer div {
+  flex: 1 0 100%;
+  padding-left: 6px;
+}
+
 body.touch #offer button {
-  font-size: 20px;
-  padding-inline: 16px;
+  flex: 1;
+  justify-content: center;
+  font-size: 19px;
+  padding-inline: 12px;
 }
 
 body.touch #speedo {
@@ -1470,7 +1482,7 @@ kbd {
 #garage > div {
   pointer-events: auto;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr auto auto;
   gap: 16px;
   width: min(calc(400px + var(--safe-l)), 56cqw);
   height: 100%;
@@ -1486,8 +1498,20 @@ kbd {
   gap: 6px 16px;
 }
 
+#garage header {
+  flex-wrap: wrap;
+  row-gap: 12px;
+}
+
 #garage footer {
+  grid-row: 4;
+  min-height: 68px;
   align-items: center;
+}
+
+#garage .tabs {
+  flex: 1 0 100%;
+  margin: 0;
 }
 
 #garage-count {
@@ -1500,7 +1524,8 @@ kbd {
   line-height: 1.2;
 }
 
-#garage-shelves {
+#garage > div > [id^='shelves'] {
+  grid-row: 2;
   display: grid;
   align-content: start;
   gap: 20px;
@@ -1510,6 +1535,100 @@ kbd {
   overflow: auto;
   overscroll-behavior: contain;
   touch-action: pan-y;
+}
+
+#garage > div > [id^='shelves'][hidden] {
+  display: none;
+}
+
+#garage #shelves-tune {
+  gap: 13px;
+}
+
+/* What it comes to: a figure each, and whether that is for the better. */
+#garage-facts {
+  grid-row: 3;
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: var(--round);
+  background: rgb(255 243 223 / 0.1);
+}
+
+#garage-facts dt {
+  font-size: 16px;
+  opacity: 0.75;
+}
+
+#garage-facts dd {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+#garage-facts .better {
+  color: #a9dc8a;
+}
+
+#garage-facts .worse {
+  color: #ffa58f;
+}
+
+#knobs {
+  display: grid;
+  gap: 8px;
+}
+
+#knobs label {
+  display: grid;
+  grid-template-columns: 1fr 130px 52px;
+  align-items: center;
+  gap: 12px;
+  font-size: 21px;
+}
+
+#knobs input {
+  width: 100%;
+  min-height: 44px;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: var(--round);
+  background: rgb(255 243 223 / 0.12);
+  color: inherit;
+  font: inherit;
+  font-weight: 600;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  appearance: textfield;
+}
+
+#knobs input::-webkit-inner-spin-button {
+  display: none;
+}
+
+#knobs .made-up {
+  background: var(--sun);
+  color: var(--ink);
+}
+
+#knobs small {
+  font-size: 17px;
+  opacity: 0.75;
+}
+
+#shelves-boris .actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#shelves-boris .actions button {
+  padding-inline: 16px;
+  font-size: 20px;
 }
 
 #garage legend {
@@ -1596,7 +1715,8 @@ kbd {
 
 /* --- Photo --------------------------------------------------------------- */
 
-#photo {
+#photo,
+#flight {
   display: flex;
   flex-wrap: wrap;
   align-content: end;
@@ -1607,7 +1727,8 @@ kbd {
   text-shadow: 0 1px 10px rgb(42 31 51 / 0.7);
 }
 
-#photo > div {
+#photo > div,
+#flight > div {
   pointer-events: auto;
   display: flex;
   flex-wrap: wrap;
@@ -1621,7 +1742,8 @@ kbd {
   gap: 10px;
 }
 
-#photo button:not(.primary) {
+#photo button:not(.primary),
+#flight button:not(.primary) {
   background: rgb(42 31 51 / 0.6);
 }
 
@@ -1742,9 +1864,57 @@ kbd {
     display: none;
   }
 
-  #tabs button {
+  #tabs,
+  .tabs {
+    gap: 2px;
+  }
+
+  #tabs button,
+  .tabs button {
+    flex: auto;
     min-height: 40px;
+    padding-inline: 7px;
     font-size: 17px;
+  }
+
+  /* The tabs say well enough where one is. */
+  #garage h2,
+  #garage-count {
+    display: none;
+  }
+
+  #garage > div {
+    gap: 10px;
+  }
+
+  #garage > div > [id^='shelves'] {
+    gap: 14px;
+  }
+
+  #garage legend {
+    margin-bottom: 4px;
+    font-size: 20px;
+  }
+
+  #garage footer {
+    min-height: 0;
+  }
+
+  #garage-note {
+    font-size: 17px;
+  }
+
+  #garage-facts {
+    padding: 5px 12px;
+  }
+
+  #garage-facts dt {
+    font-size: 14px;
+  }
+
+  #garage-facts dd {
+    font-size: 18px;
+    line-height: 1.1;
   }
 
   #race-list .pick {

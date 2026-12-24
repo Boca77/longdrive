@@ -8,7 +8,7 @@ import { Car, FIXED_DT } from '../src/vehicle/car';
 import { CAR_IDS, CARS, ratings } from '../src/vehicle/specs';
 import { boxCollider } from '../src/world/colliders';
 import { Surface } from '../src/world/surfaces';
-import { coast, flat, measure } from './figures';
+import { coast, flat, measure } from '../src/vehicle/proving';
 
 const run = (
   car: Car,

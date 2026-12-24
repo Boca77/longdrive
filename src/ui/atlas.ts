@@ -6,6 +6,7 @@ import { MAP, MAP_D, MAP_W } from '../world/nature';
 import {
   type Chart,
   drawCar,
+  drawGarage,
   drawGate,
   drawLines,
   drawPin,
@@ -61,6 +62,7 @@ export class Atlas {
   car = { x: 0, z: 0, yaw: 0 };
   onPick: (spot: number) => void = () => undefined;
   onPin: (pin: number) => void = () => undefined;
+  onGarage: (i: number) => void = () => undefined;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly view = { x: 0, z: 0, scale: 0.2 };
   private goal = { x: 0, z: 0, scale: 0.2 };
@@ -244,6 +246,7 @@ export class Atlas {
       });
     over(this.over.spots, this.onPick);
     over(this.over.pins ?? [], this.onPin);
+    over(this.over.garages ?? [], this.onGarage);
     (act as (() => void) | null)?.();
   }
 
@@ -319,6 +322,10 @@ export class Atlas {
     for (const pin of over.pins ?? []) {
       const p = this.onScreen(pin);
       drawPin(c, p.x, p.y, k < 0.2 ? 0.8 : 1, pin);
+    }
+    for (const g of over.garages ?? []) {
+      const p = this.onScreen(g);
+      drawGarage(c, p.x, p.y, k < 0.2 ? 0.85 : 1, g.on);
     }
     const spots = [...over.spots].sort((a, b) => Number(a.on) - Number(b.on));
     for (const spot of spots) {

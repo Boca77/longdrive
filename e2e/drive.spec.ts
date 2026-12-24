@@ -82,7 +82,7 @@ test('opens the garage, and keeps what is not earned under lock', async ({ page 
   await expect(page.getByRole('radio', { name: 'Poppy red' })).toBeChecked();
   await page.getByRole('button', { name: 'Garage' }).click();
   const garage = page.getByRole('dialog', { name: 'Garage' });
-  await expect(garage).toContainText('2 of 19 earned');
+  await expect(garage).toContainText('2 of 23 earned');
   await garage.getByRole('button', { name: 'Gold, locked' }).click({ force: true });
   await expect(page.locator('#garage-note')).toHaveText('Gold: find all the places');
   await garage.getByRole('button', { name: 'Liquorice' }).click();
@@ -93,12 +93,46 @@ test('opens the garage, and keeps what is not earned under lock', async ({ page 
   await expect(page.getByRole('radio', { name: 'Poppy red' })).not.toBeChecked();
   // Choosing something else on the title screen leaves the paint alone.
   await page.getByRole('radio', { name: 'Cicala' }).check();
-  await page.getByRole('button', { name: 'Drive' }).click();
-  await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Garage' }).click();
   await expect(garage.getByRole('button', { name: 'Liquorice' })).toHaveAttribute('aria-pressed', 'true');
+  expect(errors).toEqual([]);
+});
+
+test('drives to a garage off the map, tunes the car there, and knows Boris', async ({ page }) => {
+  const errors = await open(page);
+  await page.getByRole('button', { name: 'Drive' }).click();
   await page.keyboard.press('Escape');
-  await expect(page.getByRole('dialog', { name: 'Pulled over' })).toBeVisible();
+  await page.getByRole('button', { name: 'Find a garage' }).click();
+  await page
+    .getByRole('dialog', { name: 'Garages' })
+    .getByRole('button', { name: 'Go straight there' })
+    .click();
+  await expect(page.getByRole('group', { name: /^Officina/ })).toBeVisible();
+  await page.keyboard.press('Enter');
+
+  const garage = page.getByRole('dialog', { name: 'Garage' });
+  await garage.getByRole('button', { name: 'Tuning' }).click();
+  const facts = page.locator('#garage-facts');
+  await expect(facts).toContainText('201 km/h');
+  await garage.getByRole('button', { name: 'Street engine' }).click();
+  await expect(facts).not.toContainText('201 km/h');
+  await expect(garage.getByRole('button', { name: 'Race engine, locked' })).toBeVisible();
+
+  // The word opens a door that is not there otherwise.
+  await expect(garage.getByRole('button', { name: 'Boris' })).toBeHidden();
+  await page.keyboard.type('boris');
+  await garage.getByLabel('Top speed').fill('5000');
+  await garage.getByLabel('Power').fill('2000');
+  await garage.getByLabel('Power').blur();
+  await expect(garage.getByLabel('Top speed')).toHaveValue('900');
+  await garage.getByRole('button', { name: 'Fly as a ghost' }).click();
+  const flight = page.getByRole('region', { name: 'Ghost flight' });
+  await expect(flight).toBeVisible();
+  await page.keyboard.down('Space');
+  await page.waitForTimeout(600);
+  await page.keyboard.up('Space');
+  await flight.getByRole('button', { name: 'Back to the car' }).click();
+  await expect(page.locator('#hud')).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -187,6 +221,15 @@ test('finds a race on the map and starts it', async ({ page }) => {
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Leave the race' }).click();
   await expect(page.locator('#race')).toBeHidden();
+
+  // The same again, with nobody but the clock.
+  await page.keyboard.press('KeyM');
+  await map.getByRole('button', { name: /Coast Run/ }).click();
+  await map.getByRole('button', { name: 'Go straight there' }).click();
+  await expect(offer.getByRole('button', { name: /Race the clock/ })).toBeVisible();
+  await page.keyboard.press('KeyG');
+  await expect(page.locator('#race-place')).toHaveText('Time trial');
+  await expect(page.locator('#race-time')).not.toHaveText('0:00.0');
   expect(errors).toEqual([]);
 });
 

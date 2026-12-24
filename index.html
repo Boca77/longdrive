@@ -114,6 +114,7 @@
             <h2 id="offer-title"></h2>
             <p id="offer-text"></p>
           </div>
+          <button type="button" id="offer-other"></button>
           <button type="button" class="primary" id="offer-go"></button>
         </div>
         <div id="arrival" role="status">
@@ -195,8 +196,9 @@
             <button type="button" class="primary" id="resume">Keep driving</button>
             <button type="button" id="leave-race" hidden>Leave the race</button>
             <button type="button" id="open-atlas">Map, places and races</button>
-            <button type="button" id="open-garage-too">Garage</button>
             <button type="button" id="open-photo">Photo mode</button>
+            <button type="button" id="open-garage-too">Find a garage</button>
+            <button type="button" id="open-flight" hidden>Fly as a ghost</button>
             <button type="button" id="reset">Put car back on the road</button>
             <button type="button" id="fullscreen">Full screen</button>
             <button type="button" id="to-title">Change car or start</button>
@@ -341,6 +343,10 @@
               <dd>Start a race, at a start spot</dd>
             </div>
             <div>
+              <dt><kbd>G</kbd></dt>
+              <dd>Race the clock and your ghost there</dd>
+            </div>
+            <div>
               <dt><kbd>T</kbd></dt>
               <dd>Next radio station</dd>
             </div>
@@ -363,6 +369,7 @@
           <div id="tabs">
             <button type="button" id="tab-races" aria-pressed="true">Races</button>
             <button type="button" id="tab-places" aria-pressed="false">Places</button>
+            <button type="button" id="tab-garages" aria-pressed="false">Garages</button>
           </div>
           <ul id="race-list"></ul>
           <p id="atlas-help"></p>
@@ -389,8 +396,13 @@
           <header>
             <h2 id="garage-title">Garage</h2>
             <p id="garage-count"></p>
+            <div class="tabs">
+              <button type="button" id="bench-look" aria-pressed="true">Looks</button>
+              <button type="button" id="bench-tune" aria-pressed="false">Tuning</button>
+              <button type="button" id="bench-boris" aria-pressed="false" hidden>Boris</button>
+            </div>
           </header>
-          <div id="garage-shelves">
+          <div id="shelves-look">
             <fieldset id="shelf-paint">
               <legend>Paint</legend>
             </fieldset>
@@ -401,10 +413,28 @@
               <legend>Horn</legend>
             </fieldset>
           </div>
+          <div id="shelves-tune" hidden></div>
+          <div id="shelves-boris" hidden>
+            <p>Any numbers you like, for this car only. Races on them don’t count.</p>
+            <div id="knobs"></div>
+            <div class="actions">
+              <button type="button" id="boris-reset">Back to its own numbers</button>
+              <button type="button" class="primary" id="boris-fly">Fly as a ghost</button>
+            </div>
+          </div>
+          <dl id="garage-facts"></dl>
           <footer>
             <p id="garage-note" role="status"></p>
             <button type="button" class="primary" id="garage-done">Done</button>
           </footer>
+        </div>
+      </section>
+
+      <section id="flight" aria-label="Ghost flight" hidden>
+        <p id="flight-help"></p>
+        <div>
+          <button type="button" id="flight-drop">Put the car here</button>
+          <button type="button" class="primary" id="flight-done">Back to the car</button>
         </div>
       </section>
 

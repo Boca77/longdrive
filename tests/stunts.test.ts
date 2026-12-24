@@ -4,7 +4,7 @@ import { Car, type CarInput, FIXED_DT } from '../src/vehicle/car';
 import { CAR_IDS, CARS } from '../src/vehicle/specs';
 import { boxCollider, type Mover } from '../src/world/colliders';
 import type { DrivingWorld } from '../src/world/world';
-import { coast, flat } from './figures';
+import { coast, flat } from '../src/vehicle/proving';
 
 const store = new Map<string, string>();
 beforeEach(() => {

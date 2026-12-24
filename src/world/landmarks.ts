@@ -46,6 +46,29 @@ export const STATION = {
   canopy: { x: 0, z: 1.2, width: 13, depth: 7.4, height: 4.3 },
   pumps: [-2.6, 2.6],
 } as const;
+/** A workshop: a bay open to the road on the left, a small office on the right, and a sign by the road. */
+export const GARAGE = {
+  back: -8.6,
+  front: -1.4,
+  height: 4.7,
+  wall: 0.3,
+  /** Outer sides of the building, and of the wall between bay and office. */
+  left: -6.6,
+  middle: 0.4,
+  right: 6.6,
+  door: { x0: -5.9, x1: -0.3, height: 3.8 },
+  sign: { x: 9.4, z: 8.2 },
+  drums: [7.6, -2.4],
+  /** Where a car stands to be worked on, just outside the bay. */
+  spot: { x: -2.6, z: 3.2, turn: -0.5 },
+} as const;
+
+/** Where the car stands at a workshop, nose to the road. */
+export function workshopPose(p: Place): { x: number; z: number; yaw: number } {
+  const { spot } = GARAGE;
+  return { ...toWorld(p, spot.x, spot.z), yaw: p.angle + Math.PI / 2 + spot.turn };
+}
+
 export const CAMP = {
   van: { x: -7, z: -3, angle: 0.35 },
   tents: [
@@ -147,6 +170,17 @@ export function landmarkColliders(sites: Sites, terrain: Terrain): Collider[] {
         box(kiosk.x, kiosk.z, kiosk.width / 2, kiosk.depth / 2, 0, 4);
         for (const x of pumps) box(x, canopy.z, 0.75, 0.4, 0, 1.8, false);
         for (const x of [-1, 1]) round(canopy.x + x * (canopy.width / 2 - 1), canopy.z, 0.16, 4);
+        break;
+      }
+      case 'garage': {
+        const { back, front, left, middle, right, wall, sign, drums, height } = GARAGE;
+        const z = (back + front) / 2;
+        const deep = (front - back) / 2;
+        box(left + wall / 2, z, wall / 2, deep, 0, height);
+        box((left + middle) / 2, back + wall / 2, (middle - left) / 2, wall / 2, 0, height);
+        box((middle + right) / 2, z, (right - middle) / 2, deep, 0, height);
+        round(sign.x, sign.z, 0.16, 6);
+        round(drums[0], drums[1], 0.5, 1);
         break;
       }
       case 'camp':

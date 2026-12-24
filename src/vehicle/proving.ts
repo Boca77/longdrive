@@ -1,9 +1,10 @@
-import { angleDelta } from '../src/core/math';
-import { Car, type CarInput, FIXED_DT } from '../src/vehicle/car';
-import type { CarSpec, Figures } from '../src/vehicle/specs';
-import { ColliderGrid } from '../src/world/colliders';
-import { Surface } from '../src/world/surfaces';
-import type { DrivingWorld } from '../src/world/world';
+/** A test track: an endless plain, and what a car does on it. */
+import { angleDelta } from '../core/math';
+import { Car, type CarInput, FIXED_DT } from './car';
+import type { CarSpec, Figures } from './specs';
+import { ColliderGrid } from '../world/colliders';
+import { Surface } from '../world/surfaces';
+import type { DrivingWorld } from '../world/world';
 
 /** An endless plain of one surface. */
 export function flat(
@@ -47,7 +48,7 @@ export function measure(spec: CarSpec): Figures {
 
   const stopping = at(road);
   stopping.vx = HUNDRED;
-  while (stopping.speed > 0.4) stopping.step({ ...coast, brake: 1 }, road);
+  for (let t = 0; t < 60 && stopping.speed > 0.4; t += FIXED_DT) stopping.step({ ...coast, brake: 1 }, road);
 
   // The best of several steady corners at about 65 km/h, sliding ones aside.
   let corner = 0;

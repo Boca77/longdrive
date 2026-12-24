@@ -4,13 +4,13 @@ import { Router, trace } from '../life/routes';
 import type { Beacon } from '../render/raceMarks';
 import { COURSES, type CourseId } from '../race/courses';
 import { Race, type Result } from '../race/race';
+import { type Ghost, Haunt, loadGhost, Recorder, saveGhost, type Stance } from '../race/ghost';
 import { improve, loadRecords, type Records, saveRecords } from '../race/records';
 import { LINE, Track } from '../race/track';
 import type { Overlay, Spot } from '../ui/chart';
 import type { Car } from '../vehicle/car';
 import type { CarId } from '../vehicle/specs';
 import type { Vec2 } from '../world/district';
-import type { Sight } from '../world/sights';
 import type { DrivingWorld, Pose } from '../world/world';
 
 /** Where on the track the spot is that a race is started from. */
@@ -19,6 +19,11 @@ const SPOT_RADIUS = 16;
 /** Metres between points of a line on the map. */
 const DOTS = 9;
 const SIGHT = 520;
+
+/** Somewhere to be led to, and how near is near enough. */
+export interface Goal extends Vec2 {
+  r: number;
+}
 
 interface Start extends Vec2 {
   y: number;
@@ -33,11 +38,18 @@ export class Racing {
   /** The race the map leads to, by number. */
   guided: number | null = null;
   /** The place the map leads to instead. */
-  place: Sight | null = null;
+  place: Goal | null = null;
+  /** Workshops, for the map. */
+  garages: readonly Goal[] = [];
   /** The race picked on the map. */
   picked: number | null = null;
   /** The start spot the car is on. */
   here: number | null = null;
+  /** The best run there is to beat, while there is a race against the clock. */
+  haunt: Haunt | null = null;
+  readonly shade: Stance = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
+  private recorder: Recorder | null = null;
+  private readonly ghosts = new Map<number, Ghost | null>();
   private readonly router: Router;
   private readonly lines: Vec2[][];
   private way: Vec2[] = [];
@@ -73,7 +85,7 @@ export class Racing {
   }
 
   /** Leads to a place instead of a race. */
-  guideTo(place: Sight, car: Car): void {
+  guideTo(place: Goal, car: Car): void {
     this.guide(null, car);
     this.place = place;
     this.findWay(car);
@@ -92,11 +104,54 @@ export class Racing {
   begin(i: number, car: Car, id: CarId, world: DrivingWorld, rivals: number): Race {
     this.guide(null, car);
     this.here = null;
+    this.recorder = new Recorder();
+    const ghost = rivals ? null : this.ghostOf(i);
+    this.haunt = ghost && new Haunt(ghost);
     return (this.race = new Race(this.tracks[i]!, car, id, world, rivals));
   }
 
+  ghostOf(i: number): Ghost | null {
+    let ghost = this.ghosts.get(i);
+    if (ghost === undefined) {
+      ghost = loadGhost(COURSES[i]!.id, this.tracks[i]!.distance);
+      this.ghosts.set(i, ghost);
+    }
+    return ghost;
+  }
+
+  /** Once a frame while racing: takes notes, and moves the ghost along. */
+  follow(car: Car): void {
+    const { race, haunt } = this;
+    if (!race) return;
+    const clock = race.phase === 'count' ? 0 : race.clock;
+    if (race.phase !== 'over') this.recorder?.update(clock, car);
+    haunt?.pose(clock, this.shade);
+  }
+
+  /** Notes the time at a gate. Gives the seconds behind the ghost, less than none if ahead of it. */
+  split(): number | null {
+    const { race, recorder, haunt } = this;
+    const clock = race!.result?.time ?? race!.clock;
+    const n = recorder!.splits.push(clock);
+    const then = haunt?.ghost.splits[n - 1];
+    return then === undefined ? null : clock - then;
+  }
+
+  /** Keeps the run just finished if there has been no better one. Says what there was to beat. */
+  keep(car: CarId): { beaten: boolean; before: number | null } {
+    const race = this.race!;
+    const i = this.tracks.indexOf(race.track);
+    const { time } = race.result!;
+    const before = this.ghostOf(i)?.time ?? null;
+    if (before !== null && time >= before) return { beaten: false, before };
+    const ghost = this.recorder!.finish(car, time, race.track.distance);
+    this.ghosts.set(i, ghost);
+    saveGhost(COURSES[i]!.id, ghost);
+    return { beaten: true, before };
+  }
+
   end(): void {
-    this.race = null;
+    this.race = this.haunt = this.recorder = null;
   }
 
   /** Notes a result. Returns whether it is the best time yet, and what the best is. */
@@ -148,6 +203,10 @@ export class Racing {
     return this.starts.map((s, i) => ({ x: s.x, z: s.z, on: i === on, place: this.resultOf(i)?.place }));
   }
 
+  private garageSpots(): (Vec2 & { on: boolean })[] {
+    return this.garages.map((g) => ({ x: g.x, z: g.z, on: g === this.place }));
+  }
+
   /** For the small map: only what is near. */
   nearby(): Overlay {
     const { race, over } = this;
@@ -156,12 +215,13 @@ export class Racing {
       const from = Math.max(0, Math.floor((race.s - LINE) / DOTS) - 6);
       over.way = [];
       over.spots = [];
+      over.garages = [];
       over.track = race.phase === 'over' ? [] : line.slice(from, from + 75);
       const { gates } = race.track;
       over.gates = gates
         .slice(race.next, race.next + 3)
         .map((g, i) => ({ x: g.x, z: g.z, last: race.next + i === gates.length - 1 }));
-      over.rivals = race.rivals.map((r) => r.car);
+      over.rivals = this.haunt ? [this.shade] : race.rivals.map((r) => r.car);
       return over;
     }
     this.over = {
@@ -170,6 +230,7 @@ export class Racing {
       gates: [],
       spots: this.spots(this.guided),
       rivals: [],
+      garages: this.garageSpots(),
     };
     return this.over;
   }
@@ -185,6 +246,7 @@ export class Racing {
       gates: end ? [{ x: end.x, z: end.z, last: true }] : [],
       spots: race ? [] : this.spots(this.picked ?? this.guided),
       rivals: race ? race.rivals.map((r) => r.car) : [],
+      garages: race ? [] : this.garageSpots(),
     };
   }
 

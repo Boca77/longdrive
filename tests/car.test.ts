@@ -4,7 +4,7 @@ import { Cruise } from '../src/vehicle/cruise';
 import { boxCollider } from '../src/world/colliders';
 import { Surface } from '../src/world/surfaces';
 import type { DrivingWorld } from '../src/world/world';
-import { coast, flat } from './figures';
+import { coast, flat } from '../src/vehicle/proving';
 
 const drive = (car: Car, world: DrivingWorld, seconds: number, input: Partial<CarInput>): void => {
   const full = { ...coast, ...input };

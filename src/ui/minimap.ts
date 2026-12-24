@@ -1,5 +1,15 @@
 import { MAP } from '../world/nature';
-import { type Chart, drawCar, drawGate, drawLines, drawRival, drawSpot, type Overlay, SHEET } from './chart';
+import {
+  type Chart,
+  drawCar,
+  drawGarage,
+  drawGate,
+  drawLines,
+  drawRival,
+  drawSpot,
+  type Overlay,
+  SHEET,
+} from './chart';
 
 /** Roughly where the land ends in the south. */
 const SHORE = 492;
@@ -47,6 +57,10 @@ export class Minimap {
     for (const g of over.gates) {
       const p = at(g, g === over.gates[0]);
       if (p) drawGate(c, ...p, 1.7, g.last);
+    }
+    for (const g of over.garages ?? []) {
+      const p = at(g, g.on);
+      if (p) drawGarage(c, ...p, 1.45, g.on);
     }
     for (const s of over.spots) {
       const p = at(s, s.on);

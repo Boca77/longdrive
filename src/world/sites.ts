@@ -18,6 +18,7 @@ export type PlaceKind =
   | 'watchtower'
   | 'chapel'
   | 'station'
+  | 'garage'
   | 'camp'
   | 'aqueduct'
   | 'flock'
@@ -74,8 +75,27 @@ const FIXED: readonly {
   { kind: 'camp', x: 272, z: 292, r: 17, track: true },
 ];
 
+/** A workshop by the road, where cars are painted and tuned. */
+export interface Workshop {
+  name: string;
+  about: string;
+  place: Place;
+}
+
+/** Workshops: the road each is on, and roughly where along it. */
+const WORKSHOPS: readonly { name: string; about: string; road: string; x: number; z: number }[] = [
+  { name: 'Officina Costa', about: 'On the coast road below the old town', road: 'highway', x: -78, z: 403 },
+  { name: 'Officina Centro', about: 'Just east of the city centre', road: 'corso', x: -1867, z: 68 },
+  { name: 'Officina Lido', about: 'By the sea, south of the city', road: 'riviera', x: -2589, z: 383 },
+  { name: 'Officina Colline', about: 'On the hill road', road: 'hills', x: -578, z: -354 },
+  { name: 'Officina Bosco', about: 'At the edge of the forest', road: 'bosco', x: 1047, z: -867 },
+  { name: 'Officina Volo', about: 'Next to the airfield', road: 'aeroporto', x: 440, z: 992 },
+  { name: 'Officina Isola', about: 'On the island', road: 'isola', x: 1821, z: 1101 },
+];
+
 export class Sites {
   readonly places: Place[] = [];
+  readonly workshops: Workshop[] = [];
   readonly tracks: Track[] = [];
   private readonly plan: PlanPoint = { u: 0, v: 0 };
   private readonly land: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
@@ -99,6 +119,7 @@ export class Sites {
     this.placeAirfield();
     this.furnishPlain();
     this.furnishIsle();
+    this.placeWorkshops();
   }
 
   add(kind: PlaceKind, x: number, z: number, angle: number, r: number): void {
@@ -244,10 +265,14 @@ export class Sites {
     const p = road.offset(best.i, best.side * (road.half + 13));
     const angle = Math.atan2(p.tz, p.tx) + (best.side > 0 ? Math.PI : 0);
     this.add('station', p.x, p.z, angle, 11.5);
-    // Drive in at one end and out at the other.
+    this.layBy(road, best.i, best.side, 8.5);
+  }
+
+  /** Drive in at one end and out at the other. */
+  private layBy(road: Road, i: number, side: number, deep: number): void {
     for (const k of [-1, 1]) {
-      const a = road.offset(best.i + (k * 21) / road.step, best.side * (road.half - 0.4));
-      const b = road.offset(best.i + (k * 8) / road.step, best.side * (road.half + 8.5));
+      const a = road.offset(i + (k * 21) / road.step, side * (road.half - 0.4));
+      const b = road.offset(i + (k * 8) / road.step, side * (road.half + deep));
       this.tracks.push({
         points: [a, b],
         half: 3,
@@ -256,6 +281,37 @@ export class Sites {
         z0: Math.min(a.z, b.z),
         z1: Math.max(a.z, b.z),
       });
+    }
+  }
+
+  /** The most level spots beside the road near where each of them is wanted. */
+  private placeWorkshops(): void {
+    const r = 11.5;
+    for (const { name, about, road: id, x, z } of WORKSHOPS) {
+      const road = this.roads.roads.find((q) => q.id === id)!;
+      let best: { i: number; side: number; s: number } | null = null;
+      for (let i = 13; i < road.n - 13; i++) {
+        const away = Math.hypot(road.x[i]! - x, road.z[i]! - z);
+        if (away > 420 || [-7, 0, 7].some((k) => road.isBridge(i + k) || road.isTunnel(i + k))) continue;
+        for (const side of [-1, 1]) {
+          const p = road.offset(i, side * (road.half + 14));
+          if (townDistance(p.x, p.z, this.plan) < 22 || this.taken(p.x, p.z, r + 1.5)) continue;
+          if (this.terrain.height(p.x, p.z) < 2) continue;
+          const other = this.roads.nearest(p.x, p.z, (q) => q !== road);
+          if (other && other.dist < other.road.half + r + 6) continue;
+          const s =
+            this.tilt(p.x, p.z, 10) * 1.4 +
+            Math.abs(road.y[i]! - this.terrain.height(p.x, p.z)) +
+            Math.abs(road.curvature[i]!) * 120 +
+            away * 0.002;
+          if (!best || s < best.s) best = { i, side, s };
+        }
+      }
+      if (!best) continue;
+      const p = road.offset(best.i, best.side * (road.half + 14));
+      this.add('garage', p.x, p.z, Math.atan2(p.tz, p.tx) + (best.side > 0 ? Math.PI : 0), r);
+      this.workshops.push({ name, about, place: this.places.at(-1)! });
+      this.layBy(road, best.i, best.side, 9.5);
     }
   }
 
