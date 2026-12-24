@@ -23,7 +23,7 @@ const BLADES: readonly (readonly [string, string, string])[] = [
   ['ALBERGO', '#c98a24', '#4a2430'],
 ];
 const ROOFS: readonly (readonly [string, string])[] = [
-  ['LONGDRIVE', '#ff6a4a'],
+  ['CRUISETTA', '#ff6a4a'],
   ['AURORA', '#ffc04a'],
   ['BELVEDERE', '#5fd0c0'],
   ['VERMUT', '#ff5a78'],

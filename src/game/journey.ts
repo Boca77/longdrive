@@ -1,6 +1,7 @@
 /** Where the player has been so far, and how far they have driven. Kept between visits. */
 import type { Sight } from '../world/sights';
 
+// The game's first name. It stays, or everybody would lose what they have saved.
 const KEY = 'longdrive:journey:v1';
 /** Metres past its edge at which a place has been left. */
 const LEFT = 30;

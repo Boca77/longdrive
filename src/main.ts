@@ -23,7 +23,7 @@ async function boot(): Promise<void> {
     if (error instanceof Unsupported || /webgl/i.test(String(error))) {
       Ui.fail(
         'This browser can’t draw the road',
-        'Longdrive needs WebGL 2. Update your browser, or turn on hardware acceleration in its settings, then try again.',
+        'Cruisetta needs WebGL 2. Update your browser, or turn on hardware acceleration in its settings, then try again.',
       );
     } else {
       Ui.fail(

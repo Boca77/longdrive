@@ -3,7 +3,7 @@ import { open, speed } from './helpers';
 
 test('drives, pauses and takes a photo', async ({ page }) => {
   const errors = await open(page);
-  await expect(page.getByRole('heading', { name: 'Longdrive' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Cruisetta' })).toBeVisible();
   await page.getByLabel('Start from').selectOption('Coast road');
   await page.getByRole('button', { name: 'Drive' }).click();
   await expect(page.locator('#hud')).toBeVisible();
@@ -22,7 +22,7 @@ test('drives, pauses and takes a photo', async ({ page }) => {
   await expect(page.locator('#photo')).toBeVisible();
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Save photo' }).click();
-  expect((await download).suggestedFilename()).toBe('longdrive.png');
+  expect((await download).suggestedFilename()).toBe('cruisetta.png');
   await page.getByRole('button', { name: 'Done' }).click();
   await expect(page.locator('#hud')).toBeVisible();
   expect(errors).toEqual([]);

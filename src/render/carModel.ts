@@ -208,7 +208,7 @@ export class CarModel {
       new Mesh(parts.glass.build(), glass),
     );
 
-    const plate = new MeshLambertMaterial({ map: plateTexture('LD·077') });
+    const plate = new MeshLambertMaterial({ map: plateTexture('CR·077') });
     this.chars.push(plate);
     for (const front of [true, false]) {
       const w = 0.4;

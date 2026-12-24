@@ -66,6 +66,7 @@ export interface Settings {
   weather: Weather;
 }
 
+// The game's first name. It stays, or everybody would lose what they have saved.
 const KEY = 'longdrive:settings:v1';
 
 export const defaults = (reducedMotion = false): Settings => ({

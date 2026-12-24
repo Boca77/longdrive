@@ -2,6 +2,7 @@
 import { COURSES, type CourseId } from './courses';
 import type { Result } from './race';
 
+// The game's first name. It stays, or everybody would lose what they have saved.
 const KEY = 'longdrive:races:v1';
 
 export type Records = Partial<Record<CourseId, Result>>;

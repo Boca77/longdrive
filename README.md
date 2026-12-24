@@ -1,4 +1,4 @@
-# Longdrive
+# Cruisetta
 
 A relaxed driving game for the browser. Seven retro cars, one of them a monster truck, and a big sunny map: a city with towers, boulevards and traffic lights, three suburbs, a ring motorway with cloverleaf interchanges and tunnels, a coast road, an old town with narrow alleys, golden fields, a mountain pass, a dense forest in a ring of mountain tops, and a long straight across a coastal plain that ends on an old runway. Just drive, or look for a race on the map.
 
