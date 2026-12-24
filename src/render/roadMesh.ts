@@ -1,6 +1,5 @@
 import { airfieldPaving } from './apron';
 import { quayPaving } from './props/harbour';
-import { MeshBasicMaterial } from 'three';
 import { clamp, hash2, lerp, TAU } from '../core/math';
 import { GORE_END, type Road } from '../world/roads';
 import { FOUNTAIN } from '../world/scatter';
@@ -12,7 +11,8 @@ import { JUNCTIONS, junctionOf, stopShort, zebraAt } from '../world/signals';
 import { AVENUE, BLOCKS, OLD_TOWN, pavingTint, planToWorld, townHeight } from '../world/town';
 import { DECK_LEDGE, type World } from '../world/world';
 import { lathe, roundBox } from './curves';
-import { blend, ChunkedBuilder, type GeoBuilder, type P3, type Rgb, rgb, shade } from './geo';
+import { bake, type Baked } from './bake';
+import { blend, ChunkedBuilder, type GeoBuilder, type P3, type Rgb, rgb, shade, type Part } from './geo';
 import { DetailGroup } from './lod';
 import { motorwayWorks, underLamps } from './motorway';
 
@@ -49,13 +49,21 @@ const LIFT: Record<Road['kind'], number> = {
 };
 
 /** Every road and its works, with markings and railings left out of the distance. */
-export function createRoads(world: World): DetailGroup {
-  const roads = new DetailGroup(400, 400, 400, 400, 1.6);
-  const deck = new ChunkedBuilder(180);
-  const lines = new ChunkedBuilder(180);
-  const solid = new ChunkedBuilder(180);
+/** Shows what `layRoads` lays. */
+export const createRoads = (): DetailGroup => new DetailGroup(400, 400, 400, 400, 1.6);
+
+const SQUARE = 180;
+/** No part of a road reaches further than this from the sample it belongs to. */
+const REACH = 45;
+
+/** Lays the roads in some squares of the map, or in all of them. */
+export function layRoads(world: World, part?: Part): Baked {
+  const mine = part && { ...part, size: SQUARE };
+  const deck = new ChunkedBuilder(SQUARE, mine);
+  const lines = new ChunkedBuilder(SQUARE, mine);
+  const solid = new ChunkedBuilder(SQUARE, mine);
   // Road and markings underground take the light of the lamps instead of the sun.
-  const lamplit = new ChunkedBuilder(180);
+  const lamplit = new ChunkedBuilder(SQUARE, mine);
   for (const road of world.roads.roads) {
     if (road.kind === 'trail') {
       trailSurface(road, world, deck);
@@ -76,14 +84,13 @@ export function createRoads(world: World): DetailGroup {
   quayPaving(deck);
   avenueCrossings(lines);
   junctionLines(lines);
-  roads.addLayers([
+  return bake([
     { chunks: deck, range: 'full', casts: false, mottle: 0.09, cell: 2.6, road: true },
     { chunks: solid, range: 'full', casts: true, mottle: 0.07, cell: 0.7 },
     { chunks: lines, range: 'near', casts: false, mottle: 0.1, road: true },
     // Only ever seen from inside a tunnel.
-    { chunks: lamplit, range: 'near', casts: false, material: new MeshBasicMaterial({ vertexColors: true }) },
+    { chunks: lamplit, range: 'near', casts: false, unlit: true },
   ]);
-  return roads;
 }
 
 function roadSurface(
@@ -123,7 +130,11 @@ function roadSurface(
   const colors = lats.map((l) => blend(base, ASPHALT_WORN, worn(l)));
   const edge = shade(base, 1.12);
 
+  /** What has been found out already about each side of a sample, as both segments ask. */
+  const joins = new Map<number, boolean>();
+  const rooms = new Map<number, number | null>();
   for (let i = 0; i < road.n - 1; i++) {
+    if (!deck.keeps(road.x[i]!, road.z[i]!, REACH)) continue;
     const glow = light(i + 0.5);
     const g = (glow ? lamplit : deck).for(road.x[i]!, road.z[i]!);
     const plain = (c: Rgb): Rgb => c;
@@ -148,9 +159,15 @@ function roadSurface(
     }
     /** Whether another carriageway carries on from this one on a side. */
     const joined = (t: number, side: number): boolean => {
-      const p = road.offset(t, side * (h + 0.7));
-      const other = world.roads.beside(road, p.x, p.y, p.z);
-      return other !== null && other.dist < other.road.half + 0.3 && Math.abs(other.y - p.y) < 0.6;
+      const k = t * 2 + (side > 0 ? 1 : 0);
+      let yes = joins.get(k);
+      if (yes === undefined) {
+        const p = road.offset(t, side * (h + 0.7));
+        const other = world.roads.beside(road, p.x, p.y, p.z);
+        yes = other !== null && other.dist < other.road.half + 0.3 && Math.abs(other.y - p.y) < 0.6;
+        joins.set(k, yes);
+      }
+      return yes;
     };
     const paved = [-1, 1].map((side) => !road.isTunnel(i) && paveGore(road, i, side as 1 | -1, world, g));
     /** Whether there is a kerb along one side from sample `k` to the next. */
@@ -218,16 +235,10 @@ function roadSurface(
       const p = road.offset(t, side * (h + 0.4));
       return world.terrain.paving.distance(p.x, p.z) < 0;
     };
-    /** How far the verge reaches: up to the edge of another road, if that is closer. Null on top of one. */
     const room = (t: number, side: number): number | null => {
-      const p = road.offset(t, side * h);
-      let wide = 1.5;
-      for (const o of world.roads.levels(p.x, p.z)) {
-        const gap = o.dist - o.road.half;
-        if (o.road === road || Math.abs(o.y - p.y) > 1.5 || gap > wide) continue;
-        if (gap < 0.05) return null;
-        wide = gap;
-      }
+      const k = t * 2 + (side > 0 ? 1 : 0);
+      let wide = rooms.get(k);
+      if (wide === undefined) rooms.set(k, (wide = roomBeside(road, t, side, world)));
       return wide;
     };
     const verge = (t: number, side: number, wide: number): P3 => {
@@ -257,6 +268,19 @@ function roadSurface(
       else wall.quad(d, c, e, f, WALL);
     }
   }
+}
+
+/** How far the verge reaches: up to the edge of another road, if that is closer. Null on top of one. */
+function roomBeside(road: Road, t: number, side: number, world: World): number | null {
+  const p = road.offset(t, side * road.half);
+  let wide = 1.5;
+  for (const o of world.roads.levels(p.x, p.z)) {
+    const gap = o.dist - o.road.half;
+    if (o.road === road || Math.abs(o.y - p.y) > 1.5 || gap > wide) continue;
+    if (gap < 0.05) return null;
+    wide = gap;
+  }
+  return wide;
 }
 
 interface GoreEnd {
@@ -346,6 +370,7 @@ function trailSurface(road: Road, world: World, deck: ChunkedBuilder): void {
     };
   };
   for (let i = 0; i < road.n - 1; i++) {
+    if (!deck.keeps(road.x[i]!, road.z[i]!)) continue;
     const g = deck.for(road.x[i]!, road.z[i]!);
     const n0 = upAt(road, i);
     const n1 = upAt(road, i + 1);
@@ -377,8 +402,11 @@ function roadLines(road: Road, world: World, lines: ChunkedBuilder, lamplit: Chu
     let t = from;
     while (t < to - 1e-6) {
       const next = Math.min(to, Math.floor(t + 1 + 1e-6));
-      const a = road.offset(t, lat - half);
-      const b = road.offset(t, lat + half);
+      const start = t;
+      t = next;
+      const a = road.offset(start, lat - half);
+      if (!lines.keeps(a.x, a.z)) continue;
+      const b = road.offset(start, lat + half);
       const c = road.offset(next, lat + half);
       const d = road.offset(next, lat - half);
       const other = world.roads.beside(road, a.x, a.y, a.z);
@@ -388,10 +416,10 @@ function roadLines(road: Road, world: World, lines: ChunkedBuilder, lamplit: Chu
         other !== null &&
         other.dist < other.road.half + (gives ? 0.6 : -0.6) &&
         // Slip roads do not interrupt the main carriageway, only break its edge line.
-        !(other.road.kind === 'ramp' && road.kind !== 'ramp' && Math.floor(t) % 2 === 0);
+        !(other.road.kind === 'ramp' && road.kind !== 'ramp' && Math.floor(start) % 2 === 0);
       if (!crossing) {
         const y = LINE_LIFT + main * 0.7 + 0.004;
-        const glow = light((t + next) / 2);
+        const glow = light((start + next) / 2);
         (glow ? lamplit : lines)
           .for(a.x, a.z)
           .quad(
@@ -402,7 +430,6 @@ function roadLines(road: Road, world: World, lines: ChunkedBuilder, lamplit: Chu
             glow ? glow(LINE) : LINE,
           );
       }
-      t = next;
     }
   };
   const end = road.n - 1;
@@ -481,6 +508,7 @@ function railings(world: World, solid: ChunkedBuilder): void {
     const lat = r.side * (r.road.half + 0.72);
     for (let i = r.from; i < r.to; i++) {
       const a = r.road.offset(i, lat);
+      if (!solid.keeps(a.x, a.z)) continue;
       const b = r.road.offset(i + 1, lat);
       const g = solid.for(a.x, a.z);
       if (r.bridge) {
@@ -545,6 +573,7 @@ function railings(world: World, solid: ChunkedBuilder): void {
   }
   // Rounded walls where two parapets part, banded so that they are seen in time.
   for (const { points } of world.noses) {
+    if (!solid.keeps(points[0]!.x, points[0]!.z)) continue;
     const g = solid.for(points[0]!.x, points[0]!.z);
     g.reset();
     const mid = points[points.length >> 1]!;
@@ -601,6 +630,7 @@ function railings(world: World, solid: ChunkedBuilder): void {
 
 function piers(world: World, solid: ChunkedBuilder): void {
   for (const p of world.bridgePiers()) {
+    if (!solid.keeps(p.x, p.z)) continue;
     const g = solid.for(p.x, p.z);
     g.at = { x: p.x, y: 0, z: p.z, cos: Math.cos(p.angle), sin: Math.sin(p.angle) };
     const w = p.half * 0.62;
@@ -662,12 +692,15 @@ function planCuts(d: District, axis: 'u' | 'v'): number[] {
 function townGround(d: District, out: ChunkedBuilder): void {
   const us = planCuts(d, 'u');
   const vs = planCuts(d, 'v');
-  const surface = (i: number, j: number): Surface | null =>
-    i < 0 || j < 0 || i >= us.length - 1 || j >= vs.length - 1
-      ? null
-      : d.cornerAt((us[i]! + us[i + 1]!) / 2, (vs[j]! + vs[j + 1]!) / 2)
-        ? Surface.Pavement
-        : d.classify((us[i]! + us[i + 1]!) / 2, (vs[j]! + vs[j + 1]!) / 2);
+  /** What each patch is, once known, as its neighbours ask as well. */
+  const known: (Surface | null | undefined)[] = [];
+  const surface = (i: number, j: number): Surface | null => {
+    if (i < 0 || j < 0 || i >= us.length - 1 || j >= vs.length - 1) return null;
+    const k = i * vs.length + j;
+    if (known[k] !== undefined) return known[k];
+    const [u, v] = [(us[i]! + us[i + 1]!) / 2, (vs[j]! + vs[j + 1]!) / 2];
+    return (known[k] = d.cornerAt(u, v) ? Surface.Pavement : d.classify(u, v));
+  };
   const at = (u: number, v: number, dy: number): P3 => {
     const p = d.toWorld(u, v);
     return [p.x, d.height(p.x, p.z) + dy, p.z];
@@ -689,14 +722,15 @@ function townGround(d: District, out: ChunkedBuilder): void {
   };
   for (let i = 0; i < us.length - 1; i++) {
     for (let j = 0; j < vs.length - 1; j++) {
-      const s = surface(i, j);
-      if (s === null) continue;
       const u0 = us[i]!;
       const u1 = us[i + 1]!;
       const v0 = vs[j]!;
       const v1 = vs[j + 1]!;
-      const lift = surfaceLift(s);
       const c = d.toWorld((u0 + u1) / 2, (v0 + v1) / 2);
+      if (!out.keeps(c.x, c.z)) continue;
+      const s = surface(i, j);
+      if (s === null) continue;
+      const lift = surfaceLift(s);
       const g = out.for(c.x, c.z);
       const color = colorOf(s, (u0 + u1) / 2, (v0 + v1) / 2);
       const corner = d.cornerAt((u0 + u1) / 2, (v0 + v1) / 2);

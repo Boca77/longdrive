@@ -2,7 +2,7 @@
 import { Group, Mesh } from 'three';
 import { TAU } from '../../core/math';
 import { CENTRE } from '../../world/city';
-import { Neon } from '../city/neon';
+import { lightUp, Neon } from '../city/neon';
 import { bar, ellipsoid, lathe, roundBox, sheet, unit3 } from '../curves';
 import { frame, GeoBuilder, type P3, rgb, shade } from '../geo';
 import { surfaceMaterial } from '../materials';
@@ -107,7 +107,7 @@ export class Airship {
     this.group.add(new Mesh(hull().build(), material));
     const name = new Neon();
     for (const angle of [0, Math.PI]) name.roof(frame(0, 0, 0, angle), -6.6, 6.6, -1.5, 2.6, FAT + 0.34, 0);
-    this.group.add(name.build());
+    this.group.add(lightUp(name.build()));
     const blades = new GeoBuilder();
     for (const s of [-1, 1]) ellipsoid(blades, [0, s * 0.85, 0], [0.05, 0.9, 0.16], DARK, 6, 6);
     const screw = blades.build();

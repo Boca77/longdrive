@@ -4,8 +4,8 @@ import { defaults, sanitise } from '../src/game/settings';
 import { type Breakages, Wreckage } from '../src/game/wreckage';
 import { type Blow, MOST, Shell } from '../src/render/car/dents';
 import { parkedCarGeometry } from '../src/render/carModel';
-import { Countryside } from '../src/render/props/countryside';
-import { StreetFurniture } from '../src/render/props/street';
+import { Countryside, layCountryside } from '../src/render/props/countryside';
+import { layStreets, StreetFurniture } from '../src/render/props/street';
 import { Car, FIXED_DT } from '../src/vehicle/car';
 import { CARS } from '../src/vehicle/specs';
 import type { Collider } from '../src/world/colliders';
@@ -131,7 +131,9 @@ describe('scenery', () => {
   it('comes down, lies still, and is put back exactly as it was', () => {
     const paint = parkedCarGeometry(0.16);
     const street = new StreetFurniture(world, paint, paint);
+    street.add(layStreets(world));
     const country = new Countryside(world);
+    country.add(layCountryside(world));
     const signs = new Group();
     for (let i = 0; i < world.scatter.signs.length; i++) signs.add(new Mesh());
     const out: number[] = [];

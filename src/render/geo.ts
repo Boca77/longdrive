@@ -1,4 +1,15 @@
-import { BufferAttribute, BufferGeometry, Color, Group, type Material, Mesh } from 'three';
+import {
+  Box3,
+  BufferAttribute,
+  BufferGeometry,
+  Color,
+  Group,
+  type Material,
+  Mesh,
+  Sphere,
+  Vector3,
+} from 'three';
+import { clamp01 } from '../core/math';
 
 export type Rgb = readonly [number, number, number];
 
@@ -44,12 +55,32 @@ export const frame = (x: number, y: number, z: number, angle = 0): Frame => ({
 
 const IDENTITY = frame(0, 0, 0);
 
-/** Accumulates flat-shaded, vertex-coloured triangles. */
+/** Twice the room, with everything still in its place. */
+function grown<T extends Float32Array | Int8Array | Uint16Array | Uint32Array>(old: T): T {
+  const next = new (old.constructor as new (n: number) => T)(old.length * 2);
+  next.set(old);
+  return next;
+}
+
+/** Points a builder has room for at first. */
+const ROOM = 64;
+
+/**
+ * Accumulates flat-shaded, vertex-coloured triangles.
+ *
+ * Millions of points go through here while the world is being built, so they are written straight
+ * into the form the graphics card takes: normals in bytes and colours in 16 bits, four to a point.
+ */
 export class GeoBuilder {
-  private readonly pos: number[] = [];
-  private readonly nor: number[] = [];
-  private readonly col: number[] = [];
-  private readonly idx: number[] = [];
+  private pos = new Float32Array(ROOM * 3);
+  private nor = new Int8Array(ROOM * 4);
+  private col = new Uint16Array(ROOM * 4);
+  private idx = new Uint32Array(ROOM * 3);
+  /** Points and corners so far. */
+  private points = 0;
+  private corners = 0;
+  /** Normals and colours in full, for a builder made to be merged with other geometry. */
+  private readonly full: { nor: Float32Array; col: Float32Array } | null;
   /** Which corners belong to things that can be taken away again: `[from, count]` by name. */
   private readonly pieces = new Map<string, [number, number]>();
   private open: { name: string; from: number } | null = null;
@@ -58,8 +89,21 @@ export class GeoBuilder {
   /** How strongly incoming points shine once the lamps are on, 0..1. */
   glow = 0;
 
+  /** `packed` off keeps normals and colours in floats, which merging needs, and then nothing glows. */
+  constructor(packed = true) {
+    this.full = packed ? null : { nor: new Float32Array(ROOM * 3), col: new Float32Array(ROOM * 3) };
+  }
+
   get empty(): boolean {
-    return this.idx.length === 0;
+    return this.corners === 0;
+  }
+
+  /** Starts all over again. */
+  clear(): void {
+    this.points = this.corners = 0;
+    this.open = null;
+    this.pieces.clear();
+    this.reset();
   }
 
   reset(): void {
@@ -71,24 +115,62 @@ export class GeoBuilder {
   /** Everything from here to the next mark or reset can be taken away by this name. */
   mark(name: string | null): void {
     const { open } = this;
-    if (open && this.idx.length > open.from) {
-      this.pieces.set(open.name, [open.from, this.idx.length - open.from]);
+    if (open && this.corners > open.from) {
+      this.pieces.set(open.name, [open.from, this.corners - open.from]);
     }
-    this.open = name === null ? null : { name, from: this.idx.length };
+    this.open = name === null ? null : { name, from: this.corners };
   }
 
   vertex(p: P3, n: P3, c: Rgb): number {
     const { x, y, z, cos, sin } = this.at;
-    this.pos.push(x + p[0] * cos - p[2] * sin, y + p[1], z + p[0] * sin + p[2] * cos);
+    const i = this.points++;
+    if (i * 4 === this.nor.length) this.enlarge();
+    const { pos, nor, col, full } = this;
+    const px = p[0];
+    const pz = p[2];
+    pos[i * 3] = x + px * cos - pz * sin;
+    pos[i * 3 + 1] = y + p[1];
+    pos[i * 3 + 2] = z + px * sin + pz * cos;
+    let nx = n[0] * cos - n[2] * sin;
+    let ny = n[1];
+    let nz = n[0] * sin + n[2] * cos;
     // Where a shape is pinched to a point it faces no way at all, which shaders cannot cope with.
-    const flat = !(n[0] * n[0] + n[1] * n[1] + n[2] * n[2] > 1e-6);
-    this.nor.push(flat ? 0 : n[0] * cos - n[2] * sin, flat ? 1 : n[1], flat ? 0 : n[0] * sin + n[2] * cos);
-    this.col.push(c[0], c[1], c[2], 1 - this.glow);
-    return this.pos.length / 3 - 1;
+    if (!(nx * nx + ny * ny + nz * nz > 1e-6)) {
+      nx = nz = 0;
+      ny = 1;
+    }
+    nor[i * 4] = Math.round(nx * 127);
+    nor[i * 4 + 1] = Math.round(ny * 127);
+    nor[i * 4 + 2] = Math.round(nz * 127);
+    col[i * 4] = Math.round(clamp01(c[0]) * 65535);
+    col[i * 4 + 1] = Math.round(clamp01(c[1]) * 65535);
+    col[i * 4 + 2] = Math.round(clamp01(c[2]) * 65535);
+    col[i * 4 + 3] = Math.round(clamp01(1 - this.glow) * 65535);
+    if (full) {
+      full.nor[i * 3] = nx;
+      full.nor[i * 3 + 1] = ny;
+      full.nor[i * 3 + 2] = nz;
+      full.col.set(c, i * 3);
+    }
+    return i;
+  }
+
+  private enlarge(): void {
+    this.pos = grown(this.pos);
+    this.nor = grown(this.nor);
+    this.col = grown(this.col);
+    if (!this.full) return;
+    this.full.nor = grown(this.full.nor);
+    this.full.col = grown(this.full.col);
   }
 
   face(a: number, b: number, c: number): void {
-    this.idx.push(a, b, c);
+    const k = this.corners;
+    if (k + 3 > this.idx.length) this.idx = grown(this.idx);
+    this.idx[k] = a;
+    this.idx[k + 1] = b;
+    this.idx[k + 2] = c;
+    this.corners = k + 3;
   }
 
   /** Counter-clockwise quad. `bottom` colours a and b, `top` colours c and d. */
@@ -98,7 +180,8 @@ export class GeoBuilder {
     this.vertex(b, n, bottom);
     this.vertex(c, n, top);
     this.vertex(d, n, top);
-    this.idx.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    this.face(i, i + 1, i + 2);
+    this.face(i, i + 2, i + 3);
   }
 
   tri(a: P3, b: P3, c: P3, color: Rgb, apex: Rgb = color): void {
@@ -106,7 +189,7 @@ export class GeoBuilder {
     const i = this.vertex(a, n, color);
     this.vertex(b, n, color);
     this.vertex(c, n, apex);
-    this.idx.push(i, i + 1, i + 2);
+    this.face(i, i + 1, i + 2);
   }
 
   /** Axis-aligned box in the current frame. Omits the bottom unless asked. */
@@ -147,7 +230,7 @@ export class GeoBuilder {
     const top = opts.top ?? color;
     const slope = (r0 - r1) / Math.max(1e-4, y1 - y0);
     const l = Math.hypot(1, slope);
-    const start = this.pos.length / 3;
+    const start = this.points;
     for (let i = 0; i <= sides; i++) {
       const a = (i / sides) * Math.PI * 2;
       const c = Math.cos(a);
@@ -158,7 +241,8 @@ export class GeoBuilder {
     }
     for (let i = 0; i < sides; i++) {
       const k = start + i * 2;
-      this.idx.push(k, k + 1, k + 3, k, k + 3, k + 2);
+      this.face(k, k + 1, k + 3);
+      this.face(k, k + 3, k + 2);
     }
     if (opts.cap !== false && r1 > 1e-3) {
       const cc = opts.capColor ?? top;
@@ -168,7 +252,7 @@ export class GeoBuilder {
         const a = (i / sides) * Math.PI * 2;
         this.vertex([x + Math.cos(a) * r1, y1, z + Math.sin(a) * r1], up, cc);
       }
-      for (let i = 0; i < sides; i++) this.idx.push(m, m + i + 2, m + i + 1);
+      for (let i = 0; i < sides; i++) this.face(m, m + i + 2, m + i + 1);
     }
   }
 
@@ -207,41 +291,66 @@ export class GeoBuilder {
 
   /** Copies in everything from another builder, with its colours multiplied by `tint`. */
   append(o: GeoBuilder, tint: Rgb = [1, 1, 1]): void {
-    const base = this.pos.length / 3;
-    for (const v of o.pos) this.pos.push(v);
-    for (const v of o.nor) this.nor.push(v);
-    o.col.forEach((v, i) => this.col.push(i % 4 === 3 ? v : v * tint[(i % 4) as 0 | 1 | 2]));
-    for (const i of o.idx) this.idx.push(base + i);
+    const base = this.points;
+    this.points += o.points;
+    while (this.points * 4 > this.nor.length) this.enlarge();
+    this.pos.set(o.pos.subarray(0, o.points * 3), base * 3);
+    this.nor.set(o.nor.subarray(0, o.points * 4), base * 4);
+    for (let i = 0; i < o.points * 4; i++) {
+      const v = o.col[i]!;
+      this.col[base * 4 + i] = i % 4 === 3 ? v : Math.min(65535, Math.round(v * tint[(i % 4) as 0 | 1 | 2]));
+    }
+    for (let i = 0; i < o.corners; i += 3) {
+      this.face(base + o.idx[i]!, base + o.idx[i + 1]!, base + o.idx[i + 2]!);
+    }
   }
 
-  /**
-   * `packed` stores normals and colours in a third of the space, and what glows in the alpha of the
-   * colours. Merging needs it off, and then nothing glows.
-   */
-  build(packed = true): BufferGeometry {
+  build(): BufferGeometry {
     this.mark(null);
+    const { points, corners, full } = this;
     const g = new BufferGeometry();
     if (this.pieces.size) g.userData['pieces'] = this.pieces;
-    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
-    if (packed) {
-      const n = this.pos.length / 3;
-      const nor = new Int8Array(n * 4);
-      const col = new Uint16Array(n * 4);
-      for (let i = 0; i < n * 3; i++) nor[i + Math.floor(i / 3)] = Math.round(this.nor[i]! * 127);
-      for (let i = 0; i < n * 4; i++) col[i] = Math.round(Math.max(0, Math.min(1, this.col[i]!)) * 65535);
-      g.setAttribute('normal', new BufferAttribute(nor, 4, true));
-      g.setAttribute('color', new BufferAttribute(col, 4, true));
+    const pos = this.pos.slice(0, points * 3);
+    g.setAttribute('position', new BufferAttribute(pos, 3));
+    if (full) {
+      g.setAttribute('normal', new BufferAttribute(full.nor.slice(0, points * 3), 3));
+      g.setAttribute('color', new BufferAttribute(full.col.slice(0, points * 3), 3));
     } else {
-      g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
-      const col = this.col.filter((_, i) => i % 4 < 3);
-      g.setAttribute('color', new BufferAttribute(new Float32Array(col), 3));
+      g.setAttribute('normal', new BufferAttribute(this.nor.slice(0, points * 4), 4, true));
+      g.setAttribute('color', new BufferAttribute(this.col.slice(0, points * 4), 4, true));
     }
-    const Index = this.pos.length / 3 > 65535 ? Uint32Array : Uint16Array;
-    g.setIndex(new BufferAttribute(new Index(this.idx), 1));
-    g.computeBoundingSphere();
-    g.computeBoundingBox();
+    const idx = this.idx.subarray(0, corners);
+    g.setIndex(new BufferAttribute(points > 65535 ? idx.slice() : new Uint16Array(idx), 1));
+    enclose(g, pos);
     return g;
   }
+}
+
+/** Works out the box and the sphere round a geometry, as three.js would, only much faster. */
+export function enclose(g: BufferGeometry, pos: Float32Array): void {
+  let [x0, y0, z0, x1, y1, z1] = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < pos.length; i += 3) {
+    const x = pos[i]!;
+    const y = pos[i + 1]!;
+    const z = pos[i + 2]!;
+    if (x < x0) x0 = x;
+    if (x > x1) x1 = x;
+    if (y < y0) y0 = y;
+    if (y > y1) y1 = y;
+    if (z < z0) z0 = z;
+    if (z > z1) z1 = z;
+  }
+  const box = new Box3(new Vector3(x0, y0, z0), new Vector3(x1, y1, z1));
+  const centre = box.getCenter(new Vector3());
+  let most = 0;
+  for (let i = 0; i < pos.length; i += 3) {
+    const x = pos[i]! - centre.x;
+    const y = pos[i + 1]! - centre.y;
+    const z = pos[i + 2]! - centre.z;
+    most = Math.max(most, x * x + y * y + z * z);
+  }
+  g.boundingBox = box;
+  g.boundingSphere = new Sphere(centre, Math.sqrt(most));
 }
 
 function normalOf(a: P3, b: P3, c: P3, d: P3): P3 {
@@ -260,7 +369,7 @@ function normalOf(a: P3, b: P3, c: P3, d: P3): P3 {
   const x = uy * vz - uz * vy;
   const y = uz * vx - ux * vz;
   const z = ux * vy - uy * vx;
-  const l = Math.hypot(x, y, z) || 1;
+  const l = Math.sqrt(x * x + y * y + z * z) || 1;
   return [x / l, y / l, z / l];
 }
 
@@ -281,13 +390,68 @@ export function gathered(
   return out;
 }
 
+/** A part of the map, for sharing work out: its squares are dealt to `of` hands, and this is number `k`. */
+export interface Part {
+  k: number;
+  of: number;
+  /** Only the squares about a place, or only those that are not. */
+  round?: { x: number; z: number; r: number; inside: boolean };
+}
+
+/** A part of the map, and the size of the squares it is made of. */
+export interface Share extends Part {
+  size: number;
+}
+
+/** Everything put in here is gone at once. */
+class Nowhere extends GeoBuilder {
+  override vertex(): number {
+    return 0;
+  }
+  override face(): void {
+    // Not kept.
+  }
+  override quad(): void {
+    // Nor this.
+  }
+  override tri(): void {
+    // Nor this.
+  }
+}
+
 /** One builder per square of the map, so the GPU only sees what is near the view. */
 export class ChunkedBuilder {
   readonly chunks = new Map<number, GeoBuilder>();
+  /** Takes what belongs to somebody else's share. */
+  private readonly bin = new Nowhere();
 
-  constructor(readonly size: number) {}
+  constructor(
+    readonly size: number,
+    /** Which squares to keep, all of them if not given. */
+    private readonly share?: Share,
+  ) {}
+
+  /** Whether anything within `pad` metres of a place would be kept. */
+  keeps(x: number, z: number, pad = 0): boolean {
+    if (!this.share) return true;
+    const { k, of, size, round } = this.share;
+    for (let i = Math.floor((x - pad) / size); i <= Math.floor((x + pad) / size); i++) {
+      for (let j = Math.floor((z - pad) / size); j <= Math.floor((z + pad) / size); j++) {
+        // Next to each other in turn, as what there is to do comes in patches.
+        if ((((i + j * 2) % of) + of) % of !== k) continue;
+        if (!round) return true;
+        const [dx, dz] = [(i + 0.5) * size - round.x, (j + 0.5) * size - round.z];
+        if (dx * dx + dz * dz < round.r * round.r === round.inside) return true;
+      }
+    }
+    return false;
+  }
 
   for(x: number, z: number): GeoBuilder {
+    if (!this.keeps(x, z)) {
+      this.bin.reset();
+      return this.bin;
+    }
     const key = (Math.floor(x / this.size) + 512) * 4096 + Math.floor(z / this.size) + 512;
     let b = this.chunks.get(key);
     if (!b) {

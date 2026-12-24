@@ -5,9 +5,10 @@ import type { Yard } from '../../world/city';
 import { CURB } from '../../world/district';
 import { cityHeight } from '../../world/nature';
 import type { Building } from '../../world/town';
-import type { World } from '../../world/world';
+import type { Settled } from '../../world/world';
 import { bar, cross3, ellipsoid, moulding, roundBox, sheet, type Spot, sub3, unit3 } from '../curves';
-import { ChunkedBuilder, frame, type GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
+import { bake, type Baked } from '../bake';
+import { ChunkedBuilder, frame, type GeoBuilder, type P3, type Part, type Rgb, rgb, shade } from '../geo';
 import { DetailGroup } from '../lod';
 import { BLOOMS, DOORS, EAVE, FRAME, GLASS, GLASS_LIT, IRON, LEAF, STONE } from '../town/palette';
 import { walls } from '../town/shell';
@@ -21,24 +22,31 @@ const WATER = rgb(0x4fb4bb);
 const WATER_LIGHT = rgb(0x8fd6d2);
 const CHIMNEY = rgb(0xb9715a);
 
-export class Suburbs {
-  readonly group: Group;
-  private readonly detail = new DetailGroup(90, 260, 420);
-
-  constructor(world: World) {
-    const shell = new ChunkedBuilder(64);
-    const plain = new ChunkedBuilder(32);
-    const fine = new ChunkedBuilder(32);
-    for (const b of world.scatter.homes.houses) {
-      house(b, shell.for(b.x, b.z), plain.for(b.x, b.z), fine.for(b.x, b.z));
-    }
-    for (const y of world.scatter.homes.yards) yard(y, shell.for(y.x, y.z));
-    this.detail.addLayers([
+/** Builds the homes in some squares of the map, or in all of them. */
+export function laySuburbs(world: Settled, part?: Part): Baked[] {
+  const mine = part && { ...part, size: 64 };
+  const shell = new ChunkedBuilder(64, mine);
+  const plain = new ChunkedBuilder(32, mine);
+  const fine = new ChunkedBuilder(32, mine);
+  for (const b of world.scatter.homes.houses) {
+    if (shell.keeps(b.x, b.z)) house(b, shell.for(b.x, b.z), plain.for(b.x, b.z), fine.for(b.x, b.z));
+  }
+  for (const y of world.scatter.homes.yards) if (shell.keeps(y.x, y.z)) yard(y, shell.for(y.x, y.z));
+  return [
+    bake([
       { chunks: shell, range: 'full', casts: true, cell: 0.9 },
       { chunks: plain, range: 'beyond', casts: false, cell: 0.7 },
-    ]);
-    this.detail.addLayers([{ chunks: fine, range: 'near', casts: false }]);
-    this.group = this.detail.group;
+    ]),
+    bake([{ chunks: fine, range: 'near', casts: false }]),
+  ];
+}
+
+export class Suburbs {
+  private readonly detail = new DetailGroup(90, 260, 420);
+  readonly group: Group = this.detail.group;
+
+  add(layers: readonly Baked[]): void {
+    for (const l of layers) this.detail.add(l);
   }
 
   setDistances(detail: number, reach: number, simple: number, shadows: number): void {

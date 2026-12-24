@@ -2,7 +2,8 @@
 import { Group, Mesh } from 'three';
 import { lerp, Rng } from '../../core/math';
 import { CENTRE, OBELISK, STOREY, type Tier, type Tower } from '../../world/city';
-import type { World } from '../../world/world';
+import type { Settled } from '../../world/world';
+import { bake, type Baked, type Bare, dress, type Slab, strip } from '../bake';
 import { ellipsoid, moulding, roundBox, type Spot, unit3 } from '../curves';
 import {
   blend,
@@ -17,10 +18,10 @@ import {
 } from '../geo';
 import { DetailGroup, handOver } from '../lod';
 import { AWNINGS, BLOOMS, FRAME, GLASS, GLASS_LIT, IRON, LEAF, STONE } from '../town/palette';
-import { SHOPS as SIGNS, signColor, SignPainter } from '../town/signs';
+import { hang, SHOPS as SIGNS, signColor, SignPainter } from '../town/signs';
 import { clump, dome, garden, glassCrown, hat, mansard, parapet, ROOF } from './crowns';
 import { BAYS, BLANK, facadeMaterial, FacadeBuilder, SHOPS } from './facade';
-import { BLADE_KINDS, Neon, ROOF_KINDS } from './neon';
+import { BLADE_KINDS, lightUp, Neon, ROOF_KINDS } from './neon';
 import { drawn, lid, loft, type Radii, ringOf, stretches } from './plan';
 
 const CHUNK = 160;
@@ -30,6 +31,51 @@ const DARK = rgb(0x3b3a46);
 const LIT = rgb(0xffe2b0);
 const BEACON = rgb(0xff5a3c);
 
+export interface LaidTowers {
+  walls: Slab[];
+  tops: Baked;
+  street: Baked[];
+  signs: Bare;
+  neon: Bare;
+}
+
+export function layTowers(world: Settled): LaidTowers {
+  const walls = new Map<string, { builder: FacadeBuilder; x: number; z: number }>();
+  const solid = new ChunkedBuilder(CHUNK);
+  const mid = new ChunkedBuilder(64);
+  const fine = new ChunkedBuilder(32);
+  const signs = new SignPainter();
+  const neon = new Neon();
+  for (const t of world.towers) {
+    const x = Math.floor(t.x / CHUNK);
+    const z = Math.floor(t.z / CHUNK);
+    let chunk = walls.get(`${x},${z}`);
+    if (!chunk) {
+      chunk = { builder: new FacadeBuilder(), x: (x + 0.5) * CHUNK, z: (z + 0.5) * CHUNK };
+      walls.set(`${x},${z}`, chunk);
+    }
+    raise(t, {
+      walls: chunk.builder,
+      solid: solid.for(t.x, t.z),
+      mid: mid.for(t.x, t.z),
+      fine: fine.for(t.x, t.z),
+      signs,
+      neon,
+    });
+  }
+  obelisk(solid);
+  return {
+    walls: [...walls.values()].map(({ builder, x, z }) => ({ x, z, geometry: strip(builder.build()) })),
+    tops: bake([{ chunks: solid, range: 'full', casts: true, cell: 1.7, mottle: 0.06 }]),
+    street: [
+      bake([{ chunks: mid, range: 'mid', casts: true }]),
+      bake([{ chunks: fine, range: 'near', casts: false }]),
+    ],
+    signs: signs.build(),
+    neon: neon.build(),
+  };
+}
+
 export class Towers {
   readonly group = new Group();
   private readonly street = new DetailGroup(90, 260);
@@ -38,31 +84,11 @@ export class Towers {
   private readonly bulk: { mesh: Mesh; x: number; z: number }[] = [];
   private shadows = 200;
 
-  constructor(world: World) {
-    const walls = new Map<string, { builder: FacadeBuilder; x: number; z: number }>();
-    const solid = new ChunkedBuilder(CHUNK);
-    const mid = new ChunkedBuilder(64);
-    const fine = new ChunkedBuilder(32);
-    const signs = new SignPainter();
-    const neon = new Neon();
-    for (const t of world.towers) {
-      const x = Math.floor(t.x / CHUNK);
-      const z = Math.floor(t.z / CHUNK);
-      let chunk = walls.get(`${x},${z}`);
-      if (!chunk) {
-        chunk = { builder: new FacadeBuilder(), x: (x + 0.5) * CHUNK, z: (z + 0.5) * CHUNK };
-        walls.set(`${x},${z}`, chunk);
-      }
-      raise(t, {
-        walls: chunk.builder,
-        solid: solid.for(t.x, t.z),
-        mid: mid.for(t.x, t.z),
-        fine: fine.for(t.x, t.z),
-        signs,
-        neon,
-      });
-    }
-    obelisk(solid);
+  constructor() {
+    this.group.add(this.tops.group, this.street.group);
+  }
+
+  add({ walls, tops, street, signs, neon }: LaidTowers): void {
     const add = (mesh: Mesh, x: number, z: number): void => {
       mesh.castShadow = mesh.receiveShadow = true;
       mesh.matrixAutoUpdate = false;
@@ -70,11 +96,10 @@ export class Towers {
       this.group.add(mesh);
     };
     const glass = facadeMaterial();
-    for (const c of walls.values()) add(new Mesh(handOver(c.builder.build()), glass), c.x, c.z);
-    this.tops.addLayers([{ chunks: solid, range: 'full', casts: true, cell: 1.7, mottle: 0.06 }]);
-    this.street.addLayers([{ chunks: mid, range: 'mid', casts: true }]);
-    this.street.addLayers([{ chunks: fine, range: 'near', casts: false }]);
-    this.group.add(this.tops.group, this.street.group, signs.build(), neon.build());
+    for (const { x, z, geometry } of walls) add(new Mesh(handOver(dress(geometry)), glass), x, z);
+    this.tops.add(tops);
+    for (const l of street) this.street.add(l);
+    this.group.add(hang([signs]), lightUp(neon));
   }
 
   /** The skyline shows from anywhere; its shopfronts and balconies within `reach`. */

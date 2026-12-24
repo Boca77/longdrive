@@ -1,13 +1,12 @@
 /** Lettering above the streets: tall blade signs on the corners and names in lights on the roofs. */
 import {
-  BufferAttribute,
-  BufferGeometry,
   CanvasTexture,
   Mesh,
   MeshLambertMaterial,
   SRGBColorSpace,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
+import { type Bare, dress } from '../bake';
 import type { Frame, P3 } from '../geo';
 import { AIR } from '../light';
 import { openAir } from '../openAir';
@@ -169,25 +168,32 @@ export class Neon {
     );
   }
 
-  build(): Mesh {
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
-    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
-    g.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
-    const material = new MeshLambertMaterial({ map: letters(), alphaTest: 0.5 });
-    material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
-      Object.assign(shader.uniforms, AIR);
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-        // The bright strokes are the tubes; the board behind them only catches their light.
-        totalEmissiveRadiance += diffuseColor.rgb * uLamps
-          * mix(0.5, 2.6, smoothstep(0.3, 0.75, max(diffuseColor.r, diffuseColor.g)));`,
-      );
-    };
-    material.customProgramCacheKey = () => 'neon';
-    const mesh = new Mesh(g, openAir(material, { snow: 0, soak: 0 }));
-    mesh.matrixAutoUpdate = false;
-    return mesh;
+  build(): Bare {
+    const part = (name: string, list: readonly number[], size: number): Bare['attributes'][number] => ({
+      name,
+      array: new Float32Array(list),
+      size,
+      normalized: false,
+    });
+    const attributes = [part('position', this.pos, 3), part('normal', this.nor, 3), part('uv', this.uv, 2)];
+    return { attributes, index: null, box: null, sphere: null };
   }
+}
+
+export function lightUp(neon: Bare): Mesh {
+  const material = new MeshLambertMaterial({ map: letters(), alphaTest: 0.5 });
+  material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
+    Object.assign(shader.uniforms, AIR);
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <emissivemap_fragment>',
+      `#include <emissivemap_fragment>
+      // The bright strokes are the tubes; the board behind them only catches their light.
+      totalEmissiveRadiance += diffuseColor.rgb * uLamps
+        * mix(0.5, 2.6, smoothstep(0.3, 0.75, max(diffuseColor.r, diffuseColor.g)));`,
+    );
+  };
+  material.customProgramCacheKey = () => 'neon';
+  const mesh = new Mesh(dress(neon), openAir(material, { snow: 0, soak: 0 }));
+  mesh.matrixAutoUpdate = false;
+  return mesh;
 }

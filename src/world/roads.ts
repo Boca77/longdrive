@@ -495,12 +495,35 @@ export class Road {
   }
 }
 
+/** The wedge between two roads that part or meet, see `RoadNetwork.gore`. */
+interface Gore {
+  other: Road;
+  width: number;
+  y: number;
+}
+
+/** Stretches of road, laid out for reading them quickly one after the other. */
+interface Segments {
+  roads: readonly Road[];
+  /** Which sample of its road each begins at. */
+  at: Int32Array;
+  /** Where each begins, how far it goes, and that squared: x, z, dx, dz, length². */
+  lines: Float64Array;
+}
+
 export class RoadNetwork {
+  /** Half the width of the widest road. */
+  private readonly widest: number;
+
+  /** The segments in and around each square, by row and column, worked out when first asked for. */
+  private readonly blocks = new Map<number, Segments | null>();
   private readonly cells = new Map<number, number[]>();
   /** Roads that pass over themselves, once anyone has asked. */
   private crossers: Set<Road> | null = null;
+  private readonly gores = new Map<Road, Map<number, Gore | null>>();
 
   constructor(readonly roads: readonly Road[]) {
+    this.widest = Math.max(0, ...roads.map((r) => r.half));
     roads.forEach((road, r) => {
       for (let i = 0; i < road.n - 1; i++) {
         const key = this.key(road.x[i]!, road.z[i]!);
@@ -532,15 +555,24 @@ export class RoadNetwork {
   /** The closest point of every road within about 36 m, or whose edge is within `reach`, farthest edge first. */
   around(x: number, z: number, reach = Infinity): RoadHit[] {
     const out: RoadHit[] = [];
-    this.scan(x, z, (road, i, f, dist, lat) => {
-      if (dist > road.half + reach) return;
-      let hit = out.find((h) => h.road === road);
-      if (!hit) out.push((hit = { road, t: 0, lat: 0, dist: Infinity, y: 0 }));
-      if (dist >= hit.dist) return;
-      hit.t = i + f;
-      hit.dist = dist;
-      hit.lat = lat;
-    });
+    // Segments of a road mostly follow each other.
+    let hit: RoadHit | undefined;
+    this.scan(
+      x,
+      z,
+      (road, i, f, dist, lat) => {
+        if (dist > road.half + reach) return;
+        if (hit?.road !== road) {
+          hit = out.find((h) => h.road === road);
+          if (!hit) out.push((hit = { road, t: 0, lat: 0, dist: Infinity, y: 0 }));
+        }
+        if (dist >= hit.dist) return;
+        hit.t = i + f;
+        hit.dist = dist;
+        hit.lat = lat;
+      },
+      reach + this.widest,
+    );
     for (const h of out) levelled(h, x, z);
     return out.length > 1 ? out.sort((a, b) => b.dist - b.road.half - (a.dist - a.road.half)) : out;
   }
@@ -548,8 +580,9 @@ export class RoadNetwork {
   /** Small squares within a few metres of any road's edge, so that open country costs next to nothing. */
   private verges: Set<number> | null = null;
 
-  /** Whether a road's edge may be within ten metres. Never says no when one is. */
-  close(x: number, z: number): boolean {
+  /** Whether a road's edge may be within ten metres, of a place or of anywhere up to `along` metres
+   * east or west of it. Never says no when one is. */
+  close(x: number, z: number, along = 0): boolean {
     if (!this.verges) {
       this.verges = new Set();
       for (const road of this.roads) {
@@ -561,14 +594,18 @@ export class RoadNetwork {
         }
       }
     }
-    return this.verges.has((Math.floor(x / VERGE) + 2048) * 4096 + Math.floor(z / VERGE) + 2048);
+    const row = Math.floor(z / VERGE) + 2048;
+    for (let a = Math.floor((x - along) / VERGE); a <= Math.floor((x + along) / VERGE); a++) {
+      if (this.verges.has((a + 2048) * 4096 + row)) return true;
+    }
+    return false;
   }
 
   /** As {@link around}, and also where a road that passes over itself, as loops do, is close by twice. */
   levels(x: number, z: number): RoadHit[] {
     const out = this.around(x, z);
     const crossers = (this.crossers ??= new Set(this.roads.filter(crossesItself)));
-    if (!out.some((h) => crossers.has(h.road))) return out;
+    if (!out.some((h) => h.dist <= h.road.half + 6 && crossers.has(h.road))) return out;
     const over: RoadHit[] = [];
     this.scan(x, z, (road, i, f, dist, lat) => {
       if (dist > road.half + 6 || !crossers.has(road)) return;
@@ -604,9 +641,20 @@ export class RoadNetwork {
    * The wedge between a road and another that has just left it or is about to join it, on one side at a
    * sample: which road, how wide it is, and how high the other edge. Null where there is none.
    */
-  gore(road: Road, t: number, side: number, most = GORE): { other: Road; width: number; y: number } | null {
+  gore(road: Road, t: number, side: number, most = GORE): Gore | null {
+    // Everything along a road asks about the same few samples.
+    if (most !== GORE || !Number.isInteger(t)) return this.wedge(road, t, side, most);
+    let known = this.gores.get(road);
+    if (!known) this.gores.set(road, (known = new Map()));
+    const key = side > 0 ? t + 1 : -t - 1;
+    let gore = known.get(key);
+    if (gore === undefined) known.set(key, (gore = this.wedge(road, t, side, most)));
+    return gore;
+  }
+
+  private wedge(road: Road, t: number, side: number, most: number): Gore | null {
     const edge = road.offset(t, side * road.half);
-    let best: { other: Road; width: number; y: number } | null = null;
+    let best: Gore | null = null;
     for (const h of this.levels(edge.x, edge.z)) {
       if (h.road === road || h.road.kind === 'trail' || Math.abs(h.y - edge.y) > 0.6) continue;
       const width = Math.max(0, h.dist - h.road.half);
@@ -619,33 +667,61 @@ export class RoadNetwork {
     return best;
   }
 
+  /** Every segment in the nine squares round a place, or null where there is none. */
+  private near(x: number, z: number): Segments | null {
+    const cx = Math.floor(x / CELL) + 512;
+    const cz = Math.floor(z / CELL) + 512;
+    const key = cx * 4096 + cz;
+    let found = this.blocks.get(key);
+    if (found === undefined) {
+      const ids: number[] = [];
+      for (let gx = cx - 1; gx <= cx + 1; gx++) {
+        for (let gz = cz - 1; gz <= cz + 1; gz++) ids.push(...(this.cells.get(gx * 4096 + gz) ?? []));
+      }
+      found = ids.length ? this.gather(ids) : null;
+      this.blocks.set(key, found);
+    }
+    return found;
+  }
+
+  private gather(ids: readonly number[]): Segments {
+    const lines = new Float64Array(ids.length * 5);
+    const roads: Road[] = [];
+    ids.forEach((id, k) => {
+      const road = this.roads[id >> 16]!;
+      const i = id & 65535;
+      roads.push(road);
+      const dx = road.x[i + 1]! - road.x[i]!;
+      const dz = road.z[i + 1]! - road.z[i]!;
+      lines.set([road.x[i]!, road.z[i]!, dx, dz, dx * dx + dz * dz], k * 5);
+    });
+    return { roads, at: Int32Array.from(ids, (id) => id & 65535), lines };
+  }
+
+  /** Visits the closest point of every segment nearby, but for those farther off than `within`. */
   private scan(
     x: number,
     z: number,
     visit: (road: Road, i: number, f: number, dist: number, lat: number) => void,
+    within = Infinity,
   ): void {
-    const cx = Math.floor(x / CELL) + 512;
-    const cz = Math.floor(z / CELL) + 512;
-    for (let gx = cx - 1; gx <= cx + 1; gx++) {
-      for (let gz = cz - 1; gz <= cz + 1; gz++) {
-        const list = this.cells.get(gx * 4096 + gz);
-        if (!list) continue;
-        for (const id of list) {
-          const road = this.roads[id >> 16]!;
-          const i = id & 65535;
-          const ax = road.x[i]!;
-          const az = road.z[i]!;
-          const dx = road.x[i + 1]! - ax;
-          const dz = road.z[i + 1]! - az;
-          const len2 = dx * dx + dz * dz;
-          const f = clamp(((x - ax) * dx + (z - az) * dz) / len2, 0, 1);
-          const px = x - (ax + dx * f);
-          const pz = z - (az + dz * f);
-          // Not `hypot`, which takes ten times as long, and this is asked millions of times.
-          const dist = Math.sqrt(px * px + pz * pz);
-          visit(road, i, f, dist, px * -dz + pz * dx > 0 ? dist : -dist);
-        }
-      }
+    const segments = this.near(x, z);
+    if (!segments) return;
+    const { roads, at, lines } = segments;
+    const most = within * within;
+    for (let k = 0, o = 0; k < at.length; k++, o += 5) {
+      const ax = lines[o]!;
+      const az = lines[o + 1]!;
+      const dx = lines[o + 2]!;
+      const dz = lines[o + 3]!;
+      const f = clamp(((x - ax) * dx + (z - az) * dz) / lines[o + 4]!, 0, 1);
+      const px = x - (ax + dx * f);
+      const pz = z - (az + dz * f);
+      const square = px * px + pz * pz;
+      if (square > most) continue;
+      // Not `hypot`, which takes ten times as long, and this is asked millions of times.
+      const dist = Math.sqrt(square);
+      visit(roads[k]!, at[k]!, f, dist, px * -dz + pz * dx > 0 ? dist : -dist);
     }
   }
 }
@@ -654,8 +730,12 @@ function crossesItself(road: Road): boolean {
   const reach = 2 * road.half + 12;
   for (let i = 0; i < road.n; i++) {
     for (let j = i + 1; j < road.n; j++) {
-      if (Math.abs(road.y[i]! - road.y[j]!) < LEVEL) continue;
-      if (Math.hypot(road.x[i]! - road.x[j]!, road.z[i]! - road.z[j]!) < reach) return true;
+      const dx = road.x[i]! - road.x[j]!;
+      const dz = road.z[i]! - road.z[j]!;
+      const square = dx * dx + dz * dz;
+      if (square < reach * reach && Math.abs(road.y[i]! - road.y[j]!) >= LEVEL) return true;
+      // Nor will it be back within reach any sooner than it takes to get there.
+      j += Math.max(0, Math.floor((Math.sqrt(square) - reach) / (road.step * 1.5)) - 1);
     }
   }
   return false;

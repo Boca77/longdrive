@@ -18,6 +18,7 @@ import { BEYOND, MAP, MAP_D, MAP_W } from '../world/nature';
 import { type GroundPaint, PAINT_H, PAINT_W } from '../world/paint';
 import { GRID_H, GRID_STEP, GRID_W, type Terrain } from '../world/terrain';
 import { FIELD_ANGLE, ROW_SPACING } from '../world/land';
+import { type Bare, dress, strip } from './bake';
 import { uBrush } from './brush';
 import { openAir } from './openAir';
 import { AIR, NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
@@ -120,7 +121,7 @@ export class TerrainMesh {
   private last = { x: Infinity, z: Infinity, from: 0 };
   private readonly blocks: { x: number; z: number; near: Group; far: Mesh; chunks: Chunk[] }[] = [];
 
-  constructor(terrain: Terrain, textures: GroundTextures) {
+  constructor(land: readonly LaidBlock[], textures: GroundTextures) {
     const material = new MeshLambertMaterial({ map: textures.color });
     material.onBeforeCompile = (shader) => {
       shader.uniforms['uNoise'] = uNoise;
@@ -145,65 +146,16 @@ export class TerrainMesh {
     };
     openAir(material);
 
-    const row = CHUNK + 1;
-    const cell = (a: number): number[] =>
-      // a b / c d, split along b-c to match Terrain.height.
-      [a, a + row, a + 1, a + 1, a + row, a + row + 1];
-    const all: number[] = [];
-    for (let j = 0; j < CHUNK; j++) for (let i = 0; i < CHUNK; i++) all.push(...cell(j * row + i));
-    const fineIndex = new BufferAttribute(new Uint16Array(all), 1);
+    const fineIndex = new BufferAttribute(fineCells(), 1);
     const coarseIndex = new BufferAttribute(new Uint16Array(coarseCells()), 1);
-    const h = (i: number, j: number): number =>
-      terrain.heights[Math.min(Math.max(j, 0), GRID_H - 1) * GRID_W + Math.min(Math.max(i, 0), GRID_W - 1)]!;
-    const blocks = new Map<string, Chunk[]>();
-    for (let cj = 0; cj < GRID_H - 1; cj += CHUNK) {
-      for (let ci = 0; ci < GRID_W - 1; ci += CHUNK) {
-        // The backdrop takes care of the mountains out there.
-        if (ci * GRID_STEP + MAP.x0 >= BEYOND.x && cj * GRID_STEP + MAP.z0 < BEYOND.z) continue;
-        const n = row * row;
-        const pos = new Float32Array(n * 3);
-        const nor = new Float32Array(n * 3);
-        const uv = new Float32Array(n * 2);
-        let highest = -Infinity;
-        for (let j = 0; j < row; j++) {
-          for (let i = 0; i < row; i++) {
-            const gi = ci + i;
-            const gj = cj + j;
-            const v = j * row + i;
-            const x = gi * GRID_STEP + MAP.x0;
-            const z = gj * GRID_STEP + MAP.z0;
-            const y = h(gi, gj);
-            highest = Math.max(highest, y);
-            pos.set([x, y, z], v * 3);
-            const nx = h(gi - 1, gj) - h(gi + 1, gj);
-            const nz = h(gi, gj - 1) - h(gi, gj + 1);
-            const l = Math.hypot(nx, 2 * GRID_STEP, nz);
-            nor.set([nx / l, (2 * GRID_STEP) / l, nz / l], v * 3);
-            uv.set([(x - MAP.x0) / MAP_W, (z - MAP.z0) / MAP_D], v * 2);
-          }
-        }
-        // Skip chunks entirely below the sea.
-        if (highest < -9) continue;
-        const holes: number[] = [];
-        for (let j = 0; j < CHUNK; j++) {
-          for (let i = 0; i < CHUNK; i++) {
-            if (terrain.holes.has((cj + j) * GRID_W + ci + i)) holes.push(j * CHUNK + i);
-          }
-        }
-        const fine = new BufferGeometry();
-        fine.setAttribute('position', new BufferAttribute(pos, 3));
-        fine.setAttribute('normal', new BufferAttribute(nor, 3));
-        fine.setAttribute('uv', new BufferAttribute(uv, 2));
-        if (holes.length) {
-          const cut = new Set(holes);
-          const kept = all.filter((_, k) => !cut.has(Math.floor(k / 6)));
-          fine.setIndex(new BufferAttribute(new Uint16Array(kept), 1));
-        } else {
-          fine.setIndex(fineIndex);
-        }
-        fine.computeBoundingSphere();
+    const middle = (c: number): number => (c + CHUNK / 2) * GRID_STEP;
+    const side = CHUNK * GRID_STEP * BLOCK;
+    for (const { i: bi, j: bj, patches, whole } of land) {
+      const chunks = patches.map(({ i, j, highest, geometry }): Chunk => {
+        const fine = dress(geometry);
         let coarse = fine;
-        if (!holes.length) {
+        if (!fine.index) {
+          fine.setIndex(fineIndex);
           coarse = new BufferGeometry();
           for (const name of ['position', 'normal', 'uv']) coarse.setAttribute(name, fine.getAttribute(name));
           coarse.setIndex(coarseIndex);
@@ -214,20 +166,11 @@ export class TerrainMesh {
         // Hills cast; the flat rest would only cost shadow-map time.
         mesh.castShadow = highest > 34;
         mesh.matrixAutoUpdate = false;
-        const middle = (c: number): number => (c + CHUNK / 2) * GRID_STEP;
-        const key = `${Math.floor(ci / CHUNK / BLOCK)},${Math.floor(cj / CHUNK / BLOCK)}`;
-        const chunk = { x: middle(ci) + MAP.x0, z: middle(cj) + MAP.z0, mesh, fine, coarse };
-        const list = blocks.get(key);
-        if (list) list.push(chunk);
-        else blocks.set(key, [chunk]);
-      }
-    }
-    const side = CHUNK * GRID_STEP * BLOCK;
-    for (const [key, chunks] of blocks) {
-      const [bi, bj] = key.split(',').map(Number) as [number, number];
+        return { x: middle(i) + MAP.x0, z: middle(j) + MAP.z0, mesh, fine, coarse };
+      });
       const near = new Group();
       near.add(...chunks.map((c) => c.mesh));
-      const far = new Mesh(joined(chunks.map((c) => c.coarse)), material);
+      const far = new Mesh(dress(whole), material);
       far.receiveShadow = true;
       this.group.add(near, far);
       this.blocks.push({
@@ -258,20 +201,106 @@ export class TerrainMesh {
   }
 }
 
-/** Several pieces of ground in one, keeping only the vertices in use. */
-function joined(pieces: readonly BufferGeometry[]): BufferGeometry {
+const ROW = CHUNK + 1;
+
+/** Two triangles for every square, split along b-c to match Terrain.height. */
+function fineCells(holes?: ReadonlySet<number>): Uint16Array {
+  const out: number[] = [];
+  for (let j = 0; j < CHUNK; j++) {
+    for (let i = 0; i < CHUNK; i++) {
+      if (holes?.has(j * CHUNK + i)) continue;
+      const a = j * ROW + i;
+      out.push(a, a + ROW, a + 1, a + 1, a + ROW, a + ROW + 1);
+    }
+  }
+  return new Uint16Array(out);
+}
+
+/** A chunk of the land. It has an index only where there are holes in it. */
+interface Patch {
+  i: number;
+  j: number;
+  highest: number;
+  geometry: Bare;
+}
+
+/** A block of chunks, and all of them in one for far away. */
+export interface LaidBlock {
+  i: number;
+  j: number;
+  patches: Patch[];
+  whole: Bare;
+}
+
+/** Works out the ground from the lie of the land. */
+export function layLand({ heights, holes }: Pick<Terrain, 'heights' | 'holes'>): LaidBlock[] {
+  const h = (i: number, j: number): number =>
+    heights[Math.min(Math.max(j, 0), GRID_H - 1) * GRID_W + Math.min(Math.max(i, 0), GRID_W - 1)]!;
+  const blocks = new Map<string, LaidBlock>();
+  for (let cj = 0; cj < GRID_H - 1; cj += CHUNK) {
+    for (let ci = 0; ci < GRID_W - 1; ci += CHUNK) {
+      // The backdrop takes care of the mountains out there.
+      if (ci * GRID_STEP + MAP.x0 >= BEYOND.x && cj * GRID_STEP + MAP.z0 < BEYOND.z) continue;
+      const pos = new Float32Array(ROW * ROW * 3);
+      const nor = new Float32Array(ROW * ROW * 3);
+      const uv = new Float32Array(ROW * ROW * 2);
+      let highest = -Infinity;
+      for (let v = 0; v < ROW * ROW; v++) {
+        const gi = ci + (v % ROW);
+        const gj = cj + Math.floor(v / ROW);
+        const x = gi * GRID_STEP + MAP.x0;
+        const z = gj * GRID_STEP + MAP.z0;
+        const y = h(gi, gj);
+        highest = Math.max(highest, y);
+        pos[v * 3] = x;
+        pos[v * 3 + 1] = y;
+        pos[v * 3 + 2] = z;
+        const nx = h(gi - 1, gj) - h(gi + 1, gj);
+        const nz = h(gi, gj - 1) - h(gi, gj + 1);
+        const l = Math.sqrt(nx * nx + 4 * GRID_STEP * GRID_STEP + nz * nz);
+        nor[v * 3] = nx / l;
+        nor[v * 3 + 1] = (2 * GRID_STEP) / l;
+        nor[v * 3 + 2] = nz / l;
+        uv[v * 2] = (x - MAP.x0) / MAP_W;
+        uv[v * 2 + 1] = (z - MAP.z0) / MAP_D;
+      }
+      // Skip chunks entirely below the sea.
+      if (highest < -9) continue;
+      const cut = new Set<number>();
+      for (let j = 0; j < CHUNK; j++) {
+        for (let i = 0; i < CHUNK; i++) if (holes.has((cj + j) * GRID_W + ci + i)) cut.add(j * CHUNK + i);
+      }
+      const geometry = new BufferGeometry();
+      geometry.setAttribute('position', new BufferAttribute(pos, 3));
+      geometry.setAttribute('normal', new BufferAttribute(nor, 3));
+      geometry.setAttribute('uv', new BufferAttribute(uv, 2));
+      if (cut.size) geometry.setIndex(new BufferAttribute(fineCells(cut), 1));
+      geometry.computeBoundingSphere();
+      const [i, j] = [Math.floor(ci / CHUNK / BLOCK), Math.floor(cj / CHUNK / BLOCK)];
+      const key = `${i},${j}`;
+      const block = blocks.get(key) ?? { i, j, patches: [], whole: strip(geometry) };
+      block.patches.push({ i: ci, j: cj, highest, geometry: strip(geometry) });
+      blocks.set(key, block);
+    }
+  }
+  const coarse = new Uint16Array(coarseCells());
+  for (const b of blocks.values()) b.whole = joined(b.patches, coarse);
+  return [...blocks.values()];
+}
+
+/** Several pieces of ground in one, without their finest detail, keeping only the vertices in use. */
+function joined(patches: readonly Patch[], coarse: Uint16Array): Bare {
   const out = { position: [] as number[], normal: [] as number[], uv: [] as number[] };
   const index: number[] = [];
   let count = 0;
-  for (const g of pieces) {
+  for (const { geometry } of patches) {
     const moved = new Map<number, number>();
-    for (const v of g.getIndex()!.array) {
+    for (const v of geometry.index ?? coarse) {
       let to = moved.get(v);
       if (to === undefined) {
         moved.set(v, (to = count++));
-        for (const name of ['position', 'normal', 'uv'] as const) {
-          const a = g.getAttribute(name) as BufferAttribute;
-          for (let k = 0; k < a.itemSize; k++) out[name].push(a.array[v * a.itemSize + k]!);
+        for (const { name, array, size } of geometry.attributes) {
+          for (let k = 0; k < size; k++) out[name as keyof typeof out].push(array[v * size + k]!);
         }
       }
       index.push(to);
@@ -283,7 +312,7 @@ function joined(pieces: readonly BufferGeometry[]): BufferGeometry {
   g.setAttribute('uv', new BufferAttribute(new Float32Array(out.uv), 2));
   g.setIndex(index);
   g.computeBoundingSphere();
-  return g;
+  return strip(g);
 }
 
 /** Fans of four by four squares that keep every vertex along the outer edge, so no cracks open. */

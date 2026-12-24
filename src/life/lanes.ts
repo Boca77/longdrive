@@ -223,17 +223,28 @@ export function buildLanes(world: World): Lane[] {
   };
 
   const crossing = (turns: readonly Lane[]): void => {
-    const p: LanePose = { ...pose };
-    const q: LanePose = { ...pose };
+    /** Where each goes: x and z by turns. */
+    const ways = new Map(
+      turns.map((lane) => {
+        const way: number[] = [];
+        for (let s = 0; s <= lane.length; s += 1.2) {
+          lane.pose(s, 0, pose);
+          way.push(pose.x, pose.z);
+        }
+        return [lane, way];
+      }),
+    );
     for (const a of turns) {
       for (const b of turns) {
         if (a === b || a.conflicts.has(b)) continue;
         let close = a.exits[0]!.lane === b.exits[0]!.lane;
-        for (let s = 0; s <= a.length && !close; s += 1.2) {
-          a.pose(s, 0, p);
-          for (let r = 0; r <= b.length && !close; r += 1.2) {
-            b.pose(r, 0, q);
-            close = Math.hypot(p.x - q.x, p.z - q.z) < 2.9;
+        const p = ways.get(a)!;
+        const q = ways.get(b)!;
+        for (let i = 0; i < p.length && !close; i += 2) {
+          for (let j = 0; j < q.length && !close; j += 2) {
+            const dx = p[i]! - q[j]!;
+            const dz = p[i + 1]! - q[j + 1]!;
+            close = dx * dx + dz * dz < 2.9 * 2.9;
           }
         }
         if (close) {

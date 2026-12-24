@@ -14,6 +14,7 @@ const DARK = rgb(0x46404a);
 
 export function farmyard(world: World, solid: ChunkedBuilder, fine: ChunkedBuilder): void {
   for (const p of world.sites.places) {
+    if (!solid.keeps(p.x, p.z)) continue;
     const g = solid.for(p.x, p.z);
     const f = fine.for(p.x, p.z);
     g.at = f.at = frame(p.x, p.y, p.z, p.angle);

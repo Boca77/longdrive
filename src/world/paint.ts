@@ -51,23 +51,56 @@ const PALETTE = {
   dust: hex(0xd9b98a),
 } as const;
 
+/** Some rows of each map. */
+export interface PaintRows {
+  color: Uint8Array;
+  mask: Uint8Array;
+  flora: Uint8Array;
+  wear: Uint8Array;
+}
+
 /** Colour and vegetation-density maps covering the whole playable area. */
 export class GroundPaint {
   /** sRGB ground colour, with the strength of drilled crop rows in alpha. */
-  readonly color = new Uint8Array(PAINT_W * PAINT_H * 4);
+  readonly color: Uint8Array;
   /** R: tall crops, G: grass tufts, B: flowers, A: flower hue (0 poppy .. 255 daisy). */
-  readonly mask = new Uint8Array(PAINT_W * PAINT_H * 4);
+  readonly mask: Uint8Array;
   /** R: lavender, G: sunflowers, B: ferns, A: reeds and dune grass. */
-  readonly flora = new Uint8Array(PAINT_W * PAINT_H * 4);
+  readonly flora: Uint8Array;
 
-  private readonly wear = new Uint8Array(PAINT_W * PAINT_H);
+  private readonly wear: Uint8Array;
+  /** Where the first row there is room for would begin on the whole map. */
+  private readonly start: number;
 
   constructor(
     private readonly terrain: Terrain,
     private readonly roads: RoadNetwork,
     private readonly sites: Sites,
     private readonly river: River,
-  ) {}
+    /** The only rows to paint, for doing it a part at a time. */
+    first = 0,
+    last = PAINT_H,
+  ) {
+    const size = PAINT_W * (Math.min(last, PAINT_H) - first);
+    this.start = first * PAINT_W * 4;
+    this.color = new Uint8Array(size * 4);
+    this.mask = new Uint8Array(size * 4);
+    this.flora = new Uint8Array(size * 4);
+    this.wear = new Uint8Array(size);
+  }
+
+  get rows(): PaintRows {
+    const { color, mask, flora, wear } = this;
+    return { color, mask, flora, wear };
+  }
+
+  /** Takes over rows from `first` on that were painted elsewhere. */
+  fill(first: number, { color, mask, flora, wear }: PaintRows): void {
+    this.color.set(color, first * PAINT_W * 4);
+    this.mask.set(mask, first * PAINT_W * 4);
+    this.flora.set(flora, first * PAINT_W * 4);
+    this.wear.set(wear, first * PAINT_W);
+  }
 
   buildRows(from: number, to: number): void {
     const info: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
@@ -75,22 +108,42 @@ export class GroundPaint {
     for (let j = from; j < Math.min(to, PAINT_H); j++) {
       const z = (j + 0.5) * TEXEL + MAP.z0;
       let town = false;
+      let road = false;
+      let bare = false;
       for (let i = 0; i < PAINT_W; i++) {
         const x = (i + 0.5) * TEXEL + MAP.x0;
         // Towns are asked about once for every stretch of the row.
-        if (i % STRETCH === 0) town = townNear(x + (STRETCH / 2) * TEXEL, z, STRETCH * TEXEL + 30);
+        if (i % STRETCH === 0) {
+          const middle = x + (STRETCH / 2) * TEXEL;
+          town = townNear(middle, z, STRETCH * TEXEL + 30);
+          road = this.roads.close(middle, z, STRETCH);
+          bare = this.sites.trodden(middle, z, STRETCH);
+        }
         // Out where nobody comes, one in sixteen will do for the map.
         if (x > BEYOND.x + 16 && z < BEYOND.z - 16 && (i % 4 || j % 4)) {
-          const from = ((j - (j % 4)) * PAINT_W + i - (i % 4)) * 4;
-          this.color.copyWithin((j * PAINT_W + i) * 4, from, from + 4);
+          const from = ((j - (j % 4)) * PAINT_W + i - (i % 4)) * 4 - this.start;
+          this.color.copyWithin((j * PAINT_W + i) * 4 - this.start, from, from + 4);
           continue;
         }
-        this.texel((j * PAINT_W + i) * 4, x, z, info, town ? plan : null);
+        this.texel((j * PAINT_W + i) * 4, x, z, info, town ? plan : null, road, bare);
       }
     }
   }
 
-  private texel(k: number, x: number, z: number, info: LandInfo, plan: PlanPoint | null): void {
+  /**
+   * `at` is the place of a texel on the whole map. The rest tells what may be close by: a town, if
+   * there is a `plan`, a road, and ground that people walk on.
+   */
+  private texel(
+    at: number,
+    x: number,
+    z: number,
+    info: LandInfo,
+    plan: PlanPoint | null,
+    nearRoad: boolean,
+    trodden: boolean,
+  ): void {
+    const k = at - this.start;
     const h = this.terrain.height(x, z);
     if (h < -8) {
       this.color.set([...PALETTE.seabed, 0], k);
@@ -303,7 +356,7 @@ export class GroundPaint {
     }
 
     let clear = 1;
-    for (const road of this.roads.close(x, z) ? this.roads.around(x, z, 10) : []) {
+    for (const road of nearRoad && this.roads.close(x, z) ? this.roads.around(x, z, 10) : []) {
       const e = road.dist - road.road.half + n1 * 0.5;
       if (e > 9) continue;
       if (road.road.kind === 'trail') {
@@ -330,7 +383,7 @@ export class GroundPaint {
       tuft = tuft * smoothstep(1.6, 3.4, e) + verge * smoothstep(1.4, 3, e) * 0.35;
       flower = flower * smoothstep(1.8, 3.6, e) + verge * open * 0.25 * clamp01(n2 + 0.4);
     }
-    const bare = this.sites.worn(x, z);
+    const bare = trodden ? this.sites.worn(x, z) : 0;
     if (bare > 0) {
       mix(PALETTE.dust, bare * 0.95 * (1 - 0.8 * cold));
       const left = 1 - smoothstep(0.1, 0.6, bare);
@@ -360,7 +413,7 @@ export class GroundPaint {
     }
 
     // Fine value jitter keeps big flat areas from looking computer-perfect.
-    const v = 1 + n1 * 0.035 + n2 * 0.045 + (hash2(k, 3, 63) - 0.5) * 0.025;
+    const v = 1 + n1 * 0.035 + n2 * 0.045 + (hash2(at, 3, 63) - 0.5) * 0.025;
     const byte = (c: number): number => clamp(Math.round(c * v), 0, 255);
     this.color[k] = byte(r);
     this.color[k + 1] = byte(g);

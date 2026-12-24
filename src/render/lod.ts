@@ -1,7 +1,14 @@
-import { BufferAttribute, type BufferGeometry, Group, type Material, Mesh, type Object3D } from 'three';
-import type { ChunkedBuilder } from './geo';
+import {
+  BufferAttribute,
+  type BufferGeometry,
+  Group,
+  type Material,
+  Mesh,
+  MeshBasicMaterial,
+  type Object3D,
+} from 'three';
+import { around, bake, type Baked, dress, type Layer, type Look } from './bake';
 import { surfaceMaterial } from './materials';
-import { simplify } from './simplify';
 
 /**
  * When a layer shows. `near` within `distance`, `mid` within `reach`, `beyond` from `distance` up to
@@ -17,6 +24,13 @@ interface Block {
   outer: { x: number; z: number; half: number };
   group: Group;
   parts: { object: Object3D; range: Range }[];
+}
+
+/** Where in an index the corners of something with a name are. */
+interface Piece {
+  index: BufferAttribute;
+  from: number;
+  count: number;
 }
 
 /** Metres past which even simple versions are left out: hills and haze hide most of them. */
@@ -39,13 +53,6 @@ export function handOver(geometry: BufferGeometry): BufferGeometry {
 
 const still = (): void => undefined;
 
-/** The map square of a size that a point lies in. */
-const around = (x: number, z: number, size: number): { x: number; z: number; half: number } => ({
-  x: (Math.floor(x / size) + 0.5) * size,
-  z: (Math.floor(z / size) + 0.5) * size,
-  half: size / 2,
-});
-
 /** Metres from a point to the edge of a square, 0 inside it. */
 const away = (b: { x: number; z: number; half: number }, x: number, z: number): number =>
   Math.hypot(Math.max(0, Math.abs(b.x - x) - b.half), Math.max(0, Math.abs(b.z - z) - b.half));
@@ -54,10 +61,14 @@ const away = (b: { x: number; z: number; half: number }, x: number, z: number): 
 export class DetailGroup {
   readonly group = new Group();
   private readonly blocks = new Map<string, Block>();
+  private readonly paints = new Map<string, Material>();
   private last = { x: Infinity, z: Infinity };
-  private readonly pieces = new Map<string, { index: BufferAttribute; from: number; count: number }[]>();
-  /** What has been taken away, and the corners it had. */
-  private readonly taken = new Map<string, Uint16Array[]>();
+  private readonly pieces = new Map<string, Piece[]>();
+  /** What has been taken away, some of it maybe before it was even delivered, and the corners it had. */
+  private readonly taken = new Map<
+    string,
+    { index: BufferAttribute; from: number; corners: Uint16Array }[]
+  >();
 
   constructor(
     /** How far fine detail carries, in metres from the edge of a map square. */
@@ -77,7 +88,7 @@ export class DetailGroup {
     this.last.x = Infinity;
   }
 
-  private add(x: number, z: number, size: number, outer: number, object: Object3D, range: Range): void {
+  private put(x: number, z: number, size: number, outer: number, object: Object3D, range: Range): void {
     const key = `${x},${z},${size},${outer}`;
     let block = this.blocks.get(key);
     if (!block) {
@@ -95,28 +106,26 @@ export class DetailGroup {
 
   /** Takes away everything marked with a name. */
   take(name: string): void {
-    const places = this.pieces.get(name);
-    if (!places || this.taken.has(name)) return;
-    this.taken.set(
-      name,
-      places.map(({ index, from, count }) => {
-        const corners = index.array.slice(from, from + count) as Uint16Array;
-        index.array.fill(0, from, from + count);
-        index.addUpdateRange(from, count);
-        index.needsUpdate = true;
-        return corners;
-      }),
-    );
+    if (this.taken.has(name)) return;
+    this.taken.set(name, []);
+    for (const piece of this.pieces.get(name) ?? []) this.empty(name, piece);
+  }
+
+  private empty(name: string, { index, from, count }: Piece): void {
+    this.taken
+      .get(name)!
+      .push({ index, from, corners: index.array.slice(from, from + count) as Uint16Array });
+    index.array.fill(0, from, from + count);
+    index.addUpdateRange(from, count);
+    index.needsUpdate = true;
   }
 
   /** Puts back all that was taken away. */
   restore(): void {
-    for (const [name, corners] of this.taken) {
-      for (const [i, { index, from, count }] of this.pieces.get(name)!.entries()) {
-        index.array.set(corners[i]!, from);
-        index.addUpdateRange(from, count);
-        index.needsUpdate = true;
-      }
+    for (const { index, from, corners } of [...this.taken.values()].flat()) {
+      index.array.set(corners, from);
+      index.addUpdateRange(from, corners.length);
+      index.needsUpdate = true;
     }
     this.taken.clear();
   }
@@ -129,51 +138,45 @@ export class DetailGroup {
     return mesh;
   }
 
-  /**
-   * Adds layers of static, vertex-coloured geometry. Those with a `cell` also go into the simplified
-   * version, with detail finer than that many metres lost. The first has the largest map squares,
-   * which the others have to fit into.
-   */
-  addLayers(
-    layers: readonly {
-      chunks: ChunkedBuilder;
-      range: Range;
-      casts: boolean;
-      mottle?: number;
-      /** Roads: they mirror the sky when wet, and snow does not settle on all of them. */
-      road?: boolean;
-      cell?: number;
-      material?: Material;
-    }[],
-  ): void {
-    const simple = new Map<
-      string,
-      { x: number; z: number; parts: { geometry: BufferGeometry; cell: number }[] }
-    >();
-    const size = layers[0]!.chunks.size;
-    for (const { chunks, range, casts, mottle = 0.05, road, cell, material } of layers) {
-      const paint = material ?? surfaceMaterial({ mottle, ...(road && ROAD) });
-      for (const { x, z, geometry } of chunks.buildPlaced()) {
-        this.add(x, z, chunks.size, size, this.mesh(geometry, paint, casts), range);
-        const marked = geometry.userData['pieces'] as Map<string, [number, number]> | undefined;
-        for (const [name, [from, count]] of marked ?? []) {
+  /** Each kind of paint once, however many deliveries it comes in. */
+  private paint({ mottle = 0.05, road, unlit }: Look): Material {
+    const key = `${mottle}-${road}-${unlit}`;
+    let paint = this.paints.get(key);
+    if (!paint) {
+      paint = unlit
+        ? new MeshBasicMaterial({ vertexColors: true })
+        : surfaceMaterial({ mottle, ...(road && ROAD) });
+      this.paints.set(key, paint);
+    }
+    return paint;
+  }
+
+  /** Adds layers of static, vertex-coloured geometry. See `bake`. */
+  addLayers(layers: readonly Layer[]): void {
+    this.add(bake(layers));
+  }
+
+  /** Adds layers that have been worked out already, maybe on another thread. */
+  add({ layers, simple, size, road }: Baked): void {
+    for (const layer of layers) {
+      const paint = this.paint(layer);
+      for (const { x, z, geometry: bare } of layer.slabs) {
+        const geometry = dress(bare);
+        this.put(x, z, layer.size, size, this.mesh(geometry, paint, layer.casts), layer.range);
+        for (const [name, [from, count]] of bare.pieces ?? []) {
           const list = this.pieces.get(name) ?? [];
-          list.push({ index: geometry.index!, from, count });
+          const piece = { index: geometry.index!, from, count };
+          list.push(piece);
           this.pieces.set(name, list);
+          if (this.taken.has(name)) this.empty(name, piece);
         }
-        if (!cell) continue;
-        const whole = around(x, z, size);
-        const key = `${whole.x},${whole.z}`;
-        const entry = simple.get(key) ?? { x: whole.x, z: whole.z, parts: [] };
-        entry.parts.push({ geometry, cell });
-        simple.set(key, entry);
       }
     }
-    const plain = surfaceMaterial({ mottle: 0.05, ...(layers.some((l) => l.road) && ROAD) });
-    for (const { x, z, parts } of simple.values()) {
-      const geometry = simplify(parts);
-      if (geometry.getIndex()!.count) this.add(x, z, size, size, this.mesh(geometry, plain, false), 'simple');
+    const plain = this.paint({ road });
+    for (const { x, z, geometry } of simple) {
+      this.put(x, z, size, size, this.mesh(dress(geometry), plain, false), 'simple');
     }
+    this.last.x = Infinity;
   }
 
   update(x: number, z: number): void {

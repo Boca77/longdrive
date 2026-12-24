@@ -13,6 +13,7 @@ import {
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { clamp01, lerp, noise2, Rng } from '../core/math';
 import type { Tree, TreeKind } from '../world/scatter';
+import { type Bare, dress, strip } from './bake';
 import { type Copy, InstanceField, type Level, type Stock } from './field';
 import { rgb, GeoBuilder, type P3, type Rgb } from './geo';
 import { HORIZON } from './lod';
@@ -215,7 +216,7 @@ const onBlob = (b: Blob, x: number, y: number, z: number, k: number): [number, n
 
 /** Small eight-sided beads on the sunny side of the crown. */
 function dotGeometry(s: Species, every: number): BufferGeometry {
-  const g = new GeoBuilder();
+  const g = new GeoBuilder(false);
   const { colors, count, size } = s.dots!;
   const rng = new Rng(77);
   for (let i = 0; i < count; i++) {
@@ -238,7 +239,7 @@ function dotGeometry(s: Species, every: number): BufferGeometry {
       g.face(low, v, ring[(k + 1) % 4]!);
     });
   }
-  return g.build(false).toNonIndexed();
+  return g.build().toNonIndexed();
 }
 
 /** Arching feather leaves, in two tiers. */
@@ -465,7 +466,7 @@ function treeGeometry(kind: TreeKind, level: number): BufferGeometry {
   const cut = CUTS[level]!;
   const parts = s.size ? [...core(s, cut.detail, false), sprays(kind, cut)] : core(s, cut.detail, true);
   if (s.trunk) {
-    const t = new GeoBuilder();
+    const t = new GeoBuilder(false);
     const c = rgb(s.trunk.color);
     const top: Rgb = [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6];
     const sides = level > 1 ? 5 : 9;
@@ -482,7 +483,7 @@ function treeGeometry(kind: TreeKind, level: number): BufferGeometry {
         t.beam([0, y, 0], [b.x * 0.8, b.y - b.ry * 0.25, b.z * 0.8], s.trunk.r1 * 0.55, top);
       }
     }
-    parts.push(plain(t.build(false).toNonIndexed()));
+    parts.push(plain(t.build().toNonIndexed()));
   }
   if (s.dots) parts.push(plain(dotGeometry(s, level + 1)));
   if (s.fronds) parts.push(frondGeometry(s, level > 1));
@@ -522,15 +523,15 @@ function speckGeometry(kind: TreeKind): BufferGeometry {
 
 /** What little can be seen of a trunk from there. */
 function stem(s: Species): BufferGeometry {
-  const t = new GeoBuilder();
+  const t = new GeoBuilder(false);
   const { height, r0, r1, color } = s.trunk!;
   t.cylinder(0, -0.6, 0, r0, height, r1, 3, rgb(color), { cap: false });
-  return plain(t.build(false).toNonIndexed());
+  return plain(t.build().toNonIndexed());
 }
 
 /** Two skirts one over the other, which is all that is left of a fir. */
 function spire(s: Species, lo: number, hi: number, wide: number): BufferGeometry {
-  const g = new GeoBuilder();
+  const g = new GeoBuilder(false);
   const tint = (y: number): Rgb => {
     const c: number[] = [];
     crownColor(s, y, 0.04, c);
@@ -543,8 +544,19 @@ function spire(s: Species, lo: number, hi: number, wide: number): BufferGeometry
   for (const [y0, y1, r] of skirts) {
     g.cylinder(0, y0, 0, r, y1, 0.02, 7, tint(y0), { cap: false, top: tint(y1) });
   }
-  return plain(g.build(false).toNonIndexed());
+  return plain(g.build().toNonIndexed());
 }
+
+/** Every kind of tree at each of its distances, the nearest first. */
+export type Trees = Record<TreeKind, Bare[]>;
+
+export const layTrees = (): Trees =>
+  Object.fromEntries(
+    (Object.keys(SPECIES) as TreeKind[]).map((kind) => [
+      kind,
+      [...CUTS.map((_, level) => treeGeometry(kind, level)), speckGeometry(kind)].map(strip),
+    ]),
+  ) as Trees;
 
 /** All trees, with leaves and roundness lost by distance. */
 export class Foliage {
@@ -554,7 +566,10 @@ export class Foliage {
   /** Which of its kind each tree is. */
   private readonly nth: number[] = [];
 
-  constructor(private readonly trees: readonly Tree[]) {
+  constructor(
+    private readonly trees: readonly Tree[],
+    models: Trees,
+  ) {
     const material = surfaceMaterial({
       mottle: 0.05,
       // Boughs catch more of it than walls do.
@@ -583,17 +598,11 @@ export class Foliage {
       kinds.set(t.kind, list);
     }
     for (const [kind, copies] of kinds) {
-      const level = (geometry: BufferGeometry, casts: boolean): Level => ({
-        models: [{ geometry, material }],
-        casts,
-      });
-      const stock = this.field.add(copies, [
-        level(treeGeometry(kind, 0), true),
-        level(treeGeometry(kind, 1), true),
-        level(treeGeometry(kind, 2), false),
-        level(speckGeometry(kind), false),
-      ]);
-      this.stocks.set(kind, stock);
+      const levels = models[kind].map((model, i): Level => ({
+        models: [{ geometry: dress(model), material }],
+        casts: i < 2,
+      }));
+      this.stocks.set(kind, this.field.add(copies, levels));
     }
   }
 

@@ -3,8 +3,9 @@ import type { Group } from 'three';
 import { Rng } from '../core/math';
 import { CHURCH } from '../world/scatter';
 import { type Building, planToWorld } from '../world/town';
-import type { World } from '../world/world';
-import { ChunkedBuilder, frame, type P3, rgb, type Rgb, shade } from './geo';
+import type { Settled } from '../world/world';
+import { bake, type Baked, type Bare } from './bake';
+import { ChunkedBuilder, frame, type P3, type Part, rgb, type Rgb, shade } from './geo';
 import { DetailGroup } from './lod';
 import { climber } from './town/climbers';
 import { addChurch, addFountain } from './town/landmarks';
@@ -20,39 +21,68 @@ import {
 } from './town/openings';
 import { AWNINGS, DOORS, FRAME, type Layers } from './town/palette';
 import { cornersOf, quoins, roof, walls } from './town/shell';
-import { SHOPS, signColor, SignPainter } from './town/signs';
+import { hang, SHOPS, signColor, SignPainter } from './town/signs';
 
 const CHUNK = 64;
 const FLOOR = 3.05;
 
-export class Buildings {
-  readonly group: Group;
-  readonly chimneys: P3[] = [];
-  private readonly detail = new DetailGroup(110, 300, 400);
+export interface LaidBuildings {
+  layers: Baked[];
+  signs: Bare;
+  /** Where smoke may rise, by the number of the house. */
+  chimneys: { house: number; tops: P3[] }[];
+}
 
-  constructor(world: World) {
-    const shell = new ChunkedBuilder(CHUNK);
-    const fine = new ChunkedBuilder(32);
-    const plain = new ChunkedBuilder(32);
-    const mid = new ChunkedBuilder(CHUNK);
-    const signs = new SignPainter();
-    for (const b of [...world.buildings, ...world.scatter.farms]) {
-      const fitted = { shell: mid.for(b.x, b.z), fine: fine.for(b.x, b.z), plain: plain.for(b.x, b.z) };
-      const layers = { ...fitted, shell: shell.for(b.x, b.z), chimneys: this.chimneys };
-      addBuilding(layers, fitted, b, signs);
-    }
-    const c = planToWorld(CHURCH.u, CHURCH.v);
+/** Builds the houses in some squares of the map, or in all of them. */
+export function layBuildings(world: Settled, part?: Part): LaidBuildings {
+  const mine = part && { ...part, size: CHUNK };
+  const chimneys: LaidBuildings['chimneys'] = [];
+  const shell = new ChunkedBuilder(CHUNK, mine);
+  const fine = new ChunkedBuilder(32, mine);
+  const plain = new ChunkedBuilder(32, mine);
+  const mid = new ChunkedBuilder(CHUNK, mine);
+  const signs = new SignPainter();
+  for (const [house, b] of [...world.buildings, ...world.scatter.farms].entries()) {
+    if (!shell.keeps(b.x, b.z)) continue;
+    const tops: P3[] = [];
+    const fitted = { shell: mid.for(b.x, b.z), fine: fine.for(b.x, b.z), plain: plain.for(b.x, b.z) };
+    const layers = { ...fitted, shell: shell.for(b.x, b.z), chimneys: tops };
+    addBuilding(layers, fitted, b, signs);
+    if (tops.length) chimneys.push({ house, tops });
+  }
+  const c = planToWorld(CHURCH.u, CHURCH.v);
+  if (shell.keeps(c.x, c.z)) {
     const g = shell.for(c.x, c.z);
     addChurch(g, c.x, c.z);
     addFountain(g);
-    this.detail.addLayers([
+  }
+  const layers = [
+    bake([
       { chunks: shell, range: 'full', casts: true, cell: 1.1 },
       { chunks: plain, range: 'beyond', casts: false, cell: 0.65 },
       { chunks: mid, range: 'mid', casts: true },
-    ]);
-    this.detail.addLayers([{ chunks: fine, range: 'near', casts: false }]);
-    this.group = this.detail.group;
-    this.group.add(signs.build());
+    ]),
+    bake([{ chunks: fine, range: 'near', casts: false }]),
+  ];
+  return { layers, signs: signs.build(), chimneys };
+}
+
+export class Buildings {
+  private readonly detail = new DetailGroup(110, 300, 400);
+  readonly group: Group = this.detail.group;
+  private readonly tops: LaidBuildings['chimneys'] = [];
+
+  add(parts: readonly LaidBuildings[]): void {
+    for (const { layers, chimneys } of parts) {
+      for (const l of layers) this.detail.add(l);
+      this.tops.push(...chimneys);
+    }
+    this.group.add(hang(parts.map((p) => p.signs)));
+  }
+
+  /** In the same order however the houses were shared out. */
+  get chimneys(): P3[] {
+    return this.tops.sort((a, b) => a.house - b.house).flatMap((c) => c.tops);
   }
 
   /**

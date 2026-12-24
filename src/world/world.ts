@@ -12,7 +12,7 @@ import { ICE, LAKE, shoreOf } from './neve';
 import { GroundPaint, PAINT_H } from './paint';
 import { River } from './river';
 import { GORE, GORE_END, type Road, type RoadHit, type RoadNetwork } from './roads';
-import { CHURCH, FOUNTAIN, generateScatter, type Scatter } from './scatter';
+import { CHURCH, FOUNTAIN, generateScatter, type Scatter, settleFarms } from './scatter';
 import { Sites } from './sites';
 import { Works } from './works';
 import { Surface } from './surfaces';
@@ -134,6 +134,93 @@ function onStreet(d: District, { u, v }: PlanPoint, yaw: number): Pose {
   return { ...d.toWorld(p.u, p.v), yaw: heading + (ahead > 0 ? 0 : Math.PI) };
 }
 
+function roadNamed({ roads }: RoadNetwork, id: string): Road {
+  const road = roads.find((r) => r.id === id);
+  if (!road) throw new Error(`Unknown road ${id}`);
+  return road;
+}
+
+function poseOn(road: Road, t: number, ahead: 1 | -1): Pose {
+  const lane = laneOf(road);
+  const p = road.offset(clamp(t, 2, road.n - 3), ahead * lane);
+  return { x: p.x, y: p.y + 1, z: p.z, yaw: Math.atan2(p.tz * ahead, p.tx * ahead) };
+}
+
+/** Where to start from, which can be told as soon as the roads are known. */
+export function spawnPose(roads: RoadNetwork, id: SpawnId): Pose {
+  if (id === 'city') {
+    const s = CENTRE.spot(-60, 3.4);
+    return { x: s.x, z: s.z, yaw: s.angle };
+  }
+  if (id === 'town') {
+    const p = planToWorld(-66, 3.6);
+    return { ...p, yaw: planFrame(-66, 3.6).angle };
+  }
+  if (id === 'coast') {
+    const road = roadNamed(roads, 'highway');
+    const near = roads.nearest(300, 416, (r) => r === road)!;
+    return poseOn(road, near.t, 1);
+  }
+  if (id === 'motorway' || id === 'mountain') {
+    const road = roadNamed(roads, id === 'motorway' ? 'motorway' : 'pass');
+    const [x, z] = id === 'motorway' ? [388, 196] : [-90, -1112];
+    return poseOn(road, roads.nearest(x, z, (r) => r === road)!.t, 1);
+  }
+  if (id === 'forest') {
+    // In among the trees, with the climb to the belvedere ahead.
+    const road = roadNamed(roads, 'bosco');
+    return poseOn(road, roads.nearest(880, -884, (r) => r === road)!.t, 1);
+  }
+  if (id === 'straight') {
+    // Just past the bend, with nothing ahead but road.
+    const p = onStraight(70);
+    const road = roadNamed(roads, 'rettilineo');
+    return poseOn(road, roads.nearest(p.x, p.z, (r) => r === road)!.t, 1);
+  }
+  if (id === 'airfield') {
+    // On the apron, before the row of big aircraft.
+    return { ...airfieldToWorld(-176, 32), yaw: HEADING };
+  }
+  if (id === 'island') {
+    // Just off the quay, where the leap from the mainland ends.
+    return poseOn(roadNamed(roads, 'isola'), 6, 1);
+  }
+  if (id === 'snow') {
+    // Out of the tunnel, with the village and the lake ahead.
+    const road = roadNamed(roads, 'neve');
+    return poseOn(road, roads.nearest(LAKE.x + 96, -1050, (r) => r === road)!.t, 1);
+  }
+  const road = roadNamed(roads, 'cypress');
+  return poseOn(road, 12, -1);
+}
+
+/** Where everybody lives, which is known long before the rest of the world is. */
+export interface Settled {
+  buildings: readonly Building[];
+  towers: readonly Tower[];
+  scatter: Pick<Scatter, 'farms' | 'homes'>;
+}
+
+/** What there is of it once the farms have found their places. */
+export const settled = (farms: Scatter): Settled => ({
+  buildings: generateBuildings(),
+  towers: generateTowers(),
+  scatter: farms,
+});
+
+/** Everything planned for the world that takes a while to work out, with each road by its number. */
+export interface Plans {
+  scatter: Scatter;
+  dressing: Omit<Dressing, 'walls' | 'gantries'> & {
+    walls: Numbered<Dressing['walls']>;
+    gantries: Numbered<Dressing['gantries']>;
+  };
+  rails: Numbered<Rail[]>;
+  medians: Numbered<Span[]>;
+  noses: Nose[];
+}
+type Numbered<T extends { road: Road }[]> = (Omit<T[number], 'road'> & { road: number })[];
+
 export class World implements DrivingWorld {
   readonly roads: RoadNetwork;
   readonly terrain: Terrain;
@@ -162,6 +249,7 @@ export class World implements DrivingWorld {
     readonly river: River,
     readonly sites: Sites,
     scatter: Scatter,
+    plans?: Pick<World, 'rails' | 'medians' | 'noses' | 'dressing'>,
   ) {
     this.scatter = scatter;
     this.roads = roads;
@@ -169,6 +257,13 @@ export class World implements DrivingWorld {
     this.paint = paint;
     this.buildings = generateBuildings();
     this.towers = generateTowers();
+    if (plans) {
+      this.medians = plans.medians;
+      this.rails = plans.rails;
+      this.noses = plans.noses;
+      this.dressing = plans.dressing;
+      return;
+    }
     this.medians = this.planMedians();
     this.rails = this.planRails();
     this.noses = this.planNoses();
@@ -188,14 +283,67 @@ export class World implements DrivingWorld {
     terrain.openTunnels();
     const river = new River(terrain);
     const sites = new Sites(terrain, roads);
-    const scatter = generateScatter(terrain, roads, sites, river);
-    yield 0.36;
+    const farms = settleFarms(terrain, roads, sites);
     const paint = new GroundPaint(terrain, roads, sites, river);
     for (let row = 0; row < PAINT_H; row += 64) {
       paint.buildRows(row, row + 64);
       yield 0.35 + 0.5 * (row / PAINT_H);
     }
+    return yield* World.populate(roads, terrain, paint, river, sites, farms);
+  }
+
+  /** Puts everything on finished land. The paint may still be wet. */
+  static *populate(
+    roads: RoadNetwork,
+    terrain: Terrain,
+    paint: GroundPaint,
+    river: River,
+    sites: Sites,
+    farms: Scatter,
+  ): Generator<number, World> {
+    const scatter = generateScatter(farms, terrain, roads, sites, river);
+    yield 0.9;
     return new World(roads, terrain, paint, river, sites, scatter);
+  }
+
+  /** What another thread needs to know to build this world without planning it all over again. */
+  get plans(): Plans {
+    const number = new Map(this.roads.roads.map((r, i) => [r, i]));
+    const numbered = <T extends { road: Road }>(list: readonly T[]): (Omit<T, 'road'> & { road: number })[] =>
+      list.map((o) => ({ ...o, road: number.get(o.road)! }));
+    const { scatter, dressing, rails, medians, noses } = this;
+    return {
+      // Trees and pots are planted by the main thread.
+      scatter: { ...scatter, trees: [], props: [] },
+      dressing: { ...dressing, walls: numbered(dressing.walls), gantries: numbered(dressing.gantries) },
+      rails: numbered(rails),
+      medians: numbered(medians),
+      noses,
+    };
+  }
+
+  /**
+   * The world as another thread has planned it, for building it but not for driving in: there are no
+   * trees, the ground has no colour and nothing is solid.
+   */
+  static follow(plans: Plans, roads: RoadNetwork, terrain: Terrain, river: River, sites: Sites): World {
+    const named = <T extends { road: number }>(list: readonly T[]): (Omit<T, 'road'> & { road: Road })[] =>
+      list.map((o) => ({ ...o, road: roads.roads[o.road]! }));
+    const { scatter, dressing, rails, medians, noses } = plans;
+    return new World(
+      roads,
+      terrain,
+      new GroundPaint(terrain, roads, sites, river, 0, 0),
+      river,
+      sites,
+      scatter,
+      {
+        dressing: { ...dressing, walls: named(dressing.walls), gantries: named(dressing.gantries) },
+        rails: named(rails),
+        medians: named(medians),
+        noses,
+      },
+    );
   }
 
   /** Generates the whole world synchronously (tests, tools). */
@@ -343,63 +491,16 @@ export class World implements DrivingWorld {
   }
 
   spawn(id: SpawnId): Pose {
-    if (id === 'city') {
-      const s = CENTRE.spot(-60, 3.4);
-      return { x: s.x, z: s.z, yaw: s.angle };
-    }
-    if (id === 'town') {
-      const p = planToWorld(-66, 3.6);
-      return { ...p, yaw: planFrame(-66, 3.6).angle };
-    }
-    if (id === 'coast') {
-      const road = this.road('highway');
-      const near = this.roads.nearest(300, 416, (r) => r === road)!;
-      return this.poseOn(road, near.t, 1);
-    }
-    if (id === 'motorway' || id === 'mountain') {
-      const road = this.road(id === 'motorway' ? 'motorway' : 'pass');
-      const [x, z] = id === 'motorway' ? [388, 196] : [-90, -1112];
-      return this.poseOn(road, this.roads.nearest(x, z, (r) => r === road)!.t, 1);
-    }
-    if (id === 'forest') {
-      // In among the trees, with the climb to the belvedere ahead.
-      const road = this.road('bosco');
-      return this.poseOn(road, this.roads.nearest(880, -884, (r) => r === road)!.t, 1);
-    }
-    if (id === 'straight') {
-      // Just past the bend, with nothing ahead but road.
-      const p = onStraight(70);
-      const road = this.road('rettilineo');
-      return this.poseOn(road, this.roads.nearest(p.x, p.z, (r) => r === road)!.t, 1);
-    }
-    if (id === 'airfield') {
-      // On the apron, before the row of big aircraft.
-      return { ...airfieldToWorld(-176, 32), yaw: HEADING };
-    }
-    if (id === 'island') {
-      // Just off the quay, where the leap from the mainland ends.
-      return this.poseOn(this.road('isola'), 6, 1);
-    }
-    if (id === 'snow') {
-      // Out of the tunnel, with the village and the lake ahead.
-      const road = this.road('neve');
-      return this.poseOn(road, this.roads.nearest(LAKE.x + 96, -1050, (r) => r === road)!.t, 1);
-    }
-    const road = this.road('cypress');
-    return this.poseOn(road, 12, -1);
+    return spawnPose(this.roads, id);
   }
 
   road(id: string): Road {
-    const road = this.roads.roads.find((r) => r.id === id);
-    if (!road) throw new Error(`Unknown road ${id}`);
-    return road;
+    return roadNamed(this.roads, id);
   }
 
   /** A pose in the right-hand lane, driving with (+1) or against (-1) the sample order. */
   poseOn(road: Road, t: number, ahead: 1 | -1): Pose {
-    const lane = laneOf(road);
-    const p = road.offset(clamp(t, 2, road.n - 3), ahead * lane);
-    return { x: p.x, y: p.y + 1, z: p.z, yaw: Math.atan2(p.tz * ahead, p.tx * ahead) };
+    return poseOn(road, t, ahead);
   }
 
   /** Nearest sensible place to put a stuck or lost car. */

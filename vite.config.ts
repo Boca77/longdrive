@@ -16,14 +16,31 @@ const site: Plugin = {
   },
 };
 
+/** Has the browser fetch the game itself along with the page, as `main.ts` only asks for it later. */
+const early: Plugin = {
+  name: 'early-start',
+  transformIndexHtml: {
+    order: 'post',
+    handler: (_, { bundle }) =>
+      Object.values(bundle ?? {})
+        .filter((file) => file.type === 'chunk' && file.isDynamicEntry)
+        .map((file) => ({
+          tag: 'link',
+          attrs: { rel: 'modulepreload', crossorigin: true, href: `./${file.fileName}` },
+          injectTo: 'head' as const,
+        })),
+  },
+};
+
 export default defineConfig({
   // Relative URLs let the build run from any folder or static host.
   base: './',
-  plugins: [site],
+  plugins: [site, early],
+  worker: { format: 'es' },
   build: {
     target: 'es2022',
     // three.js is most of the bundle and is needed at once, so splitting would only add requests.
-    chunkSizeWarningLimit: 1400,
+    chunkSizeWarningLimit: 1600,
     assetsInlineLimit: 0,
   },
   test: {

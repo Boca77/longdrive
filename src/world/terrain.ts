@@ -95,7 +95,7 @@ export class Terrain {
         if (paved < 5.7) cap = target;
       }
       // Farthest first, so the road underfoot has the last word on its own bed.
-      for (const hit of this.roads.around(x, z)) {
+      for (const hit of this.roads.around(x, z, 36)) {
         const { road, t } = hit;
         const edge = hit.dist - road.half;
         if (edge > 36 || road.isTunnel(t)) continue;

@@ -23,7 +23,7 @@ export const CLOUD_TOP = 0.95;
 const ACROSS = WIDE / (Math.PI * 2);
 const UP = HIGH / CLOUD_TOP;
 
-function paint(): DataTexture {
+export function paint(): Uint8Array {
   const rng = new Rng(4711);
   const data = new Uint8Array(WIDE * HIGH * 4);
 
@@ -116,6 +116,10 @@ function paint(): DataTexture {
     );
   }
 
+  return data;
+}
+
+function texture(data: Uint8Array): DataTexture {
   const t = new DataTexture(data, WIDE, HIGH, RGBAFormat, UnsignedByteType);
   t.wrapS = RepeatWrapping;
   t.wrapT = ClampToEdgeWrapping;
@@ -126,5 +130,16 @@ function paint(): DataTexture {
   return t;
 }
 
+let made: DataTexture | null = null;
+
+/** Brings in the picture from wherever `paint` was called; without it, it is painted when first needed. */
+export const supply = (data: Uint8Array): void => {
+  made ??= texture(data);
+};
+
 /** For `uHeaps`. */
-export const uHeaps: { value: DataTexture } = { value: paint() };
+export const uHeaps: { readonly value: DataTexture } = {
+  get value() {
+    return (made ??= texture(paint()));
+  },
+};

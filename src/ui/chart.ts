@@ -4,12 +4,12 @@ import { airfieldToWorld } from '../world/airfield';
 import { DISTRICTS } from '../world/city';
 import type { District, Vec2 } from '../world/district';
 import { dockOutlines } from '../world/docks';
-import { MAP, MAP_W } from '../world/nature';
+import { MAP } from '../world/nature';
 import { PAINT_H, PAINT_W } from '../world/paint';
 import type { World } from '../world/world';
+import { type Band, SHEET } from './sheet';
 
-/** Pixels per metre of the painted sheet. */
-export const SHEET = PAINT_W / MAP_W;
+export { SHEET };
 
 export const INK = '#2a1f33';
 export const PAPER = '#fff3df';
@@ -74,7 +74,7 @@ export class Chart {
   private readonly roads: Stretch[] = [];
   private readonly streets: Stretch[] = [];
 
-  constructor(world: World) {
+  constructor(world: World, bands: readonly Band[]) {
     for (const r of world.roads.roads) {
       for (let i = 0; i < r.n - 1;) {
         const under = r.isTunnel(i);
@@ -98,7 +98,7 @@ export class Chart {
     this.sheet.width = PAINT_W;
     this.sheet.height = PAINT_H;
     const c = this.sheet.getContext('2d')!;
-    this.paint(c, world);
+    this.paint(c, bands);
     c.setTransform(SHEET, 0, 0, SHEET, -MAP.x0 * SHEET, -MAP.z0 * SHEET);
     this.towns(c);
     for (const { corners } of world.terrain.paving.slabs) {
@@ -120,27 +120,8 @@ export class Chart {
     this.drawRoads(c, 0);
   }
 
-  private paint(c: CanvasRenderingContext2D, world: World): void {
-    const image = c.createImageData(PAINT_W, PAINT_H);
-    const water = c.createImageData(PAINT_W, PAINT_H);
-    const src = world.paint.color;
-    const step = 1 / SHEET;
-    for (let j = 0; j < PAINT_H; j++) {
-      for (let i = 0; i < PAINT_W; i++) {
-        const k = (j * PAINT_W + i) * 4;
-        const x = (i + 0.5) * step + MAP.x0;
-        const z = (j + 0.5) * step + MAP.z0;
-        const h = world.terrain.height(x, z);
-        if (h < 0 || h < world.river.over(x, z)) {
-          water.data.set(h < -3 ? [44, 106, 138, 255] : [78, 158, 160, 255], k);
-          continue;
-        }
-        const lit = Math.max(0.55, Math.min(1.35, 1 + (world.terrain.height(x - 5, z + 5) - h) * -0.045));
-        for (let a = 0; a < 3; a++) image.data[k + a] = src[k + a]! * lit;
-        image.data[k + 3] = 255;
-      }
-    }
-    c.putImageData(image, 0, 0);
+  private paint(c: CanvasRenderingContext2D, bands: readonly Band[]): void {
+    for (const b of bands) c.putImageData(new ImageData(b.ground, PAINT_W), 0, b.first);
     // From this high up the ground reads better with its small patches run together.
     const soft = document.createElement('canvas');
     const s = soft.getContext('2d')!;
@@ -155,7 +136,7 @@ export class Chart {
     c.globalAlpha = 1;
     soft.width = PAINT_W;
     soft.height = PAINT_H;
-    s.putImageData(water, 0, 0);
+    for (const b of bands) s.putImageData(new ImageData(b.water, PAINT_W), 0, b.first);
     c.drawImage(soft, 0, 0);
     c.globalCompositeOperation = 'source-over';
   }

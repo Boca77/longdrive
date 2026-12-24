@@ -203,16 +203,23 @@ export class Sites {
   }
 
   private closest(x: number, z: number): { road: Road; i: number; x: number; z: number; d: number } {
-    let best = { road: this.roads.roads[0]!, i: 0, x: 0, z: 0, d: Infinity };
+    let best = this.roads.roads[0]!;
+    let at = 0;
+    let least = Infinity;
     for (const road of this.roads.roads) {
       // Tracks turn off ordinary roads, not slip roads, trails, runways or the motorway.
       if (['ramp', 'motorway', 'trail', 'runway'].includes(road.kind)) continue;
       for (let i = 4; i < road.n - 4; i++) {
-        const d = Math.hypot(road.x[i]! - x, road.z[i]! - z);
-        if (d < best.d) best = { road, i, x: road.x[i]!, z: road.z[i]!, d };
+        const dx = road.x[i]! - x;
+        const dz = road.z[i]! - z;
+        const d = dx * dx + dz * dz;
+        if (d >= least) continue;
+        least = d;
+        best = road;
+        at = i;
       }
     }
-    return best;
+    return { road: best, i: at, x: best.x[at]!, z: best.z[at]!, d: Math.sqrt(least) };
   }
 
   /** Difference between the highest and lowest ground on a circle. */
@@ -490,6 +497,14 @@ export class Sites {
       this.add(kind, p.x, p.z, HEADING + turn, r);
       if (kind === 'windmill') this.lead(p.x, p.z, r * 0.62);
     }
+  }
+
+  /** Whether the ground may be worn anywhere up to `along` metres east or west of a place. */
+  trodden(x: number, z: number, along: number): boolean {
+    if (this.terrain.paving.distance(x, z) < along + 4) return true;
+    // Piers widen towards their ends, so how far they are says less.
+    if (dockDistance(x, z) < along * 2 + 40) return true;
+    return this.nearby(x - along, z) || this.nearby(x, z) || this.nearby(x + along, z);
   }
 
   /** How bare the ground is worn, 0..1. */

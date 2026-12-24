@@ -172,7 +172,11 @@ const onTown = (u: number, v: number): { x: number; y: number; z: number; angle:
   return { ...p, y: townHeight(p.x, p.z), angle: planFrame(u, v).angle };
 };
 
-export function generateScatter(terrain: Terrain, roads: RoadNetwork, sites: Sites, river: River): Scatter {
+/**
+ * The farms with the trees about them. Each has a track laid to it, which has to be there before the
+ * ground is painted.
+ */
+export function settleFarms(terrain: Terrain, roads: RoadNetwork, sites: Sites): Scatter {
   const s: Scatter = {
     trees: [],
     props: [],
@@ -188,6 +192,17 @@ export function generateScatter(terrain: Terrain, roads: RoadNetwork, sites: Sit
     homes: generateHomes(),
   };
   placeFarms(s, terrain, roads, sites);
+  return s;
+}
+
+/** Adds everything else to what {@link settleFarms} began. */
+export function generateScatter(
+  s: Scatter,
+  terrain: Terrain,
+  roads: RoadNetwork,
+  sites: Sites,
+  river: River,
+): Scatter {
   placeCountryTrees(s, terrain, roads, sites, river);
   placeRoadside(s, terrain, roads, sites);
   placeTown(s);

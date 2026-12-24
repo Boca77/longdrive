@@ -1,12 +1,6 @@
 /** Hand-painted shop names and hanging pictograms, all from one small texture. */
-import {
-  BufferAttribute,
-  BufferGeometry,
-  CanvasTexture,
-  Mesh,
-  MeshLambertMaterial,
-  SRGBColorSpace,
-} from 'three';
+import { CanvasTexture, Mesh, MeshLambertMaterial, SRGBColorSpace } from 'three';
+import { type Bare, dress, join } from '../bake';
 import type { Frame, P3 } from '../geo';
 import { openAir } from '../openAir';
 
@@ -209,14 +203,22 @@ export class SignPainter {
     }
   }
 
-  build(): Mesh {
-    const g = new BufferGeometry();
-    g.setAttribute('position', new BufferAttribute(new Float32Array(this.pos), 3));
-    g.setAttribute('normal', new BufferAttribute(new Float32Array(this.nor), 3));
-    g.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
-    const mesh = new Mesh(g, openAir(new MeshLambertMaterial({ map: texture() })));
-    mesh.receiveShadow = true;
-    mesh.matrixAutoUpdate = false;
-    return mesh;
+  /** Everything painted so far, to be hung up by `hang`. */
+  build(): Bare {
+    const part = (name: string, list: readonly number[], size: number): Bare['attributes'][number] => ({
+      name,
+      array: new Float32Array(list),
+      size,
+      normalized: false,
+    });
+    const attributes = [part('position', this.pos, 3), part('normal', this.nor, 3), part('uv', this.uv, 2)];
+    return { attributes, index: null, box: null, sphere: null };
   }
+}
+
+export function hang(signs: readonly Bare[]): Mesh {
+  const mesh = new Mesh(dress(join(signs)), openAir(new MeshLambertMaterial({ map: texture() })));
+  mesh.receiveShadow = true;
+  mesh.matrixAutoUpdate = false;
+  return mesh;
 }

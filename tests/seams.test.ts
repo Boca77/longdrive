@@ -1,7 +1,7 @@
 import { Mesh, type BufferGeometry } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createLinings } from '../src/render/motorway';
-import { createRoads } from '../src/render/roadMesh';
+import { createRoads, layRoads } from '../src/render/roadMesh';
 import { MAP } from '../src/world/nature';
 import { Surface } from '../src/world/surfaces';
 import { GRID_STEP, GRID_W } from '../src/world/terrain';
@@ -18,7 +18,8 @@ class Drawn {
   }
 
   constructor(private readonly world: World) {
-    const roads = createRoads(world);
+    const roads = createRoads();
+    roads.add(layRoads(world));
     // Hides the coarse version that stands in for all of it from far away.
     roads.set(1e6, 1e6, 1e6, 1e6);
     roads.update(0, 0);

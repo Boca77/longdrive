@@ -4,7 +4,8 @@ import { damp, hash2, TAU } from '../../core/math';
 import { cowSpots, toWorld } from '../../world/landmarks';
 import { fenceAt } from '../../world/things';
 import type { World } from '../../world/world';
-import { ChunkedBuilder, gathered } from '../geo';
+import { bake, type Baked } from '../bake';
+import { ChunkedBuilder, type Part, gathered } from '../geo';
 import { InstanceField } from '../field';
 import { DetailGroup } from '../lod';
 import { surfaceMaterial } from '../materials';
@@ -26,6 +27,25 @@ interface Sheep {
 
 const FLOCK = 11;
 
+/** Builds what stands in some squares of the countryside, or in all of them. */
+export function layCountryside(world: World, part?: Part): Baked[] {
+  const mine = part && { ...part, size: 128 };
+  const lasting = new ChunkedBuilder(128, mine);
+  const solid = new ChunkedBuilder(64, mine);
+  const fine = new ChunkedBuilder(64, mine);
+  landmarks(world, lasting, fine);
+  farmyard(world, solid, fine);
+  beach(world, solid, fine);
+  woodlandFloor(world, solid, fine);
+  return [
+    bake([{ chunks: lasting, range: 'full', casts: true, mottle: 0.09, cell: 0.7 }]),
+    bake([
+      { chunks: solid, range: 'mid', casts: true, mottle: 0.08 },
+      { chunks: fine, range: 'near', casts: false, mottle: 0.06 },
+    ]),
+  ];
+}
+
 export class Countryside {
   readonly group = new Group();
   private readonly detail = new DetailGroup(80, 220, 400);
@@ -43,19 +63,6 @@ export class Countryside {
   private time = 0;
 
   constructor(private readonly world: World) {
-    const lasting = new ChunkedBuilder(128);
-    const solid = new ChunkedBuilder(64);
-    const fine = new ChunkedBuilder(64);
-    landmarks(world, lasting, fine);
-    farmyard(world, solid, fine);
-    beach(world, solid, fine);
-    woodlandFloor(world, solid, fine);
-    this.detail.addLayers([{ chunks: lasting, range: 'full', casts: true, mottle: 0.09, cell: 0.7 }]);
-    this.detail.addLayers([
-      { chunks: solid, range: 'mid', casts: true, mottle: 0.08 },
-      { chunks: fine, range: 'near', casts: false, mottle: 0.06 },
-    ]);
-
     const material = surfaceMaterial({ mottle: 0.05 });
     const turning = sailsGeometry().build();
     for (const p of world.sites.of('windmill')) {
@@ -119,6 +126,11 @@ export class Countryside {
       createStream(world),
     );
     this.animate(0, 1e6, 1e6, 0);
+  }
+
+  /** Puts up what `layCountryside` has made. */
+  add(layers: readonly Baked[]): void {
+    for (const l of layers) this.detail.add(l);
   }
 
   /** Takes away a length of fence, and returns it standing at the origin. */

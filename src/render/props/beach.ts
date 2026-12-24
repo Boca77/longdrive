@@ -11,6 +11,7 @@ const STRIPES = [0xe4694a, 0x4f93a0, 0xf0b843, 0xd9476a, 0x5c9a6e].map(rgb);
 
 export function beach(world: World, solid: ChunkedBuilder, fine: ChunkedBuilder): void {
   for (const b of world.dressing.beach) {
+    if (!solid.keeps(b.x, b.z)) continue;
     const g = (b.kind === 'lounger' ? fine : solid).for(b.x, b.z);
     g.at = frame(b.x, b.y, b.z, b.angle);
     const c = STRIPES[b.tint % STRIPES.length]!;

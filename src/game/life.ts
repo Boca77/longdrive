@@ -76,12 +76,12 @@ export class Life {
   /** Cars in a race, to be heard going by. */
   racers: readonly (Driver & { speed: number })[] = [];
 
-  constructor(world: World, chimneys: readonly (readonly [number, number, number])[]) {
+  constructor(world: World) {
     this.traffic = new Traffic(world);
     this.people = new People(world);
     this.animals = new Animals(world, this.people);
     this.beasts = new BeastModels(this.animals.all);
-    const plumes: Plume[] = chimneys.filter((_, i) => i % 3 === 0).map(([x, y, z]) => ({ x, y, z, size: 1 }));
+    const plumes: Plume[] = [];
     for (const p of world.sites.of('camp')) {
       const w = toWorld(p, CAMP.fire.x, CAMP.fire.z);
       plumes.push({ x: w.x, y: world.terrain.height(w.x, w.z) + 0.5, z: w.z, size: 1.2 });
@@ -117,6 +117,12 @@ export class Life {
       this.biplane.group,
       createSmoke(plumes),
     );
+  }
+
+  /** Lights a fire in every third house. */
+  stoke(chimneys: readonly (readonly [number, number, number])[]): void {
+    const lit = chimneys.filter((_, i) => i % 3 === 0);
+    this.group.add(createSmoke(lit.map(([x, y, z]) => ({ x, y, z, size: 1 }))));
   }
 
   setDistances(limit: number, detail: number, reach: number): void {

@@ -19,7 +19,8 @@ export const cross3 = (a: P3, b: P3): P3 => [
   a[0] * b[1] - a[1] * b[0],
 ];
 export const unit3 = (a: P3): P3 => {
-  const l = Math.hypot(a[0], a[1], a[2]) || 1;
+  // Not `hypot`, which takes many times as long: this is asked for every point there is.
+  const l = Math.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2]) || 1;
   return [a[0] / l, a[1] / l, a[2] / l];
 };
 export const mix3 = (a: P3, b: P3, t: number): P3 => [
@@ -36,12 +37,22 @@ export const steps = (a: number, b: number, n: number): number[] =>
 export const lift = (s: Spot, out: number): Spot => ({ p: add3(s.p, s.n, out), n: s.n });
 
 /** Adds a triangle wound to agree with the normals of its corners. */
-function facing(g: GeoBuilder, v: readonly number[], s: readonly Spot[]): void {
-  const [a, b, c] = s as [Spot, Spot, Spot];
-  const f = cross3(sub3(b.p, a.p), sub3(c.p, a.p));
-  if (Math.hypot(...f) < 1e-10) return;
-  if (dot3(f, a.n) + dot3(f, b.n) + dot3(f, c.n) >= 0) g.face(v[0]!, v[1]!, v[2]!);
-  else g.face(v[0]!, v[2]!, v[1]!);
+function facing(g: GeoBuilder, i: number, j: number, k: number, a: Spot, b: Spot, c: Spot): void {
+  const [p, q, r] = [a.p, b.p, c.p];
+  const ux = q[0] - p[0];
+  const uy = q[1] - p[1];
+  const uz = q[2] - p[2];
+  const vx = r[0] - p[0];
+  const vy = r[1] - p[1];
+  const vz = r[2] - p[2];
+  const x = uy * vz - uz * vy;
+  const y = uz * vx - ux * vz;
+  const z = ux * vy - uy * vx;
+  if (x * x + y * y + z * z < 1e-20) return;
+  const [l, m, n] = [a.n, b.n, c.n];
+  const side = x * (l[0] + m[0] + n[0]) + y * (l[1] + m[1] + n[1]) + z * (l[2] + m[2] + n[2]);
+  if (side >= 0) g.face(i, j, k);
+  else g.face(i, k, j);
 }
 
 /** Smooth grid of spots. Winding follows the normals, so callers never think about it. */
@@ -52,24 +63,38 @@ export function sheet(
   at: (i: number, j: number) => Spot,
   color: Tint,
 ): void {
-  const spots: Spot[] = [];
-  const ids: number[] = [];
+  // Only ever two rows are needed at once. Points are numbered in the order they come.
+  let before: Spot[] = [];
+  let first = 0;
   for (let i = 0; i < rows; i++) {
+    const row: Spot[] = [];
     for (let j = 0; j < cols; j++) {
       const s = at(i, j);
-      spots.push(s);
-      ids.push(g.vertex(s.p, s.n, typeof color === 'function' ? color(s.p) : color));
+      row.push(s);
+      const id = g.vertex(s.p, s.n, typeof color === 'function' ? color(s.p) : color);
+      if (i === 0 && j === 0) first = id;
     }
-  }
-  const tri = (a: number, b: number, c: number): void =>
-    facing(g, [ids[a]!, ids[b]!, ids[c]!], [spots[a]!, spots[b]!, spots[c]!]);
-  for (let i = 0; i < rows - 1; i++) {
-    for (let j = 0; j < cols - 1; j++) {
-      const a = i * cols + j;
-      tri(a, a + 1, a + cols + 1);
-      tri(a, a + cols + 1, a + cols);
+    const low = first + (i - 1) * cols;
+    const high = low + cols;
+    for (let j = 0; i > 0 && j < cols - 1; j++) {
+      const [a, b, c, d] = [before[j]!, before[j + 1]!, row[j + 1]!, row[j]!];
+      facing(g, low + j, low + j + 1, high + j + 1, a, b, c);
+      facing(g, low + j, high + j + 1, high + j, a, c, d);
     }
+    before = row;
   }
+}
+
+const circles = new Map<number, { cos: Float64Array; sin: Float64Array }>();
+
+/** Cosine and sine of every step round a circle, both ends included. */
+function circle(sides: number): { cos: Float64Array; sin: Float64Array } {
+  let c = circles.get(sides);
+  if (!c) {
+    const turn = Float64Array.from({ length: sides + 1 }, (_, k) => (k / sides) * TAU);
+    circles.set(sides, (c = { cos: turn.map(Math.cos), sin: turn.map(Math.sin) }));
+  }
+  return c;
 }
 
 /** Outward normal of a parametric surface by central differences. */
@@ -107,11 +132,11 @@ export function lathe(
 ): void {
   const axis = unit3(dir);
   const [a, b] = basis(axis);
+  const { cos, sin } = circle(sides);
   const spot = (i: number, k: number, slope: readonly [number, number]): Spot => {
     const [r, h] = profile[i]!;
-    const t = (k / sides) * TAU;
-    const c = Math.cos(t);
-    const s = Math.sin(t);
+    const c = cos[k]!;
+    const s = sin[k]!;
     const radial: P3 = [a[0] * c + b[0] * s, a[1] * c + b[1] * s, a[2] * c + b[2] * s];
     return {
       p: add3(add3(origin, axis, h), radial, r),
@@ -156,18 +181,9 @@ export function lathe(
       }
     }
     for (let k = 0; k < sides; k++) {
-      const q = [k, k + 1, k + sides + 2, k + sides + 1];
-      for (const t of [
-        [0, 1, 2],
-        [0, 2, 3],
-      ]) {
-        const v = t.map((m) => q[m]!);
-        facing(
-          g,
-          v.map((m) => ids[m]!),
-          v.map((m) => spots[m]!),
-        );
-      }
+      const [b, c, d] = [k + 1, k + sides + 2, k + sides + 1];
+      facing(g, ids[k]!, ids[b]!, ids[c]!, spots[k]!, spots[b]!, spots[c]!);
+      facing(g, ids[k]!, ids[c]!, ids[d]!, spots[k]!, spots[c]!, spots[d]!);
     }
   }
 }
@@ -195,11 +211,11 @@ export function bar(
     const r = typeof radius === 'number' ? radius : radius(i / (count - 1));
     rings.push({ c: at(i), t, a, b: cross3(t, a), r });
   }
+  const { cos, sin } = circle(sides);
   const spots = (k: number, i: number): Spot => {
     const ring = rings[i]!;
-    const w = (k / sides) * TAU;
-    const c = Math.cos(w);
-    const s = Math.sin(w);
+    const c = cos[k]!;
+    const s = sin[k]!;
     const m: P3 = [
       ring.a[0] * c + ring.b[0] * s,
       ring.a[1] * c + ring.b[1] * s,
@@ -265,17 +281,20 @@ export function ellipsoid(
   from = 0,
   to = Math.PI,
 ): void {
+  const { cos, sin } = circle(sides);
+  const out = Array.from({ length: rings + 1 }, (_, i) => Math.sin(lerp(from, to, i / rings)));
+  const up = Array.from({ length: rings + 1 }, (_, i) => Math.cos(lerp(from, to, i / rings)));
   sheet(
     g,
     rings + 1,
     sides + 1,
     (i, k) => {
-      const w = lerp(from, to, i / rings);
-      const t = (k / sides) * TAU;
-      const d: P3 = [Math.sin(w) * Math.cos(t), Math.cos(w), Math.sin(w) * Math.sin(t)];
+      const x = out[i]! * cos[k]!;
+      const y = up[i]!;
+      const z = out[i]! * sin[k]!;
       return {
-        p: [c[0] + d[0] * r[0], c[1] + d[1] * r[1], c[2] + d[2] * r[2]],
-        n: unit3([d[0] / r[0], d[1] / r[1], d[2] / r[2]]),
+        p: [c[0] + x * r[0], c[1] + y * r[1], c[2] + z * r[2]],
+        n: unit3([x / r[0], y / r[1], z / r[2]]),
       };
     },
     color,
@@ -334,16 +353,16 @@ export function roundBox(
         line.length,
         line.length,
         (i, j) => {
-          const d = [0, 0, 0];
+          const d: [number, number, number] = [0, 0, 0];
           d[axis] = sign;
           d[u] = line[i]!.w;
           d[v] = line[j]!.w;
-          const n = unit3(d as unknown as P3);
-          const core = [0, 0, 0];
+          const n = unit3(d);
+          const core: [number, number, number] = [0, 0, 0];
           core[axis] = sign * (half[axis]! - r);
           core[u] = line[i]!.s * (half[u]! - r);
           core[v] = line[j]!.s * (half[v]! - r);
-          return { p: add3(add3(mid, core as unknown as P3), n, r), n };
+          return { p: add3(add3(mid, core), n, r), n };
         },
         color,
       );

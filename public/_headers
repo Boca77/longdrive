@@ -1,0 +1,3 @@
+# Their names change whenever they do, so nobody has to ask for them twice.
+/assets/*
+  Cache-Control: public, max-age=31536000, immutable

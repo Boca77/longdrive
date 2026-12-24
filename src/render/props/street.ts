@@ -23,7 +23,20 @@ import type { ThingKind } from '../../world/things';
 import type { World } from '../../world/world';
 import type { CarGeometry } from '../carModel';
 import { bar, ellipsoid, lathe, lens, roundBox, sheet, steps, torus, unit3 } from '../curves';
-import { blend, ChunkedBuilder, frame, gathered, GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
+import { bake, type Baked } from '../bake';
+import {
+  blend,
+  ChunkedBuilder,
+  frame,
+  gathered,
+  GeoBuilder,
+  type P3,
+  type Part,
+  type Rgb,
+  rgb,
+  shade,
+  type Share,
+} from '../geo';
 import { type Copy, InstanceField, type Stock } from '../field';
 import { DetailGroup } from '../lod';
 import { surfaceMaterial } from '../materials';
@@ -47,11 +60,33 @@ interface Pair {
   fine: ChunkedBuilder;
 }
 
-const nothing = (): Pair => ({
-  lasting: new ChunkedBuilder(SIZE),
-  solid: new ChunkedBuilder(SIZE),
-  fine: new ChunkedBuilder(SIZE),
+const nothing = (share?: Share): Pair => ({
+  lasting: new ChunkedBuilder(SIZE, share),
+  solid: new ChunkedBuilder(SIZE, share),
+  fine: new ChunkedBuilder(SIZE, share),
 });
+
+/** Furnishes the streets in some squares of the map, or in all of them. */
+export function layStreets(world: World, part?: Part): Baked {
+  const { scatter, dressing } = world;
+  const out = nothing(part && { ...part, size: SIZE });
+  lamps(scatter.lamps, out);
+  poles(scatter.poles, out);
+  parasols(scatter.parasols, out);
+  benches(scatter.benches, out);
+  bales(scatter.bales, out);
+  signPosts(scatter.signs, out);
+  stalls(dressing.stalls, out);
+  arches(world, out);
+  bunting(world, out);
+  manholes(world, out);
+  stoneWalls(world, out);
+  return bake([
+    { chunks: out.lasting, range: 'full', casts: true, mottle: 0.06, cell: 0.4 },
+    { chunks: out.solid, range: 'mid', casts: true, mottle: 0.06 },
+    { chunks: out.fine, range: 'near', casts: false, mottle: 0.06 },
+  ]);
+}
 
 export class StreetFurniture {
   readonly group: Group;
@@ -70,24 +105,10 @@ export class StreetFurniture {
     nearCar: CarGeometry,
     farCar: CarGeometry,
   ) {
-    const out = nothing();
-    lamps(world.scatter.lamps, out);
-    poles(world.scatter.poles, out);
-    parasols(world.scatter.parasols, out);
-    benches(world.scatter.benches, out);
-    bales(world.scatter.bales, out);
-    signPosts(world.scatter.signs, out);
-    stalls(world.dressing.stalls, out);
-    arches(world, out);
-    bunting(world, out);
-    manholes(world, out);
-    stoneWalls(world, out);
+    // Few, and the only ones that ask what stands around them, which only the finished world can say.
     this.detail.addLayers([
-      { chunks: out.lasting, range: 'full', casts: true, mottle: 0.06, cell: 0.4 },
-      { chunks: out.solid, range: 'mid', casts: true, mottle: 0.06 },
       { chunks: createLaundry(world), range: 'mid', casts: true, mottle: 0.04 },
       { chunks: createFestoons(world), range: 'mid', casts: false, mottle: 0.04 },
-      { chunks: out.fine, range: 'near', casts: false, mottle: 0.06 },
     ]);
 
     const place = (x: number, y: number, z: number, yaw: number, pitch = 0, k = 1): Matrix4 => {
@@ -160,6 +181,11 @@ export class StreetFurniture {
     this.group.add(this.cars.group, this.pots.group);
   }
 
+  /** Puts up what `layStreets` has made. */
+  add(layers: Baked): void {
+    this.detail.add(layers);
+  }
+
   /** Takes something from where it stands, and returns it standing at the origin. */
   take(kind: ThingKind, i: number): Group | null {
     const { scatter, dressing } = this.world;
@@ -229,6 +255,7 @@ export class StreetFurniture {
 /** Swan-neck street lamps on fluted bases. */
 function lamps(list: readonly Lamp[], out: Pair): void {
   for (const [i, l] of list.entries()) {
+    if (!out.solid.keeps(l.x, l.z)) continue;
     const g = out.solid.for(l.x, l.z);
     const f = out.fine.for(l.x, l.z);
     g.mark(`lamp:${i}`);
@@ -652,6 +679,7 @@ function bales(list: readonly Bale[], out: Pair): void {
   const side = rgb(0xe3b04a);
   const face = rgb(0xf0c96a);
   for (const [i, b] of list.entries()) {
+    if (!out.solid.keeps(b.x, b.z)) continue;
     const g = out.solid.for(b.x, b.z);
     const f = out.fine.for(b.x, b.z);
     g.mark(`bale:${i}`);
@@ -1062,6 +1090,7 @@ function stoneWalls(world: World, out: Pair): void {
     for (let start = 0; start < n; start += per * 4) {
       const count = Math.min(per * 4, n - start);
       const first = point(start);
+      if (!out.solid.keeps(first.x, first.z)) continue;
       const g = out.solid.for(first.x, first.z);
       const f = out.fine.for(first.x, first.z);
       const at = (i: number, j: number): P3 => {

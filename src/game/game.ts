@@ -1,4 +1,4 @@
-import { Color, type Group, HemisphereLight, Scene, WebGLRenderer } from 'three';
+import { Color, type Group, HemisphereLight, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
 import { Buildings } from '../render/buildingMesh';
 import { Suburbs } from '../render/city/homes';
@@ -18,7 +18,7 @@ import { HORIZON } from '../render/lod';
 import { Lamplight } from '../render/lamplight';
 import { AIR, LIGHT } from '../render/light';
 import { shared } from '../render/materials';
-import { Pipeline } from '../render/pipeline';
+import { Pipeline, warm } from '../render/pipeline';
 import { Drift } from '../render/drift';
 import { Precipitation } from '../render/precipitation';
 import { Balloons, Birds } from '../render/props/country';
@@ -54,7 +54,7 @@ import type { ThingKind } from '../world/things';
 import { planToWorld } from '../world/town';
 import { Surface, SURFACES } from '../world/surfaces';
 import { type Bit, BIT_MAKES, type Cloud, CLOUD_MAKES, kickedUp, type Stuff, trackTone } from './tyres';
-import { type GroundSample, type Pose, World } from '../world/world';
+import { type GroundSample, type Pose, type World } from '../world/world';
 import { gorgeX, offshore, STREAM } from '../world/nature';
 import { STATION_NAMES, STATIONS } from '../radio/score';
 import { workshopPose } from '../world/landmarks';
@@ -68,6 +68,11 @@ import { Tilt, tiltToSteer } from './tilt';
 import { CameraRig, type Target, VIEWS } from './camera';
 import { LABELS, type PadButton } from './gamepad';
 import { type Action, Input } from './input';
+import type { Built, Delivery } from '../build/build';
+import { breathe, Crew } from '../build/crew';
+import type { Hire } from '../build/hire';
+import type { Band } from '../ui/sheet';
+import { buildWorld } from '../build/build';
 import { Props } from './props';
 import { type Goal, Racing } from './racing';
 import { Password } from './cheat';
@@ -121,9 +126,6 @@ function glowOf(id: CarId): { front: number; back: number; side: number; low: nu
 
 /** What the wheels of one car have yet to throw up, in parts of a piece. */
 const nothingOwed = (): Partial<Record<Stuff, number>>[] => [{}, {}, {}, {}];
-
-/** Lets the browser paint while the world is being built. */
-const breathe = (): Promise<void> => new Promise((r) => setTimeout(r, 0));
 
 export class Unsupported extends Error {}
 
@@ -230,6 +232,8 @@ export class Game {
   /** The pier the car last drove on, and how fast, until it comes down somewhere else. */
   private leap: { pier: Pier; speed: number } | null = null;
   private teleport: { pose: Pose; then?: () => void } | null = null;
+  /** What has been built already, until everything has. */
+  private only: Built['about'] | null = null;
   private readonly wreckage: Wreckage;
   /** Puffs of smoke that a battered engine still owes. */
   private fumes = 0;
@@ -263,6 +267,7 @@ export class Game {
     private readonly sun: Sun,
     private readonly atmosphere: Atmosphere,
     private readonly scenery: Scenery,
+    map: readonly Band[],
   ) {
     this.pipeline = new Pipeline(renderer);
     this.rig = new CameraRig(world, world.colliders);
@@ -392,7 +397,7 @@ export class Game {
       },
       this.input,
     );
-    const chart = new Chart(world);
+    const chart = new Chart(world, map);
     this.minimap = new Minimap(this.ui.map, chart);
     this.atlas = new Atlas(this.ui.atlas, chart, () => this.ui.mapInset);
     this.atlas.works = world.works.pieces;
@@ -420,6 +425,7 @@ export class Game {
 
   static async create(
     canvas: HTMLCanvasElement,
+    helpers: readonly Hire[],
     progress: (fraction: number, text: string) => void,
   ): Promise<Game> {
     const settings = loadSettings();
@@ -437,25 +443,12 @@ export class Game {
     renderer.info.autoReset = false;
 
     // --- World data ---
-    const steps = World.generate();
-    let world: World;
-    let slice = performance.now();
-    for (;;) {
-      const next = steps.next();
-      if (next.done) {
-        world = next.value;
-        break;
-      }
-      if (performance.now() - slice > 28) {
-        progress(next.value * 0.62, next.value < 0.36 ? 'Shaping the hills' : 'Sowing the fields');
-        await breathe();
-        slice = performance.now();
-      }
-    }
+    const crew = new Crew(helpers);
+    const built = await buildWorld(crew, settings.spawn, progress);
+    const { world, wait } = built;
 
     // --- Scene ---
     const scene = new Scene();
-    const parts: [string, () => void][] = [];
     const sun = new Sun();
     renderer.shadowMap.enabled = true;
     const fill = new HemisphereLight(LIGHT.skyFill, LIGHT.groundFill, LIGHT.fillIntensity);
@@ -478,33 +471,8 @@ export class Game {
     let country!: Countryside;
     let life!: Life;
     let racing!: Racing;
-    parts.push(
-      [
-        'Rolling out the hills',
-        () =>
-          scene.add(
-            (terrain = new TerrainMesh(world.terrain, textures)).group,
-            createBackdrop(),
-            createIce(),
-          ),
-      ],
-      ['Laying tarmac', () => scene.add((roads = createRoads(world)).group, createMotorway(world))],
-      ['Building the old town', () => scene.add((buildings = new Buildings(world)).group)],
-      [
-        'Raising the skyline',
-        () => {
-          towers = new Towers(world);
-          signals = new Signals();
-          scene.add(towers.group, signals.group);
-        },
-      ],
-      ['Moving in to the suburbs', () => scene.add((suburbs = new Suburbs(world)).group)],
-      ['Planting cypresses', () => scene.add((foliage = new Foliage(world.scatter.trees)).group)],
-      [
-        'Growing wheat',
-        () => scene.add((cover = new GroundCover(textures, world.terrain, world.paint)).group),
-      ],
-      ['Painting the road signs', () => scene.add((signs = createSigns(world.scatter.signs)))],
+    // In the order that waits least for the helpers, who go on building meanwhile.
+    const parts: [string, () => unknown][] = [
       [
         'Hanging out the washing',
         () => {
@@ -513,6 +481,18 @@ export class Game {
         },
       ],
       ['Counting the sheep', () => scene.add((country = new Countryside(world)).group)],
+      ['Laying tarmac', () => scene.add((roads = createRoads()).group, createMotorway(world))],
+      [
+        'Raising the skyline',
+        () => {
+          buildings = new Buildings();
+          towers = new Towers();
+          suburbs = new Suburbs();
+          signals = new Signals();
+          scene.add(buildings.group, towers.group, suburbs.group, signals.group);
+        },
+      ],
+      ['Painting the road signs', () => scene.add((signs = createSigns(world.scatter.signs)))],
       [
         'Feeding the pigeons',
         () => {
@@ -522,46 +502,104 @@ export class Game {
           scene.add(balloons.group, birds.group, flocks.group);
         },
       ],
-      ['Waking everybody up', () => scene.add((life = new Life(world, buildings.chimneys)).group)],
+      [
+        'Rolling out the hills',
+        async () => {
+          terrain = new TerrainMesh(await wait(built.land), textures);
+          scene.add(terrain.group, createIce(), createBackdrop(await wait(built.backdrop)));
+        },
+      ],
+      [
+        'Planting cypresses',
+        async () => {
+          foliage = new Foliage(world.scatter.trees, await wait(built.trees));
+          scene.add(foliage.group);
+        },
+      ],
+      [
+        'Growing wheat',
+        () => scene.add((cover = new GroundCover(textures, world.terrain, world.paint)).group),
+      ],
+      ['Waking everybody up', () => scene.add((life = new Life(world)).group)],
       ['Chalking the start lines', () => (racing = new Racing(life.traffic.lanes))],
       ['Filling the sea', () => scene.add(createWater(textures.height), createSeascape(), createSky())],
-    );
+    ];
+    const eye = new PerspectiveCamera();
     for (const [i, [text, build]] of parts.entries()) {
-      progress(0.62 + (0.26 * i) / parts.length, text);
+      progress(0.5 + (0.25 * i) / parts.length, text);
       await breathe();
-      build();
+      const before = scene.children.length;
+      await build();
+      // The graphics driver gets to work on the shaders while the next part goes up.
+      for (const part of scene.children.slice(before)) warm(renderer, part, scene, eye);
     }
+    /** Puts up everything in a delivery as it comes in. */
+    const receive = async (goods: Delivery): Promise<void> => {
+      await Promise.all([
+        ...goods.roads.map(async (part) => roads.add(await part)),
+        Promise.all(goods.buildings).then((all) => buildings.add(all)),
+        ...goods.suburbs.map(async (part) => suburbs.add(await part)),
+        ...goods.towers.map(async (part) => towers.add(await part)),
+        ...goods.streets.map(async (part) => street.add(await part)),
+        ...goods.country.map(async (part) => country.add(await part)),
+      ]);
+    };
+    progress(0.8, 'Building the towns');
+    await wait(receive(built.near));
+    const bands = await wait(built.painted);
 
     progress(0.9, 'Warming up the engine');
     await breathe();
     const atmosphere = new Atmosphere(renderer, scene, sun, fill);
     atmosphere.set(settings.time, settings.weather, true);
-    const game = new Game(canvas, renderer, scene, world, settings, sun, atmosphere, {
-      terrain,
-      roads,
-      buildings,
-      towers,
-      suburbs,
-      signals,
-      foliage,
-      cover,
-      street,
-      signs,
-      balloons,
-      birds,
-      flocks,
-      country,
-      life,
-      racing,
-    });
+    const game = new Game(
+      canvas,
+      renderer,
+      scene,
+      world,
+      settings,
+      sun,
+      atmosphere,
+      {
+        terrain,
+        roads,
+        buildings,
+        towers,
+        suburbs,
+        signals,
+        foliage,
+        cover,
+        street,
+        signs,
+        balloons,
+        birds,
+        flocks,
+        country,
+        life,
+        racing,
+      },
+      bands,
+    );
     game.applySettings();
     game.resize();
     game.placeCar(world.spawn(settings.spawn));
     game.frameTitle();
     game.rig.orbitAround(game.target, 0, 0);
-    await renderer.compileAsync(game.scene, game.rig.camera);
+    await game.pipeline.ready(game.scene, game.rig.camera);
     progress(1, 'Warming up the engine');
     game.draw(0);
+
+    // Whatever is too far off to be seen from here goes up while the title shows.
+    game.only = built.about;
+    const rest = wait(receive(built.far))
+      .then(() => life.stoke(buildings.chimneys))
+      .catch((error: unknown) => console.error(error))
+      .finally(() => {
+        game.only = null;
+        crew.dismiss();
+        performance.mark('world complete');
+      });
+    if (crew.alone) await rest;
     return game;
   }
 
@@ -1999,6 +2037,9 @@ export class Game {
     p.fade = Math.min(1, p.fade + dt * 5);
     if (p.fade >= 1) {
       const { pose, then } = this.teleport;
+      // Out there nothing may be standing yet, so it stays dark until it is.
+      const { only } = this;
+      if (only && Math.hypot(pose.x - only.x, pose.z - only.z) > only.r / 2) return;
       this.placeCar(pose);
       this.teleport = null;
       then?.();
@@ -2423,7 +2464,8 @@ export class Game {
     }
     this.atmosphere.update(dt, live);
     this.draw(live ? dt : 0);
-    if (live && this.governor.sample(ms, dt)) this.applyGovernor();
+    // Frames that share the machine with the builders say little about it.
+    if (live && !this.only && this.governor.sample(ms, dt)) this.applyGovernor();
   }
 
   private lastTier = '';

@@ -2,6 +2,7 @@
 import { BufferAttribute, BufferGeometry, Group, Mesh } from 'three';
 import { clamp01, noise2, smoothstep } from '../core/math';
 import { BEYOND, MAP, naturalHeight, shoreDistance } from '../world/nature';
+import { type Bare, dress, strip } from './bake';
 import { handOver } from './lod';
 import { surfaceMaterial } from './materials';
 import { blend, type Rgb, rgb } from './geo';
@@ -76,11 +77,14 @@ function ring(step: number, inner: number, outer: number): BufferGeometry {
   return g;
 }
 
-export function createBackdrop(): Group {
+/** `far` of them is the coarse one further out. */
+export const layBackdrop = (far: boolean): Bare => strip(far ? ring(32, NEAR, FAR) : ring(16, 0, NEAR));
+
+export function createBackdrop(rings: readonly Bare[]): Group {
   const group = new Group();
   const material = surfaceMaterial({ mottle: 0.12 });
-  for (const g of [ring(16, 0, NEAR), ring(32, NEAR, FAR)]) {
-    const mesh = new Mesh(handOver(g), material);
+  for (const g of rings) {
+    const mesh = new Mesh(handOver(dress(g)), material);
     mesh.matrixAutoUpdate = false;
     group.add(mesh);
   }

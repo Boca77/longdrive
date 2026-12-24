@@ -8,6 +8,11 @@ import {
   Mesh,
   NearestFilter,
   NoBlending,
+  type InstancedMesh,
+  Line,
+  Object3D,
+  Points,
+  Sprite,
   OrthographicCamera,
   type PerspectiveCamera,
   PlaneGeometry,
@@ -304,6 +309,40 @@ const DIRECT = /* glsl */ `${HEAD}${HAZE_GLSL}${GRADE_GLSL}
 void main() { outColor = graded(hazed().rgb); }
 `;
 
+/**
+ * Has the shaders of part of a scene made ready, without waiting for them. They differ by whether they
+ * draw to the screen or, as {@link Pipeline} has it, to a target of its own.
+ */
+export function warm(renderer: WebGLRenderer, part: Object3D, scene: Scene, camera: Camera): void {
+  renderer.setRenderTarget((_target ??= new WebGLRenderTarget(1, 1, { type: HalfFloatType })));
+  renderer.compile(oneOfEach(part), camera, scene);
+  renderer.setRenderTarget(null);
+}
+let _target: WebGLRenderTarget | null = null;
+
+/** Of all that needs the same shader only the first, as there are thousands of things in a scene. */
+function oneOfEach(part: Object3D): Object3D {
+  const kinds = new Map<string, Object3D>();
+  part.traverse((o) => {
+    if (!(o instanceof Mesh || o instanceof Points || o instanceof Line || o instanceof Sprite)) return;
+    const { geometry, material } = o as Mesh;
+    const paint = [material].flat().map((m) => m.uuid);
+    const { isInstancedMesh, instanceColor } = o as Partial<InstancedMesh>;
+    const kind = [
+      ...paint,
+      ...Object.keys(geometry.attributes),
+      o.receiveShadow,
+      isInstancedMesh,
+      !!instanceColor,
+    ];
+    if (!kinds.has(kind.join())) kinds.set(kind.join(), o);
+  });
+  // Not `add`, which would take them out of the scene.
+  const out = new Object3D();
+  out.children = [...kinds.values()];
+  return out;
+}
+
 export interface PipelineOptions {
   samples: number;
   bloom: boolean;
@@ -493,6 +532,32 @@ export class Pipeline {
       m.dispose();
     }
     this.quad.geometry.dispose();
+  }
+
+  /** Waits until everything in the scene can be drawn, and all that is done to the picture after. */
+  async ready(scene: Scene, camera: PerspectiveCamera): Promise<void> {
+    const { renderer, quad, fsScene, fsCamera } = this;
+    const waits: Promise<unknown>[] = [];
+    const on = (target: WebGLRenderTarget | null, what: Object3D, by: Camera, within: Scene): void => {
+      renderer.setRenderTarget(target);
+      waits.push(renderer.compileAsync(what, by, within));
+    };
+    on(this.sceneTarget, oneOfEach(scene), camera, scene);
+    const { hazeTarget, shadeA, shaftTarget, lensTarget, bloomA } = this;
+    const passes: [RawShaderMaterial, WebGLRenderTarget | null][] = hazeTarget
+      ? [[this.haze, hazeTarget]]
+      : [];
+    if (shadeA) passes.push([this.shadePass, shadeA], [this.soften, shadeA]);
+    if (shaftTarget) passes.push([this.shafts, shaftTarget]);
+    if (lensTarget) passes.push([this.lensPass, lensTarget]);
+    if (bloomA) passes.push([this.bright, bloomA], [this.blur, bloomA]);
+    passes.push([hazeTarget ? this.finish : this.direct, null]);
+    for (const [material, target] of passes) {
+      quad.material = material;
+      on(target, fsScene, fsCamera, fsScene);
+    }
+    renderer.setRenderTarget(null);
+    await Promise.all(waits);
   }
 
   private run(material: RawShaderMaterial, target: WebGLRenderTarget | null): void {

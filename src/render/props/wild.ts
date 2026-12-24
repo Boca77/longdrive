@@ -25,6 +25,7 @@ const MOSS = rgb(0x8c9e48);
 
 export function woodlandFloor(world: World, solid: ChunkedBuilder, fine: ChunkedBuilder): void {
   for (const l of world.dressing.litter) {
+    if (!solid.keeps(l.x, l.z)) continue;
     const g = (l.kind === 2 ? fine : solid).for(l.x, l.z);
     g.at = frame(l.x, l.y, l.z, l.rot);
     if (l.kind === 0) {

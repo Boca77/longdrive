@@ -59,11 +59,15 @@ export class Rng {
   }
 }
 
+/** Stirs a whole number into one in [0, 1). */
+const scatter = (n: number): number => {
+  const h = Math.imul(n ^ (n >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+
 /** Hash of an integer lattice point to [0, 1). */
 export const hash2 = (ix: number, iz: number, seed = 0): number => {
-  let h = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1274126177)) | 0;
-  h = Math.imul(h ^ (h >>> 13), 1274126177);
-  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+  return scatter((Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1274126177)) | 0);
 };
 
 /** Smooth value noise in [-1, 1]. */
@@ -74,10 +78,12 @@ export const noise2 = (x: number, z: number, seed = 0): number => {
   const fz = z - iz;
   const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
   const uz = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
-  const a = hash2(ix, iz, seed);
-  const b = hash2(ix + 1, iz, seed);
-  const c = hash2(ix, iz + 1, seed);
-  const d = hash2(ix + 1, iz + 1, seed);
+  // `hash2` of the four corners, whose sums differ only by what one step adds.
+  const h = (Math.imul(ix, 374761393) + Math.imul(iz, 668265263) + Math.imul(seed, 1274126177)) | 0;
+  const a = scatter(h);
+  const b = scatter((h + 374761393) | 0);
+  const c = scatter((h + 668265263) | 0);
+  const d = scatter((h + 1043026656) | 0);
   return (a + (b - a) * ux + (c - a) * uz + (a - b - c + d) * ux * uz) * 2 - 1;
 };
 
@@ -95,17 +101,21 @@ export const fbm = (x: number, z: number, octaves: number, seed = 0): number => 
   return sum / norm;
 };
 
+/** How far a place lies the way that the slope of a lattice point goes. */
+const lean = (ix: number, iz: number, seed: number, dx: number, dz: number): number => {
+  const a = hash2(ix, iz, seed) * TAU;
+  return Math.cos(a) * dx + Math.sin(a) * dz;
+};
+
 /** Smooth gradient noise in about [-1, 1]. Rounder than `noise2`, with no trace of its grid. */
 export const swirl2 = (x: number, z: number, seed = 0): number => {
   const ix = Math.floor(x);
   const iz = Math.floor(z);
   const fx = x - ix;
   const fz = z - iz;
-  const corner = (cx: number, cz: number): number => {
-    const a = hash2(ix + cx, iz + cz, seed) * TAU;
-    return Math.cos(a) * (fx - cx) + Math.sin(a) * (fz - cz);
-  };
   const ux = fx * fx * fx * (fx * (fx * 6 - 15) + 10);
   const uz = fz * fz * fz * (fz * (fz * 6 - 15) + 10);
-  return lerp(lerp(corner(0, 0), corner(1, 0), ux), lerp(corner(0, 1), corner(1, 1), ux), uz) * 1.5;
+  const near = lerp(lean(ix, iz, seed, fx, fz), lean(ix + 1, iz, seed, fx - 1, fz), ux);
+  const far = lerp(lean(ix, iz + 1, seed, fx, fz - 1), lean(ix + 1, iz + 1, seed, fx - 1, fz - 1), ux);
+  return lerp(near, far, uz) * 1.5;
 };

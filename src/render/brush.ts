@@ -115,7 +115,7 @@ function cracks(rng: Rng): Float32Array {
   return out;
 }
 
-function paint(): DataTexture {
+export function paint(): Uint8Array {
   const rng = new Rng(1874);
   const red = strokes(rng);
   const green = Float32Array.from({ length: SIZE * SIZE }, () => rng.next());
@@ -153,6 +153,10 @@ function paint(): DataTexture {
   [red, green, blue, alpha].forEach((layer, k) => {
     for (let i = 0; i < layer.length; i++) data[i * 4 + k] = Math.round(layer[i]! * 255);
   });
+  return data;
+}
+
+function texture(data: Uint8Array): DataTexture {
   const t = new DataTexture(data, SIZE, SIZE, RGBAFormat, UnsignedByteType);
   t.wrapS = t.wrapT = RepeatWrapping;
   t.magFilter = LinearFilter;
@@ -163,5 +167,16 @@ function paint(): DataTexture {
   return t;
 }
 
+let made: DataTexture | null = null;
+
+/** Brings in the picture from wherever `paint` was called; without it, it is painted when first needed. */
+export const supply = (data: Uint8Array): void => {
+  made ??= texture(data);
+};
+
 /** For `uBrush`. */
-export const uBrush: { value: DataTexture } = { value: paint() };
+export const uBrush: { readonly value: DataTexture } = {
+  get value() {
+    return (made ??= texture(paint()));
+  },
+};
