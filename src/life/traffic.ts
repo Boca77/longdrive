@@ -10,7 +10,8 @@ import type { Mover } from '../world/colliders';
 import { PARKED_COLORS } from '../world/scatter';
 import { aspectOf } from '../world/signals';
 import { Surface } from '../world/surfaces';
-import type { GroundSample, World } from '../world/world';
+import { type Hull, type Knock, Tumbling } from '../vehicle/tumble';
+import type { DrivingWorld, GroundSample, World } from '../world/world';
 import { buildLanes, type Exit, type Lane, type LaneKind, type LanePose } from './lanes';
 
 export const VEHICLE_KINDS = [
@@ -38,6 +39,11 @@ export interface VehicleSpec {
   /** Axles, ahead of and behind the middle. */
   axles: readonly [number, number];
   colors: readonly number[];
+  /**
+   * How it falls: height of its centre of mass, and the roof it lands on, from its rear to its front
+   * edge and half its width. Not for those with somebody sitting on them, who are only ever pushed aside.
+   */
+  falls?: { cg: number; roof: readonly [number, number, number] };
 }
 
 export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
@@ -51,6 +57,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     big: false,
     axles: [0.95, -0.98],
     colors: [0xf2e8d5, 0x8fc4b7, 0xe8b84a, 0xd9593f, 0x7f9fc0, 0xe9a7a0, 0xa9b86a],
+    falls: { cg: 0.5, roof: [-0.95, 0.35, 0.52] },
   },
   coupe: {
     length: 4.1,
@@ -62,6 +69,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     big: false,
     axles: [1.26, -1.26],
     colors: PARKED_COLORS,
+    falls: { cg: 0.5, roof: [-0.92, 0.32, 0.52] },
   },
   van: {
     length: 4.3,
@@ -73,6 +81,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     big: false,
     axles: [1.25, -1.2],
     colors: [0x5f9ea0, 0xe07a4a, 0xf0d9a8, 0x9bb06a, 0xc8574a, 0x6f8fb8],
+    falls: { cg: 0.72, roof: [-1.95, 1.1, 0.72] },
   },
   lorry: {
     length: 7.4,
@@ -84,6 +93,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     big: true,
     axles: [2.5, -2.1],
     colors: [0xd86a3f, 0x4f8b87, 0xe0b048, 0x5a7aa6, 0xb8483c],
+    falls: { cg: 1.1, roof: [-3.5, 2.9, 1.05] },
   },
   coach: {
     length: 9.2,
@@ -95,6 +105,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     big: true,
     axles: [2.9, -2.5],
     colors: [0xd9593f, 0x4f93a0, 0xe8b84a, 0x7ea36a],
+    falls: { cg: 1.05, roof: [-4.4, 4.2, 1.05] },
   },
   scooter: {
     length: 1.8,
@@ -179,6 +190,41 @@ interface Spot {
 
 let nextId = 1;
 
+const HULLS: Partial<Record<VehicleKind, Hull>> = {};
+/** What a kind of vehicle is like to throw about, if it can be. */
+function hullOf(kind: VehicleKind): Hull | null {
+  const { falls, mass, length, width, height, axles } = VEHICLES[kind];
+  if (!falls) return null;
+  return (HULLS[kind] ??= {
+    mass,
+    // As a box with most of its weight low down and near the middle.
+    inertia: [
+      (mass * (width ** 2 + height ** 2)) / 11,
+      (mass * (length ** 2 + width ** 2)) / 14,
+      (mass * (length ** 2 + height ** 2)) / 14,
+    ],
+    cg: falls.cg,
+    axles,
+    track: width * 0.43,
+    long: length * 0.485,
+    wide: width / 2,
+    top: [...falls.roof, height],
+    offsets: (() => {
+      const reach = (length - width) / 2;
+      const n = Math.max(2, Math.ceil((2 * reach) / width));
+      return Array.from({ length: n + 1 }, (_, i) => reach * ((2 * i) / n - 1));
+    })(),
+    radius: width / 2,
+  });
+}
+/** Metres a second a knock has to give a vehicle to throw it off its lane for good. */
+const FLUNG = 4;
+/** Past this it is a wreck, and stays where it is. */
+export const WRECKED = 0.45;
+/** Seconds that a wreck lies about before it is cleared away once nobody is looking. */
+const CLEARED = 45;
+const BODY_DT = 1 / 120;
+
 export class Vehicle implements Mover {
   readonly id = nextId++;
   readonly spec: VehicleSpec;
@@ -232,6 +278,18 @@ export class Vehicle implements Mover {
   kx = 0;
   kz = 0;
   kspin = 0;
+  // --- After a crash ---
+  /** Whether a hard knock does more than push it aside. */
+  crash = false;
+  /** What it is while it is out of control, or a wreck. */
+  loose: Tumbling | null = null;
+  /** 0..1 how badly it has been knocked about, and the knocks its bodywork has yet to show. */
+  harm = 0;
+  readonly blows: { knock: Knock; strength: number }[] = [];
+  /** Hardest knock since last looked at, in metres a second. */
+  jolt = 0;
+  /** Seconds since it came to rest. */
+  rest = 0;
 
   constructor(
     readonly kind: VehicleKind,
@@ -249,6 +307,16 @@ export class Vehicle implements Mover {
 
   struck(jx: number, jz: number, x: number, z: number): void {
     const kick = Math.hypot(jx, jz) / this.mass;
+    if (this.loose || (this.crash && kick > FLUNG)) {
+      const body = this.fling();
+      if (body) {
+        body.knock(jx, jz, x, z);
+        this.vx = body.v.x;
+        this.vz = body.v.z;
+        return;
+      }
+    }
+    if (this.crash && kick > 0.8) this.scar(kick, jx, jz, x, z);
     this.kx += jx / this.mass;
     this.kz += jz / this.mass;
     const inertia = (this.mass * this.spec.length ** 2) / 9;
@@ -257,6 +325,53 @@ export class Vehicle implements Mover {
       if (this.dazed <= 0) this.honk = 0.35;
       this.dazed = Math.max(this.dazed, 1.6 + Math.min(2.5, kick * 0.4));
     }
+  }
+
+  /** A dent from a knock that only pushes it. */
+  private scar(kick: number, jx: number, jz: number, x: number, z: number): void {
+    const { cos: c, sin: s } = this;
+    const [dx, dz] = [x - this.x, z - this.z];
+    const j = Math.hypot(jx, jz);
+    const [nx, nz] = [jx / j, jz / j];
+    this.suffer(kick, {
+      f: dx * c + dz * s,
+      r: dz * c - dx * s,
+      h: 0.55,
+      nf: nx * c + nz * s,
+      nr: nz * c - nx * s,
+      nh: 0,
+    });
+  }
+
+  private suffer(strength: number, knock: Knock): void {
+    this.jolt = Math.max(this.jolt, strength);
+    if (strength < 1.5) return;
+    // The same corner scraping along would otherwise count dozens of times.
+    const last = this.blows[this.blows.length - 1];
+    if (last && this.blows.length > 3) {
+      if (strength > last.strength) Object.assign(last, { strength, knock });
+    } else this.blows.push({ strength, knock });
+    this.harm = Math.min(1, this.harm + 0.02 + clamp01((strength - 2) / 26));
+  }
+
+  /** Out of its driver's hands. `null` for those that cannot be. */
+  private fling(): Tumbling | null {
+    if (this.loose) return this.loose;
+    const hull = hullOf(this.kind);
+    if (!hull) return null;
+    const body = new Tumbling(hull, (strength, knock) => this.suffer(strength, knock));
+    body.start(this, hull.cg, this.yaw, this.pitch, 0);
+    Object.assign(body.v, { x: this.vx, y: 0, z: this.vz });
+    this.loose = body;
+    this.honk = 0;
+    this.dazed = 9;
+    this.rest = 0;
+    this.v = 0;
+    this.kx = this.kz = this.kspin = 0;
+    this.signal = 0;
+    this.passing = false;
+    this.claim = null;
+    return body;
   }
 }
 
@@ -274,6 +389,10 @@ export class Traffic {
   limit = 30;
   /** Seconds on the clock of the traffic lights. */
   clock = 0;
+  /** Whether vehicles can be sent flying and wrecked. */
+  crash = false;
+  /** Bumps heard since last read, and how hard they were in metres a second. */
+  readonly crashes: { x: number; y: number; z: number; strength: number; color: number }[] = [];
   /** Horns sounded since last read. */
   readonly honks: Honk[] = [];
   private readonly spots: Spot[] = [];
@@ -304,7 +423,7 @@ export class Traffic {
   /** Starts afresh around a new place, as if it had always been busy there. */
   populate(player: Driver): void {
     this.vehicles.length = 0;
-    this.honks.length = 0;
+    this.honks.length = this.crashes.length = 0;
     this.count(player);
     for (let i = 0; i < this.wanted * 3 && this.vehicles.length < this.wanted; i++) this.spawn(player, true);
   }
@@ -314,6 +433,17 @@ export class Traffic {
     for (let i = this.vehicles.length - 1; i >= 0; i--) {
       const v = this.vehicles[i]!;
       if (Math.hypot(v.x - x, v.z - z) < r) this.vehicles.splice(i, 1);
+    }
+  }
+
+  /** Turns crashes on or off. Nobody is left lying about when they are off. */
+  setCrash(on: boolean): void {
+    if (this.crash === on) return;
+    this.crash = on;
+    for (let i = this.vehicles.length - 1; i >= 0; i--) {
+      const v = this.vehicles[i]!;
+      v.crash = on;
+      if (!on && (v.loose || v.harm)) this.vehicles.splice(i, 1);
     }
   }
 
@@ -356,6 +486,7 @@ export class Traffic {
       const kind = this.pickKind(spot.lane);
       const spec = VEHICLES[kind];
       const v = new Vehicle(kind, rng.pick(spec.colors), rng.range(0.9, 1.08), spot.lane, s);
+      v.crash = this.crash;
       this.plan(v);
       v.v = this.cruise(v, v.lane, v.s) * 0.9;
       this.settle(v, 0);
@@ -424,6 +555,7 @@ export class Traffic {
       const lost =
         d > (NEAR_IN_TOWN[v.lane.kind] ? 275 : FAR) ||
         (behind && d > (NEAR_IN_TOWN[v.lane.kind] ? 130 : 230)) ||
+        (v.rest > CLEARED && (behind ? d > 25 : d > 90)) ||
         (v.waiting > 30 && v.v < 1 && !v.bothered && d > (behind ? 50 : 150));
       if (lost) this.vehicles.splice(i, 1);
     }
@@ -432,6 +564,14 @@ export class Traffic {
   private step(dt: number, player: Driver): void {
     for (const v of this.vehicles) {
       v.age += dt;
+      if (v.jolt > 1.5) {
+        this.crashes.push({ x: v.x, y: v.y, z: v.z, strength: v.jolt, color: v.color });
+      }
+      v.jolt = 0;
+      if (v.loose) {
+        this.tumble(v, v.loose, dt);
+        continue;
+      }
       if (v.dazed > 0) {
         v.dazed -= dt;
         v.v = Math.max(0, v.v - 9 * dt);
@@ -452,6 +592,77 @@ export class Traffic {
       }
       this.settle(v, dt);
     }
+  }
+
+  /** Lets a crash run its course. */
+  private tumble(v: Vehicle, body: Tumbling, dt: number): void {
+    const { crowd } = this;
+    const n = Math.max(1, Math.round(dt / BODY_DT));
+    for (let i = 0; i < n; i++) {
+      body.step(this.world, dt / n);
+      if (body.still < 1) body.collide(crowd, v);
+    }
+    // Whoever still comes along the road is met even by one that lies there.
+    if (
+      body.still >= 1 &&
+      this.vehicles.some((o) => o !== v && o.v > 3 && Math.hypot(o.x - v.x, o.z - v.z) < 12)
+    )
+      body.collide(crowd, v);
+    body.footprint(v);
+    v.y = v.y0;
+    v.yaw = body.yaw;
+    v.rolled += (v.vx * v.cos + v.vz * v.sin) * dt * (body.wheels ? 1 : 0.4);
+    v.braking = true;
+    v.dazed = 9;
+    if (body.still < 0.5) {
+      v.rest = 0;
+      return;
+    }
+    v.rest += dt;
+    if (v.rest > 2 && v.harm < WRECKED && body.upright) this.rejoin(v, body);
+  }
+
+  /** Gets a car that can still drive going again, if it has not come far from its lane. */
+  private rejoin(v: Vehicle, body: Tumbling): void {
+    const at = { x: 0, y: 0, z: 0 };
+    body.origin(body.hull.cg, at);
+    const end = Math.min(v.route[0]!.at, v.lane.length) - 0.5;
+    const from = v.s;
+    let best = Infinity;
+    for (let s = from; s <= Math.min(end, from + 60); s += 0.5) {
+      const p = v.lane.pose(s, v.lat, this.pose);
+      const d = Math.hypot(p.x - at.x, p.z - at.z);
+      if (d < best) [best, v.s] = [d, s];
+    }
+    const p = v.lane.pose(v.s, v.lat, this.pose);
+    const turned = angleDelta(p.yaw, body.yaw);
+    if (best > 6 || Math.abs(turned) > 1.3 || Math.abs(p.y - at.y) > 1) {
+      v.s = from;
+      return;
+    }
+    v.loose = null;
+    v.hx = v.spec.length / 2;
+    v.hz = v.spec.width / 2;
+    v.dazed = 0.5;
+    v.rest = 0;
+    v.ox = v.oz = v.oyaw = 0;
+    this.settle(v, 0);
+    v.ox = at.x - v.x;
+    v.oz = at.z - v.z;
+    v.oyaw = turned;
+    this.settle(v, 0);
+    v.vx = v.vz = 0;
+  }
+
+  /** What a crashing vehicle can run into: the world, and everybody else in it. */
+  private get crowd(): DrivingWorld {
+    const { world } = this;
+    return {
+      ground: (x, y, z, out) => world.ground(x, y, z, out),
+      colliders: world.colliders,
+      movers: this.vehicles,
+      smash: world.smash,
+    };
   }
 
   /** Works out the pose from the place in the lane and any knocks taken. */
@@ -534,7 +745,8 @@ export class Traffic {
   private blocked(v: Vehicle, turn: Lane, player: Driver): boolean {
     if (turn.signal && aspectOf(turn.signal.axis, turn.signal.offset, this.clock) !== 'green') return true;
     for (const o of this.vehicles) {
-      if (o === v) continue;
+      // Somebody lying there is driven round, not waited for.
+      if (o === v || o.loose) continue;
       if (turn.conflicts.has(o.lane) || (o.claim && turn.conflicts.has(o.claim))) return true;
       if (o.from && turn.conflicts.has(o.from.lane) && o.s - o.from.s < o.hx + 0.5) return true;
       const onto = turn.exits[0]!;
@@ -685,7 +897,7 @@ export class Traffic {
 
   /** Distances of two vehicles to the place where their lanes run together, if they are about to. */
   private merge(v: Vehicle, o: Vehicle): { mine: number; theirs: number } | null {
-    if (v.lane === o.lane) return null;
+    if (v.lane === o.lane || o.loose) return null;
     const a = v.lane.exits.length === 1 ? v.lane.exits[0]! : null;
     const b = o.lane.exits.length === 1 ? o.lane.exits[0]! : null;
     if (a && a.lane === o.lane && o.s <= a.s) return { mine: a.at - v.s, theirs: a.s - o.s };

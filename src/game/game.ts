@@ -55,6 +55,7 @@ import { gorgeX, offshore, STREAM } from '../world/nature';
 import { Sound } from './audio';
 import { isTouch, stage } from '../ui/stage';
 import { Life } from './life';
+import { type Driver, WRECKED } from '../life/traffic';
 import { Tilt, tiltToSteer } from './tilt';
 import { CameraRig, type Target, VIEWS } from './camera';
 import { LABELS, type PadButton } from './gamepad';
@@ -211,7 +212,10 @@ export class Game {
     forward: 0,
     speed: 0,
     rough: 0,
+    loose: false,
   };
+  /** Which way the camera looks while the car is off its wheels. */
+  private heading = 0;
 
   private constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -683,6 +687,7 @@ export class Game {
     this.effects.skids.lift();
     const paints = PAINTS.filter((p) => p.id !== settings.paint);
     this.field = race.rivals.map((rival, k) => {
+      rival.car.crash = settings.carDamage;
       const model = this.modelOf(rival.id);
       model.setPaint(paints[k % paints.length]!.hex);
       this.scene.add(model.root);
@@ -700,7 +705,10 @@ export class Game {
     if (!this.racing.race) return;
     this.racing.end();
     this.ui.setRacing(null);
-    for (const f of this.field) this.scene.remove(f.model.root);
+    for (const f of this.field) {
+      this.scene.remove(f.model.root);
+      f.model.mend();
+    }
     this.field = [];
     const { life } = this.scenery;
     life.racers = [];
@@ -824,7 +832,16 @@ export class Game {
     this.input.vibration = s.vibration;
     this.world.smash = s.sceneryDamage ? (c, vx, vz) => this.broke(c, vx, vz) : null;
     if (!s.sceneryDamage) this.wreckage.restore();
-    if (!s.carDamage) this.mend();
+    this.car.crash = s.carDamage;
+    this.scenery.life.traffic.setCrash(s.carDamage);
+    for (const { rival, model } of this.field) {
+      rival.car.crash = s.carDamage;
+      if (!s.carDamage) model.mend();
+    }
+    if (!s.carDamage) {
+      this.mend();
+      if (this.car.tumbling) this.recover();
+    }
     this.atmosphere.calm = s.calm;
     this.atmosphere.set(s.time, s.weather);
     this.sound.setLevel(s.muted ? 0 : s.volume);
@@ -1057,32 +1074,72 @@ export class Game {
     }
   }
 
-  /** Smoke from under the bonnet of a car that has taken a beating. */
+  /** Smoke from under the bonnets of cars that have taken a beating. */
   private fume(dt: number): void {
-    const { car, effects } = this;
+    const { car } = this;
     const bad = smoothstep(0.35, 1, car.wear);
-    if (!bad) return;
-    this.fumes += dt * (3 + 16 * bad);
-    const c = Math.cos(car.yaw);
-    const s = Math.sin(car.yaw);
-    for (; this.fumes >= 1; this.fumes--) {
-      const side = (Math.random() - 0.5) * 0.9;
-      effects.puffs.emit(
-        car.x + c * 1.4 - s * side,
-        car.y + 0.55,
-        car.z + s * 1.4 + c * side,
-        car.vx * 0.5 + (Math.random() - 0.5) * 0.6,
-        1 + Math.random() * 0.9,
-        car.vz * 0.5 + (Math.random() - 0.5) * 0.6,
-        this.tone.copy(PALETTE.smoke).multiplyScalar(lerp(0.75, 0.2, bad)),
-        0.22 + 0.3 * bad,
-        0.4 + Math.random() * 0.4,
-        0.9 + Math.random() * 0.7,
-      );
+    if (bad) {
+      this.fumes += dt * (3 + 16 * bad);
+      for (; this.fumes >= 1; this.fumes--) this.puff(car, 1.4, car.y + 0.55, bad);
+    }
+    for (const v of this.scenery.life.traffic.vehicles) {
+      if (v.harm < WRECKED || Math.hypot(v.x - car.x, v.z - car.z) > 110) continue;
+      if (Math.random() < dt * 14 * v.harm) this.puff(v, v.hx * 0.75, (v.y0 + v.y1) / 2, 0.7 * v.harm);
     }
   }
 
-  /** Something has given way to the car. */
+  private puff(car: Driver, ahead: number, y: number, bad: number): void {
+    const { effects } = this;
+    const c = Math.cos(car.yaw);
+    const s = Math.sin(car.yaw);
+    const side = (Math.random() - 0.5) * 0.9;
+    effects.puffs.emit(
+      car.x + c * ahead - s * side,
+      y,
+      car.z + s * ahead + c * side,
+      car.vx * 0.5 + (Math.random() - 0.5) * 0.6,
+      1 + Math.random() * 0.9,
+      car.vz * 0.5 + (Math.random() - 0.5) * 0.6,
+      this.tone.copy(PALETTE.smoke).multiplyScalar(lerp(0.75, 0.2, bad)),
+      0.22 + 0.3 * bad,
+      0.4 + Math.random() * 0.4,
+      0.9 + Math.random() * 0.7,
+    );
+  }
+
+  /** Broken glass, flakes of paint and sparks. */
+  private shatter(x: number, y: number, z: number, vx: number, vz: number, hit: number, paint: Color): void {
+    const k = clamp01((hit - 4) / 20);
+    this.effects.burst(x, y, z, vx * 0.5, vz * 0.5, PALETTE.spark, Math.round(4 + k * 14));
+    if (hit < 7) return;
+    this.effects.burst(x, y + 0.3, z, vx * 0.5, vz * 0.5, PALETTE.glass, Math.round(8 + k * 30));
+    this.effects.burst(x, y, z, vx * 0.5, vz * 0.5, paint, Math.round(3 + k * 12));
+  }
+
+  /** What the crashes of others look and sound like from here. */
+  private witness(): void {
+    const { car, settings } = this;
+    const { crashes } = this.scenery.life.traffic;
+    for (const e of crashes) {
+      const near = clamp01(1 - Math.hypot(e.x - car.x, e.z - car.z) / 110);
+      if (!near) continue;
+      const k = clamp01(e.strength / 18);
+      this.sound.hit((0.15 + 0.85 * k) * near ** 1.5, 0.25);
+      if (e.strength > 4) this.shatter(e.x, e.y + 0.6, e.z, 0, 0, e.strength, this.tone.setHex(e.color));
+    }
+    crashes.length = 0;
+    for (const { rival, model } of this.field) {
+      const { hit, knock, car: c } = rival;
+      rival.hit = 0;
+      if (!settings.carDamage || hit < 2.5) continue;
+      model.dent(knock, clamp01((hit - 2.5) / 20));
+      const near = clamp01(1 - Math.hypot(c.x - car.x, c.z - car.z) / 110);
+      if (near) this.sound.hit((0.15 + 0.85 * clamp01(hit / 18)) * near ** 1.5, 0.2);
+      if (near && hit > 4) this.shatter(c.x, c.y + 0.3, c.z, c.vx, c.vz, hit, PALETTE.spark);
+    }
+  }
+
+  /** Something has given way to the car, or to one that has been sent flying. */
   private broke(c: Collider, vx: number, vz: number): void {
     const { kind } = c.thing!;
     const [color, count, bright] = DEBRIS[kind];
@@ -1090,7 +1147,9 @@ export class Game {
     this.wreckage.smash(c, vx, vz);
     this.effects.burst(c.x, this.car.y + 0.4, c.z, vx, vz, PALETTE[color], count);
     if (kind === 'tree') this.effects.burst(c.x, this.car.y + 0.2, c.z, vx, vz, PALETTE.splinter, 16);
-    this.sound.hit(0.35 + k * 0.6, bright);
+    const near = clamp01(1.05 - Math.hypot(c.x - this.car.x, c.z - this.car.z) / 90);
+    this.sound.hit((0.35 + k * 0.6) * near, bright);
+    if (near < 0.95) return;
     this.rig.kick(0.15 + k * 0.3);
     this.input.rumble(0.3 + 0.5 * k, 130);
   }
@@ -1165,6 +1224,11 @@ export class Game {
     const hit = car.takeImpact();
     this.batter(hit);
     this.fume(dt);
+    this.witness();
+    if (car.scraping && Math.random() < dt * 70 * car.scraping) {
+      const side = Math.random() * 2 - 1;
+      this.effects.burst(car.x + side, car.y - 0.5, car.z - side, car.vx, car.vz, PALETTE.spark, 2);
+    }
     if (hit > 1.2) {
       const k = clamp01(hit / 16);
       this.sound.hit(0.2 + k, 0.1);
@@ -1174,15 +1238,13 @@ export class Game {
         this.cruise.off();
         const c = Math.cos(car.yaw);
         const s = Math.sin(car.yaw);
-        this.effects.burst(
-          car.x + c * 1.8,
-          car.y + 0.2,
-          car.z + s * 1.8,
-          0,
-          0,
-          PALETTE.spark,
-          Math.round(4 + k * 12),
-        );
+        const { f, r } = car.knock;
+        const [x, z] = this.settings.carDamage ? [f, r] : [1.8, 0];
+        const at = [car.x + c * x - s * z, car.y + 0.2, car.z + s * x + c * z] as const;
+        if (this.settings.carDamage) {
+          const paint = PAINTS.find((p) => p.id === this.settings.paint)!.hex;
+          this.shatter(...at, car.vx, car.vz, hit, this.tone.setHex(paint));
+        } else this.effects.burst(...at, 0, 0, PALETTE.spark, Math.round(4 + k * 12));
       }
     }
     if (!this.teleport && world.outOfBounds(car.x, car.y, car.z)) {
@@ -1190,7 +1252,10 @@ export class Game {
       if (this.leap && car.y < 1) this.again(this.leap);
       else this.recover();
     }
-    if (car.stranded) this.recover();
+    if (car.stranded && !this.teleport) {
+      if (car.tumbling) this.ui.hint('Putting you back on your wheels', 2.5);
+      this.recover();
+    }
     this.input.purr(this.target.rough * smoothstep(2, 16, car.speed) * 0.5);
     this.trail(dt, car, this.owed, 1);
     this.petals(dt);
@@ -1407,7 +1472,16 @@ export class Game {
     t.forward = car.forward;
     t.speed = car.speed;
     t.rough = car.grounded ? SURFACES[car.wheels[2].surface].rough : 0;
-    this.model.setPose(t.x, t.y, t.z, t.yaw, t.pitch, t.roll);
+    t.loose = car.tumbling;
+    if (t.loose) {
+      // Going over, its angles jump from one step to the next, so there is nothing in between.
+      this.model.setPose(t.x, t.y, t.z, car.yaw, car.pitch, car.roll);
+      t.yaw = this.heading;
+      t.pitch = t.roll = 0;
+    } else {
+      this.model.setPose(t.x, t.y, t.z, t.yaw, t.pitch, t.roll);
+      this.heading = t.yaw;
+    }
     car.wheels.forEach((w, i) => {
       this.model.setWheel(i, w.compression, w.spin, i < 2 ? car.steerAngle : 0);
     });
@@ -1420,14 +1494,14 @@ export class Game {
       const away = Math.hypot(x - eye.x, z - eye.z);
       model.root.visible = away < 700;
       model.setDetail(away < 45);
-      const yaw = b.yaw + angleDelta(b.yaw, c.yaw) * alpha;
+      const part = c.tumbling ? 1 : alpha;
       model.setPose(
         x,
         lerp(b.y, c.y, alpha),
         z,
-        yaw,
-        lerp(b.pitch, c.pitch, alpha),
-        lerp(b.roll, c.roll, alpha),
+        b.yaw + angleDelta(b.yaw, c.yaw) * part,
+        lerp(b.pitch, c.pitch, part),
+        lerp(b.roll, c.roll, part),
       );
       c.wheels.forEach((w, i) => model.setWheel(i, w.compression, w.spin, i < 2 ? c.steerAngle : 0));
       model.setLights(c.braking && c.speed > 0.2, false, AIR.uLamps.value);
@@ -1555,7 +1629,13 @@ export class Game {
     );
     const { car, scenery } = this;
     this.lamplight.update(
-      { ...target, glow: this.glow, braking: car.braking && !car.reversing && car.speed > 0.2 },
+      {
+        ...target,
+        yaw: car.yaw,
+        pitch: car.pitch,
+        glow: this.glow,
+        braking: car.braking && !car.reversing && car.speed > 0.2,
+      },
       scenery.life.traffic.vehicles,
       camera.position,
       TIERS[this.governor.tier].reach * 2 + 80,

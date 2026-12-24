@@ -708,7 +708,7 @@ export class People {
   // --- Behaviour -----------------------------------------------------------------------------
 
   /** `drift` is how sideways the car is, 0..1: fans like that. */
-  update(dt: number, car: Driver, drift = 0): void {
+  update(dt: number, car: Driver, drift = 0, wrecks: readonly Driver[] = []): void {
     this.near.length = 0;
     const r = Math.ceil(FOLK_REACH / 64);
     const cx = Math.floor(car.x / 64);
@@ -719,10 +719,26 @@ export class People {
           const d = Math.hypot(p.x - car.x, p.z - car.z);
           if (d > FOLK_REACH) continue;
           this.near.push(p);
-          if (dt > 0) this.live(p, dt, car, d, drift);
+          if (dt <= 0) continue;
+          const from = this.menace(p, car, d, wrecks);
+          if (from === car) this.live(p, dt, car, d, drift);
+          else this.live(p, dt, from, Math.hypot(p.x - from.x, p.z - from.z), 0);
         }
       }
     }
+  }
+
+  /** Whom to watch out for: the car, unless something out of control is closer. */
+  private menace(p: Person, car: Driver, d: number, wrecks: readonly Driver[]): Driver {
+    let who = car;
+    let near = d;
+    for (const w of wrecks) {
+      const away = Math.hypot(p.x - w.x, p.z - w.z);
+      if (away >= near || away > (Math.hypot(w.vx, w.vz) > 1.5 ? 32 : 6)) continue;
+      who = w;
+      near = away;
+    }
+    return who;
   }
 
   private live(p: Person, dt: number, car: Driver, d: number, drift: number): void {

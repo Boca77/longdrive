@@ -2,6 +2,7 @@
 import { angleDelta, clamp, clamp01, damp, lerp } from '../core/math';
 import { Car, type CarInput, FIXED_DT } from '../vehicle/car';
 import { type CarId, CARS, type CarSpec } from '../vehicle/specs';
+import type { Knock } from '../vehicle/tumble';
 import type { Mover } from '../world/colliders';
 import type { DrivingWorld } from '../world/world';
 import type { Track } from './track';
@@ -93,6 +94,9 @@ export class Rival implements Runner {
   readonly before = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
   s = 0;
   lat = 0;
+  /** The hardest knock since last looked at, and where it was. */
+  hit = 0;
+  readonly knock: Knock = { f: 0, r: 0, h: 0, nf: 0, nr: 0, nh: 0 };
   /** Seconds it took, once it is through. */
   time: number | null = null;
   /** 0..1 grip left by the weather. */
@@ -139,7 +143,7 @@ export class Rival implements Runner {
   step(world: DrivingWorld, others: readonly Runner[], lead: number, away: number): void {
     this.remember();
     // Nobody sees how a car gets round a corner on the other side of the hill.
-    if (away > (this.sketched ? FAR - 30 : FAR)) {
+    if (away > (this.sketched ? FAR - 30 : FAR) && !this.car.tumbling) {
       this.sketch(lead);
       return;
     }
@@ -152,7 +156,11 @@ export class Rival implements Runner {
     }
     this.car.traction = this.grip;
     this.car.step(this.input, world);
-    this.car.takeImpact();
+    const hit = this.car.takeImpact();
+    if (hit > this.hit) {
+      this.hit = hit;
+      Object.assign(this.knock, this.car.knock);
+    }
     this.mover.sync();
   }
 

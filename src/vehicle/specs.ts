@@ -39,6 +39,8 @@ export interface CarSpec {
   stability: number;
   collisionRadius: number;
   collisionOffsets: readonly number[];
+  /** What it lands on when upside down: rear and front edge of the roof, half its width, and its height. */
+  top: readonly [number, number, number, number];
 }
 
 /** What a car does on a dry, level road, as measured by driving it; tests/cars.test.ts checks them. */
@@ -92,6 +94,7 @@ const COUPE: CarSpec = {
   stability: 1,
   collisionRadius: 0.8,
   collisionOffsets: [1.28, 0, -1.28],
+  top: [-0.92, 0.32, 0.52, 1.338],
 };
 
 export const CAR_IDS = ['rondine', 'cicala', 'toro', 'saetta', 'mulo', 'colosso', 'nonna'] as const;
@@ -143,6 +146,7 @@ export const CARS: Record<CarId, CarEntry> = {
       steering: 1.22,
       collisionRadius: 0.7,
       collisionOffsets: [0.85, 0, -0.8],
+      top: [-1.08, 0.32, 0.5, 1.4],
     },
     figures: { top: 136, sprint: 8.9, corner: 1.11, stop: 36, field: 0.47 },
     voice: { pitch: 0.86, mix: [0.34, 0.34, 0.1, 0.16, 0.06], bright: 0.85 },
@@ -175,6 +179,7 @@ export const CARS: Record<CarId, CarEntry> = {
       stability: 0.5,
       collisionRadius: 0.88,
       collisionOffsets: [1.45, 0, -1.4],
+      top: [-0.98, 0.22, 0.55, 1.355],
     },
     figures: { top: 240, sprint: 4.8, corner: 1.0, stop: 39, field: 0.3 },
     voice: { pitch: 0.62, mix: [0.5, 0.3, 0.28, 0.05, 0.42], bright: 0.8 },
@@ -209,6 +214,7 @@ export const CARS: Record<CarId, CarEntry> = {
       steering: 1.04,
       collisionRadius: 0.9,
       collisionOffsets: [1.25, 0, -1.15],
+      top: [-0.62, 0.38, 0.5, 1.112],
     },
     figures: { top: 291, sprint: 3.3, corner: 1.42, stop: 27, field: 0.33 },
     voice: { pitch: 1.42, mix: [0.26, 0.32, 0.3, 0.12, 0.12], bright: 1.5 },
@@ -243,6 +249,7 @@ export const CARS: Record<CarId, CarEntry> = {
       steering: 0.98,
       collisionRadius: 0.9,
       collisionOffsets: [1.12, 0, -1.02],
+      top: [-1.7, 0.5, 0.68, 1.735],
     },
     figures: { top: 156, sprint: 8.5, corner: 0.99, stop: 40, field: 0.9 },
     voice: { pitch: 0.72, mix: [0.46, 0.28, 0.22, 0.1, 0.3], bright: 0.7 },
@@ -278,6 +285,7 @@ export const CARS: Record<CarId, CarEntry> = {
       stability: 1.2,
       collisionRadius: 1.1,
       collisionOffsets: [1.3, 0, -1.3],
+      top: [-0.66, 0.54, 0.68, 2.335],
     },
     figures: { top: 149, sprint: 5.1, corner: 0.94, stop: 40, field: 0.96 },
     voice: { pitch: 0.5, mix: [0.58, 0.3, 0.3, 0.06, 0.5], bright: 0.72 },
@@ -311,6 +319,7 @@ export const CARS: Record<CarId, CarEntry> = {
       steering: 0.9,
       collisionRadius: 0.9,
       collisionOffsets: [1.2, 0, -1.2],
+      top: [-2.1, 1.7, 0.68, 1.83],
     },
     figures: { top: 113, sprint: 16.4, corner: 0.87, stop: 45, field: 0.24 },
     voice: { pitch: 0.8, mix: [0.46, 0.24, 0.12, 0.13, 0.14], bright: 0.65 },

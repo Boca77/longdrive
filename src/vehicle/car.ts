@@ -13,6 +13,7 @@ import { circleContact, type Collider, type Contact, type Mover } from '../world
 import { Surface, SURFACES } from '../world/surfaces';
 import type { DrivingWorld, GroundSample, Pose } from '../world/world';
 import { CARS, type CarSpec } from './specs';
+import { type Knock, Tumbling } from './tumble';
 
 export const FIXED_DT = 1 / 120;
 const G = 9.81;
@@ -23,6 +24,10 @@ const REDLINE = 7000;
 /** How far the body can tip, in radians. */
 const MAX_PITCH = 0.9;
 const MAX_ROLL = 0.7;
+/** Metres a second at which running into something throws the car about, rather than just stopping it. */
+const ROUGH = 9;
+/** And at which coming down does it harm. */
+const HARD = 12;
 
 export interface CarInput {
   /** 0..1 */
@@ -111,8 +116,15 @@ export class Car {
 
   /** Impulse strength of the hardest hit since last read (m/s). */
   private impact = 0;
-  /** Where on the car that was, forward and right of its middle, and which way it was pushed. */
-  readonly knock = { f: 0, r: 0, nf: 0, nr: 0 };
+  /** Where on the car that was, and which way it was pushed. */
+  readonly knock: Knock = { f: 0, r: 0, h: 0.5, nf: 0, nr: 0, nh: 0 };
+  /** Whether a hard knock can spin it, throw it in the air and turn it over. */
+  crash = false;
+  /** What it is as long as it is off its wheels. */
+  private body: Tumbling | null = null;
+  private tumbled = 0;
+  /** 0..1 how far a knock has just upset it: it slides, and nothing helps to catch it. */
+  private shaken = 0;
   /** 0..1 how badly the car has been knocked about; it costs power. */
   wear = 0;
   /** Seconds it has been hanging on something. */
@@ -132,6 +144,16 @@ export class Car {
   /** Hung up at an angle with its wheels in the air, and not about to come down by itself. */
   get stranded(): boolean {
     return this.hung > 1.2;
+  }
+
+  /** Thrown off its wheels, and out of the driver's hands. */
+  get tumbling(): boolean {
+    return this.body !== null;
+  }
+
+  /** 0..1 how hard bare metal is scraping along the ground. */
+  get scraping(): number {
+    return this.body?.corners ? clamp01((this.body.speed - 2) / 14) : 0;
   }
 
   /** Angle between where the car points and where it goes. */
@@ -172,6 +194,8 @@ export class Car {
     this.loose = 0;
     this.impact = 0;
     this.hung = 0;
+    this.body = null;
+    this.shaken = 0;
     for (const w of this.wheels) {
       w.slip = 0;
       w.compression = 0;
@@ -180,6 +204,12 @@ export class Car {
   }
 
   step(input: CarInput, world: DrivingWorld, dt = FIXED_DT): void {
+    if (this.body) {
+      this.tumble(this.body, world, dt);
+      return;
+    }
+    this.shaken = Math.max(0, this.shaken - dt / 1.3);
+    const { shaken } = this;
     const cos = Math.cos(this.yaw);
     const sin = Math.sin(this.yaw);
     let vf = this.vx * cos + this.vz * sin;
@@ -211,8 +241,8 @@ export class Car {
       }
     });
     drag = contacts ? drag / contacts : 0;
-    const muFront = frontContacts ? (grip / frontContacts) * this.spec.gripFront : 0;
-    const muRear = rearContacts ? (gripRear / rearContacts) * this.spec.gripRear : 0;
+    const muFront = frontContacts ? (grip / frontContacts) * this.spec.gripFront * (1 - 0.25 * shaken) : 0;
+    const muRear = rearContacts ? (gripRear / rearContacts) * this.spec.gripRear * (1 - 0.4 * shaken) : 0;
     const contact = contacts / 4;
 
     // --- Pedals ---
@@ -228,14 +258,14 @@ export class Car {
     this.handbrakeTime = input.handbrake ? this.handbrakeTime + dt : 0;
     this.loose = input.handbrake ? 1 : damp(this.loose, 0, 3.5, dt);
     /** How firmly the car is held in line. */
-    const hold = this.spec.stability * (1 - 0.8 * this.loose);
+    const hold = this.spec.stability * (1 - 0.8 * this.loose) * (1 - shaken);
 
     // --- Steering: speed-sensitive, with the wheels self-aligning into a slide ---
     const maxSteer = (0.62 * this.spec.steering) / (1 + Math.pow(speed / 17, 1.35));
     let target = clamp(input.steer, -1, 1) * maxSteer;
     if (vf > 4) {
       const slide = Math.atan2(vr, vf);
-      const assist = smoothstep(4, 11, vf) * 0.72;
+      const assist = smoothstep(4, 11, vf) * 0.72 * (1 - shaken);
       target += clamp(slide, -0.75, 0.75) * assist;
     }
     target = clamp(target, -0.72, 0.72);
@@ -313,7 +343,8 @@ export class Car {
       // handbrake it steps in later.
       const free = lerp(0.07, 0.36, this.loose);
       const over = Math.max(0, Math.abs(slide) - free) * Math.sign(slide);
-      const help = lerp(this.spec.stability, 1, this.loose) * smoothstep(4, 10, speed) * contact;
+      const help =
+        lerp(this.spec.stability, 1, this.loose) * smoothstep(4, 10, speed) * contact * (1 - 0.85 * shaken);
       yawAccel += clamp(over * 32, -9, 9) * help;
       if (over * this.yawRate < 0) yawAccel -= this.yawRate * 3 * help * smoothstep(0, 0.15, Math.abs(over));
     }
@@ -343,7 +374,8 @@ export class Car {
     // Rotate the velocity back into the world with the *old* heading, then turn.
     this.vx = nvf * cos - nvr * sin;
     this.vz = nvf * sin + nvr * cos;
-    this.yawRate = clamp(nyaw, -3.4, 3.4);
+    const whirl = 3.4 + 3 * shaken;
+    this.yawRate = clamp(nyaw, -whirl, whirl);
     this.yaw = angleDelta(0, this.yaw + this.yawRate * dt);
     this.x += this.vx * dt;
     this.z += this.vz * dt;
@@ -428,6 +460,7 @@ export class Car {
       if (c > this.spec.travel) {
         // Bottomed out: carry the body up rather than letting it sink through.
         this.y += (c - this.spec.travel) * 0.5;
+        if (this.crash && this.vy < -HARD) this.land(f, r);
         if (this.vy < 0) this.vy *= 0.6;
         c = this.spec.travel;
       }
@@ -460,6 +493,8 @@ export class Car {
     this.y += this.vy * dt;
     this.pitch += this.pitchRate * dt;
     this.roll += this.rollRate * dt;
+    const over = Math.abs(this.pitch) > MAX_PITCH || Math.abs(this.roll) > MAX_ROLL;
+    if (over && this.crash && !this.grounded) this.topple();
     // At the limit it stops turning too, or it would take as long again to come back.
     if (Math.abs(this.pitch) > MAX_PITCH) {
       this.pitch = clamp(this.pitch, -MAX_PITCH, MAX_PITCH);
@@ -494,7 +529,7 @@ export class Car {
         if (this.plough(world, c, px, pz, hit)) return;
         this.x += hit.nx * hit.depth;
         this.z += hit.nz * hit.depth;
-        this.resolve(px, pz, hit.nx, hit.nz);
+        this.resolve(px, pz, hit.nx, hit.nz, c.y1);
       });
       for (const m of world.movers) {
         if (Math.abs(m.x - this.x) > 9 || Math.abs(m.z - this.z) > 9) continue;
@@ -503,19 +538,121 @@ export class Car {
         if (!hit) continue;
         this.x += hit.nx * hit.depth;
         this.z += hit.nz * hit.depth;
-        this.resolve(px, pz, hit.nx, hit.nz, m);
+        this.resolve(px, pz, hit.nx, hit.nz, m.y1, m);
       }
     }
+    const { body } = this;
+    if (!body) return;
+    body.put(this, this.below);
+    Object.assign(body.v, { x: this.vx, y: this.vy, z: this.vz });
+  }
+
+  /** How far its origin is under its centre of mass. */
+  private get below(): number {
+    return this.spec.cgHeight - this.spec.ride;
+  }
+
+  /** Lets go of the road: from here on it is a tin box with a spin on it. */
+  private topple(): Tumbling {
+    if (this.body) return this.body;
+    const { spec } = this;
+    const body = new Tumbling(
+      {
+        mass: spec.mass,
+        inertia: [spec.rollInertia, spec.yawInertia, spec.pitchInertia],
+        cg: spec.cgHeight,
+        axles: [spec.front, -spec.rear],
+        track: spec.halfTrack,
+        long: Math.max(...spec.collisionOffsets) + spec.collisionRadius * 0.85,
+        wide: spec.collisionRadius,
+        top: spec.top,
+        offsets: spec.collisionOffsets,
+        radius: spec.collisionRadius,
+      },
+      (strength, knock) => {
+        if (strength <= this.impact) return;
+        this.impact = strength;
+        Object.assign(this.knock, knock);
+      },
+    );
+    body.start(this, this.below, this.yaw, this.pitch, this.roll);
+    Object.assign(body.v, { x: this.vx, y: this.vy, z: this.vz });
+    const { ahead, right } = body;
+    body.w.x = right.x * this.pitchRate - ahead.x * this.rollRate;
+    body.w.y = -this.yawRate;
+    body.w.z = right.z * this.pitchRate - ahead.z * this.rollRate;
+    this.tumbled = 0;
+    this.body = body;
+    return body;
+  }
+
+  /** Reads its place and speed off the body. */
+  private follow(body: Tumbling): void {
+    body.origin(this.below, this);
+    this.vx = body.v.x;
+    this.vy = body.v.y;
+    this.vz = body.v.z;
+    this.yaw = body.yaw;
+    this.pitch = body.pitch;
+    this.roll = body.roll;
+    this.yawRate = -body.w.y;
+    this.forward = this.vx * Math.cos(this.yaw) + this.vz * Math.sin(this.yaw);
+    this.lateral = -this.vx * Math.sin(this.yaw) + this.vz * Math.cos(this.yaw);
+  }
+
+  /** A step without the driver having any say in it. */
+  private tumble(body: Tumbling, world: DrivingWorld, dt: number): void {
+    body.step(world, dt);
+    body.collide(world);
+    this.follow(body);
+    this.odometer += this.speed * dt;
+    this.tumbled += dt;
+    this.throttle = 0;
+    this.braking = this.reversing = false;
+    this.gear = 1;
+    this.rpm = damp(this.rpm, IDLE_RPM, 3, dt);
+    this.accelForward = this.accelLateral = 0;
+    this.steerAngle = damp(this.steerAngle, 0, 2, dt);
+    for (const w of this.wheels) {
+      w.grounded = false;
+      w.slip = 0;
+      w.compression = damp(w.compression, -0.05, 9, dt);
+      w.spin += (this.forward / this.spec.wheelRadius) * Math.exp(-this.tumbled) * dt;
+    }
+    if (body.upright && this.tumbled > 0.2) {
+      this.body = null;
+      this.pitchRate = this.rollRate = 0;
+      this.shaken = 1;
+      this.hung = 0;
+      return;
+    }
+    const lies = body.speed < 0.6 && body.spin < 0.6;
+    this.hung = lies ? this.hung + dt * 0.5 : 0;
   }
 
   /** Takes a knock from another car: an impulse at a point in the world. */
   push(jx: number, jz: number, x: number, z: number): void {
+    if (this.body || (this.crash && Math.hypot(jx, jz) > this.spec.mass * ROUGH * 0.6)) {
+      const body = this.topple();
+      body.knock(jx, jz, x, z);
+      this.follow(body);
+      return;
+    }
     this.vx += jx / this.spec.mass;
     this.vz += jz / this.spec.mass;
     const spin = ((x - this.x) * jz - (z - this.z) * jx) / this.spec.yawInertia;
     this.yawRate += clamp(spin, -1, 1) * 0.6;
     const j = Math.hypot(jx, jz) || 1;
     this.feel(j / this.spec.mass, x - this.x, z - this.z, jx / j, jz / j);
+  }
+
+  /** Comes down on its wheels harder than they were made for. */
+  private land(f: number, r: number): void {
+    const strength = 2.5 + (-this.vy - HARD) * 0.9;
+    this.shaken = Math.max(this.shaken, clamp01(strength / 14));
+    if (strength <= this.impact) return;
+    this.impact = strength;
+    Object.assign(this.knock, { f, r, h: 0.2, nf: 0, nr: 0, nh: 1 });
   }
 
   /** Keeps the hardest hit, `px`, `pz` from the middle of the car and pushing it along `nx`, `nz`. */
@@ -528,6 +665,8 @@ export class Car {
     this.knock.r = pz * c - px * s;
     this.knock.nf = nx * c + nz * s;
     this.knock.nr = nz * c - nx * s;
+    this.knock.h = 0.5;
+    this.knock.nh = 0;
   }
 
   /** Knocks over what gives way at this speed, and loses a little of it. Never turned off course by it. */
@@ -546,16 +685,31 @@ export class Car {
     return true;
   }
 
-  /** Bounces off a surface at `px`, `pz` from the centre; `other` is what it belongs to, if it moves. */
-  private resolve(px: number, pz: number, nx: number, nz: number, other?: Mover): void {
+  /**
+   * Bounces off a surface at `px`, `pz` from the centre, of something `top` high; `other` is what it
+   * belongs to, if it moves.
+   */
+  private resolve(px: number, pz: number, nx: number, nz: number, top: number, other?: Mover): void {
+    const reach = this.spec.collisionRadius;
     const cvx = this.vx - this.yawRate * pz - (other?.vx ?? 0);
     const cvz = this.vz + this.yawRate * px - (other?.vz ?? 0);
     const vn = cvx * nx + cvz * nz;
     if (vn >= 0) return;
+    if (this.body || (this.crash && -vn > ROUGH)) {
+      const body = this.topple();
+      body.put(this, this.below);
+      body.strike(nx, nz, this.x + px - nx * reach, this.z + pz - nz * reach, top, other);
+      this.vx = body.v.x;
+      this.vy = body.v.y;
+      this.vz = body.v.z;
+      return;
+    }
+    if (this.crash) this.shaken = Math.max(this.shaken, smoothstep(4, ROUGH, -vn));
     const invM = 1 / this.spec.mass;
     const invI = 1 / this.spec.yawInertia;
     const arm = px * nz - pz * nx;
-    const bounce = 0.18;
+    // Bodywork that folds does not spring back.
+    const bounce = this.crash ? lerp(0.18, 0.06, smoothstep(2, ROUGH, -vn)) : 0.18;
     const give = other ? 1 / other.mass : 0;
     const jn = (-(1 + bounce) * vn) / (invM + give + arm * arm * invI);
     this.vx += jn * nx * invM;
@@ -570,7 +724,6 @@ export class Car {
     this.vx += jt * tx * invM;
     this.vz += jt * tz * invM;
     this.yawRate += armT * jt * invI * 0.5;
-    const reach = this.spec.collisionRadius;
     this.feel(-vn, px - nx * reach, pz - nz * reach, nx, nz);
     if (!other) return;
     other.struck(-jn * nx, -jn * nz, this.x + px - nx * reach, this.z + pz - nz * reach);

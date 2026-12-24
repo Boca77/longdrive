@@ -153,7 +153,12 @@ export class Life {
    */
   update(dt: number, car: Driver, drift: number, calm: boolean, dark = 0): void {
     this.traffic.update(dt, car);
-    this.people.update(dt, car, drift);
+    this.people.update(
+      dt,
+      car,
+      drift,
+      this.traffic.vehicles.filter((v) => v.loose),
+    );
     this.animals.update(dt, car);
     this.fleet.update(calm ? 0 : dt);
     this.biplane.update(calm ? 0 : dt);
@@ -239,6 +244,7 @@ export class Life {
       x,
       z,
       time,
+      this.traffic.vehicles,
     );
     folk.begin();
     for (const v of this.traffic.vehicles) {

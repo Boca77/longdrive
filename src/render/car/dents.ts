@@ -8,6 +8,7 @@ export interface Blow {
   y: number;
   z: number;
   nx: number;
+  ny?: number;
   nz: number;
   depth: number;
   reach: number;
@@ -70,7 +71,7 @@ export class Shell {
       const fold = 0.8 * broad + 0.2 * crease;
       const push = b.depth * w * (0.6 + 0.75 * fold);
       let dx = place.getX(i) + b.nx * push - ox;
-      let dy = place.getY(i) + (fold - 0.4) * push * 0.35 - oy;
+      let dy = place.getY(i) + ((b.ny ?? 0) + (fold - 0.4) * 0.35) * push - oy;
       let dz = place.getZ(i) + b.nz * push - oz;
       const far = Math.hypot(dx, dy, dz);
       if (far > MOST) {

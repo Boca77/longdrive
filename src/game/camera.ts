@@ -20,6 +20,8 @@ export interface Target {
   speed: number;
   /** Roughness of the surface under the wheels. */
   rough: number;
+  /** Off its wheels: watched from outside, whatever the view. */
+  loose: boolean;
 }
 
 export class CameraRig {
@@ -106,7 +108,7 @@ export class CameraRig {
       : this.shake ** 2 * 0.5 + t.rough * smoothstep(3, 24, t.speed) * 0.02 + fast ** 3 * 0.008;
     const n = (k: number): number => noise2(this.time * 17, k * 9.1, 97) * buzz;
 
-    if (this.view === 'bonnet') {
+    if (this.view === 'bonnet' && !t.loose) {
       const c = Math.cos(t.yaw);
       const s = Math.sin(t.yaw);
       const back = reverseLook ? -1 : 1;

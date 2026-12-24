@@ -61,12 +61,13 @@ describe.each(tracks.map((t) => [t.course.id, t] as const))('race track %s', (_,
 });
 
 /** A race with the player's car driven by a rival's driver of its own. */
-function simulate(t: Track, seconds: number, drive = true) {
+function simulate(t: Track, seconds: number, drive = true, crash = false) {
   const car = new Car(CARS.rondine.spec);
   const race = new Race(t, car, 'rondine', world);
   car.place(race.grid, world);
   const me = new Rival('rondine', t, { skill: 0.95, side: 0 }, car.spec);
   Object.assign(me, { car });
+  for (const c of [car, ...race.rivals.map((r) => r.car)]) c.crash = crash;
   me.s = race.s;
   const around = {
     ground: world.ground.bind(world),
@@ -74,16 +75,26 @@ function simulate(t: Track, seconds: number, drive = true) {
     movers: race.movers,
   };
   let widest = 0;
+  let thrown = 0;
   for (let f = 0; f < 60 * seconds; f++) {
     for (let k = 0; k < 2; k++) {
       if (drive && race.phase !== 'count') me.step(around, race.rivals, 0, 0);
       race.step(1);
     }
     race.update(1 / 60);
+    // Now and then somebody is hit from the side, hard.
+    if (crash && f % 1500 === 1400) {
+      const { car: c } = race.rivals[(f / 1500) & 1]!;
+      if (Math.hypot(c.x - car.x, c.z - car.z) < 200) {
+        const j = c.spec.mass * 11;
+        c.push(-Math.sin(c.yaw) * j, Math.cos(c.yaw) * j, c.x, c.z);
+        if (c.tumbling) thrown++;
+      }
+    }
     for (const r of race.rivals) widest = Math.max(widest, Math.abs(r.lat));
     if (race.rivals.every((r) => r.time !== null) && (!drive || race.phase === 'over')) break;
   }
-  return { race, car, widest };
+  return { race, car, widest, thrown };
 }
 
 describe('racing', () => {
@@ -97,6 +108,13 @@ describe('racing', () => {
     const times = race.rivals.map((r) => r.time!);
     expect(Math.max(...times) - Math.min(...times)).toBeLessThan(40);
     expect(Math.abs(Math.min(...times) - race.result!.time)).toBeLessThan(40);
+  });
+
+  it('goes on after a crash', () => {
+    const { race, thrown } = simulate(track('climb'), 300, true, true);
+    expect(thrown).toBeGreaterThan(0);
+    expect(race.phase).toBe('over');
+    expect(race.rivals.every((r) => r.time !== null)).toBe(true);
   });
 
   it('waits for the count, then starts the clock', () => {

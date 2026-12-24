@@ -25,6 +25,9 @@ At a start, press **Enter** (X on a controller, or the button on a phone). The r
 Nothing breaks unless you want it to. Two switches in the pause menu, both off to begin with, change that:
 
 - **Car damage** leaves dents where the car is hit. A battered engine loses up to half its power and starts to smoke. Putting the car back on the road mends it.
+
+  It also makes a crash a crash. Up to about 30 km/h a car only stops. Above that it is thrown about: it spins, lifts its tail, rolls, and slides along on its roof, and once it lies still upside down it is put back on its wheels. Other traffic and the cars you race get the same treatment. A lightly hit car pulls itself together and drives on, a wreck stays and smokes until you have gone, and people jump out of the way. Scooters, bicycles and tractors are only ever pushed aside. Driving feels the same as ever until something is hit.
+
 - **Breakable scenery** lets lamps, trees, telegraph poles, signs, fences, benches, bales, stalls, parasols, flowerpots and scooters give way to a car that is fast enough: a fence at walking pace, a lamp at 30 km/h, a stout tree at 50 or more. Houses, walls, guard rails and parked cars stay where they are. Everything is back in its place when you return to the title or switch it off.
 
 ## The cars

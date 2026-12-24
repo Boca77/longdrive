@@ -45,6 +45,8 @@ describe('the leap', () => {
   it.each(['rondine', 'toro', 'saetta'] as const)('carries a %s over from a standing start', (id) => {
     for (const pier of PIERS) {
       const car = new Car(CARS[id].spec);
+      // Landing does no harm either.
+      car.crash = true;
       car.place(runUp(pier), world);
       const { wet, left, knock } = leap(car);
       expect(wet).toBe(false);

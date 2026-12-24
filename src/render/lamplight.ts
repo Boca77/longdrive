@@ -15,7 +15,7 @@ import {
   ShaderMaterial,
   Vector3,
 } from 'three';
-import type { Vehicle, VehicleKind } from '../life/traffic';
+import { type Vehicle, type VehicleKind, WRECKED } from '../life/traffic';
 import { airfieldToWorld, fieldLamps } from '../world/airfield';
 import { MAP, MAP_D, MAP_W } from '../world/nature';
 import { TALL_LAMP } from '../world/scatter';
@@ -354,7 +354,7 @@ export class Lamplight {
     AIR.uBeamDir.value.set(c, slope - 0.02, s).normalize();
     for (const v of vehicles) {
       const d = Math.hypot(v.x - eye.x, v.z - eye.z);
-      if (d > reach) continue;
+      if (d > reach || v.harm > WRECKED) continue;
       const l = lampsOf(v);
       vehicleMatrix(v, this.m);
       const bright = 1 - (d / reach) ** 3;

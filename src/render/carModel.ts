@@ -18,6 +18,7 @@ import { clamp, lerp } from '../core/math';
 import { CARS, type CarId } from '../vehicle/specs';
 import { buildBody, buildInterior, type CarParts } from './car/body';
 import { openAir } from './openAir';
+import type { Knock } from '../vehicle/tumble';
 import { type Blow, Shell } from './car/dents';
 import { DESIGNS } from './car/design';
 import { across, D, flank, shaped } from './car/shape';
@@ -269,16 +270,17 @@ export class CarModel {
   }
 
   /**
-   * Leaves a dent, `strength` 0..1, at a place forward and right of the middle, pushed in along
-   * `nf`, `nr`.
+   * Leaves a dent, `strength` 0..1, where the car was knocked. Not lower than there is bodywork to
+   * see it on.
    */
-  dent(at: { f: number; r: number; nf: number; nr: number }, strength: number): void {
+  dent(at: Knock, strength: number): void {
     const { min, max } = this.size;
     const blow: Blow = {
       x: clamp(at.f, min.x, max.x),
-      y: lerp(min.y, max.y, 0.4),
+      y: clamp(at.h, lerp(min.y, max.y, 0.35), max.y),
       z: clamp(at.r, min.z, max.z),
       nx: at.nf,
+      ny: at.nh,
       nz: at.nr,
       depth: 0.04 + 0.26 * strength,
       reach: 0.55 + 0.55 * strength,

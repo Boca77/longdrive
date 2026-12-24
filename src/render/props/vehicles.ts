@@ -11,9 +11,10 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
-import { clamp, lerp } from '../../core/math';
+import { clamp, clamp01, lerp } from '../../core/math';
 import type { Vehicle, VehicleKind } from '../../life/traffic';
-import { VEHICLE_KINDS, VEHICLES } from '../../life/traffic';
+import { VEHICLE_KINDS, VEHICLES, WRECKED } from '../../life/traffic';
+import { Shell as Dents } from '../car/dents';
 import { trafficCarGeometry } from '../carModel';
 import { bar, curve, ellipsoid, lathe, lens, roundBox, sheet, steps, surfaceNormal, torus } from '../curves';
 import { GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
@@ -737,6 +738,11 @@ const ACROSS = new Vector3(0, 0, 1);
 
 /** World transform of a vehicle; also used to seat its rider. */
 export function vehicleMatrix(v: Vehicle, out: Matrix4): Matrix4 {
+  if (v.loose) {
+    const { q, hull } = v.loose;
+    v.loose.origin(hull.cg, place);
+    return out.compose(place, turned.set(q.x, q.y, q.z, q.w), unit.setScalar(1));
+  }
   const q = turned.setFromAxisAngle(UP, -v.yaw);
   q.multiply(part.setFromAxisAngle(ACROSS, v.pitch));
   if (v.roll) q.multiply(part.setFromAxisAngle(AHEAD, v.roll));
@@ -772,12 +778,76 @@ class Pool {
   }
 }
 
+/** Most battered vehicles that keep their dents. */
+const BATTERED = 10;
+
+/** One vehicle with bodywork of its own, since no other is bent quite like it. */
+class Battered {
+  readonly group = new Group();
+  private readonly shells: Dents[];
+  private readonly meshes: InstancedMesh[];
+
+  constructor(
+    private readonly v: Vehicle,
+    parts: readonly [BufferGeometry, BufferGeometry],
+    material: Material,
+  ) {
+    const own = parts.map((g) => g.clone());
+    this.shells = own.map((g, i) => new Dents(g, i === 0));
+    this.meshes = own.map((g, i) => {
+      // Of one, so that it is painted and lit just as it was among the others.
+      const mesh = new InstancedMesh(g, material, 1);
+      mesh.setColorAt(0, new Color(i === 0 ? v.color : 0xffffff));
+      mesh.frustumCulled = false;
+      mesh.castShadow = mesh.receiveShadow = true;
+      return mesh;
+    });
+    this.group.add(...this.meshes);
+  }
+
+  /** Takes on whatever has hit it since. */
+  show(m: Matrix4): void {
+    const { spec, blows } = this.v;
+    for (const { knock: k, strength } of blows) {
+      const hard = clamp01((strength - 1.5) / 16);
+      const size = spec.big ? 1.5 : 1;
+      const blow = {
+        x: clamp(k.f, -spec.length / 2, spec.length / 2),
+        y: clamp(k.h, spec.height * 0.35, spec.height),
+        z: clamp(k.r, -spec.width / 2, spec.width / 2),
+        nx: k.nf,
+        ny: k.nh,
+        nz: k.nr,
+        depth: 0.05 + 0.25 * hard,
+        reach: (0.6 + 0.5 * hard) * size,
+      };
+      for (const s of this.shells) s.dent(blow);
+    }
+    blows.length = 0;
+    for (const mesh of this.meshes) {
+      mesh.setMatrixAt(0, m);
+      mesh.instanceMatrix.needsUpdate = true;
+    }
+    this.group.visible = true;
+  }
+
+  dispose(): void {
+    this.group.removeFromParent();
+    for (const mesh of this.meshes) {
+      mesh.geometry.dispose();
+      mesh.dispose();
+    }
+  }
+}
+
 /** Draws whatever the traffic is doing. */
 export class VehicleModels {
   readonly group = new Group();
   /** How far fine models and shadows carry. */
   distance = 60;
   private readonly pools = new Map<string, Pool>();
+  private readonly battered = new Map<Vehicle, Battered>();
+  private readonly material: Material;
   private readonly m = new Matrix4();
   private readonly wheel = new Matrix4();
   private readonly mirror = new Matrix4().makeScale(1, 1, -1);
@@ -791,7 +861,7 @@ export class VehicleModels {
   private readonly steady = new Color(1, 1, 1);
 
   constructor(limit = 48) {
-    const material = surfaceMaterial({ mottle: 0.03 });
+    const material = (this.material = surfaceMaterial({ mottle: 0.03 }));
     const glow = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide });
     const add = (key: string, geometry: BufferGeometry, m: Material, size: number, casts: boolean): void => {
       const pool = new Pool(geometry, m, size, casts);
@@ -813,7 +883,31 @@ export class VehicleModels {
     add('wire', wireWheel(), material, limit * 2, true);
   }
 
-  update(vehicles: readonly Vehicle[], x: number, z: number, time: number): void {
+  /** Its own bodywork, once it has been hit and as long as there are not too many like it. */
+  private bodyOf(v: Vehicle): Battered | null {
+    const had = this.battered.get(v);
+    if (had || !v.blows.length || this.battered.size >= BATTERED) return had ?? null;
+    const [paint, trim] = ['paint', 'trim'].map((k) => this.pools.get(`${v.kind}+${k}`)!.mesh.geometry);
+    const made = new Battered(v, [paint!, trim!], this.material);
+    this.battered.set(v, made);
+    this.group.add(made.group);
+    return made;
+  }
+
+  /** `all` are the vehicles there are, and `vehicles` those in view. */
+  update(
+    vehicles: readonly Vehicle[],
+    x: number,
+    z: number,
+    time: number,
+    all: readonly Vehicle[] = vehicles,
+  ): void {
+    for (const [v, b] of this.battered) {
+      b.group.visible = false;
+      if (all.includes(v)) continue;
+      b.dispose();
+      this.battered.delete(v);
+    }
     for (const p of this.pools.values()) p.mesh.count = 0;
     // Tail lamps, brighter once it gets dark.
     this.dim.setRGB(0.36, 0.035, 0.025).multiplyScalar(1 + 3 * AIR.uLamps.value);
@@ -823,10 +917,15 @@ export class VehicleModels {
       const near = d < this.distance;
       const tag = `${v.kind}${near ? '+' : '-'}`;
       vehicleMatrix(v, this.m);
-      this.pools.get(`${tag}paint`)!.add(this.m, this.color.setHex(v.color));
-      this.pools.get(`${tag}trim`)!.add(this.m, this.steady);
-      this.pools.get(`${v.kind}lamps`)!.add(this.m, v.braking ? this.lit : this.dim);
-      if ((v.signal || v.dazed > 0) && on) {
+      const own = this.bodyOf(v);
+      if (own) own.show(this.m);
+      else {
+        this.pools.get(`${tag}paint`)!.add(this.m, this.color.setHex(v.color));
+        this.pools.get(`${tag}trim`)!.add(this.m, this.steady);
+      }
+      const dead = v.harm > WRECKED;
+      if (!dead) this.pools.get(`${v.kind}lamps`)!.add(this.m, v.braking ? this.lit : this.dim);
+      if ((v.signal || v.dazed > 0) && on && !dead) {
         const blink = this.pools.get(`${v.kind}blink`)!;
         if (v.signal < 0 || v.dazed > 0) blink.add(this.m, this.amber);
         if (v.signal > 0 || v.dazed > 0) blink.add(this.wheel.copy(this.m).multiply(this.mirror), this.amber);

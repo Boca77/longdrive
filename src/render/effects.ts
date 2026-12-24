@@ -369,6 +369,7 @@ export const PALETTE = {
   lavender: new Color(0xb197d6),
   splinter: new Color(0xd89a62),
   spark: new Color(0xffe9b8),
+  glass: new Color(0xcfe6ea),
 } as const;
 
 export class Effects {
