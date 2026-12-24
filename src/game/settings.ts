@@ -1,18 +1,10 @@
 import { type StationId, STATIONS } from '../radio/score';
+import { HORNS, type HornId, type PaintId, PAINTS, type StickerId, STICKERS } from './garage';
 import { CAR_IDS, type CarId } from '../vehicle/specs';
 
 export const QUALITIES = ['auto', 'low', 'medium', 'high'] as const;
 export type Quality = (typeof QUALITIES)[number];
 export type Tier = Exclude<Quality, 'auto'>;
-
-export const PAINTS = [
-  { id: 'poppy', name: 'Poppy red', hex: 0xd8402b },
-  { id: 'lagoon', name: 'Lagoon', hex: 0x1f8a8c },
-  { id: 'mustard', name: 'Mustard', hex: 0xe8a317 },
-  { id: 'plum', name: 'Plum', hex: 0x8c2f5e },
-  { id: 'midnight', name: 'Midnight', hex: 0x2e4a78 },
-] as const;
-export type PaintId = (typeof PAINTS)[number]['id'];
 
 export const SPAWNS = [
   'city',
@@ -63,6 +55,8 @@ export interface Settings {
   tiltResponse: number;
   car: CarId;
   paint: PaintId;
+  sticker: StickerId;
+  horn: HornId;
   spawn: (typeof SPAWNS)[number];
   time: TimeOfDay;
   weather: Weather;
@@ -90,6 +84,8 @@ export const defaults = (reducedMotion = false): Settings => ({
   tiltResponse: 1,
   car: 'rondine',
   paint: 'poppy',
+  sticker: 'none',
+  horn: 'plain',
   spawn: 'city',
   time: 'afternoon',
   weather: 'clear',
@@ -107,11 +103,11 @@ export function sanitise(raw: unknown, base: Settings): Settings {
   out.radio = oneOf(r['radio'], ['off', ...STATIONS] as const, base.radio);
   out.units = oneOf(r['units'], ['kmh', 'mph'] as const, base.units);
   out.car = oneOf(r['car'], CAR_IDS, base.car);
-  out.paint = oneOf(
-    r['paint'],
-    PAINTS.map((p) => p.id),
-    base.paint,
-  );
+  const idOf = <T extends string>(v: unknown, list: readonly { id: T }[], fallback: T): T =>
+    list.find((i) => i.id === v)?.id ?? fallback;
+  out.paint = idOf<PaintId>(r['paint'], PAINTS, base.paint);
+  out.sticker = idOf<StickerId>(r['sticker'], STICKERS, base.sticker);
+  out.horn = idOf<HornId>(r['horn'], HORNS, base.horn);
   out.spawn = oneOf(r['spawn'], SPAWNS, base.spawn);
   out.time = oneOf(r['time'], TIMES, base.time);
   out.weather = oneOf(r['weather'], WEATHERS, base.weather);

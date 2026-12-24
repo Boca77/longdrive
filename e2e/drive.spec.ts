@@ -71,6 +71,37 @@ test('can be passed on and installed', async ({ page, request }) => {
   expect(errors).toEqual([]);
 });
 
+test('opens the garage, and keeps what is not earned under lock', async ({ page }) => {
+  await page.addInitScript(() => {
+    if (localStorage.getItem('longdrive:settings:v1')) return;
+    localStorage.setItem('cruisetta:stunts:v1', JSON.stringify({ points: 9000, jump: 60 }));
+    localStorage.setItem('longdrive:settings:v1', JSON.stringify({ paint: 'gold', horn: 'ship' }));
+  });
+  const errors = await open(page);
+  // Gold has not been earned, whatever the settings say.
+  await expect(page.getByRole('radio', { name: 'Poppy red' })).toBeChecked();
+  await page.getByRole('button', { name: 'Garage' }).click();
+  const garage = page.getByRole('dialog', { name: 'Garage' });
+  await expect(garage).toContainText('2 of 19 earned');
+  await garage.getByRole('button', { name: 'Gold, locked' }).click({ force: true });
+  await expect(page.locator('#garage-note')).toHaveText('Gold: find all the places');
+  await garage.getByRole('button', { name: 'Liquorice' }).click();
+  await garage.getByRole('button', { name: 'Flames' }).click();
+  await expect(garage.getByRole('button', { name: 'Flames' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(garage.getByRole('button', { name: 'Gold, locked' })).toHaveAttribute('aria-pressed', 'false');
+  await garage.getByRole('button', { name: 'Done' }).click();
+  await expect(page.getByRole('radio', { name: 'Poppy red' })).not.toBeChecked();
+  // Choosing something else on the title screen leaves the paint alone.
+  await page.getByRole('radio', { name: 'Cicala' }).check();
+  await page.getByRole('button', { name: 'Drive' }).click();
+  await page.keyboard.press('Escape');
+  await page.getByRole('button', { name: 'Garage' }).click();
+  await expect(garage.getByRole('button', { name: 'Liquorice' })).toHaveAttribute('aria-pressed', 'true');
+  await page.keyboard.press('Escape');
+  await expect(page.getByRole('dialog', { name: 'Pulled over' })).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('holds a speed with cruise control until the brake is touched', async ({ page }) => {
   const errors = await open(page);
   await page.getByRole('combobox', { name: 'Time of day' }).first().selectOption('Night');

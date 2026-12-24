@@ -658,7 +658,7 @@ function colosso(c: CarParts, n: Count): void {
       ] as const) {
         const cols = n(26, 8);
         sheet(
-          trim,
+          c.art ?? trim,
           3,
           cols + 1,
           (r, j) => {

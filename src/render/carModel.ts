@@ -15,13 +15,15 @@ import {
   SRGBColorSpace,
 } from 'three';
 import { clamp, lerp } from '../core/math';
+import type { StickerId } from '../game/garage';
 import { CARS, type CarId } from '../vehicle/specs';
 import { buildBody, buildInterior, type CarParts } from './car/body';
 import { openAir } from './openAir';
 import type { Knock } from '../vehicle/tumble';
 import { type Blow, Shell } from './car/dents';
 import { DESIGNS } from './car/design';
-import { across, D, flank, shaped } from './car/shape';
+import { across, beltLine, D, flank, shaped, sill } from './car/shape';
+import { stickerTexture } from './car/stickers';
 import { caliperGeometry, kerbWheel, wheelGeometry } from './car/wheel';
 import { sheet, type Spot } from './curves';
 import { GeoBuilder, type Rgb, rgb } from './geo';
@@ -116,6 +118,12 @@ function decal(at: (a: number, b: number) => Spot, n: number): BufferGeometry {
   return geometry;
 }
 
+/** Turns a picture round, so that its front is at the front on the other side too. */
+function mirrorArt(geometry: BufferGeometry): void {
+  const uv = geometry.getAttribute('uv');
+  for (let i = 0; i < uv.count; i++) uv.setX(i, 1 - uv.getX(i));
+}
+
 /** What fire leaves of the paint, and how much of the colour of all else. */
 const SOOT = 0x2a2422;
 const CHARRED = 0x3d3632;
@@ -134,6 +142,17 @@ export class CarModel {
   private burnt = false;
   private readonly chars: { color: Color }[] = [];
   private hex = 0xffffff;
+  private metal = 0;
+  private readonly stickers = new Group();
+  /** What the works had painted on, where stickers go. */
+  private art: Mesh | null = null;
+  private readonly stuck = new MeshStandardMaterial({
+    transparent: true,
+    roughness: 0.45,
+    envMapIntensity: 0.6,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+  });
   private readonly paint = new MeshPhysicalMaterial({
     vertexColors: true,
     roughness: 0.5,
@@ -170,6 +189,7 @@ export class CarModel {
       headLamps: new GeoBuilder(),
       brakeLamps: new GeoBuilder(),
     };
+    if (this.id === 'colosso') parts.art = new GeoBuilder();
     buildBody(parts, { livery: true, detail: 1 });
     const cockpit = new GeoBuilder();
     buildInterior(cockpit);
@@ -208,6 +228,11 @@ export class CarModel {
       new Mesh(parts.glass.build(), glass),
     );
 
+    if (parts.art) {
+      this.art = new Mesh(parts.art.build(), trim);
+      this.body.add(this.art);
+    }
+
     const plate = new MeshLambertMaterial({ map: plateTexture('CR·077') });
     this.chars.push(plate);
     for (const front of [true, false]) {
@@ -239,6 +264,23 @@ export class CarModel {
       }
     }
 
+    // Between the wheels, and under the windows.
+    const [from, to] = [D.axleR + D.archR + 0.05, D.axleF - D.archR - 0.05];
+    for (const s of [1, -1]) {
+      const at = (a: number, b: number): Spot => {
+        const x = lerp(from, to, s > 0 ? a : 1 - a);
+        const low = sill(x) + 0.1;
+        return flank(x, lerp(low, beltLine(x) - 0.09, b), s, 0.004);
+      };
+      const geometry = decal(at, 22);
+      if (s < 0) mirrorArt(geometry);
+      const mesh = new Mesh(geometry, this.stuck);
+      this.shells.push(new Shell(geometry, false));
+      this.stickers.add(mesh);
+    }
+    this.stickers.visible = false;
+    this.chars.push(this.stuck);
+
     for (const o of this.body.children) {
       if (!(o instanceof Mesh) || o === seats) continue;
       const geometry = o.geometry as BufferGeometry;
@@ -262,6 +304,7 @@ export class CarModel {
       this.wheels.push({ steer, spin });
       this.root.add(steer);
     }
+    this.body.add(this.stickers);
     this.body.position.y = -spec.ride;
     this.root.add(this.body);
     this.root.rotation.order = 'YZX';
@@ -324,16 +367,30 @@ export class CarModel {
     for (const o of this.fine) o.visible = near;
   }
 
-  setPaint(hex: number): void {
+  /** `metal` is 0 for plain paint, 1 for bare metal. */
+  setPaint(hex: number, metal = 0): void {
     this.hex = hex;
-    this.paint.color = new Color(this.burnt ? SOOT : hex);
+    this.metal = metal;
+    const { paint, burnt } = this;
+    paint.color = new Color(burnt ? SOOT : hex);
+    paint.metalness = burnt ? 0 : metal;
+    paint.roughness = burnt ? 0.9 : lerp(0.5, 0.24, metal);
+    paint.envMapIntensity = lerp(0.62, 1.25, metal);
+  }
+
+  setSticker(id: StickerId): void {
+    this.stickers.visible = id !== 'none';
+    if (this.art) this.art.visible = id === 'none';
+    if (id === 'none') return;
+    this.stuck.map = stickerTexture(id);
+    this.stuck.needsUpdate = true;
   }
 
   /** Burnt out, or as it came from the paint shop. */
   scorch(burnt: boolean): void {
     if (burnt === this.burnt) return;
     this.burnt = burnt;
-    this.setPaint(this.hex);
+    this.setPaint(this.hex, this.metal);
     for (const m of this.chars) m.color.setHex(burnt ? CHARRED : 0xffffff);
   }
 

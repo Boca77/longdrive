@@ -210,15 +210,11 @@ body.pad :is(button, select, input):focus {
   font-size: clamp(19px, 2.3cqw, 28px);
 }
 
-#install {
-  position: absolute;
-  top: var(--safe-t);
-  right: var(--safe-r);
-  pointer-events: auto;
+#title .corner button {
   background: var(--glass);
 }
 
-#install:hover {
+#title .corner button:hover {
   background: var(--panel);
 }
 
@@ -1465,6 +1461,139 @@ kbd {
   }
 }
 
+/* --- Garage -------------------------------------------------------------- */
+
+#garage {
+  pointer-events: none;
+}
+
+#garage > div {
+  pointer-events: auto;
+  display: grid;
+  grid-template-rows: auto 1fr auto;
+  gap: 16px;
+  width: min(calc(400px + var(--safe-l)), 56cqw);
+  height: 100%;
+  padding: var(--safe-t) 22px var(--safe-b) var(--safe-l);
+  background: rgb(42 31 51 / 0.93);
+}
+
+#garage header,
+#garage footer {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 16px;
+}
+
+#garage footer {
+  align-items: center;
+}
+
+#garage-count {
+  color: var(--sun);
+  white-space: nowrap;
+}
+
+#garage-note {
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+#garage-shelves {
+  display: grid;
+  align-content: start;
+  gap: 20px;
+  /* Room for the outline of what has the focus. */
+  margin: 0 -8px;
+  padding: 0 8px 8px;
+  overflow: auto;
+  overscroll-behavior: contain;
+  touch-action: pan-y;
+}
+
+#garage legend {
+  margin-bottom: 8px;
+  font-size: 24px;
+  font-weight: 600;
+  font-style: italic;
+}
+
+#garage fieldset > div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+#garage fieldset button {
+  position: relative;
+  min-height: 44px;
+  padding: 6px 14px;
+  font-size: 19px;
+}
+
+#garage fieldset .paint {
+  width: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--paint);
+  box-shadow: inset 0 0 0 2px rgb(255 243 223 / 0.35);
+}
+
+#garage fieldset .metal {
+  background: linear-gradient(160deg, #fff8e8, var(--paint) 38%, #6b5230 58%, var(--paint) 74%);
+}
+
+#garage [aria-pressed='true'] {
+  background: var(--paper);
+  color: var(--ink);
+}
+
+#garage .paint[aria-pressed='true'] {
+  background: var(--paint);
+  box-shadow:
+    inset 0 0 0 4px var(--paint),
+    inset 0 0 0 8px var(--paper);
+}
+
+#garage [aria-disabled='true'] {
+  cursor: help;
+}
+
+#garage :not(.paint)[aria-disabled='true'] {
+  padding-right: 36px;
+  background: rgb(255 243 223 / 0.07);
+  color: rgb(255 243 223 / 0.62);
+}
+
+/* A padlock: the body of it with the shackle on top. */
+#garage [aria-disabled='true']::after {
+  content: '';
+  position: absolute;
+  right: 13px;
+  top: calc(50% - 8px);
+  width: 13px;
+  height: 17px;
+  background: currentColor;
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 13 17'%3E%3Cpath d='M0 7h13v10H0z'/%3E%3Cpath d='M3 8V5a3.5 3.5 0 0 1 7 0v3' fill='none' stroke='%23000' stroke-width='2'/%3E%3C/svg%3E")
+    center / contain no-repeat;
+}
+
+#garage .paint[aria-disabled='true']::after {
+  inset: 0;
+  margin: auto;
+  color: var(--paper);
+  filter: drop-shadow(0 0 2px var(--ink));
+}
+
+#garage .paint[aria-disabled='true']::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 50%;
+  background: rgb(42 31 51 / 0.5);
+}
+
 /* --- Photo --------------------------------------------------------------- */
 
 #photo {
@@ -1582,6 +1711,28 @@ kbd {
 }
 
 @container stage (max-height: 480px) {
+  #garage > div {
+    gap: 8px;
+    padding-right: 14px;
+  }
+
+  #garage h2 {
+    font-size: 34px;
+  }
+
+  #garage-shelves {
+    gap: 10px;
+  }
+
+  #garage legend {
+    margin-bottom: 4px;
+    font-size: 20px;
+  }
+
+  #garage-note {
+    font-size: 18px;
+  }
+
   #races {
     gap: 6px;
     width: calc(236px + var(--safe-l));

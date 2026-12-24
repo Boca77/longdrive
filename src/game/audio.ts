@@ -2,6 +2,8 @@ import { clamp, clamp01, lerp, smoothstep } from '../core/math';
 import { CARS, type Voice } from '../vehicle/specs';
 import { Radio } from '../radio/radio';
 import type { StationId } from '../radio/score';
+import type { HornId } from './garage';
+import { sound } from './horns';
 import type { Call, Murmur } from './life';
 
 /** Everything the soundscape reacts to, once per frame. */
@@ -82,6 +84,8 @@ const TUNES: readonly {
 export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
+  /** For what is heard even while everything else holds its breath. */
+  private signal!: GainNode;
   private engine: { osc: OscillatorNode; ratio: number; loud: GainNode }[] = [];
   private voice: Voice = CARS.rondine.voice;
   private engineGain!: GainNode;
@@ -147,6 +151,9 @@ export class Sound {
     this.master = ctx.createGain();
     this.master.gain.value = 0;
     this.master.connect(limiter).connect(ctx.destination);
+    this.signal = ctx.createGain();
+    this.signal.gain.value = this.level * 0.85;
+    this.signal.connect(limiter);
 
     this.noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
     const data = this.noise.getChannelData(0);
@@ -330,7 +337,9 @@ export class Sound {
 
   setLevel(level: number): void {
     this.level = level;
-    if (this.ctx) this.master.gain.setTargetAtTime(level * 0.85, this.ctx.currentTime, 0.08);
+    if (!this.ctx) return;
+    this.signal.gain.setTargetAtTime(level * 0.85, this.ctx.currentTime, 0.08);
+    if (!this.still) this.master.gain.setTargetAtTime(level * 0.85, this.ctx.currentTime, 0.08);
   }
 
   /** Gives the engine another character. */
@@ -746,9 +755,16 @@ export class Sound {
     }
   }
 
-  /** The car's own horn: two notes, lower the bigger the car. */
-  horn(size: number): void {
-    this.call({ kind: 'horn', volume: 0.9, pan: 0, size });
+  /** The car's own horn, and how many seconds it goes on. It is heard in the garage as well. */
+  horn(size: number, id: HornId): number {
+    const { ctx } = this;
+    return ctx?.state === 'running' ? sound(ctx, this.signal, id, size) : 0;
+  }
+
+  /** Resolves once anything can be heard. Needs a tap or a key to have come first. */
+  async ready(): Promise<void> {
+    this.start();
+    await this.ctx?.resume().catch(() => undefined);
   }
 
   /** A flock taking off: many small wings at once. */

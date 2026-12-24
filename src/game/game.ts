@@ -69,7 +69,8 @@ import { Racing } from './racing';
 import { Wreckage } from './wreckage';
 import { Governor, guessTier, TIERS } from './quality';
 import { share, signed } from './share';
-import { loadSettings, PAINTS, saveSettings, type Settings } from './settings';
+import { type Deeds, earned, has, HORNS, PAINTS, PLAIN, STICKERS } from './garage';
+import { loadSettings, saveSettings, type Settings } from './settings';
 import { type StuntNews, Stunts } from './stunts';
 
 /** What controller buttons do on the road. The pedals, handbrake and mirrors are held instead. */
@@ -256,6 +257,7 @@ export class Game {
     this.racing = scenery.racing;
     this.journey = new Journey(findSights(world));
     this.scene.add(this.effects.group, this.props.group, this.wreckage.group, this.marks.group);
+    this.checkOut();
     this.model = this.take(settings.car);
     const gpu = this.gpuName();
     this.governor = this.createGovernor(gpu);
@@ -272,6 +274,9 @@ export class Game {
         },
         pause: () => this.setMode('pause'),
         photo: () => this.setMode('photo'),
+        garage: () => this.setMode('garage'),
+        leaveGarage: () => this.leaveGarage(),
+        tryHorn: () => void this.sound.ready().then(() => this.soundHorn()),
         savePhoto: () => this.savePhoto(),
         sharePhoto: () => this.sharePhoto(),
         photoBlur: (v) => (this.photoBlur = v),
@@ -521,7 +526,7 @@ export class Game {
     this.mode = mode;
     this.input.release();
     this.input.active = mode === 'drive';
-    this.input.menu = mode === 'title' || mode === 'pause' || mode === 'map';
+    this.input.menu = mode === 'title' || mode === 'pause' || mode === 'map' || mode === 'garage';
     this.sound.hush(mode !== 'drive');
     if (mode === 'pause') this.showJourney();
     if (from === 'drive') {
@@ -539,8 +544,12 @@ export class Game {
       o.fov = 36;
       o.panX = o.panY = 0;
     }
-    if (mode === 'drive' && (from === 'title' || from === 'photo')) this.rig.snap(this.target);
+    if (mode === 'garage') this.enterGarage(from);
+    if (mode === 'drive' && (from === 'title' || from === 'photo' || from === 'garage'))
+      this.rig.snap(this.target);
     this.ui.show(mode);
+    // Only now is it known how much room there is.
+    if (mode === 'garage') this.composeGarage();
   }
 
   private start(): void {
@@ -620,6 +629,9 @@ export class Game {
     } else if (mode === 'map') {
       if (b === 'menu' || b === 'b') this.setMode('drive');
       else this.ui.navigate(b);
+    } else if (mode === 'garage') {
+      if (b === 'menu' || b === 'b') this.leaveGarage();
+      else this.ui.navigate(b);
     } else if (mode === 'photo') {
       if (b === 'a' && this.ui.canSave) this.savePhoto();
       else if (b === 'b' || b === 'view') this.setMode('drive');
@@ -641,6 +653,7 @@ export class Game {
       case 'pause':
         if (mode === 'drive') this.setMode('pause');
         else if (mode === 'pause' || mode === 'photo' || mode === 'map') this.setMode('drive');
+        else if (mode === 'garage') this.leaveGarage();
         break;
       case 'photo':
         if (mode === 'drive') this.setMode('photo');
@@ -691,11 +704,102 @@ export class Game {
     if (this.time - this.lastHonk < 0.35) return;
     this.lastHonk = this.time;
     const { life, birds, flocks } = this.scenery;
-    this.sound.horn(clamp01((this.car.spec.mass - 500) / 3500));
+    this.soundHorn();
     life.hail(this.car);
     birds.scare();
     flocks.scare();
   }
+
+  private soundHorn(): void {
+    // One at a time: some of them go on for a while.
+    const now = performance.now() / 1000;
+    if (now < this.hornOver) return;
+    this.hornOver = now + this.sound.horn(clamp01((this.car.spec.mass - 500) / 3500), this.settings.horn);
+  }
+
+  private hornOver = 0;
+
+  // --- Garage ----------------------------------------------------------------------------------
+
+  /** Where the garage was entered from. */
+  private outside: Mode = 'title';
+  private owned: Set<string> | null = null;
+  private news: string[] = [];
+  private newsIn = 0;
+
+  private deeds(): Deeds {
+    const { log } = this.journey;
+    const { points, jump, slide, near } = this.stunts.log;
+    const results = Object.values(this.racing.records);
+    return {
+      places: log.found.length,
+      driven: log.driven / 1000,
+      finished: results.length,
+      won: results.filter((r) => r.place === 1).length,
+      points,
+      jump,
+      slide,
+      near,
+    };
+  }
+
+  private enterGarage(from: Mode): void {
+    this.outside = from;
+    const o = this.rig.orbit;
+    o.yaw = this.car.yaw + 0.85;
+    o.pitch = 0.13;
+    o.fov = 38;
+    o.height = 0.62;
+    o.panY = 0;
+    this.ui.showGarage(this.deeds());
+  }
+
+  /** Beside the shelves. */
+  private composeGarage(): void {
+    const { orbit } = this.rig;
+    orbit.panX = this.ui.shelves;
+    orbit.distance = (6.2 * this.rig.size) / (1 - this.ui.shelves) ** 0.8;
+  }
+
+  private leaveGarage(): void {
+    this.setMode(this.outside);
+    if (this.outside === 'title') this.frameTitle();
+    else this.rig.snap(this.target);
+  }
+
+  /** Gives back what has not been earned, should the settings say otherwise. */
+  private checkOut(): void {
+    const { settings } = this;
+    const deeds = this.deeds();
+    const may = (list: typeof PAINTS | typeof STICKERS | typeof HORNS, id: string): boolean =>
+      list.some((i) => i.id === id && has(i, deeds));
+    if (!may(PAINTS, settings.paint)) settings.paint = 'poppy';
+    if (!may(STICKERS, settings.sticker)) settings.sticker = 'none';
+    if (!may(HORNS, settings.horn)) settings.horn = 'plain';
+    this.owned = earned(deeds);
+  }
+
+  /** Says what there is in the garage that was not before, once there is a quiet moment. */
+  private unwrap(dt: number): void {
+    if ((this.newsIn -= dt) > 0) return;
+    this.newsIn = 1;
+    const now = earned(this.deeds());
+    for (const name of now) if (!this.owned!.has(name)) this.news.push(name);
+    this.owned = now;
+    if (!this.news.length || this.racing.race?.phase === 'run') return;
+    // Whatever earned it has the first word.
+    if (!this.waited) {
+      this.waited = true;
+      this.newsIn = 5.5;
+      return;
+    }
+    this.waited = false;
+    this.ui.hint(`New in the garage: ${this.news.join(', ')}`, 5);
+    this.sound.chime([0, 7, 12]);
+    this.news = [];
+  }
+
+  private waited = false;
 
   // --- Places ----------------------------------------------------------------------------------
 
@@ -855,11 +959,12 @@ export class Game {
     world.movers = race.movers;
     this.placeCar(race.grid);
     this.effects.skids.lift();
-    const paints = PAINTS.filter((p) => p.id !== settings.paint);
+    const paints = PLAIN.filter((p) => p.id !== settings.paint);
     this.field = race.rivals.map((rival, k) => {
       rival.car.crash = settings.carDamage;
       const model = this.modelOf(rival.id);
       model.setPaint(paints[k % paints.length]!.hex);
+      model.setSticker('none');
       this.scene.add(model.root);
       return { rival, model, owed: nothingOwed() };
     });
@@ -997,7 +1102,9 @@ export class Game {
       this.placeCar({ x, y: y + 1, z, yaw });
       if (this.mode === 'title') this.frameTitle();
     }
-    this.model.setPaint(PAINTS.find((p) => p.id === s.paint)!.hex);
+    const { hex, metal } = PAINTS.find((p) => p.id === s.paint)!;
+    this.model.setPaint(hex, metal);
+    this.model.setSticker(s.sticker);
     this.rig.calm = s.calm;
     this.input.vibration = s.vibration;
     this.world.smash = s.sceneryDamage ? (c, vx, vz) => this.broke(c, vx, vz) : null;
@@ -1106,6 +1213,7 @@ export class Game {
     this.rig.camera.aspect = w / Math.max(1, h);
     this.rig.camera.updateProjectionMatrix();
     if (this.mode === 'title') this.composeTitle();
+    if (this.mode === 'garage') this.composeGarage();
   }
 
   private bindWindow(): void {
@@ -1765,11 +1873,15 @@ export class Game {
       this.updateTarget(this.accumulator / FIXED_DT);
       rig.follow(this.target, dt, this.input.behind, this.input.pad.now?.right);
       this.followJourney(dt);
+      this.unwrap(dt);
       this.updateSound(dt);
       this.updateDash();
     } else if (mode === 'title') {
       this.updateTarget(1);
       rig.orbitAround(this.target, dt, this.settings.calm ? 0 : 0.028);
+    } else if (mode === 'garage') {
+      this.updateTarget(1);
+      rig.orbitAround(this.target, dt, this.settings.calm ? 0 : 0.12);
     } else if (mode === 'photo') {
       const pad = this.input.pad.now;
       const o = rig.orbit;

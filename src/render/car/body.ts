@@ -49,6 +49,8 @@ export interface CarParts {
   glass: GeoBuilder;
   headLamps: GeoBuilder;
   brakeLamps: GeoBuilder;
+  /** What is painted on the flanks and makes way for stickers. Part of the trim if left out. */
+  art?: GeoBuilder;
 }
 
 export interface CarStyle {

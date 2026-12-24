@@ -60,7 +60,10 @@
       <section id="title" aria-labelledby="game-name" hidden>
         <h1 id="game-name" class="wordmark">Cruisetta</h1>
         <p class="lede" id="lede">Sun’s out, tank’s full, nowhere to be.</p>
-        <button type="button" id="install" hidden>Install</button>
+        <div class="corner">
+          <button type="button" id="open-garage">Garage</button>
+          <button type="button" id="install" hidden>Install</button>
+        </div>
         <form id="start">
           <fieldset class="cars" id="cars">
             <legend>Car</legend>
@@ -192,6 +195,7 @@
             <button type="button" class="primary" id="resume">Keep driving</button>
             <button type="button" id="leave-race" hidden>Leave the race</button>
             <button type="button" id="open-atlas">Map, places and races</button>
+            <button type="button" id="open-garage-too">Garage</button>
             <button type="button" id="open-photo">Photo mode</button>
             <button type="button" id="reset">Put car back on the road</button>
             <button type="button" id="fullscreen">Full screen</button>
@@ -377,6 +381,30 @@
               />
             </svg>
           </button>
+        </div>
+      </section>
+
+      <section id="garage" role="dialog" aria-modal="true" aria-labelledby="garage-title" hidden>
+        <div>
+          <header>
+            <h2 id="garage-title">Garage</h2>
+            <p id="garage-count"></p>
+          </header>
+          <div id="garage-shelves">
+            <fieldset id="shelf-paint">
+              <legend>Paint</legend>
+            </fieldset>
+            <fieldset id="shelf-sticker">
+              <legend>Stickers</legend>
+            </fieldset>
+            <fieldset id="shelf-horn">
+              <legend>Horn</legend>
+            </fieldset>
+          </div>
+          <footer>
+            <p id="garage-note" role="status"></p>
+            <button type="button" class="primary" id="garage-done">Done</button>
+          </footer>
         </div>
       </section>
 

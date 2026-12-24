@@ -1,7 +1,19 @@
 import type { Device, Input } from '../game/input';
 import { LABELS as l, type PadButton } from '../game/gamepad';
 import { canShare } from '../game/share';
-import { PAINTS, type Settings, type TimeOfDay, type Weather } from '../game/settings';
+import {
+  type Deeds,
+  earned,
+  has,
+  HORNS,
+  type Item,
+  PAINTS,
+  PLAIN,
+  PRIZES,
+  STICKERS,
+  wants,
+} from '../game/garage';
+import type { Settings, TimeOfDay, Weather } from '../game/settings';
 import { STATION_NAMES, STATIONS } from '../radio/score';
 import { CAR_IDS, CARS, type Rating, RATINGS, ratings } from '../vehicle/specs';
 import { clamp } from '../core/math';
@@ -9,7 +21,7 @@ import { clockText, ORDINALS } from '../race/race';
 import { bindInstall } from './install';
 import { isTouch, stage } from './stage';
 
-export type Mode = 'loading' | 'title' | 'drive' | 'pause' | 'map' | 'photo' | 'failure';
+export type Mode = 'loading' | 'title' | 'drive' | 'pause' | 'map' | 'photo' | 'garage' | 'failure';
 
 /** A race as the map lists it. */
 export interface RaceEntry {
@@ -83,6 +95,10 @@ export interface UiEvents {
   resume(): void;
   pause(): void;
   photo(): void;
+  garage(): void;
+  leaveGarage(): void;
+  /** Sounds the chosen horn, to hear what it is like. */
+  tryHorn(): void;
   savePhoto(): void;
   sharePhoto(): void;
   photoBlur(amount: number): void;
@@ -120,6 +136,7 @@ export class Ui {
     pause: el('pause'),
     atlas: el('atlas'),
     photo: el('photo'),
+    garage: el('garage'),
     failure: el('failure'),
   };
   private readonly speed = el('speed');
@@ -146,6 +163,7 @@ export class Ui {
     this.buildTitle();
     this.buildPause();
     this.buildPhoto();
+    this.buildGarage();
     this.buildCruise(input);
     this.buildMap();
     if (isTouch) this.bindTouch(input);
@@ -509,7 +527,7 @@ export class Ui {
       el('card-bars').append(dt, dd);
     }
     const paints = el('paints');
-    for (const p of PAINTS) {
+    for (const p of PLAIN) {
       const label = document.createElement('label');
       const input = document.createElement('input');
       input.type = 'radio';
@@ -527,7 +545,8 @@ export class Ui {
     form.addEventListener('change', () => {
       const data = new FormData(form);
       this.settings.car = data.get('car') as Settings['car'];
-      this.settings.paint = data.get('paint') as Settings['paint'];
+      // None of those here, if it is one from the garage.
+      this.settings.paint = (data.get('paint') as Settings['paint'] | null) ?? this.settings.paint;
       this.settings.spawn = data.get('spawn') as Settings['spawn'];
       this.settings.time = data.get('time') as TimeOfDay;
       this.settings.weather = data.get('weather') as Weather;
@@ -643,6 +662,73 @@ export class Ui {
     el('photo-done').addEventListener('click', () => this.events.resume());
   }
 
+  private readonly tiles: { item: Item; key: 'paint' | 'sticker' | 'horn'; tile: HTMLButtonElement }[] = [];
+  private deeds: Deeds | null = null;
+
+  private buildGarage(): void {
+    el('open-garage').addEventListener('click', () => this.events.garage());
+    el('open-garage-too').addEventListener('click', () => this.events.garage());
+    el('garage-done').addEventListener('click', () => this.events.leaveGarage());
+    this.sections.garage.addEventListener('keydown', (e) => this.keepFocus(this.sections.garage, e));
+    for (const [key, items] of [
+      ['paint', PAINTS],
+      ['sticker', STICKERS],
+      ['horn', HORNS],
+    ] as const) {
+      const shelf = document.createElement('div');
+      for (const item of items) {
+        const tile = document.createElement('button');
+        tile.type = 'button';
+        tile.className = key;
+        if ('hex' in item) {
+          tile.style.setProperty('--paint', `#${item.hex.toString(16).padStart(6, '0')}`);
+          tile.classList.toggle('metal', item.metal > 0);
+        } else tile.textContent = item.name;
+        tile.addEventListener('click', () => this.pick(key, item));
+        tile.addEventListener('pointerenter', () => this.describe(item));
+        tile.addEventListener('focus', () => this.describe(item));
+        shelf.append(tile);
+        this.tiles.push({ item, key, tile });
+      }
+      el(`shelf-${key}`).append(shelf);
+    }
+  }
+
+  private pick(key: 'paint' | 'sticker' | 'horn', item: Item): void {
+    this.describe(item);
+    if (!this.deeds || !has(item, this.deeds)) return;
+    Object.assign(this.settings, { [key]: item.id });
+    this.events.settings();
+    this.showGarage(this.deeds);
+    if (key === 'horn') this.events.tryHorn();
+  }
+
+  /** What something is, or what it takes to have it. */
+  private describe(item: Item): void {
+    const { deeds } = this;
+    if (!deeds) return;
+    let text = item.name;
+    if (item.need && !has(item, deeds)) {
+      const [what, n] = item.need;
+      const so = Math.floor(deeds[what]);
+      // A single leap is not something one gets nearer to bit by bit.
+      const far = what === 'jump' || what === 'slide' ? ` (best ${this.span(so)})` : ` (${so} so far)`;
+      text += `: ${wants(item.need, (m) => this.span(m)).toLowerCase()}${n > 1 && so ? far : ''}`;
+    }
+    el('garage-note').textContent = text;
+  }
+
+  showGarage(deeds: Deeds): void {
+    this.deeds = deeds;
+    el('garage-count').textContent = `${earned(deeds).size} of ${PRIZES} earned`;
+    for (const { item, key, tile } of this.tiles) {
+      const open = has(item, deeds);
+      tile.setAttribute('aria-pressed', String(this.settings[key] === item.id));
+      tile.setAttribute('aria-disabled', String(!open));
+      tile.setAttribute('aria-label', open ? item.name : `${item.name}, locked`);
+    }
+  }
+
   get canSave(): boolean {
     return !el('photo-save').hidden;
   }
@@ -704,7 +790,7 @@ export class Ui {
     const s = this.settings;
     el<HTMLInputElement>(`car-${s.car}`).checked = true;
     el<HTMLSelectElement>('pick-spawn').value = s.spawn;
-    el<HTMLInputElement>(`paint-${s.paint}`).checked = true;
+    for (const p of PLAIN) el<HTMLInputElement>(`paint-${p.id}`).checked = p.id === s.paint;
     el<HTMLSelectElement>('set-quality').value = s.quality;
     for (const id of ['pick-time', 'set-time']) el<HTMLSelectElement>(id).value = s.time;
     for (const id of ['pick-weather', 'set-weather']) el<HTMLSelectElement>(id).value = s.weather;
@@ -739,6 +825,7 @@ export class Ui {
     s.touch.hidden = mode !== 'drive' || !isTouch;
     s.pause.hidden = mode !== 'pause';
     s.photo.hidden = mode !== 'photo';
+    s.garage.hidden = mode !== 'garage';
     s.atlas.hidden = mode !== 'map';
     if (mode !== 'loading' && !s.loading.hidden && !s.loading.classList.contains('done')) {
       s.loading.classList.add('done');
@@ -751,7 +838,8 @@ export class Ui {
     else if (mode === 'pause') {
       s.pause.scrollTop = 0;
       el('resume').focus(quiet);
-    } else if (mode === 'map') {
+    } else if (mode === 'garage') el('garage-done').focus(quiet);
+    else if (mode === 'map') {
       const first = el('race-list').hidden
         ? null
         : el('race-list').querySelector<HTMLElement>('.open button, button');
@@ -821,8 +909,8 @@ export class Ui {
 
   /** Moves around the open menu with a controller. */
   navigate(b: PadButton): void {
-    const { title, pause, atlas } = this.sections;
-    const menu = !title.hidden ? title : !atlas.hidden ? atlas : pause;
+    const { title, pause, atlas, garage } = this.sections;
+    const menu = [title, atlas, garage].find((s) => !s.hidden) ?? pause;
     if (menu.hidden) return;
     const all = [...menu.querySelectorAll<HTMLElement>('button, select, input')].filter(
       (n) => n.offsetParent !== null,
@@ -833,7 +921,8 @@ export class Ui {
       n.scrollIntoView({ block: 'nearest' });
     };
     if (!at || !all.includes(at)) {
-      const first = menu === atlas ? all[0] : el(menu === title ? 'drive' : 'resume');
+      const first =
+        menu === atlas ? all[0] : el(menu === title ? 'drive' : menu === garage ? 'garage-done' : 'resume');
       if (first) focus(first);
       return;
     }
@@ -947,6 +1036,12 @@ export class Ui {
       this.hintBox.classList.remove('show');
       this.waiting?.();
     }, seconds * 1000);
+  }
+
+  /** Share of the width that the shelves in the garage take up. */
+  get shelves(): number {
+    const { garage } = this.sections;
+    return (garage.firstElementChild as HTMLElement).offsetWidth / Math.max(1, garage.offsetWidth);
   }
 
   /** How much of the height the controls on the title screen take up. */
