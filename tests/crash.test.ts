@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { People } from '../src/life/people';
 import { type Driver, Traffic, type Vehicle, type VehicleKind, WRECKED } from '../src/life/traffic';
-import { Car, type CarInput, FIXED_DT } from '../src/vehicle/car';
+import { BURNING, Car, type CarInput, FIXED_DT } from '../src/vehicle/car';
 import { CAR_IDS, type CarId, CARS } from '../src/vehicle/specs';
 import { type Knock, Tumbling } from '../src/vehicle/tumble';
 import { boxCollider } from '../src/world/colliders';
@@ -63,6 +63,50 @@ describe('a crash', () => {
       return [car.x, car.y, car.z, car.yaw, car.vx, car.vz];
     };
     expect(lap(true)).toEqual(lap(false));
+  });
+
+  it('is the end of the car if it is bad enough, or one too many', () => {
+    for (const id of CAR_IDS) {
+      const after = (speed: number): string[] => {
+        const world = walled(0);
+        const car = at(world, id, speed);
+        const news: string[] = [];
+        for (let t = 0; t < 4; t += FIXED_DT) {
+          car.step(coast, world);
+          news.push(car.suffer(car.takeImpact()) ?? '');
+        }
+        return news.filter(Boolean);
+      };
+      expect(after(12)).toEqual([]);
+      expect(after(25)).toEqual(['struggling']);
+      expect(after(50)[0]).toBe('gone');
+    }
+    const car = at(flat(), 'toro', 0);
+    expect([1, 14, 14, 14, 14].map((hit) => car.suffer(hit))).toEqual([
+      null,
+      null,
+      'struggling',
+      'burning',
+      'gone',
+    ]);
+    expect(BURNING).toBeLessThan(car.wear);
+  });
+
+  it('throws the car up when it blows up, and leaves it lying to be fetched', () => {
+    for (const id of CAR_IDS) {
+      for (const side of [-1, 1]) {
+        const world = flat();
+        const car = at(world, id, 20);
+        car.step(coast, world);
+        const rest = car.y;
+        car.blast(side);
+        const { high, tumbled } = watch(car, world);
+        expect(high - rest).toBeGreaterThan(1);
+        expect(high - rest).toBeLessThan(6);
+        expect(tumbled).toBeGreaterThan(0.5);
+        expect(car.speed).toBeLessThan(12);
+      }
+    }
   });
 
   it('leaves the car on its wheels after a bump', () => {

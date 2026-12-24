@@ -748,6 +748,14 @@ export class Sound {
     }
   }
 
+  /** Something blowing up right here. */
+  boom(): void {
+    const ctx = this.ctx;
+    if (!ctx || ctx.state !== 'running') return;
+    this.hit(1, 0);
+    this.thud(ctx.currentTime, 1.3, 0);
+  }
+
   /** Thunder, `delay` seconds from now: a crack if it is near, then a long roll. */
   thunder(delay: number, near: number): void {
     const ctx = this.ctx;

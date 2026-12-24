@@ -28,6 +28,8 @@ const MAX_ROLL = 0.7;
 const ROUGH = 9;
 /** And at which coming down does it harm. */
 const HARD = 12;
+/** One knock this hard is the end of any car: 125 km/h into something solid. */
+const FATAL = 35;
 
 export interface CarInput {
   /** 0..1 */
@@ -61,9 +63,15 @@ const makeWheel = (): WheelState => ({
   spin: 0,
 });
 
+/** Wear at which it catches fire. */
+export const BURNING = 0.8;
+
 /** Saturating tyre curve: linear at small slip, peaks, then falls off gently so slides hold. */
 const tyre = (slip: number, stiffness: number, shape: number): number =>
   Math.sin(shape * Math.atan(stiffness * slip));
+
+/** What state a car is in after a knock, when that is news. */
+export type Harm = 'struggling' | 'burning' | 'gone';
 
 export class Car {
   /** Which car this is. Change it only just before placing it. */
@@ -628,6 +636,30 @@ export class Car {
     }
     const lies = body.speed < 0.6 && body.spin < 0.6;
     this.hung = lies ? this.hung + dt * 0.5 : 0;
+  }
+
+  /** Wears it down by a knock of so many metres a second. Says so when that makes a difference. */
+  suffer(hit: number): Harm | null {
+    if (hit < 2.5) return null;
+    const was = this.wear;
+    this.wear = hit >= FATAL ? 1 : Math.min(1, was + 0.01 + 0.5 * clamp01((hit - 2.5) / 20));
+    if (this.wear >= 1) return 'gone';
+    if (was < BURNING && this.wear >= BURNING) return 'burning';
+    return was < 0.5 && this.wear >= 0.5 ? 'struggling' : null;
+  }
+
+  /** Is thrown into the air by its own petrol tank. `side` is which way it rolls, -1..1. */
+  blast(side: number): void {
+    const body = this.topple();
+    body.still = 0;
+    body.v.x *= 0.5;
+    body.v.z *= 0.5;
+    body.v.y = Math.max(0, body.v.y) + 6.5;
+    const { ahead, right, w } = body;
+    w.x += ahead.x * 3 * side - right.x * 1.6;
+    w.y += side;
+    w.z += ahead.z * 3 * side - right.z * 1.6;
+    this.follow(body);
   }
 
   /** Takes a knock from another car: an impulse at a point in the world. */

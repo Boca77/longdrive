@@ -85,7 +85,10 @@ class Puffs {
           float a = 1.0 - r2;
           vec3 n = vec3(vP, sqrt(1.0 - r2));
           float light = 0.6 + 0.58 * smoothstep(-0.15, 0.85, dot(n, normalize(vSun)));
-          gl_FragColor = vec4(vLook.rgb * light * uDay, vLook.a * smoothstep(0.0, 0.75, a) * smoothstep(0.0, 1.0, vHigh));
+          // Fire is as bright by night, and brightest in the middle.
+          float fire = step(1.0, vLook.r);
+          vec3 tint = vLook.rgb * mix(light * uDay, vec3(0.55 + 0.75 * a * a, 0.3 + 1.1 * a * a, 0.3 + 0.9 * a * a), fire);
+          gl_FragColor = vec4(tint, vLook.a * smoothstep(0.0, 0.75, a) * smoothstep(0.0, 1.0, vHigh));
         }`,
     });
     this.mesh = new Mesh(g, material);
@@ -370,6 +373,10 @@ export const PALETTE = {
   splinter: new Color(0xd89a62),
   spark: new Color(0xffe9b8),
   glass: new Color(0xcfe6ea),
+  // Too red for a pigment, which is how the puffs know fire.
+  flame: new Color().setRGB(1.9, 0.8, 0.1),
+  ember: new Color().setRGB(1.5, 0.3, 0.04),
+  soot: new Color(0x3a322e),
 } as const;
 
 export class Effects {
@@ -397,6 +404,42 @@ export class Effects {
         0.03 + Math.random() * 0.05,
       );
     }
+  }
+
+  /** A ball of fire that turns to smoke. */
+  explode(x: number, y: number, z: number): void {
+    const any = (): number => Math.random() - 0.5;
+    // Smoke first, so that the fire is drawn over it.
+    for (let i = 0; i < 34; i++) {
+      this.puffs.emit(
+        x + any() * 2,
+        y + Math.random(),
+        z + any() * 2,
+        any() * 7,
+        2 + Math.random() * 7,
+        any() * 7,
+        PALETTE.soot,
+        0.7,
+        0.5 + Math.random() * 0.6,
+        1.6 + Math.random() * 1.8,
+      );
+    }
+    for (let i = 0; i < 46; i++) {
+      this.puffs.emit(
+        x + any() * 1.6,
+        y + Math.random() * 0.8,
+        z + any() * 1.6,
+        any() * 7,
+        1 + Math.random() * 8,
+        any() * 7,
+        i % 3 ? PALETTE.flame : PALETTE.ember,
+        0.95,
+        0.4 + Math.random() * 0.45,
+        0.45 + Math.random() * 0.6,
+      );
+    }
+    this.burst(x, y + 0.4, z, 0, 0, PALETTE.soot, 40);
+    this.burst(x, y + 0.4, z, 0, 0, PALETTE.flame, 40);
   }
 
   update(dt: number, ground: (x: number, y: number, z: number) => number): void {

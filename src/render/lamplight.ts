@@ -338,6 +338,7 @@ export class Lamplight {
     eye: { x: number; z: number },
     reach: number,
     racers: readonly LitCar[] = [],
+    dark = false,
   ): void {
     const on = AIR.uLamps.value > 0.02;
     this.group.visible = on;
@@ -345,12 +346,14 @@ export class Lamplight {
     const { moving } = this;
     moving.begin();
     for (const r of racers) if (Math.hypot(r.x - eye.x, r.z - eye.z) < reach) this.glow(r);
-    this.glow(car);
+    if (!dark) this.glow(car);
     const c = Math.cos(car.yaw);
     const s = Math.sin(car.yaw);
     const slope = Math.sin(car.pitch);
     const { front } = car.glow;
-    AIR.uBeamAt.value.set(car.x + c * front, car.y + 0.12 + slope * front, car.z + s * front);
+    // A burnt-out one lights up nothing but the inside of the earth.
+    const y = dark ? -999 : car.y + 0.12 + slope * front;
+    AIR.uBeamAt.value.set(car.x + c * front, y, car.z + s * front);
     AIR.uBeamDir.value.set(c, slope - 0.02, s).normalize();
     for (const v of vehicles) {
       const d = Math.hypot(v.x - eye.x, v.z - eye.z);

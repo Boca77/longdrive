@@ -24,7 +24,7 @@ At a start, press **Enter** (X on a controller, or the button on a phone). The r
 
 Nothing breaks unless you want it to. Two switches in the pause menu, both off to begin with, change that:
 
-- **Car damage** leaves dents where the car is hit. A battered engine loses up to half its power and starts to smoke. Putting the car back on the road mends it.
+- **Car damage** leaves dents where the car is hit. A battered engine loses up to half its power and starts to smoke. Putting the car back on the road mends it. Knock it about some more and it catches fire, and one knock too many, or a single one at 125 km/h into something solid, blows it up. A new car is waiting on the road a moment later.
 
   It also makes a crash a crash. Up to about 30 km/h a car only stops. Above that it is thrown about: it spins, lifts its tail, rolls, and slides along on its roof, and once it lies still upside down it is put back on its wheels. Other traffic and the cars you race get the same treatment. A lightly hit car pulls itself together and drives on, a wreck stays and smokes until you have gone, and people jump out of the way. Scooters, bicycles and tractors are only ever pushed aside. Driving feels the same as ever until something is hit.
 

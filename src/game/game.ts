@@ -39,7 +39,7 @@ import { Atlas } from '../ui/atlas';
 import { Chart } from '../ui/chart';
 import { Minimap } from '../ui/minimap';
 import { type Mode, type Offer, type RaceEntry, Ui } from '../ui/ui';
-import { Car, FIXED_DT } from '../vehicle/car';
+import { BURNING, Car, FIXED_DT } from '../vehicle/car';
 import { Cruise } from '../vehicle/cruise';
 import { type CarId, CARS } from '../vehicle/specs';
 import { CENTRE, SUBURBS } from '../world/city';
@@ -125,6 +125,9 @@ interface Scenery {
   racing: Racing;
 }
 
+/** Seconds between a car blowing up and the next one. */
+const RESTART = 2.6;
+
 /** What flies off things as they break, how much of it, and how bright they sound, 0..1. */
 const DEBRIS: Record<ThingKind, readonly [keyof typeof PALETTE, number, number]> = {
   tree: ['grass', 34, 0.3],
@@ -198,6 +201,8 @@ export class Game {
   private readonly wreckage: Wreckage;
   /** Puffs of smoke that a battered engine still owes. */
   private fumes = 0;
+  /** Seconds until there is a fresh car, once this one has blown up. */
+  private blown = 0;
   private photoBlur = 0.6;
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
   private readonly target: Target = {
@@ -1057,6 +1062,7 @@ export class Game {
 
   /** Beats out the dents and gets the engine going again. */
   private mend(): void {
+    this.blown = 0;
     this.car.wear = 0;
     this.model.mend();
   }
@@ -1065,13 +1071,35 @@ export class Game {
   private batter(hit: number): void {
     const { car } = this;
     if (!this.settings.carDamage || hit < 2.5) return;
+    const news = this.blown ? null : car.suffer(hit);
     const k = clamp01((hit - 2.5) / 20);
     this.model.dent(car.knock, k);
-    const was = car.wear;
-    car.wear = Math.min(1, was + 0.01 + 0.5 * k);
-    if (was < 0.5 && car.wear >= 0.5) {
-      this.ui.hint('The engine is struggling. Put the car back on the road to mend it.', 5);
-    }
+    if (news === 'gone') this.explode();
+    else if (news === 'burning')
+      this.ui.hint('It’s on fire! Put it back on the road: another bad knock will blow it up.', 5);
+    else if (news) this.ui.hint('The engine is struggling. Put the car back on the road to mend it.', 5);
+  }
+
+  /** The end of this car. There is another one in a moment. */
+  private explode(): void {
+    if (this.teleport) return;
+    const { car } = this;
+    this.blown = RESTART;
+    this.cruise.off();
+    this.effects.explode(car.x, car.y, car.z);
+    this.model.scorch(true);
+    car.blast(Math.random() < 0.5 ? -1 : 1);
+    this.sound.boom();
+    this.rig.kick(1);
+    this.input.rumble(1, 500);
+    this.ui.hint('That was too much for it. Here comes another.', RESTART);
+  }
+
+  /** Lets it burn for as long as it takes to have a look at it. */
+  private burn(dt: number): void {
+    if (!this.blown || this.teleport) return;
+    this.blown = Math.max(0.001, this.blown - dt);
+    if (this.blown < 0.01) this.recover();
   }
 
   /** Smoke from under the bonnets of cars that have taken a beating. */
@@ -1082,10 +1110,31 @@ export class Game {
       this.fumes += dt * (3 + 16 * bad);
       for (; this.fumes >= 1; this.fumes--) this.puff(car, 1.4, car.y + 0.55, bad);
     }
+    if (car.wear >= BURNING && Math.random() < dt * 30) this.flame();
     for (const v of this.scenery.life.traffic.vehicles) {
       if (v.harm < WRECKED || Math.hypot(v.x - car.x, v.z - car.z) > 110) continue;
       if (Math.random() < dt * 14 * v.harm) this.puff(v, v.hx * 0.75, (v.y0 + v.y1) / 2, 0.7 * v.harm);
     }
+  }
+
+  /** Licks out from under the bonnet, or from all over once it has blown up. */
+  private flame(): void {
+    const { car } = this;
+    const along = this.blown ? Math.random() * 3 - 1.5 : 0.9 + Math.random() * 0.8;
+    const side = (Math.random() - 0.5) * 1.1;
+    const [c, s] = [Math.cos(car.yaw), Math.sin(car.yaw)];
+    this.effects.puffs.emit(
+      car.x + c * along - s * side,
+      car.y + 0.4,
+      car.z + s * along + c * side,
+      car.vx * 0.8,
+      1.4 + Math.random() * 1.4,
+      car.vz * 0.8,
+      Math.random() < 0.6 ? PALETTE.flame : PALETTE.ember,
+      0.85,
+      0.22 + Math.random() * 0.25,
+      0.3 + Math.random() * 0.35,
+    );
   }
 
   private puff(car: Driver, ahead: number, y: number, bad: number): void {
@@ -1191,6 +1240,8 @@ export class Game {
       this.cruise.off();
       Object.assign(pedals, { throttle: 0, brake: 0, handbrake: true });
     }
+    // Nobody is driving a burnt-out car.
+    if (this.blown) Object.assign(pedals, { throttle: 0, brake: 0, steer: 0, handbrake: true });
     if (this.cruise.drive(pedals, car.forward, dt)) this.ui.hint('Cruise off', 1.2);
     car.traction = this.enclosed > 1 ? 1 : this.atmosphere.now.grip;
     this.accumulator = Math.min(this.accumulator + dt, 0.1);
@@ -1223,6 +1274,7 @@ export class Game {
 
     const hit = car.takeImpact();
     this.batter(hit);
+    this.burn(dt);
     this.fume(dt);
     this.witness();
     if (car.scraping && Math.random() < dt * 70 * car.scraping) {
@@ -1253,7 +1305,7 @@ export class Game {
       else this.recover();
     }
     if (car.stranded && !this.teleport) {
-      if (car.tumbling) this.ui.hint('Putting you back on your wheels', 2.5);
+      if (car.tumbling && !this.blown) this.ui.hint('Putting you back on your wheels', 2.5);
       this.recover();
     }
     this.input.purr(this.target.rough * smoothstep(2, 16, car.speed) * 0.5);
@@ -1648,6 +1700,7 @@ export class Game {
         braking: c.braking && c.speed > 0.2,
         glow: glowOf(id),
       })),
+      this.blown > 0,
     );
 
     // Lens: subtle on the move, generous for portraits of the car.

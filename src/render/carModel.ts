@@ -116,6 +116,10 @@ function decal(at: (a: number, b: number) => Spot, n: number): BufferGeometry {
   return geometry;
 }
 
+/** What fire leaves of the paint, and how much of the colour of all else. */
+const SOOT = 0x2a2422;
+const CHARRED = 0x3d3632;
+
 export class CarModel {
   /** Origin at ride height, matching the simulated body. */
   readonly root = new Group();
@@ -127,6 +131,9 @@ export class CarModel {
   private readonly shells: Shell[] = [];
   private readonly size = new Box3();
   private dented = false;
+  private burnt = false;
+  private readonly chars: { color: Color }[] = [];
+  private hex = 0xffffff;
   private readonly paint = new MeshPhysicalMaterial({
     vertexColors: true,
     roughness: 0.5,
@@ -183,6 +190,7 @@ export class CarModel {
     const inside = new MeshLambertMaterial({ vertexColors: true });
     // It is on the move, so nothing settles on it.
     for (const m of [this.paint, trim, glass, inside]) openAir(m, { snow: 0, soak: 0 });
+    this.chars.push(trim, inside);
     const seats = new Mesh(
       cockpit
         .build()
@@ -201,6 +209,7 @@ export class CarModel {
     );
 
     const plate = new MeshLambertMaterial({ map: plateTexture('LD·077') });
+    this.chars.push(plate);
     for (const front of [true, false]) {
       const w = 0.4;
       const h = 0.1;
@@ -220,6 +229,7 @@ export class CarModel {
         polygonOffset: true,
         polygonOffsetFactor: -2,
       });
+      this.chars.push(digits);
       for (const s of [1, -1]) {
         const at = (a: number, b: number): Spot =>
           flank(0.05 + s * (a - 0.5) * 0.27, 0.583 + (b - 0.5) * 0.27, s, 0.0085);
@@ -291,6 +301,7 @@ export class CarModel {
 
   /** Beats out every dent. */
   mend(): void {
+    this.scorch(false);
     if (!this.dented) return;
     for (const s of this.shells) s.mend();
     this.dented = false;
@@ -314,11 +325,24 @@ export class CarModel {
   }
 
   setPaint(hex: number): void {
-    this.paint.color = new Color(hex);
+    this.hex = hex;
+    this.paint.color = new Color(this.burnt ? SOOT : hex);
+  }
+
+  /** Burnt out, or as it came from the paint shop. */
+  scorch(burnt: boolean): void {
+    if (burnt === this.burnt) return;
+    this.burnt = burnt;
+    this.setPaint(this.hex);
+    for (const m of this.chars) m.color.setHex(burnt ? CHARRED : 0xffffff);
   }
 
   /** `lamps` is how far the headlights are on, 0..1. */
   setLights(braking: boolean, reversing: boolean, lamps: number): void {
+    if (this.burnt) {
+      this.brakeLamps.emissiveIntensity = this.headLamps.emissiveIntensity = 0;
+      return;
+    }
     this.brakeLamps.emissiveIntensity = braking && !reversing ? 3.2 : 0.12 + 0.75 * lamps;
     this.headLamps.emissiveIntensity = 0.2 + 2.6 * lamps;
   }
