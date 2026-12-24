@@ -25,6 +25,12 @@ export interface Spot extends Vec2 {
   place?: number | undefined;
 }
 
+/** A place, found or not. */
+export interface Pin extends Vec2 {
+  found: boolean;
+  on: boolean;
+}
+
 /** Whatever is laid over a map. */
 export interface Overlay {
   /** The way to go. */
@@ -34,6 +40,8 @@ export interface Overlay {
   gates: readonly (Vec2 & { last: boolean })[];
   spots: readonly Spot[];
   rivals: readonly Vec2[];
+  /** Places, on the big map. */
+  pins?: readonly Pin[];
 }
 
 interface Stretch {
@@ -287,6 +295,24 @@ function drawFlag(
 /** Where a race starts. */
 export function drawSpot(c: CanvasRenderingContext2D, x: number, y: number, k: number, s: Spot): void {
   drawFlag(c, x, y, s.on ? k * 1.35 : k, s.on ? PAPER : SUN, s.on ? POPPY : INK);
+}
+
+/** A place: a sun if one has been there, and a question if not. */
+export function drawPin(c: CanvasRenderingContext2D, x: number, y: number, k: number, p: Pin): void {
+  const r = (p.on ? 13 : 9) * k;
+  c.beginPath();
+  c.arc(x, y, r, 0, Math.PI * 2);
+  c.fillStyle = p.found ? SUN : PAPER;
+  c.fill();
+  c.lineWidth = 3 * k;
+  c.strokeStyle = p.on ? POPPY : INK;
+  c.stroke();
+  if (p.found) return;
+  c.fillStyle = INK;
+  c.font = `600 ${r * 1.7}px 'Barlow Condensed', 'Arial Narrow', sans-serif`;
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillText('?', x, y + r * 0.08);
 }
 
 /** The player's car, pointing the way it is heading. */

@@ -10,6 +10,7 @@ import type { Overlay, Spot } from '../ui/chart';
 import type { Car } from '../vehicle/car';
 import type { CarId } from '../vehicle/specs';
 import type { Vec2 } from '../world/district';
+import type { Sight } from '../world/sights';
 import type { DrivingWorld, Pose } from '../world/world';
 
 /** Where on the track the spot is that a race is started from. */
@@ -31,6 +32,8 @@ export class Racing {
   race: Race | null = null;
   /** The race the map leads to, by number. */
   guided: number | null = null;
+  /** The place the map leads to instead. */
+  place: Sight | null = null;
   /** The race picked on the map. */
   picked: number | null = null;
   /** The start spot the car is on. */
@@ -64,16 +67,25 @@ export class Racing {
 
   guide(i: number | null, car: Car): void {
     this.guided = i;
+    this.place = null;
     this.way = [];
     if (i !== null) this.findWay(car);
   }
 
+  /** Leads to a place instead of a race. */
+  guideTo(place: Sight, car: Car): void {
+    this.guide(null, car);
+    this.place = place;
+    this.findWay(car);
+  }
+
   private findWay(car: Car): void {
-    const legs = this.router.route([
-      { x: car.x, z: car.z, y: car.y, yaw: car.yaw },
-      this.starts[this.guided!]!,
-    ]);
-    this.way = legs ? trace(legs, 8) : [];
+    const { place } = this;
+    const from = { x: car.x, z: car.z, y: car.y, yaw: car.yaw };
+    const legs = this.router.route([from, place ? { x: place.x, z: place.z } : this.starts[this.guided!]!]);
+    this.way = legs ? trace(legs, 8) : place ? [from] : [];
+    // The last bit may be off the road.
+    if (place) this.way.push({ x: place.x, z: place.z });
     this.wait = 1.5;
   }
 
@@ -101,7 +113,7 @@ export class Racing {
   }
 
   /** Once a frame while driving. Says so when the way has been followed to its end. */
-  update(dt: number, car: Car): 'arrived' | null {
+  update(dt: number, car: Car): 'arrived' | 'there' | null {
     if (this.race) {
       this.here = null;
       return null;
@@ -113,10 +125,11 @@ export class Racing {
       this.here = on;
       this.linger = 1.6;
     } else if ((this.linger -= dt) <= 0) this.here = null;
-    if (this.guided === null) return null;
-    if (this.guided === on) {
+    const { place } = this;
+    if (this.guided === null && !place) return null;
+    if (place ? Math.hypot(place.x - car.x, place.z - car.z) < place.r : this.guided === on) {
       this.guide(null, car);
-      return 'arrived';
+      return place ? 'there' : 'arrived';
     }
     this.wait -= dt;
     // Forget what has been driven, and think again once the driver has turned off.

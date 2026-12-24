@@ -116,6 +116,27 @@ test('finds a race on the map and starts it', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('finds places, and changes the station', async ({ page }) => {
+  const errors = await open(page);
+  await page.getByRole('button', { name: 'Drive' }).click();
+  // The city is a place itself.
+  await expect(page.locator('#arrival-name')).toHaveText('City Centre');
+  await expect(page.locator('#arrival-new')).toHaveText('New place, 1 of 26');
+  await page.keyboard.press('KeyH');
+  await page.keyboard.press('KeyT');
+  await expect(page.locator('#tune')).toContainText('Costa FM');
+
+  await page.keyboard.press('KeyM');
+  await page.getByRole('button', { name: 'Places 1/26' }).click();
+  await expect(page.locator('#race-list li')).toHaveCount(26);
+  await page.getByRole('button', { name: /Follow the smoke/ }).click();
+  await page.getByRole('button', { name: 'Show the way' }).click();
+  await page.keyboard.press('Escape');
+  await expect(page.locator('#journey-places')).toHaveText('1 of 26');
+  await expect(page.getByRole('combobox', { name: 'Radio' })).toHaveValue('costa');
+  expect(errors).toEqual([]);
+});
+
 test('drags the map about', async ({ page }) => {
   const errors = await open(page);
   await page.getByRole('button', { name: 'Drive' }).click();
@@ -202,7 +223,7 @@ test('is played start to finish with a controller', async ({ page }) => {
   await expect(page.locator('#pad-keys')).toBeVisible();
   await expect(page.locator('#keys')).toBeHidden();
   await tap(DOWN);
-  await expect(page.getByRole('button', { name: 'Map and races' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Map, places and races' })).toBeFocused();
   await tap(A);
   await expect(page.locator('#race-0')).toBeFocused();
   await tap(B);

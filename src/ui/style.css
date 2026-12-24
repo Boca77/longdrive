@@ -4,6 +4,11 @@
   --paper: #fff3df;
   --poppy: #d8402b;
   --sun: #f0b140;
+  /* What panels and small buttons over the picture are made of. */
+  --panel: rgb(42 31 51 / 0.9);
+  --glass: rgb(42 31 51 / 0.55);
+  --line: rgb(255 243 223 / 0.16);
+  --round: 12px;
   --gap: clamp(16px, 3.2cqw, 44px);
   --safe-t: max(var(--gap), env(safe-area-inset-top, 0px));
   --safe-r: max(var(--gap), env(safe-area-inset-right, 0px));
@@ -102,7 +107,7 @@ fieldset {
 }
 
 .wordmark {
-  font-size: clamp(72px, 15cqw, 190px);
+  font-size: clamp(64px, min(15cqw, 23cqh), 190px);
   line-height: 0.82;
   font-weight: 600;
   font-style: italic;
@@ -120,7 +125,7 @@ button {
   min-height: 48px;
   padding: 8px 22px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--round);
   background: rgb(255 243 223 / 0.14);
   cursor: pointer;
   touch-action: manipulation;
@@ -188,42 +193,86 @@ body.pad :is(button, select, input):focus {
 /* --- Title --------------------------------------------------------------- */
 
 #title {
-  display: grid;
-  align-content: end;
-  justify-items: start;
-  gap: clamp(20px, 3.4cqw, 40px);
-  padding: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
-  background: linear-gradient(to top, rgb(42 31 51 / 0.82), rgb(42 31 51 / 0.42) 34%, transparent 66%);
+  display: flex;
+  flex-direction: column;
+  padding: var(--safe-t) 0 0;
+  background: linear-gradient(to bottom, rgb(42 31 51 / 0.5), transparent 46%);
+}
+
+#title > :is(.wordmark, .lede) {
+  padding-inline: var(--safe-l);
+  text-shadow: 0 2px 24px rgb(42 31 51 / 0.45);
 }
 
 .lede {
-  font-size: clamp(20px, 2.3cqw, 28px);
+  /* Clear of the tail of the g. */
+  margin-top: clamp(16px, 4cqh, 36px);
+  font-size: clamp(19px, 2.3cqw, 28px);
 }
 
+/* Everything there is to choose, along the edge of a road. */
 #start {
+  position: relative;
   pointer-events: auto;
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: 1fr auto auto;
   align-items: end;
-  gap: 18px 34px;
-  width: 100%;
+  gap: clamp(10px, 2.2cqh, 20px) clamp(14px, 1.8cqw, 28px);
+  margin-top: auto;
+  padding: clamp(22px, 4cqh, 36px) var(--safe-r) var(--safe-b) var(--safe-l);
+  background: var(--panel);
 }
 
-legend {
+#start::before {
+  content: '';
+  position: absolute;
+  inset: 8px 0 auto;
+  height: 4px;
+  background: repeating-linear-gradient(90deg, var(--sun) 0 34px, transparent 34px 62px);
+}
+
+/* What the choices are is plain to see; these are for those who cannot. */
+#start legend {
+  position: absolute;
+  width: 1px;
+  height: 1px;
   padding: 0;
-  margin-bottom: 6px;
-  font-size: 17px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .cars {
+  grid-column: 1 / -1;
   display: flex;
-  flex-basis: 100%;
+  overflow: hidden;
+  border-radius: var(--round);
+  background: rgb(255 243 223 / 0.12);
+}
+
+.cars label {
+  flex: 1 1 auto;
+}
+
+.picks {
+  grid-column: 2 / -1;
+  grid-row: 2;
+  display: flex;
+  gap: 6px;
 }
 
 .picks select {
-  min-height: 48px;
-  padding-inline: 14px;
-  font-size: 20px;
+  flex: 1 1 auto;
+  min-height: 44px;
+  padding-inline: 12px;
+  font-size: 19px;
+}
+
+.paints {
+  grid-column: 2;
+  grid-row: 3;
+  display: flex;
+  align-self: center;
+  gap: 8px;
 }
 
 .cars label,
@@ -247,34 +296,27 @@ legend {
   display: grid;
   place-items: center;
   height: 48px;
-  padding-inline: 18px;
-  font-size: 20px;
+  padding-inline: 10px;
+  font-size: 21px;
   white-space: nowrap;
-  background: rgb(255 243 223 / 0.16);
+  border-radius: var(--round);
+  transition: background-color 0.15s;
 }
 
-.cars label:first-of-type span {
-  border-radius: 6px 0 0 6px;
-}
-
-.cars label:last-of-type span {
-  border-radius: 0 6px 6px 0;
+.cars label:hover span {
+  background: rgb(255 243 223 / 0.12);
 }
 
 .cars input:checked + span {
   background: var(--paper);
   color: var(--ink);
-}
-
-.paints label {
-  display: inline-block;
-  margin-right: 8px;
+  font-weight: 600;
 }
 
 .paints span {
   display: block;
-  width: 48px;
-  height: 48px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   background: var(--paint);
   box-shadow: inset 0 0 0 2px rgb(255 243 223 / 0.35);
@@ -287,49 +329,54 @@ legend {
 }
 
 .cars input:focus-visible + span,
+body.pad .cars input:focus + span {
+  outline: 3px solid var(--sun);
+  outline-offset: -3px;
+}
+
 .paints input:focus-visible + span,
-body.pad :is(.cars, .paints) input:focus + span {
+body.pad .paints input:focus + span {
   outline: 3px solid var(--sun);
   outline-offset: 3px;
 }
 
 /* The chosen car: what it is like, in five bars and four numbers. */
 #card {
-  position: absolute;
-  /* On top of the button that drives it away. */
-  bottom: calc(var(--safe-b) + 84px);
-  right: var(--safe-r);
-  width: 330px;
-  padding: 18px 22px 20px;
-  border-radius: 6px;
-  background: rgb(42 31 51 / 0.78);
+  grid-column: 1;
+  grid-row: 2 / span 2;
+  align-self: center;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: baseline;
+  gap: 0 14px;
 }
 
 #card h2 {
-  font-size: 40px;
-  line-height: 0.95;
-  font-weight: 600;
-  font-style: italic;
-}
-
-#card-kind {
-  margin-top: 4px;
+  font-size: 36px;
 }
 
 #card-bars {
+  grid-column: 1 / -1;
   display: grid;
-  grid-template-columns: auto 1fr;
-  align-items: center;
-  gap: 5px 14px;
-  margin-block: 14px 12px;
-  font-size: 17px;
-  line-height: 1.2;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px 12px;
+  max-width: 640px;
+  margin-block: 8px 7px;
+  font-size: 16px;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+/* The name of each over its bar. */
+#card-bars dt {
+  grid-row: 1;
 }
 
 #card-bars dd {
+  grid-row: 2;
   position: relative;
-  height: 10px;
-  border-radius: 5px;
+  height: 8px;
+  border-radius: 4px;
   overflow: hidden;
   background: rgb(255 243 223 / 0.18);
 }
@@ -337,7 +384,7 @@ body.pad :is(.cars, .paints) input:focus + span {
 #card-bars i {
   position: absolute;
   inset: 0;
-  border-radius: 5px;
+  border-radius: 4px;
   background: var(--sun);
   transform: translateX(calc((var(--fill, 0) - 1) * 100%));
   transition: transform 0.35s cubic-bezier(0.2, 0.8, 0.3, 1);
@@ -350,24 +397,29 @@ body.pad :is(.cars, .paints) input:focus + span {
 }
 
 #card-facts {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 2px 14px;
+  grid-column: 1 / -1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 18px;
   font-variant-numeric: tabular-nums;
 }
 
 #drive {
-  min-height: 64px;
-  padding-inline: 46px;
+  grid-column: 3;
+  grid-row: 3;
+  min-height: 56px;
+  min-width: 170px;
   font-size: 32px;
   font-weight: 600;
   font-style: italic;
-  margin-left: auto;
+  line-height: 1;
 }
 
 /* --- Driving ------------------------------------------------------------- */
 
 #hud {
+  /* The map on the left and the dial on the right are the same size. */
+  --dial: clamp(120px, 15cqw, 176px);
   text-shadow: 0 1px 10px rgb(42 31 51 / 0.55);
 }
 
@@ -375,7 +427,7 @@ body.pad :is(.cars, .paints) input:focus + span {
   position: absolute;
   left: var(--safe-l);
   bottom: var(--safe-b);
-  width: clamp(104px, 15cqw, 168px);
+  width: var(--dial);
   padding: 0;
   border-radius: 50%;
   box-shadow: 0 0 0 4px rgb(255 243 223 / 0.92);
@@ -469,7 +521,7 @@ body.pad :is(.cars, .paints) input:focus + span {
   max-width: 60cqw;
   margin-inline: auto;
   padding: 14px 14px 14px 22px;
-  border-radius: 6px;
+  border-radius: var(--round);
   background: rgb(42 31 51 / 0.86);
   text-shadow: none;
   font-size: 19px;
@@ -515,7 +567,7 @@ body.pad :is(.cars, .paints) input:focus + span {
   position: absolute;
   inset: 0 auto 0 0;
   display: grid;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto auto 1fr auto;
   gap: 14px;
   width: min(calc(300px + var(--safe-l)), 44cqw);
   padding: var(--safe-t) 0 var(--safe-b) var(--safe-l);
@@ -524,6 +576,29 @@ body.pad :is(.cars, .paints) input:focus + span {
 
 #races h2 {
   padding-right: 20px;
+}
+
+#tabs {
+  display: flex;
+  gap: 6px;
+  margin-right: 20px;
+  padding: 4px;
+  border-radius: calc(var(--round) + 4px);
+  background: rgb(255 243 223 / 0.1);
+}
+
+#tabs button {
+  flex: 1;
+  min-height: 40px;
+  padding: 4px 10px;
+  background: none;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+#tabs button[aria-pressed='true'] {
+  background: var(--paper);
+  color: var(--ink);
 }
 
 #race-list {
@@ -537,11 +612,11 @@ body.pad :is(.cars, .paints) input:focus + span {
 }
 
 #race-list[hidden] + p {
-  grid-row: 3;
+  grid-row: 4;
 }
 
 #race-list li {
-  border-bottom: 1px solid rgb(255 243 223 / 0.16);
+  border-bottom: 1px solid var(--line);
 }
 
 #race-list .pick {
@@ -565,6 +640,11 @@ body.pad :is(.cars, .paints) input:focus + span {
 #race-list .pick:hover,
 #race-list .open .pick {
   color: var(--sun);
+}
+
+#race-list .dim .pick span:first-child {
+  font-style: italic;
+  opacity: 0.72;
 }
 
 #race-list li p:first-of-type {
@@ -598,61 +678,161 @@ body.pad :is(.cars, .paints) input:focus + span {
   position: absolute;
   right: var(--safe-r);
   bottom: var(--safe-b);
-  display: grid;
-  grid-template-columns: auto auto;
-  column-gap: 10px;
-  align-items: end;
-  justify-items: end;
+  width: var(--dial);
+  height: var(--dial);
+  border-radius: 50%;
+  background: rgb(42 31 51 / 0.62);
+  text-align: center;
+  text-shadow: none;
   font-variant-numeric: tabular-nums;
 }
 
-#speed {
-  grid-row: span 2;
-  font-size: clamp(64px, 9cqw, 112px);
-  line-height: 0.78;
-  font-weight: 600;
-  font-style: italic;
-  letter-spacing: -0.02em;
+#speedo svg {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke-width: 11;
 }
 
-#unit,
-#gear {
-  justify-self: start;
-  line-height: 1;
-  font-size: 20px;
+#speedo .track {
+  stroke: rgb(255 243 223 / 0.16);
 }
 
-#gear {
-  font-size: 28px;
-  font-weight: 600;
+#speedo .ticks {
+  stroke: rgb(255 243 223 / 0.5);
+  stroke-width: 8;
+  /* Eleven marks, the first and the last at the ends. */
+  stroke-dasharray: 0.8 9.12;
+}
+
+#speedo .red {
+  stroke: rgb(216 64 43 / 0.75);
+  stroke-dasharray: 10 100;
+  stroke-dashoffset: -90;
 }
 
 #revs {
-  grid-column: 1 / -1;
-  width: 100%;
-  height: 6px;
-  margin-top: 14px;
-  background: rgb(42 31 51 / 0.5);
-  border-radius: 3px;
-  overflow: hidden;
+  stroke: var(--sun);
+  stroke-dasharray: 100;
+  stroke-dashoffset: 100;
 }
 
-#revs b {
-  display: block;
-  height: 100%;
-  background: var(--paper);
-  transform-origin: left;
-  transform: scaleX(0);
+#revs.hot {
+  stroke: #ff7a52;
 }
 
-#revs.hot b {
-  background: #ff7a52;
+#speedo span {
+  position: absolute;
+  inset-inline: 0;
+  line-height: 1;
+}
+
+#speed {
+  top: 31%;
+  font-size: calc(var(--dial) * 0.33);
+  font-weight: 600;
+  font-style: italic;
+  letter-spacing: -0.02em;
+  /* Leaning letters sit a little to the right. */
+  transform: translateX(-2%);
+}
+
+#unit {
+  top: 62%;
+  font-size: calc(var(--dial) * 0.11);
+}
+
+#gear {
+  bottom: 5%;
+  font-size: calc(var(--dial) * 0.17);
+  font-weight: 600;
+  color: var(--sun);
+}
+
+/* --- Arriving, and the radio ---------------------------------------------- */
+
+#arrival {
+  position: absolute;
+  top: calc(var(--safe-t) + 4cqh);
+  inset-inline: 0;
+  display: grid;
+  justify-items: center;
+  gap: 6px;
+  text-align: center;
+  font-size: 22px;
+  text-shadow: 0 2px 18px rgb(42 31 51 / 0.8);
+  opacity: 0;
+  transform: translateY(-14px);
+  transition:
+    opacity 0.5s,
+    transform 0.5s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+#arrival.show {
+  opacity: 1;
+  transform: none;
+}
+
+#arrival h2 {
+  font-size: clamp(44px, 7cqw, 84px);
+}
+
+#arrival-new {
+  padding: 3px 14px 4px;
+  border-radius: 99px;
+  background: var(--sun);
+  color: var(--ink);
+  font-size: 19px;
+  font-weight: 600;
+  text-shadow: none;
+}
+
+#arrival:not(.first) #arrival-new {
+  display: none;
+}
+
+#tune {
+  position: absolute;
+  top: calc(var(--safe-t) + 58px);
+  right: var(--safe-r);
+  display: grid;
+  max-width: 40cqw;
+  padding: 8px 16px 9px;
+  border-radius: var(--round);
+  background: var(--glass);
+  text-align: right;
+  text-shadow: none;
+  line-height: 1.15;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition:
+    opacity 0.35s,
+    transform 0.35s;
+}
+
+#tune.show {
+  opacity: 1;
+  transform: none;
+}
+
+#tune b {
+  font-weight: 600;
+  color: var(--sun);
+}
+
+#tune span {
+  font-size: 21px;
+  font-style: italic;
+}
+
+#btn-radio.off {
+  opacity: 0.6;
 }
 
 #cruise {
   position: absolute;
   right: var(--safe-r);
-  bottom: calc(var(--safe-b) + clamp(96px, 11cqw, 130px));
+  bottom: calc(var(--safe-b) + var(--dial) + 14px);
   display: flex;
   gap: 6px;
   pointer-events: auto;
@@ -663,7 +843,7 @@ body.pad :is(.cars, .paints) input:focus + span {
   padding: 6px 14px;
   font-size: 19px;
   font-variant-numeric: tabular-nums;
-  background: rgb(42 31 51 / 0.45);
+  background: var(--glass);
   touch-action: none;
 }
 
@@ -693,7 +873,7 @@ body.touch.tilting #cruise {
   max-width: min(560px, 60cqw);
   margin-inline: auto;
   padding: 10px 20px;
-  border-radius: 6px;
+  border-radius: var(--round);
   background: rgb(42 31 51 / 0.72);
   text-align: center;
   text-shadow: none;
@@ -720,7 +900,7 @@ body.touch.tilting #cruise {
   height: 48px;
   padding: 12px;
   border-radius: 50%;
-  background: rgb(42 31 51 / 0.45);
+  background: var(--glass);
 }
 
 .round:hover {
@@ -845,10 +1025,13 @@ body.tilting #t-hand {
   width: 112px;
 }
 
+body.touch #hud {
+  --dial: 104px;
+}
+
 body.touch #open-map {
   bottom: auto;
   top: var(--safe-t);
-  width: 104px;
 }
 
 body.touch #open-map svg {
@@ -898,16 +1081,26 @@ body.touch #speedo {
   left: 0;
   bottom: auto;
   top: var(--safe-t);
-  width: fit-content;
   margin-inline: auto;
 }
 
-body.touch #speed {
-  font-size: 56px;
+/* Below the dial. */
+body.touch #arrival {
+  top: calc(var(--safe-t) + 112px);
+  gap: 2px;
+  font-size: 18px;
+}
+
+body.touch #arrival h2 {
+  font-size: 40px;
+}
+
+body.touch #arrival-new {
+  font-size: 16px;
 }
 
 body.touch #hint {
-  top: calc(var(--safe-t) + 122px);
+  top: calc(var(--safe-t) + 116px);
   bottom: auto;
   max-width: 88cqw;
 }
@@ -927,7 +1120,7 @@ body:not(.pad) #pad-keys {
   width: fit-content;
   margin-inline: auto;
   padding: 10px 20px;
-  border-radius: 6px;
+  border-radius: var(--round);
   background: var(--paper);
   color: var(--ink);
   font-size: 20px;
@@ -953,10 +1146,43 @@ body:not(.pad) #pad-keys {
   display: grid;
   gap: 26px;
   align-content: safe center;
-  width: min(460px, 100%);
+  width: min(500px, 100%);
   min-height: 100%;
   padding: var(--safe-t) 40px var(--safe-b) var(--safe-l);
-  background: rgb(42 31 51 / 0.93);
+  background: rgb(42 31 51 / 0.94);
+}
+
+.sheet header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px 40px;
+}
+
+/* What has come of it all so far. */
+#journey {
+  display: flex;
+  gap: 28px;
+  font-variant-numeric: tabular-nums;
+}
+
+#journey div {
+  display: flex;
+  flex-direction: column-reverse;
+}
+
+#journey dt {
+  font-size: 16px;
+  line-height: 1.2;
+}
+
+#journey dd {
+  font-size: 30px;
+  line-height: 1;
+  font-weight: 600;
+  font-style: italic;
+  color: var(--sun);
 }
 
 h2 {
@@ -979,6 +1205,14 @@ h2 {
 
 #settings {
   display: grid;
+  gap: 22px 40px;
+}
+
+#settings legend {
+  margin-bottom: 2px;
+  font-size: 24px;
+  font-weight: 600;
+  font-style: italic;
 }
 
 .row {
@@ -988,27 +1222,54 @@ h2 {
   gap: 20px;
   min-height: 46px;
   font-size: 19px;
-  border-bottom: 1px solid rgb(255 243 223 / 0.16);
+  border-bottom: 1px solid var(--line);
 }
 
 select {
   min-height: 38px;
   padding: 4px 10px;
   border: 0;
-  border-radius: 6px;
+  border-radius: var(--round);
   background: #453651;
 }
 
 input[type='range'] {
-  width: 170px;
+  width: 150px;
   min-height: 44px;
   accent-color: var(--sun);
 }
 
+/* A switch. */
 input[type='checkbox'] {
-  width: 24px;
-  height: 24px;
-  accent-color: var(--sun);
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 46px;
+  height: 26px;
+  margin: 0;
+  border-radius: 13px;
+  background: rgb(255 243 223 / 0.2);
+  cursor: pointer;
+  transition: background-color 0.18s;
+}
+
+input[type='checkbox']::before {
+  content: '';
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  width: 20px;
+  border-radius: 50%;
+  background: var(--paper);
+  transition: transform 0.18s;
+}
+
+input[type='checkbox']:checked {
+  background: var(--sun);
+}
+
+input[type='checkbox']:checked::before {
+  background: var(--ink);
+  transform: translateX(20px);
 }
 
 #keys,
@@ -1047,35 +1308,37 @@ kbd {
 
 @container stage (min-width: 900px) {
   #pause .sheet {
-    width: min(900px, 100%);
-    grid-template-columns: 1fr 1.1fr;
-    grid-template-rows: auto auto 1fr;
-    column-gap: 60px;
-    align-content: safe center;
+    width: min(1120px, 100%);
+    grid-template-columns: 270px 1fr;
+    column-gap: 56px;
   }
 
-  #pause h2,
+  #pause header,
+  #keys,
+  #pad-keys {
+    grid-column: 1 / -1;
+  }
+
   #pause .actions {
-    grid-column: 1;
+    align-content: start;
   }
 
+  /* Two columns of groups, each as tall as it needs to be. */
   #settings {
-    grid-column: 2;
-    grid-row: 1 / span 2;
+    display: block;
+    columns: 2;
+    column-gap: 40px;
+  }
+
+  #settings fieldset {
+    break-inside: avoid;
+    padding-bottom: 20px;
   }
 
   #keys,
   #pad-keys {
-    grid-column: 1 / -1;
-    grid-row: 3;
-    align-self: start;
-    grid-template-columns: repeat(3, auto);
-    justify-content: space-between;
-    column-gap: 24px;
-  }
-
-  #pad-keys {
-    grid-template-columns: repeat(2, auto);
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 6px 24px;
   }
 
   #keys dt {
@@ -1084,14 +1347,13 @@ kbd {
   }
 
   #pad-keys dt {
-    width: 172px;
+    width: 150px;
   }
 }
 
 /* A phone on its side: short and wide. */
 @container stage (min-width: 560px) and (max-height: 480px) {
   body.touch #hint {
-    top: calc(var(--safe-t) + 82px);
     max-width: 50cqw;
     padding: 8px 16px;
     font-size: 18px;
@@ -1107,27 +1369,31 @@ kbd {
 
   #pause .sheet {
     width: 100%;
-    grid-template-columns: 1fr 1.15fr;
-    grid-template-rows: 46px auto auto;
+    grid-template-columns: 1fr 1.3fr;
     gap: 14px 32px;
     align-content: start;
     padding-right: var(--safe-r);
   }
 
+  #pause header {
+    grid-column: 1 / -1;
+  }
+
   #pause h2 {
-    grid-column: 1;
     font-size: 40px;
   }
 
   #pause .actions {
-    grid-column: 1;
-    grid-row: 2;
     align-content: start;
   }
 
   #settings {
-    grid-column: 2;
-    grid-row: 1 / span 2;
+    display: grid;
+    columns: auto;
+  }
+
+  #settings fieldset {
+    padding-bottom: 0;
   }
 }
 
@@ -1163,83 +1429,77 @@ kbd {
 }
 
 @container stage (max-width: 760px) {
-  #start {
-    gap: 14px 24px;
-  }
-
-  #drive {
-    margin-left: 0;
-    width: 100%;
-  }
-
-  .cars span {
-    padding-inline: 14px;
-  }
-
   .sheet {
     padding-right: var(--safe-r);
     width: 100%;
   }
 }
 
-@container stage (max-height: 480px) {
+/* A small window or a phone: the numbers give way first, then the bars. */
+@container stage (max-width: 900px) or (max-height: 480px) {
   .wordmark {
-    font-size: 72px;
+    font-size: clamp(52px, 19cqh, 100px);
   }
 
   .cars span {
-    padding-inline: 10px;
+    height: 44px;
+    padding-inline: 8px;
+    font-size: 19px;
   }
 
-  /* The paints go next to the button, which leaves the right to the card and the middle to the car. */
-  .picks {
-    flex-basis: 100%;
+  .picks select {
+    padding-inline: 8px;
+    font-size: 17px;
+  }
+
+  .paints {
+    gap: 6px;
+  }
+
+  .paints span {
+    width: 38px;
+    height: 38px;
   }
 
   #card {
-    top: var(--safe-t);
-    bottom: auto;
-    width: 226px;
-    padding: 10px 14px 12px;
+    gap: 0 10px;
+    font-size: 16px;
+    line-height: 1.2;
   }
 
   #card h2 {
-    font-size: 28px;
-  }
-
-  #card-kind,
-  #card-bars,
-  #card-facts {
-    font-size: 15px;
-    line-height: 1.15;
-  }
-
-  #card-kind {
-    margin-top: 0;
+    font-size: 30px;
   }
 
   #card-bars {
-    gap: 3px 10px;
-    margin-block: 7px;
+    gap: 3px 8px;
+    margin-block: 6px;
+    font-size: 14px;
   }
 
-  #card-bars dd {
-    height: 7px;
+  #card-facts {
+    gap: 0 12px;
   }
 
   #drive {
-    margin-left: auto;
-    width: auto;
+    min-width: 116px;
     min-height: 48px;
-    font-size: 24px;
+    padding-inline: 18px;
+    font-size: 27px;
   }
 }
 
-/* Room for seven names beside the card. */
-@container stage (max-height: 480px) and (max-width: 720px) {
-  .cars span {
-    padding-inline: 8px;
-    font-size: 18px;
+@container stage (max-width: 780px) {
+  #card {
+    grid-template-columns: 1fr;
+  }
+
+  #card-bars {
+    display: none;
+  }
+
+  #card-facts {
+    margin-top: 4px;
   }
 }
 
@@ -1260,7 +1520,12 @@ kbd {
   }
 
   #races h2 {
-    font-size: 34px;
+    display: none;
+  }
+
+  #tabs button {
+    min-height: 40px;
+    font-size: 17px;
   }
 
   #race-list .pick {
@@ -1279,76 +1544,32 @@ kbd {
   }
 }
 
-/* Seven cars do not fit side by side on a phone held upright. */
-@container stage (max-width: 520px) {
+/* Held upright, one thing goes below the other. */
+@container stage (max-width: 580px) {
+  #start {
+    grid-template-columns: 1fr;
+  }
+
+  #start > * {
+    grid-column: 1;
+    grid-row: auto;
+  }
+
   .cars {
     flex-wrap: wrap;
-    gap: 6px;
   }
 
-  .cars legend {
-    flex-basis: 100%;
-  }
-
-  .cars label:first-of-type span,
-  .cars label:last-of-type span,
-  .cars span {
-    border-radius: 6px;
-  }
-
-  /* The card joins the queue, and the car has the top to itself. */
-  #title {
-    gap: 12px;
-  }
-
-  .wordmark {
-    font-size: 60px;
-  }
-
-  .lede,
   #card-kind {
     display: none;
   }
 
-  #start {
-    order: 1;
-  }
-
-  #card {
-    position: static;
-    width: 100%;
-    padding: 10px 14px;
-  }
-
-  #card h2 {
-    font-size: 28px;
-  }
-
-  #card-bars {
-    margin-block: 8px 6px;
-    gap: 2px 14px;
-  }
-
-  #card-facts {
-    display: flex;
-    justify-content: space-between;
+  #journey {
+    gap: 20px;
   }
 }
 
-@container stage (max-height: 385px) {
-  .wordmark {
-    font-size: 56px;
-  }
-
+@container stage (max-height: 340px) {
   #title .lede {
     display: none;
-  }
-
-  #title {
-    gap: 12px;
-  }
-
-  #start {
-    gap: 8px 24px;
   }
 }

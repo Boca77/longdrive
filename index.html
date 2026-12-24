@@ -5,7 +5,7 @@
     <title>Longdrive</title>
     <meta
       name="claude:search"
-      content="A relaxed browser driving game. Pick one of seven retro cars, from a camper van to a monster truck, and cruise a big city with towers and suburbs, a ring motorway with cloverleafs and tunnels, a coast road, an old town, fields, a mountain pass and a forest valley with dirt trails to the mountain tops, and a long empty straight to an airfield with big aircraft and a runway for driving flat out, off the end of which a fast car can leap from a pier to an island. Traffic, strollers, cafés and animals keep it lively. Choose the time of day and the weather. On phones it plays in landscape and steers by tilting. No goals or timers unless you want them: a full-screen map leads to nine street races against rival cars. Colourful, softly rounded toy-like look in late afternoon light. Also known as: free-roam driving game, chill driving simulator, city cruising."
+      content="A relaxed browser driving game. Pick one of seven retro cars, from a camper van to a monster truck, and cruise a big city with towers and suburbs, a ring motorway with cloverleafs and tunnels, a coast road, an old town, fields, a mountain pass and a forest valley with dirt trails to the mountain tops, and a long empty straight to an airfield with big aircraft and a runway for driving flat out, off the end of which a fast car can leap from a pier to an island. Traffic, strollers, cafés and animals keep it lively. Choose the time of day and the weather. On phones it plays in landscape and steers by tilting. No goals or timers unless you want them: a full-screen map leads to nine street races against rival cars and to 26 places to discover. A car radio with four stations of generated music, a horn that people wave back to, flocks of birds and starlings at dusk. Colourful, softly rounded toy-like look in late afternoon light. Also known as: free-roam driving game, chill driving simulator, city cruising."
     />
     <meta
       name="viewport"
@@ -13,7 +13,7 @@
     />
     <meta
       name="description"
-      content="A relaxed driving game: narrow alleys, golden fields, a mountain pass and a lively old town. Just drive, or find a race on the map."
+      content="A relaxed driving game: narrow alleys, golden fields, a mountain pass and a lively old town. Just drive with the radio on, find all the places, or race."
     />
     <meta name="theme-color" content="#2a1f33" />
     <link
@@ -46,6 +46,12 @@
           <fieldset class="cars" id="cars">
             <legend>Car</legend>
           </fieldset>
+          <div id="card" aria-live="polite">
+            <h2 id="card-name"></h2>
+            <p id="card-kind"></p>
+            <dl id="card-bars"></dl>
+            <p id="card-facts"></p>
+          </div>
           <fieldset class="picks">
             <legend>Start from, time and weather</legend>
             <select id="pick-spawn" name="spawn" aria-label="Start from">
@@ -68,12 +74,6 @@
           </fieldset>
           <button type="button" class="primary" id="drive">Drive</button>
         </form>
-        <div id="card" aria-live="polite">
-          <h2 id="card-name"></h2>
-          <p id="card-kind"></p>
-          <dl id="card-bars"></dl>
-          <p id="card-facts"></p>
-        </div>
       </section>
 
       <section id="hud" aria-label="Dashboard" hidden>
@@ -94,11 +94,21 @@
           </div>
           <button type="button" class="primary" id="offer-go"></button>
         </div>
+        <div id="arrival" role="status">
+          <p id="arrival-new"></p>
+          <h2 id="arrival-name"></h2>
+          <p id="arrival-line"></p>
+        </div>
         <div id="speedo">
+          <svg viewBox="0 0 200 200" aria-hidden="true">
+            <path class="ticks" pathLength="100" d="M52.3 147.7a67.5 67.5 0 1 1 95.4 0" />
+            <path class="track" pathLength="100" d="M37.8 162.2a88 88 0 1 1 124.4 0" />
+            <path class="red" pathLength="100" d="M37.8 162.2a88 88 0 1 1 124.4 0" />
+            <path id="revs" pathLength="100" d="M37.8 162.2a88 88 0 1 1 124.4 0" />
+          </svg>
           <span id="speed" data-testid="speed">0</span>
           <span id="unit">km/h</span>
           <span id="gear" aria-label="Gear">1</span>
-          <i id="revs"><b></b></i>
         </div>
         <div id="cruise" role="group" aria-label="Cruise control">
           <button type="button" id="cruise-less" aria-label="Slower">−</button>
@@ -107,6 +117,16 @@
         </div>
         <p id="hint"></p>
         <div class="corner">
+          <button type="button" class="round touch-only" id="btn-horn" aria-label="Horn">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M3 9h5l8-5v16l-8-5H3zM18 8.2a5 5 0 0 1 0 7.6z" />
+            </svg>
+          </button>
+          <button type="button" class="round" id="btn-radio" aria-label="Next radio station">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path d="M9 4.5 20 2v14.2a3.4 3.4 0 1 1-2.4-3.2V7.4l-6.2 1.4v9.9A3.4 3.4 0 1 1 9 15.5z" />
+            </svg>
+          </button>
           <button type="button" class="round" id="btn-camera" aria-label="Change camera">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v10H3zM14 11l7-4v10l-7-4z" /></svg>
           </button>
@@ -114,6 +134,7 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM14 5h4v14h-4z" /></svg>
           </button>
         </div>
+        <p id="tune" aria-live="polite"><b></b><span></span></p>
       </section>
 
       <section id="touch" aria-label="Touch controls" hidden>
@@ -126,82 +147,124 @@
 
       <section id="pause" role="dialog" aria-modal="true" aria-labelledby="pause-title" hidden>
         <div class="sheet">
-          <h2 id="pause-title">Pulled over</h2>
+          <header>
+            <h2 id="pause-title">Pulled over</h2>
+            <dl id="journey">
+              <div>
+                <dt>Places found</dt>
+                <dd id="journey-places"></dd>
+              </div>
+              <div>
+                <dt>Driven so far</dt>
+                <dd id="journey-driven"></dd>
+              </div>
+              <div>
+                <dt>Races won</dt>
+                <dd id="journey-races"></dd>
+              </div>
+            </dl>
+          </header>
           <div class="actions">
             <button type="button" class="primary" id="resume">Keep driving</button>
             <button type="button" id="leave-race" hidden>Leave the race</button>
-            <button type="button" id="open-atlas">Map and races</button>
+            <button type="button" id="open-atlas">Map, places and races</button>
             <button type="button" id="open-photo">Photo mode</button>
             <button type="button" id="reset">Put car back on the road</button>
             <button type="button" id="fullscreen">Full screen</button>
             <button type="button" id="to-title">Change car or start</button>
           </div>
           <form id="settings">
-            <label class="row" for="set-time"
-              ><span>Time of day</span
-              ><select id="set-time"></select
-            ></label>
-            <label class="row" for="set-weather"
-              ><span>Weather</span
-              ><select id="set-weather"></select
-            ></label>
-            <label class="row" for="set-quality">
-              <span>Graphics</span>
-              <select id="set-quality">
-                <option value="auto">Automatic</option>
-                <option value="low">Low</option>
-                <option value="medium">Medium</option>
-                <option value="high">High</option>
-              </select>
-            </label>
-            <label class="row" for="set-traffic">
-              <span>Traffic</span>
-              <select id="set-traffic">
-                <option value="normal">Normal</option>
-                <option value="light">Light</option>
-                <option value="off">None</option>
-              </select>
-            </label>
-            <label class="row touch-only" for="set-steering">
-              <span>Steering</span>
-              <select id="set-steering">
-                <option value="tilt">Tilt the phone</option>
-                <option value="thumb">Thumb</option>
-              </select>
-            </label>
-            <label class="row touch-only" id="row-response" for="set-response">
-              <span>Tilt response</span>
-              <input type="range" id="set-response" min="50" max="200" step="5" />
-            </label>
-            <label class="row" for="set-volume">
-              <span>Volume</span>
-              <input type="range" id="set-volume" min="0" max="100" step="1" />
-            </label>
-            <label class="row" for="set-units">
-              <span>Speed</span>
-              <select id="set-units">
-                <option value="kmh">km/h</option>
-                <option value="mph">mph</option>
-              </select>
-            </label>
-            <label class="row" for="set-car-damage"
-              ><span>Car damage</span><input type="checkbox" id="set-car-damage"
-            /></label>
-            <label class="row" for="set-scenery-damage"
-              ><span>Breakable scenery</span><input type="checkbox" id="set-scenery-damage"
-            /></label>
-            <label class="row" for="set-map"
-              ><span>Show small map</span><input type="checkbox" id="set-map"
-            /></label>
-            <label class="row" for="set-blur"
-              ><span>Background blur</span><input type="checkbox" id="set-blur"
-            /></label>
-            <label class="row" for="set-calm"
-              ><span>Steady camera</span><input type="checkbox" id="set-calm"
-            /></label>
-            <label class="row pad-only" for="set-vibration"
-              ><span>Controller vibration</span><input type="checkbox" id="set-vibration"
-            /></label>
+            <fieldset>
+              <legend>World</legend>
+              <label class="row" for="set-time">
+                <span>Time of day</span>
+                <select id="set-time"></select>
+              </label>
+              <label class="row" for="set-weather">
+                <span>Weather</span>
+                <select id="set-weather"></select>
+              </label>
+              <label class="row" for="set-traffic">
+                <span>Traffic</span>
+                <select id="set-traffic">
+                  <option value="normal">Normal</option>
+                  <option value="light">Light</option>
+                  <option value="off">None</option>
+                </select>
+              </label>
+              <label class="row" for="set-car-damage">
+                <span>Car damage</span>
+                <input type="checkbox" id="set-car-damage" />
+              </label>
+              <label class="row" for="set-scenery-damage">
+                <span>Breakable scenery</span>
+                <input type="checkbox" id="set-scenery-damage" />
+              </label>
+            </fieldset>
+            <fieldset>
+              <legend>Sound</legend>
+              <label class="row" for="set-volume">
+                <span>Volume</span>
+                <input type="range" id="set-volume" min="0" max="100" step="1" />
+              </label>
+              <label class="row" for="set-radio">
+                <span>Radio</span>
+                <select id="set-radio"></select>
+              </label>
+              <label class="row" for="set-music">
+                <span>Music</span>
+                <input type="range" id="set-music" min="0" max="100" step="1" />
+              </label>
+            </fieldset>
+            <fieldset>
+              <legend>Controls</legend>
+              <label class="row" for="set-units">
+                <span>Speed</span>
+                <select id="set-units">
+                  <option value="kmh">km/h</option>
+                  <option value="mph">mph</option>
+                </select>
+              </label>
+              <label class="row touch-only" for="set-steering">
+                <span>Steering</span>
+                <select id="set-steering">
+                  <option value="tilt">Tilt the phone</option>
+                  <option value="thumb">Thumb</option>
+                </select>
+              </label>
+              <label class="row touch-only" id="row-response" for="set-response">
+                <span>Tilt response</span>
+                <input type="range" id="set-response" min="50" max="200" step="5" />
+              </label>
+              <label class="row" for="set-map">
+                <span>Show small map</span>
+                <input type="checkbox" id="set-map" />
+              </label>
+              <label class="row pad-only" for="set-vibration">
+                <span>Controller vibration</span>
+                <input type="checkbox" id="set-vibration" />
+              </label>
+            </fieldset>
+            <fieldset>
+              <legend>Picture</legend>
+              <label class="row" for="set-quality">
+                <span>Graphics</span>
+                <select id="set-quality">
+                  <option value="auto">Automatic</option>
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                </select>
+              </label>
+              <label class="row" for="set-blur">
+                <span>Background blur</span>
+                <input type="checkbox" id="set-blur" />
+              </label>
+              <label class="row" for="set-calm">
+                <span>Steady camera</span>
+                <input type="checkbox" id="set-calm" />
+              </label>
+            </fieldset>
           </form>
           <dl id="pad-keys"></dl>
           <dl id="keys">
@@ -239,11 +302,19 @@
             </div>
             <div>
               <dt><kbd>M</kbd></dt>
-              <dd>Map and races</dd>
+              <dd>Map, places and races</dd>
             </div>
             <div>
               <dt><kbd>Enter</kbd></dt>
               <dd>Start a race, at a start spot</dd>
+            </div>
+            <div>
+              <dt><kbd>T</kbd></dt>
+              <dd>Next radio station</dd>
+            </div>
+            <div>
+              <dt><kbd>H</kbd></dt>
+              <dd>Horn</dd>
             </div>
             <div>
               <dt><kbd>N</kbd></dt>
@@ -257,6 +328,10 @@
         <canvas id="atlas-map" role="img" aria-label="Map of the whole world"></canvas>
         <div id="races">
           <h2 id="atlas-title">Races</h2>
+          <div id="tabs">
+            <button type="button" id="tab-races" aria-pressed="true">Races</button>
+            <button type="button" id="tab-places" aria-pressed="false">Places</button>
+          </div>
           <ul id="race-list"></ul>
           <p id="atlas-help"></p>
         </div>

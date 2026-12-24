@@ -1,5 +1,7 @@
 import { clamp, clamp01, lerp, smoothstep } from '../core/math';
 import { CARS, type Voice } from '../vehicle/specs';
+import { Radio } from '../radio/radio';
+import type { StationId } from '../radio/score';
 import type { Call, Murmur } from './life';
 
 /** Everything the soundscape reacts to, once per frame. */
@@ -115,6 +117,9 @@ export class Sound {
   private beat = 0;
   private note = 0;
   private level = 0.7;
+  /** The car radio. It has a volume of its own and plays on in the menus. */
+  radio: Radio | null = null;
+  private still = true;
 
   /** Must be called from a user gesture. Safe to call repeatedly. */
   /** Built, but kept silent by the browser until somebody taps or types. */
@@ -303,7 +308,24 @@ export class Sound {
       osc.start();
       this.passingOsc.push(osc);
     }
+    this.radio = new Radio(ctx, limiter, this.noise);
     this.setLevel(this.level);
+  }
+
+  /**
+   * Keeps the radio going on a station. `volume` is that of the music alone, `reach` how good the
+   * reception is.
+   */
+  updateRadio(dt: number, station: StationId | null, volume: number, reach: number): void {
+    if (this.ctx?.state !== 'running') return;
+    this.radio?.tune(station);
+    this.radio?.update(dt, this.level * volume * (this.still ? 0.6 : 1), reach);
+  }
+
+  /** Nothing at all, for when the page is out of sight. */
+  silence(): void {
+    this.hush(true);
+    this.radio?.update(0, 0);
   }
 
   setLevel(level: number): void {
@@ -319,6 +341,7 @@ export class Sound {
 
   /** Fades everything while paused, without tearing the graph down. */
   hush(quiet: boolean): void {
+    this.still = quiet;
     if (!this.ctx) return;
     this.master.gain.setTargetAtTime(
       quiet ? 0 : this.level * 0.85,
@@ -721,6 +744,41 @@ export class Sound {
       o.start(t);
       o.stop(t + 0.16);
     }
+  }
+
+  /** The car's own horn: two notes, lower the bigger the car. */
+  horn(size: number): void {
+    this.call({ kind: 'horn', volume: 0.9, pan: 0, size });
+  }
+
+  /** A flock taking off: many small wings at once. */
+  flutter(birds: number): void {
+    if (!this.ctx || !birds) return;
+    const ctx = this.ctx;
+    const t = ctx.currentTime;
+    const n = ctx.createBufferSource();
+    n.buffer = this.noise;
+    const f = ctx.createBiquadFilter();
+    f.type = 'bandpass';
+    f.frequency.value = 1250;
+    f.Q.value = 0.8;
+    const beat = ctx.createGain();
+    beat.gain.value = 0.5;
+    const wing = ctx.createOscillator();
+    wing.frequency.setValueAtTime(23, t);
+    wing.frequency.linearRampToValueAtTime(15, t + 1.3);
+    const depth = ctx.createGain();
+    depth.gain.value = 0.5;
+    wing.connect(depth).connect(beat.gain);
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(0.02 + 0.09 * Math.min(1, birds / 16), t + 0.08);
+    g.gain.exponentialRampToValueAtTime(0.0005, t + 1.4);
+    n.connect(f).connect(beat).connect(g).connect(this.master);
+    n.start(t, Math.random());
+    wing.start(t);
+    n.stop(t + 1.45);
+    wing.stop(t + 1.45);
   }
 
   /** A firework far overhead, and its crackle. */

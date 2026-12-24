@@ -836,7 +836,7 @@ export class People {
     const to = angleDelta(p.yaw, Math.atan2(car.z - p.z, car.x - p.x));
     const heed = level && d < (p.fan ? 60 : 20) && Math.abs(to) < 1.9 && p.act !== 'lie';
     p.glance = damp(p.glance, heed ? clamp(to, -1.1, 1.1) : 0, 5, dt);
-    if (heed && !p.fear && p.wave <= 0 && d < 16 && speed < 9 && p.phase % 1 < 0.4 && p.gait < 1.8) {
+    if (heed && !p.fear && p.wave <= 0 && d < 19 && speed < 14 && p.phase % 1 < 0.55 && p.gait < 1.8) {
       if (hash2(Math.floor(p.phase * 100), Math.floor(car.x / 25), Math.floor(car.z / 25)) < 0.02)
         p.wave = 2.4;
     }

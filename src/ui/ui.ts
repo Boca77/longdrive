@@ -1,6 +1,7 @@
 import type { Device, Input } from '../game/input';
 import { LABELS as l, type PadButton } from '../game/gamepad';
 import { PAINTS, type Settings, type TimeOfDay, type Weather } from '../game/settings';
+import { STATION_NAMES, STATIONS } from '../radio/score';
 import { CAR_IDS, CARS, type Rating, RATINGS, ratings } from '../vehicle/specs';
 import { clamp } from '../core/math';
 import { clockText, ORDINALS } from '../race/race';
@@ -15,6 +16,14 @@ export interface RaceEntry {
   metres: number;
   laps: number;
   best: { time: number; place: number } | null;
+}
+
+/** A place as the map lists it. */
+export interface PlaceEntry {
+  name: string;
+  line: string;
+  clue: string;
+  found: boolean;
 }
 
 /** What a card on the road says, and what its button does. */
@@ -87,6 +96,12 @@ export interface UiEvents {
   guide(race: number): void;
   /** Puts the car at the start of a race. */
   travel(race: number): void;
+  /** Goes between the races and the places beside the map. */
+  tab(places: boolean): void;
+  pickPlace(place: number | null): void;
+  guidePlace(place: number): void;
+  radio(): void;
+  horn(): void;
   /** Presses the button on the card. */
   accept(): void;
   leaveRace(): void;
@@ -108,7 +123,6 @@ export class Ui {
   private readonly unit = el('unit');
   private readonly gear = el('gear');
   private readonly revs = el('revs');
-  private readonly needle = el('revs').firstElementChild as HTMLElement;
   private readonly hintBox = el('hint');
   private readonly noticeBox = el('notice');
   private noticeTimer = 0;
@@ -134,6 +148,13 @@ export class Ui {
     if (isTouch) this.bindTouch(input);
     el('btn-pause').addEventListener('click', () => events.pause());
     el('btn-camera').addEventListener('click', () => events.camera());
+    el('btn-radio').addEventListener('click', () => {
+      events.radio();
+      // Leave the space bar to the handbrake.
+      el('btn-radio').blur();
+    });
+    // At once, not when the finger comes up again.
+    el('btn-horn').addEventListener('pointerdown', () => events.horn());
     this.refresh();
   }
 
@@ -195,13 +216,13 @@ export class Ui {
 
   // --- Races ---------------------------------------------------------------------------------
 
-  private races: readonly RaceEntry[] = [];
-
   private buildMap(): void {
     const { events } = this;
     el('open-map').addEventListener('click', () => events.map());
     el('open-atlas').addEventListener('click', () => events.map());
     el('atlas-close').addEventListener('click', () => events.resume());
+    el('tab-races').addEventListener('click', () => events.tab(false));
+    el('tab-places').addEventListener('click', () => events.tab(true));
     el('atlas-in').addEventListener('click', () => events.zoom(1.6));
     el('atlas-out').addEventListener('click', () => events.zoom(1 / 1.6));
     el('leave-race').addEventListener('click', () => events.leaveRace());
@@ -230,8 +251,52 @@ export class Ui {
 
   /** Lists the races beside the map, with the picked one opened up. */
   listRaces(races: readonly RaceEntry[], picked: number | null, guided: number | null): void {
-    this.races = races;
     const { events } = this;
+    this.list(
+      races.map((r, i) => ({
+        title: r.name,
+        side: r.best ? ORDINALS[r.best.place - 1]! : this.length(r.metres),
+        more: [r.about, this.raceOffer(r)],
+        way: guided === i,
+      })),
+      'race',
+      picked,
+      { pick: events.pick, guide: events.guide, travel: events.travel },
+    );
+  }
+
+  /** Lists the places instead: by name once found, and by a clue until then. */
+  listPlaces(places: readonly PlaceEntry[], picked: number | null, guided: number | null): void {
+    const { events } = this;
+    this.list(
+      places.map((p, i) => ({
+        title: p.found ? p.name : p.clue,
+        side: p.found ? '★' : '?',
+        more: [p.found ? p.line : 'You haven’t been there yet'],
+        way: guided === i,
+        dim: !p.found,
+      })),
+      'place',
+      picked,
+      { pick: events.pickPlace, guide: events.guidePlace },
+    );
+  }
+
+  /** What the tabs beside the map say, and which of them is open. */
+  setTabs(places: boolean, found: number, of: number): void {
+    el('tab-races').setAttribute('aria-pressed', String(!places));
+    el('tab-places').setAttribute('aria-pressed', String(places));
+    el('tab-places').textContent = `Places ${found}/${of}`;
+    // In a race the title is its name.
+    if (!el('tabs').hidden) el('atlas-title').textContent = places ? 'Places' : 'Races';
+  }
+
+  private list(
+    rows: readonly { title: string; side: string; more: string[]; way: boolean; dim?: boolean }[],
+    kind: 'race' | 'place',
+    picked: number | null,
+    on: { pick(i: number | null): void; guide(i: number): void; travel?(i: number): void },
+  ): void {
     const make = <K extends keyof HTMLElementTagNameMap>(
       tag: K,
       props: Partial<HTMLElementTagNameMap[K]>,
@@ -241,45 +306,39 @@ export class Ui {
       n.append(...children);
       return n;
     };
+    const button = (id: string, className: string, text: string, then: () => void): HTMLButtonElement => {
+      const b = make('button', { type: 'button', id, className, textContent: text });
+      b.addEventListener('click', then);
+      return b;
+    };
     const focused = document.activeElement?.id ?? '';
     el('race-list').replaceChildren(
-      ...this.races.map((r, i) => {
+      ...rows.map((r, i) => {
         const open = i === picked;
-        const head = make(
-          'button',
-          { type: 'button', id: `race-${i}`, className: 'pick' },
-          make('span', { textContent: r.name }),
-          make('span', { textContent: r.best ? ORDINALS[r.best.place - 1]! : this.length(r.metres) }),
-        );
+        const head = button(`${kind}-${i}`, 'pick', '', () => on.pick(open ? null : i));
+        head.append(make('span', { textContent: r.title }), make('span', { textContent: r.side }));
         head.setAttribute('aria-expanded', String(open));
-        head.addEventListener('click', () => events.pick(open ? null : i));
-        const row = make('li', { className: open ? 'open' : '' }, head);
+        const row = make('li', { className: `${open ? 'open' : ''} ${r.dim ? 'dim' : ''}`.trim() }, head);
         if (!open) return row;
-        const way = make('button', {
-          type: 'button',
-          id: `way-${i}`,
-          className: 'primary',
-          textContent: guided === i ? 'Hide the way' : 'Show the way',
-        });
-        way.addEventListener('click', () => events.guide(i));
-        const go = make('button', { type: 'button', id: `go-${i}`, textContent: 'Go straight there' });
-        go.addEventListener('click', () => events.travel(i));
-        row.append(
-          make('p', { textContent: r.about }),
-          make('p', { textContent: this.raceOffer(r) }),
-          make('div', {}, way, go),
+        const text = r.way ? 'Hide the way' : 'Show the way';
+        const buttons = make(
+          'div',
+          {},
+          button(`way-${i}`, 'primary', text, () => on.guide(i)),
         );
+        if (on.travel) buttons.append(button(`go-${i}`, '', 'Go straight there', () => on.travel!(i)));
+        row.append(...r.more.map((textContent) => make('p', { textContent })), buttons);
         return row;
       }),
     );
     if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
-    if (picked !== null) el(`race-${picked}`).parentElement!.scrollIntoView({ block: 'nearest' });
+    if (picked !== null) el(`${kind}-${picked}`).parentElement!.scrollIntoView({ block: 'nearest' });
   }
 
   /** While a race is on, the map is only for looking at it. */
   setRacing(name: string | null): void {
     el('leave-race').hidden = name === null;
-    el('race-list').hidden = name !== null;
+    el('race-list').hidden = el('tabs').hidden = name !== null;
     el('atlas-title').textContent = name ?? 'Races';
     if (name === null) this.showRace(null);
   }
@@ -322,6 +381,51 @@ export class Ui {
     }
   }
 
+  private arrivalTimer = 0;
+  /** Phones have one place for both, so an arrival waits until what is there has been read. */
+  private waiting: (() => void) | null = null;
+
+  /** Names the place the car has come to. `of` is how many there are to find. */
+  showArrival(name: string, line: string, first: boolean, found: number, of: number): void {
+    const show = (): void => {
+      this.waiting = null;
+      window.clearTimeout(this.arrivalTimer);
+      const box = el('arrival');
+      const all = found === of;
+      el('arrival-new').textContent = first
+        ? all
+          ? `That’s all ${of} places!`
+          : `New place, ${found} of ${of}`
+        : '';
+      el('arrival-name').textContent = name;
+      el('arrival-line').textContent = line;
+      box.classList.toggle('first', first);
+      box.classList.add('show');
+      this.arrivalTimer = window.setTimeout(() => box.classList.remove('show'), first ? 5200 : 3200);
+    };
+    if (isTouch && this.hintBox.classList.contains('show')) this.waiting = show;
+    else show();
+  }
+
+  private tuneTimer = 0;
+
+  /** What has come on the radio. */
+  showTune(station: string, song: string): void {
+    window.clearTimeout(this.tuneTimer);
+    const box = el('tune');
+    box.firstElementChild!.textContent = station;
+    box.lastElementChild!.textContent = song;
+    box.classList.add('show');
+    this.tuneTimer = window.setTimeout(() => box.classList.remove('show'), 4500);
+  }
+
+  /** What has come of it all so far. */
+  showJourney(found: number, of: number, metres: number, won: number, races: number): void {
+    el('journey-places').textContent = `${found} of ${of}`;
+    el('journey-driven').textContent = this.length(metres);
+    el('journey-races').textContent = `${won} of ${races}`;
+  }
+
   private countTimer = 0;
 
   /** Big and brief, in the middle. */
@@ -329,6 +433,8 @@ export class Ui {
     const box = el('count');
     window.clearTimeout(this.countTimer);
     this.hintBox.classList.remove('show');
+    this.waiting = null;
+    el('arrival').classList.remove('show');
     box.textContent = text;
     box.classList.remove('show');
     // Restarts the animation.
@@ -353,6 +459,10 @@ export class Ui {
         el(id).append(...Object.entries(names).map(([value, name]) => new Option(name, value)));
       }
     }
+    el('set-radio').append(
+      ...STATIONS.map((id) => new Option(STATION_NAMES[id].name, id)),
+      new Option('Off', 'off'),
+    );
     for (const id of CAR_IDS) {
       const label = document.createElement('label');
       const input = document.createElement('input');
@@ -464,6 +574,8 @@ export class Ui {
         s.volume = Number(volume.value) / 100;
         s.muted = s.volume === 0;
       }
+      s.radio = el<HTMLSelectElement>('set-radio').value as Settings['radio'];
+      s.music = Number(el<HTMLInputElement>('set-music').value) / 100;
       s.map = el<HTMLInputElement>('set-map').checked;
       s.carDamage = el<HTMLInputElement>('set-car-damage').checked;
       s.sceneryDamage = el<HTMLInputElement>('set-scenery-damage').checked;
@@ -577,6 +689,9 @@ export class Ui {
     el<HTMLInputElement>('set-response').value = String(Math.round(s.tiltResponse * 100));
     el('row-response').hidden = s.steering !== 'tilt';
     el<HTMLInputElement>('set-volume').value = String(s.muted ? 0 : Math.round(s.volume * 100));
+    el<HTMLSelectElement>('set-radio').value = s.radio;
+    el<HTMLInputElement>('set-music').value = String(Math.round(s.music * 100));
+    el('btn-radio').classList.toggle('off', s.radio === 'off');
     el<HTMLInputElement>('set-map').checked = s.map;
     el<HTMLInputElement>('set-car-damage').checked = s.carDamage;
     el<HTMLInputElement>('set-scenery-damage').checked = s.sceneryDamage;
@@ -603,6 +718,7 @@ export class Ui {
     }
     // Focus lands on the main button for keyboard users, without drawing a ring at everyone else.
     const quiet = { preventScroll: true, focusVisible: false } as FocusOptions;
+    if (mode !== 'drive') this.waiting = null;
     if (mode === 'title') el('drive').focus(quiet);
     else if (mode === 'pause') {
       s.pause.scrollTop = 0;
@@ -625,7 +741,7 @@ export class Ui {
       this.lastGear = gear;
       this.gear.textContent = gear;
     }
-    this.needle.style.transform = `scaleX(${clamp(revs, 0, 1).toFixed(3)})`;
+    this.revs.style.strokeDashoffset = (100 - 100 * clamp(revs, 0, 1)).toFixed(1);
     this.revs.classList.toggle('hot', revs > 0.9);
   }
 
@@ -639,7 +755,7 @@ export class Ui {
     el('atlas-help').textContent = this.pad
       ? `Right stick to move, ${l.lt} and ${l.rt} to zoom, ${l.b} to close`
       : device === 'touch'
-        ? 'Drag to move, pinch to zoom, tap a flag'
+        ? 'Drag to move, pinch to zoom, tap a marker'
         : 'Drag to move, scroll to zoom, M to close';
     el('photo-help').textContent =
       device === 'pad'
@@ -656,7 +772,9 @@ export class Ui {
       ['Cruise slower, faster', l.left, l.right],
       ['Change camera', l.y],
       ['Back to the road', l.x],
-      ['Map and races', l.up],
+      ['Map, places and races', l.up],
+      ['Horn', l.l3],
+      ['Next radio station', l.r3],
       ['Start a race', l.x],
       ['Photo mode', l.view],
     ];
@@ -796,6 +914,15 @@ export class Ui {
     window.clearTimeout(this.hintTimer);
     this.hintBox.textContent = text;
     this.hintBox.classList.add('show');
-    this.hintTimer = window.setTimeout(() => this.hintBox.classList.remove('show'), seconds * 1000);
+    if (isTouch) el('arrival').classList.remove('show');
+    this.hintTimer = window.setTimeout(() => {
+      this.hintBox.classList.remove('show');
+      this.waiting?.();
+    }, seconds * 1000);
+  }
+
+  /** How much of the height the controls on the title screen take up. */
+  get dock(): number {
+    return el('start').offsetHeight / Math.max(1, this.sections.title.offsetHeight);
   }
 }

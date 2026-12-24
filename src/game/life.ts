@@ -168,6 +168,33 @@ export class Life {
     this.listen(car);
   }
 
+  /** The player sounds the horn: people wave, drivers answer, and whatever grazes looks up and moves off. */
+  hail(car: Driver): void {
+    const off = (o: { x: number; z: number }): number => Math.hypot(o.x - car.x, o.z - car.z);
+    let glad = 0;
+    for (const p of this.people.near) {
+      const d = off(p);
+      if (d > 48 || p.fear > 0 || p.act === 'lie' || p.act === 'swim' || p.act === 'play') continue;
+      if (p.phase % 1 < 0.75) p.wave = Math.max(p.wave, 1.6 + (p.phase % 1.4));
+      if (d < 26 && p.phase % 1 < 0.3 && glad++ < 2) this.people.shouts.push({ x: p.x, z: p.z, glad: true });
+    }
+    this.traffic.vehicles
+      .filter((v) => v.kind !== 'bicycle' && !v.loose && v.honk <= 0 && off(v) < 75)
+      .sort((a, b) => off(a) - off(b))
+      .slice(0, 2)
+      .forEach((v, i) => (v.honk = 0.45 + i * 0.4 + this.rng.next() * 0.5));
+    for (const a of this.animals.all) if (off(a) < 34) a.spook = Math.max(a.spook, 0.9 + (a.phase % 1));
+  }
+
+  /** Fireworks for the player, over a place not far ahead. */
+  celebrate(car: Driver): void {
+    this.fireworks.celebrate({
+      x: car.x + Math.cos(car.yaw) * 190,
+      y: car.y + 95,
+      z: car.z + Math.sin(car.yaw) * 190,
+    });
+  }
+
   private listen(car: Driver): void {
     const { traffic, people, animals, murmur, calls } = this;
     const pan = (x: number, z: number): number => {

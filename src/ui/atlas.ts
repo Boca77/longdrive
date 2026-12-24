@@ -3,7 +3,18 @@ import { clamp, damp } from '../core/math';
 import { DISTRICTS } from '../world/city';
 import type { Vec2 } from '../world/district';
 import { MAP, MAP_D, MAP_W } from '../world/nature';
-import { type Chart, drawCar, drawGate, drawLines, drawSpot, INK, type Overlay, PAPER, SHEET } from './chart';
+import {
+  type Chart,
+  drawCar,
+  drawGate,
+  drawLines,
+  drawPin,
+  drawSpot,
+  INK,
+  type Overlay,
+  PAPER,
+  SHEET,
+} from './chart';
 import { stage } from './stage';
 
 const NAMES: Record<string, string> = {
@@ -49,6 +60,7 @@ export class Atlas {
   over: Overlay = { way: [], track: [], gates: [], spots: [], rivals: [] };
   car = { x: 0, z: 0, yaw: 0 };
   onPick: (spot: number) => void = () => undefined;
+  onPin: (pin: number) => void = () => undefined;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly view = { x: 0, z: 0, scale: 0.2 };
   private goal = { x: 0, z: 0, scale: 0.2 };
@@ -220,16 +232,19 @@ export class Atlas {
   }
 
   private pick(p: { x: number; y: number }, reach: number): void {
-    let best = -1;
     let least = reach;
-    this.over.spots.forEach((s, i) => {
-      const q = this.onScreen(s);
-      const d = Math.hypot(q.x - p.x, q.y - p.y);
-      if (d >= least) return;
-      least = d;
-      best = i;
-    });
-    if (best >= 0) this.onPick(best);
+    let act: (() => void) | null = null;
+    const over = (all: readonly Vec2[], then: (i: number) => void): void =>
+      all.forEach((s, i) => {
+        const q = this.onScreen(s);
+        const d = Math.hypot(q.x - p.x, q.y - p.y);
+        if (d >= least) return;
+        least = d;
+        act = () => then(i);
+      });
+    over(this.over.spots, this.onPick);
+    over(this.over.pins ?? [], this.onPin);
+    (act as (() => void) | null)?.();
   }
 
   private onScreen(p: Vec2): { x: number; y: number } {
@@ -301,6 +316,10 @@ export class Atlas {
       c.fillText(l.text, p.x, p.y);
     }
     for (const g of over.gates) if (g.last) drawGate(c, this.onScreen(g).x, this.onScreen(g).y, 1, true);
+    for (const pin of over.pins ?? []) {
+      const p = this.onScreen(pin);
+      drawPin(c, p.x, p.y, k < 0.2 ? 0.8 : 1, pin);
+    }
     const spots = [...over.spots].sort((a, b) => Number(a.on) - Number(b.on));
     for (const spot of spots) {
       const p = this.onScreen(spot);

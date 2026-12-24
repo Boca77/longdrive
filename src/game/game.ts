@@ -21,6 +21,7 @@ import { Pipeline } from '../render/pipeline';
 import { Drift } from '../render/drift';
 import { Precipitation } from '../render/precipitation';
 import { Balloons, Birds } from '../render/props/country';
+import { Flocks } from '../render/props/flocks';
 import { Countryside } from '../render/props/countryside';
 import { createSigns } from '../render/props/hangings';
 import { createSeascape } from '../render/props/seascape';
@@ -52,7 +53,10 @@ import { Surface, SURFACES } from '../world/surfaces';
 import { type Bit, BIT_MAKES, type Cloud, CLOUD_MAKES, kickedUp, type Stuff, trackTone } from './tyres';
 import { type GroundSample, type Pose, World } from '../world/world';
 import { gorgeX, offshore, STREAM } from '../world/nature';
+import { STATION_NAMES, STATIONS } from '../radio/score';
+import { findSights } from '../world/sights';
 import { Sound } from './audio';
+import { Journey } from './journey';
 import { isTouch, stage } from '../ui/stage';
 import { Life } from './life';
 import { type Driver, WRECKED } from '../life/traffic';
@@ -69,6 +73,8 @@ import { loadSettings, PAINTS, saveSettings, type Settings } from './settings';
 /** What controller buttons do on the road. The pedals, handbrake and mirrors are held instead. */
 const PAD_ACTIONS: Partial<Record<PadButton, Action>> = {
   y: 'camera',
+  l3: 'horn',
+  r3: 'radio',
   x: 'reset',
   menu: 'pause',
   view: 'photo',
@@ -120,6 +126,7 @@ interface Scenery {
   signs: Group;
   balloons: Balloons;
   birds: Birds;
+  flocks: Flocks;
   country: Countryside;
   life: Life;
   racing: Racing;
@@ -166,6 +173,7 @@ export class Game {
   private readonly minimap: Minimap;
   private readonly atlas: Atlas;
   private readonly racing: Racing;
+  private readonly journey: Journey;
   private readonly marks = new RaceMarks();
   /** The cars of the others, while there is a race. */
   private field: { rival: Rival; model: CarModel; owed: Partial<Record<Stuff, number>>[] }[] = [];
@@ -241,6 +249,7 @@ export class Game {
     this.scene.add(this.lamplight.group, this.precipitation.group, this.drift.mesh);
     atmosphere.onThunder = (delay, near) => this.mode === 'drive' && this.sound.thunder(delay, near);
     this.racing = scenery.racing;
+    this.journey = new Journey(findSights(world));
     this.scene.add(this.effects.group, this.props.group, this.wreckage.group, this.marks.group);
     this.model = this.take(settings.car);
     const gpu = this.gpuName();
@@ -289,6 +298,29 @@ export class Game {
           this.setMode('drive');
           this.teleport = { pose: this.racing.startPose(i) };
         },
+        tab: (places) => {
+          this.placesTab = places;
+          this.listRaces();
+          if (places) this.atlas.overview();
+        },
+        pickPlace: (i) => this.pickPlace(i),
+        guidePlace: (i) => {
+          const sight = this.journey.sights[i]!;
+          if (this.racing.place === sight) {
+            this.racing.guide(null, this.car);
+            this.listRaces();
+            return;
+          }
+          this.racing.guideTo(sight, this.car);
+          if (!this.settings.map) {
+            this.settings.map = true;
+            this.applySettings();
+          }
+          this.setMode('drive');
+          this.ui.hint('Follow the blue line on the map', 4);
+        },
+        radio: () => this.act('radio'),
+        horn: () => this.act('horn'),
         accept: () => this.act('accept'),
         leaveRace: () => {
           this.endRace();
@@ -303,6 +335,7 @@ export class Game {
     this.minimap = new Minimap(this.ui.map, chart);
     this.atlas = new Atlas(this.ui.atlas, chart, () => this.ui.mapInset);
     this.atlas.onPick = (i) => this.pickRace(i);
+    this.atlas.onPin = (i) => this.pickPlace(i);
     this.input.onAction = (a) => this.act(a);
     this.input.onPad = (b) => this.press(b);
     this.input.onDevice = () => this.applyDevice();
@@ -368,6 +401,7 @@ export class Game {
     let signs!: Group;
     let balloons!: Balloons;
     let birds!: Birds;
+    let flocks!: Flocks;
     let country!: Countryside;
     let life!: Life;
     let racing!: Racing;
@@ -406,7 +440,8 @@ export class Game {
         () => {
           balloons = new Balloons(world);
           birds = new Birds(world);
-          scene.add(balloons.group, birds.group);
+          flocks = new Flocks();
+          scene.add(balloons.group, birds.group, flocks.group);
         },
       ],
       ['Waking everybody up', () => scene.add((life = new Life(world, buildings.chimneys)).group)],
@@ -436,6 +471,7 @@ export class Game {
       signs,
       balloons,
       birds,
+      flocks,
       country,
       life,
       racing,
@@ -481,6 +517,8 @@ export class Game {
     this.input.active = mode === 'drive';
     this.input.menu = mode === 'title' || mode === 'pause' || mode === 'map';
     this.sound.hush(mode !== 'drive');
+    if (mode === 'pause') this.showJourney();
+    if (from === 'drive') this.journey.save();
     this.canvas.style.cursor = mode === 'photo' ? 'grab' : '';
     if (mode === 'photo') {
       const c = this.rig.camera.position;
@@ -552,10 +590,12 @@ export class Game {
   private composeTitle(): void {
     const { orbit, camera } = this.rig;
     const wide = camera.aspect > 1.15;
-    const short = wide && this.canvas.clientHeight <= 480;
-    orbit.panX = short ? 0.02 : wide ? 0.32 : 0;
-    orbit.panY = short ? 0.5 : wide ? 0.36 : 0.66;
-    orbit.distance = TITLE_SHOTS[this.settings.spawn].distance * this.rig.size * (short ? 1.2 : 1);
+    // In the middle of what the controls leave free.
+    const dock = this.ui.dock || 0.4;
+    orbit.panX = wide ? 0.3 : 0;
+    orbit.panY = dock + 0.02;
+    orbit.distance =
+      TITLE_SHOTS[this.settings.spawn].distance * this.rig.size * (1 + 0.9 * Math.max(0, dock - 0.3));
   }
 
   /** A button on the controller. */
@@ -613,6 +653,19 @@ export class Game {
       case 'accept':
         if (mode === 'drive') this.acceptOffer();
         break;
+      case 'horn':
+        if (mode === 'drive') this.honk();
+        break;
+      case 'radio': {
+        if (mode !== 'drive') break;
+        const dial = [...STATIONS, 'off'] as const;
+        this.settings.radio = dial[(dial.indexOf(this.settings.radio) + 1) % dial.length]!;
+        this.applySettings();
+        const { radio } = this.settings;
+        if (radio === 'off') this.ui.showTune('Radio off', '');
+        else this.ui.showTune(STATION_NAMES[radio].name, STATION_NAMES[radio].about);
+        break;
+      }
       case 'mute':
         if (mode === 'loading') break;
         this.settings.muted = !this.settings.muted;
@@ -623,6 +676,60 @@ export class Game {
     }
   }
 
+  private lastHonk = 0;
+
+  private honk(): void {
+    if (this.time - this.lastHonk < 0.35) return;
+    this.lastHonk = this.time;
+    const { life, birds, flocks } = this.scenery;
+    this.sound.horn(clamp01((this.car.spec.mass - 500) / 3500));
+    life.hail(this.car);
+    birds.scare();
+    flocks.scare();
+  }
+
+  // --- Places ----------------------------------------------------------------------------------
+
+  /** Whether the places are listed beside the map, and which of them is opened up. */
+  private placesTab = false;
+  private pickedPlace: number | null = null;
+
+  private followJourney(dt: number): void {
+    const { journey, car, ui } = this;
+    if (this.teleport) return;
+    if (car.grounded) journey.drive(car.speed * dt);
+    // Somebody racing has other things on their mind.
+    if (this.racing.race) return;
+    const news = journey.update(dt, car);
+    if (!news) return;
+    const { sight, first, all } = news;
+    ui.showArrival(sight.name, sight.line, first, journey.log.found.length, journey.sights.length);
+    if (first) this.sound.chime(all ? [0, 4, 7, 12, 16, 19, 24] : [0, 4, 7, 12]);
+    if (all) this.scenery.life.celebrate(car);
+  }
+
+  private showJourney(): void {
+    const { journey, racing } = this;
+    const won = racing.tracks.filter((_, i) => racing.resultOf(i)?.place === 1).length;
+    const { found, driven } = journey.log;
+    this.ui.showJourney(found.length, journey.sights.length, driven, won, racing.tracks.length);
+  }
+
+  private pickPlace(i: number | null): void {
+    if (this.racing.race) return;
+    this.pickedPlace = i;
+    this.listRaces();
+    if (i === null) this.atlas.overview();
+    else {
+      const { x, z, r } = this.journey.sights[i]!;
+      const wide = r + 260;
+      this.atlas.frame([
+        { x: x - wide, z: z - wide },
+        { x: x + wide, z: z + wide },
+      ]);
+    }
+  }
+
   // --- The map and races ---------------------------------------------------------------------
 
   private openMap(): void {
@@ -630,12 +737,15 @@ export class Game {
     if (racing.race?.phase === 'over') this.endRace();
     const { race } = racing;
     racing.picked = race ? null : racing.guided;
+    this.pickedPlace = racing.place ? this.journey.sights.indexOf(racing.place) : null;
     this.listRaces();
     this.setMode('map');
     atlas.car = { x: car.x, z: car.z, yaw: car.yaw };
     atlas.open();
     const shown = race ? racing.tracks.indexOf(race.track) : racing.picked;
-    if (shown !== null) atlas.frame([...racing.line(shown), car]);
+    if (this.placesTab && !race) {
+      if (racing.place) atlas.frame([racing.place, car]);
+    } else if (shown !== null) atlas.frame([...racing.line(shown), car]);
   }
 
   private pickRace(i: number | null): void {
@@ -655,7 +765,31 @@ export class Game {
   }
 
   private listRaces(): void {
-    const { racing } = this;
+    const { racing, journey } = this;
+    const { sights, log } = journey;
+    this.ui.setTabs(this.placesTab, log.found.length, sights.length);
+    if (this.placesTab && !racing.race) {
+      const guided = racing.place ? sights.indexOf(racing.place) : null;
+      this.ui.listPlaces(
+        sights.map((s) => ({ ...s, found: journey.has(s) })),
+        this.pickedPlace,
+        guided,
+      );
+      this.atlas.over = {
+        ...racing.everything(),
+        track: [],
+        gates: [],
+        spots: [],
+        pins: sights.map((s, i) => ({
+          x: s.x,
+          z: s.z,
+          found: journey.has(s),
+          on: i === (this.pickedPlace ?? guided),
+        })),
+      };
+      this.atlas.touch();
+      return;
+    }
     this.ui.listRaces(
       racing.tracks.map((_, i) => this.entry(i)),
       racing.picked,
@@ -947,6 +1081,7 @@ export class Game {
     new ResizeObserver(() => this.resize()).observe(this.canvas);
     document.addEventListener('visibilitychange', () => {
       if (document.hidden && this.mode === 'drive') this.setMode('pause');
+      if (document.hidden) this.sound.silence();
       this.last = performance.now();
     });
     // A controller alone may not be allowed to start the sound. The first tap or key then does.
@@ -965,7 +1100,7 @@ export class Game {
       e.preventDefault();
       this.running = false;
       this.renderer.setAnimationLoop(null);
-      this.sound.hush(true);
+      this.sound.silence();
       Ui.fail(
         'The graphics card took a break',
         'Your browser reclaimed the graphics memory. Your settings are saved, so trying again is quick.',
@@ -1570,6 +1705,7 @@ export class Game {
     this.frame++;
     this.input.poll(ms);
     const { mode, rig } = this;
+    this.updateRadio(dt);
 
     if (mode === 'map') {
       // Nothing of the world shows, so nothing of it is drawn.
@@ -1581,6 +1717,7 @@ export class Game {
       this.simulate(dt);
       this.updateTarget(this.accumulator / FIXED_DT);
       rig.follow(this.target, dt, this.input.behind, this.input.pad.now?.right);
+      this.followJourney(dt);
       this.updateSound(dt);
       this.updateDash();
     } else if (mode === 'title') {
@@ -1606,7 +1743,9 @@ export class Game {
       shared.uWind.value = this.atmosphere.now.wind * (this.settings.calm ? 0.35 : 1);
       this.effects.update(dt, (x, y, z) => this.world.ground(x, y, z, this.sample).y);
       this.scenery.balloons.update(this.settings.calm ? 0 : dt);
-      this.scenery.birds.update(dt, this.car.x, this.car.z, mode === 'drive' ? this.car.speed : 0);
+      const { birds } = this.scenery;
+      this.sound.flutter(birds.update(dt, this.car.x, this.car.z, mode === 'drive' ? this.car.speed : 0));
+      this.updateFlocks(dt, mode === 'drive' ? this.car.speed : 0);
       this.scenery.country.animate(
         this.settings.calm ? 0 : dt,
         this.car.x,
@@ -1743,6 +1882,48 @@ export class Game {
     if (this.settings.map && this.frame % 2 === 0) {
       this.minimap.draw(this.target.x, this.target.z, this.target.yaw, car.speed, this.racing.nearby());
     }
+  }
+
+  private updateRadio(dt: number): void {
+    const { settings, sound, scenery } = this;
+    const { radio, music } = settings;
+    // A guitarist at the kerb is worth turning it down for, and tunnels swallow most of it.
+    const busker = this.mode === 'drive' ? scenery.life.murmur.music : 0;
+    sound.updateRadio(
+      dt,
+      radio === 'off' ? null : radio,
+      music * (1 - 0.75 * busker),
+      this.enclosed > 1.5 ? 0.12 : 1,
+    );
+    if (this.mode !== 'drive' || settings.muted || !music) return;
+    const song = sound.radio?.takeNews();
+    if (song) this.ui.showTune(STATION_NAMES[song.station].name, song.title);
+  }
+
+  private updateFlocks(dt: number, speed: number): void {
+    const { car, world, atmosphere, settings, around } = this;
+    const { now } = atmosphere;
+    const fair = now.rain + now.flakes < 0.15 && !settings.calm;
+    const { time } = settings;
+    const up = this.scenery.flocks.update(
+      dt,
+      {
+        x: car.x,
+        y: car.y,
+        z: car.z,
+        yaw: car.yaw,
+        speed,
+        country: this.enclosed > 1 ? 0 : around.country,
+        dusk: fair ? (time === 'sunset' ? 1 : time === 'morning' ? 0.8 : 0) : 0,
+        day: fair && this.enclosed <= 1 ? 1 - now.stars : 0,
+      },
+      (x, z) => {
+        const { y, surface } = world.ground(x, car.y + 12, z, this.sample);
+        const soft = surface === Surface.Grass || surface === Surface.Field || surface === Surface.Dirt;
+        return y > 0.4 && soft && !world.colliders.blocks(x, y + 0.4, z, 0.5) ? y : null;
+      },
+    );
+    if (up) this.sound.flutter(up);
   }
 
   private updateSound(dt: number): void {

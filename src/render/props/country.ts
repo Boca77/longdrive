@@ -189,7 +189,7 @@ interface Bird {
   height: number;
 }
 
-function birdBody(): BufferGeometry {
+export function birdBody(): BufferGeometry {
   const g = new GeoBuilder();
   ellipsoid(g, [0, 0.13, 0], [0.15, 0.075, 0.07], rgb(0xffffff), 10, 7);
   ellipsoid(g, [0.14, 0.215, 0], [0.045, 0.045, 0.038], shade(rgb(0xffffff), 0.8), 8, 6);
@@ -239,7 +239,7 @@ function birdBody(): BufferGeometry {
 }
 
 /** One wing, hinged at the origin and reaching along +z. */
-function wingGeometry(): BufferGeometry {
+export function wingGeometry(): BufferGeometry {
   const g = new GeoBuilder();
   for (const k of [1, -1]) {
     sheet(
@@ -281,6 +281,8 @@ export class Birds {
   private readonly lift = new Vector3();
   private readonly colors: Color[] = [];
   private time = 0;
+  /** Something loud has just happened. */
+  private alarm = false;
 
   constructor(world: World) {
     const rng = new Rng(4545);
@@ -331,6 +333,11 @@ export class Birds {
     this.update(0, 1e6, 1e6, 0);
   }
 
+  /** Everything that sits near takes off. */
+  scare(): void {
+    this.alarm = true;
+  }
+
   /** Returns how many birds took off this step. */
   update(dt: number, x: number, z: number, speed: number): number {
     this.time += dt;
@@ -360,7 +367,7 @@ export class Birds {
         bank = 0.3;
       } else {
         const d = Math.hypot(b.position.x - x, b.position.z - z);
-        if (b.flight <= 0 && d < 5 + Math.min(9, speed * 0.6) && speed > 1.5) {
+        if (b.flight <= 0 && ((d < 5 + Math.min(9, speed * 0.6) && speed > 1.5) || (this.alarm && d < 32))) {
           b.flight = 9 + (b.phase % 4);
           b.yaw = Math.atan2(b.position.z - z, b.position.x - x) + (b.phase % 1.2) - 0.6;
           startled++;
@@ -409,6 +416,7 @@ export class Birds {
         this.wings.setColorAt(i * 2 + (side > 0 ? 0 : 1), this.colors[n]!);
       }
     });
+    this.alarm = false;
     this.body.count = shown;
     this.wings.count = shown * 2;
     for (const mesh of [this.body, this.wings]) {

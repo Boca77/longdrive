@@ -2,7 +2,8 @@ import { clamp, damp } from '../core/math';
 import type { CarInput } from '../vehicle/car';
 import { Controller, type PadButton } from './gamepad';
 
-export type Action = 'camera' | 'reset' | 'pause' | 'photo' | 'map' | 'mute' | 'cruise' | 'accept';
+export type Action =
+  'camera' | 'reset' | 'pause' | 'photo' | 'map' | 'mute' | 'cruise' | 'accept' | 'radio' | 'horn';
 
 const DRIVE_KEYS: Record<string, 'up' | 'down' | 'left' | 'right' | 'hand' | 'behind' | 'slower' | 'faster'> =
   {
@@ -28,6 +29,8 @@ const ACTION_KEYS: Record<string, Action> = {
   KeyM: 'map',
   KeyN: 'mute',
   KeyF: 'cruise',
+  KeyT: 'radio',
+  KeyH: 'horn',
   Enter: 'accept',
   NumpadEnter: 'accept',
 };
@@ -122,7 +125,7 @@ export class Input {
       throttle = Math.max(throttle, pad.throttle);
       brake = Math.max(brake, pad.brake);
       handbrake ||= held.has('a') || held.has('b') || held.has('rb');
-      this.behind ||= held.has('r3') || held.has('lb');
+      this.behind ||= held.has('lb');
     }
 
     const s = this.state;

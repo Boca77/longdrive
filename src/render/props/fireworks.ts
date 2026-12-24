@@ -27,6 +27,8 @@ export class Fireworks {
   private next = 0;
   private wait = 6;
   private left = 0;
+  /** Shells of a show put on for the player, by day as well. */
+  private feast: Bang | null = null;
 
   constructor(private readonly sites: readonly Bang[]) {
     const g = new BufferGeometry();
@@ -97,6 +99,13 @@ export class Fireworks {
     this.points.visible = false;
   }
 
+  /** A long show over one place, whatever the hour. */
+  celebrate(over: Bang): void {
+    this.feast = over;
+    this.left = 34;
+    this.wait = 0.4;
+  }
+
   /** `dark` is 1 on a clear night. */
   update(dt: number, dark: number, x: number, z: number): void {
     this.clock.value += dt;
@@ -108,16 +117,18 @@ export class Fireworks {
       }
     });
     this.points.visible = this.shells.some((s) => now < s.w + LIFE);
-    if (dark < 0.7 || dt <= 0) return;
+    if ((dark < 0.7 && !this.feast) || dt <= 0) return;
     this.wait -= dt;
     if (this.wait > 0) return;
     const { rng } = this;
     if (this.left <= 0) this.left = rng.int(12, 22);
     this.left--;
-    this.wait = this.left > 0 ? rng.range(0.35, 2.4) : rng.range(35, 70);
-    const site = this.sites.reduce((a, b) =>
-      Math.hypot(a.x - x, a.z - z) < Math.hypot(b.x - x, b.z - z) ? a : b,
-    );
+    this.wait = this.left > 0 ? rng.range(0.35, this.feast ? 0.9 : 2.4) : rng.range(35, 70);
+    const { feast } = this;
+    if (this.left <= 0) this.feast = null;
+    const site =
+      feast ??
+      this.sites.reduce((a, b) => (Math.hypot(a.x - x, a.z - z) < Math.hypot(b.x - x, b.z - z) ? a : b));
     const a = rng.range(0, TAU);
     const r = rng.range(0, 45);
     const i = this.next++ % SHELLS;

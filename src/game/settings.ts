@@ -1,3 +1,4 @@
+import { type StationId, STATIONS } from '../radio/score';
 import { CAR_IDS, type CarId } from '../vehicle/specs';
 
 export const QUALITIES = ['auto', 'low', 'medium', 'high'] as const;
@@ -40,6 +41,9 @@ export interface Settings {
   quality: Quality;
   volume: number;
   muted: boolean;
+  /** What the car radio is tuned to, and how loud it is next to everything else. */
+  radio: StationId | 'off';
+  music: number;
   units: 'kmh' | 'mph';
   blur: boolean;
   calm: boolean;
@@ -68,6 +72,8 @@ export const defaults = (reducedMotion = false): Settings => ({
   quality: 'auto',
   volume: 0.7,
   muted: false,
+  radio: 'sole',
+  music: 0.6,
   units: 'kmh',
   blur: true,
   calm: reducedMotion,
@@ -94,6 +100,7 @@ export function sanitise(raw: unknown, base: Settings): Settings {
     list.includes(v as T) ? (v as T) : fallback;
   const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
   out.quality = oneOf(r['quality'], QUALITIES, base.quality);
+  out.radio = oneOf(r['radio'], ['off', ...STATIONS] as const, base.radio);
   out.units = oneOf(r['units'], ['kmh', 'mph'] as const, base.units);
   out.car = oneOf(r['car'], CAR_IDS, base.car);
   out.paint = oneOf(
@@ -116,6 +123,7 @@ export function sanitise(raw: unknown, base: Settings): Settings {
   const within = (v: unknown, low: number, high: number, fallback: number): number =>
     typeof v === 'number' && Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : fallback;
   out.volume = within(r['volume'], 0, 1, base.volume);
+  out.music = within(r['music'], 0, 1, base.music);
   out.tiltResponse = within(r['tiltResponse'], 0.5, 2, base.tiltResponse);
   return out;
 }
