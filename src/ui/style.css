@@ -210,6 +210,18 @@ body.pad :is(button, select, input):focus {
   font-size: clamp(19px, 2.3cqw, 28px);
 }
 
+#install {
+  position: absolute;
+  top: var(--safe-t);
+  right: var(--safe-r);
+  pointer-events: auto;
+  background: var(--glass);
+}
+
+#install:hover {
+  background: var(--panel);
+}
+
 /* Everything there is to choose, along the edge of a road. */
 #start {
   position: relative;

@@ -1,10 +1,12 @@
 import type { Device, Input } from '../game/input';
 import { LABELS as l, type PadButton } from '../game/gamepad';
+import { canShare } from '../game/share';
 import { PAINTS, type Settings, type TimeOfDay, type Weather } from '../game/settings';
 import { STATION_NAMES, STATIONS } from '../radio/score';
 import { CAR_IDS, CARS, type Rating, RATINGS, ratings } from '../vehicle/specs';
 import { clamp } from '../core/math';
 import { clockText, ORDINALS } from '../race/race';
+import { bindInstall } from './install';
 import { isTouch, stage } from './stage';
 
 export type Mode = 'loading' | 'title' | 'drive' | 'pause' | 'map' | 'photo' | 'failure';
@@ -82,6 +84,7 @@ export interface UiEvents {
   pause(): void;
   photo(): void;
   savePhoto(): void;
+  sharePhoto(): void;
   photoBlur(amount: number): void;
   reset(): void;
   title(): void;
@@ -451,6 +454,7 @@ export class Ui {
   }
 
   private buildTitle(): void {
+    bindInstall(el('install'), (text) => this.notice(text));
     for (const [ids, names] of [
       [['pick-time', 'set-time'], TIME_NAMES],
       [['pick-weather', 'set-weather'], WEATHER_NAMES],
@@ -613,6 +617,9 @@ export class Ui {
     // Sandboxed embeds block downloads, so do not offer one there.
     save.hidden = window.self !== window.top;
     save.addEventListener('click', () => this.events.savePhoto());
+    const share = el('photo-share');
+    share.hidden = !canShare();
+    share.addEventListener('click', () => this.events.sharePhoto());
     el('photo-done').addEventListener('click', () => this.events.resume());
   }
 

@@ -68,6 +68,7 @@ import { Props } from './props';
 import { Racing } from './racing';
 import { Wreckage } from './wreckage';
 import { Governor, guessTier, TIERS } from './quality';
+import { share, signed } from './share';
 import { loadSettings, PAINTS, saveSettings, type Settings } from './settings';
 
 /** What controller buttons do on the road. The pedals, handbrake and mirrors are held instead. */
@@ -268,6 +269,7 @@ export class Game {
         pause: () => this.setMode('pause'),
         photo: () => this.setMode('photo'),
         savePhoto: () => this.savePhoto(),
+        sharePhoto: () => this.sharePhoto(),
         photoBlur: (v) => (this.photoBlur = v),
         reset: () => {
           this.setMode('drive');
@@ -1168,6 +1170,20 @@ export class Game {
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     }, 'image/png');
+  }
+
+  private sharePhoto(): void {
+    this.draw(0);
+    signed(this.canvas).toBlob(
+      (blob) => {
+        if (!blob) return;
+        void share(blob).then(
+          (done) => done || this.ui.notice('Sharing didn’t work. Save the photo instead.'),
+        );
+      },
+      'image/jpeg',
+      0.92,
+    );
   }
 
   // --- Simulation ----------------------------------------------------------------------------

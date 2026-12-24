@@ -28,6 +28,49 @@ test('drives, pauses and takes a photo', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('can be passed on and installed', async ({ page, request }) => {
+  await page.addInitScript(() => {
+    Object.assign(navigator, {
+      canShare: () => true,
+      share: ({ files }: ShareData) => {
+        const [f] = files!;
+        Object.assign(window, { sent: `${f!.name} ${f!.type} ${f!.size > 5000}` });
+        return Promise.resolve();
+      },
+    });
+  });
+  const errors = await open(page);
+  const install = page.getByRole('button', { name: 'Install' });
+  await expect(install).toBeHidden();
+  await page.evaluate(() => {
+    const e = Object.assign(new Event('beforeinstallprompt', { cancelable: true }), {
+      prompt: () => Promise.resolve(Object.assign(window, { asked: true })),
+    });
+    window.dispatchEvent(e);
+  });
+  await install.click();
+  await expect(install).toBeHidden();
+  expect(await page.evaluate(() => 'asked' in window)).toBe(true);
+
+  // Everything the page and its manifest point to is there.
+  const { icons } = (await (await request.get('/manifest.webmanifest')).json()) as {
+    icons: { src: string }[];
+  };
+  const picture = await page.locator('meta[property="og:image"]').getAttribute('content');
+  for (const src of [...icons.map((i) => i.src), picture!, 'apple-touch-icon.png']) {
+    const answer = await request.get(new URL(src, page.url()).href);
+    expect(answer.headers()['content-type'], src).toMatch(/^image\//);
+  }
+
+  await page.getByRole('button', { name: 'Drive' }).click();
+  await page.keyboard.press('KeyP');
+  await page.getByRole('button', { name: 'Share photo' }).click();
+  await expect
+    .poll(() => page.evaluate(() => (window as { sent?: string }).sent))
+    .toBe('cruisetta.jpg image/jpeg true');
+  expect(errors).toEqual([]);
+});
+
 test('holds a speed with cruise control until the brake is touched', async ({ page }) => {
   const errors = await open(page);
   await page.getByRole('combobox', { name: 'Time of day' }).first().selectOption('Night');

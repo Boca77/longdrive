@@ -1,0 +1,19 @@
+{
+  "id": "./",
+  "name": "Cruisetta",
+  "short_name": "Cruisetta",
+  "description": "A relaxed driving game. Sun’s out, tank’s full, nowhere to be.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "display_override": ["fullscreen", "standalone"],
+  "orientation": "landscape",
+  "background_color": "#f0b140",
+  "theme_color": "#2a1f33",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-maskable.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
