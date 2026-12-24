@@ -50,6 +50,8 @@ export interface Settings {
   /** Rumble in the controller. */
   vibration: boolean;
   map: boolean;
+  /** Points for jumps, slides and near misses. */
+  stunts: boolean;
   /** Whether knocks leave dents in the car and cost it power. */
   carDamage: boolean;
   /** Whether lamps, trees, fences and the like give way to it. */
@@ -80,6 +82,7 @@ export const defaults = (reducedMotion = false): Settings => ({
   calm: reducedMotion,
   vibration: true,
   map: true,
+  stunts: true,
   carDamage: false,
   sceneryDamage: false,
   traffic: 'normal',
@@ -119,6 +122,7 @@ export function sanitise(raw: unknown, base: Settings): Settings {
   out.calm = bool(r['calm'], base.calm);
   out.vibration = bool(r['vibration'], base.vibration);
   out.map = bool(r['map'], base.map);
+  out.stunts = bool(r['stunts'], base.stunts);
   out.carDamage = bool(r['carDamage'], base.carDamage);
   out.sceneryDamage = bool(r['sceneryDamage'], base.sceneryDamage);
   const within = (v: unknown, low: number, high: number, fallback: number): number =>

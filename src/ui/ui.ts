@@ -423,10 +423,29 @@ export class Ui {
   }
 
   /** What has come of it all so far. */
-  showJourney(found: number, of: number, metres: number, won: number, races: number): void {
+  showJourney(found: number, of: number, metres: number, won: number, races: number, points: number): void {
     el('journey-places').textContent = `${found} of ${of}`;
     el('journey-driven').textContent = this.length(metres);
     el('journey-races').textContent = `${won} of ${races}`;
+    el('journey-stunts').textContent = points.toLocaleString('en');
+  }
+
+  private stuntTimer = 0;
+
+  /** What the car has just done, and what it is worth. */
+  showStunt(what: string, worth: string, seconds: number, best = false): void {
+    window.clearTimeout(this.stuntTimer);
+    const box = el('stunt');
+    box.firstElementChild!.textContent = what;
+    box.lastElementChild!.textContent = worth;
+    box.classList.toggle('best', best);
+    box.classList.add('show');
+    this.stuntTimer = window.setTimeout(() => box.classList.remove('show'), seconds * 1000);
+  }
+
+  /** A short distance, in the driver's own units. */
+  span(metres: number): string {
+    return this.settings.units === 'kmh' ? `${Math.round(metres)} m` : `${Math.round(metres * 3.281)} ft`;
   }
 
   private countTimer = 0;
@@ -581,6 +600,7 @@ export class Ui {
       s.radio = el<HTMLSelectElement>('set-radio').value as Settings['radio'];
       s.music = Number(el<HTMLInputElement>('set-music').value) / 100;
       s.map = el<HTMLInputElement>('set-map').checked;
+      s.stunts = el<HTMLInputElement>('set-stunts').checked;
       s.carDamage = el<HTMLInputElement>('set-car-damage').checked;
       s.sceneryDamage = el<HTMLInputElement>('set-scenery-damage').checked;
       s.blur = el<HTMLInputElement>('set-blur').checked;
@@ -700,6 +720,7 @@ export class Ui {
     el<HTMLInputElement>('set-music').value = String(Math.round(s.music * 100));
     el('btn-radio').classList.toggle('off', s.radio === 'off');
     el<HTMLInputElement>('set-map').checked = s.map;
+    el<HTMLInputElement>('set-stunts').checked = s.stunts;
     el<HTMLInputElement>('set-car-damage').checked = s.carDamage;
     el<HTMLInputElement>('set-scenery-damage').checked = s.sceneryDamage;
     el<HTMLInputElement>('set-blur').checked = s.blur;

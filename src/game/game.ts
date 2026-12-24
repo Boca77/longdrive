@@ -70,6 +70,7 @@ import { Wreckage } from './wreckage';
 import { Governor, guessTier, TIERS } from './quality';
 import { share, signed } from './share';
 import { loadSettings, PAINTS, saveSettings, type Settings } from './settings';
+import { type StuntNews, Stunts } from './stunts';
 
 /** What controller buttons do on the road. The pedals, handbrake and mirrors are held instead. */
 const PAD_ACTIONS: Partial<Record<PadButton, Action>> = {
@@ -82,6 +83,8 @@ const PAD_ACTIONS: Partial<Record<PadButton, Action>> = {
   up: 'map',
   down: 'cruise',
 };
+
+const STUNTS = { jump: 'Jump', slide: 'Slide' } as const;
 
 /** Title camera per starting place: yaw relative to the car, pitch, distance. */
 const TITLE_SHOTS = {
@@ -175,6 +178,7 @@ export class Game {
   private readonly atlas: Atlas;
   private readonly racing: Racing;
   private readonly journey: Journey;
+  private readonly stunts = new Stunts();
   private readonly marks = new RaceMarks();
   /** The cars of the others, while there is a race. */
   private field: { rival: Rival; model: CarModel; owed: Partial<Record<Stuff, number>>[] }[] = [];
@@ -520,7 +524,10 @@ export class Game {
     this.input.menu = mode === 'title' || mode === 'pause' || mode === 'map';
     this.sound.hush(mode !== 'drive');
     if (mode === 'pause') this.showJourney();
-    if (from === 'drive') this.journey.save();
+    if (from === 'drive') {
+      this.journey.save();
+      this.stunts.save();
+    }
     this.canvas.style.cursor = mode === 'photo' ? 'grab' : '';
     if (mode === 'photo') {
       const c = this.rig.camera.position;
@@ -710,11 +717,33 @@ export class Game {
     if (all) this.scenery.life.celebrate(car);
   }
 
+  private score(dt: number, handbrake: boolean, hit: number): void {
+    const { stunts, ui, car } = this;
+    if (!this.settings.stunts || this.teleport || this.blown || this.racing.race?.phase === 'count') return;
+    const news = stunts.update(dt, car, handbrake, this.world.movers, hit);
+    if (!news.length && stunts.sliding > 8) ui.showStunt(`Slide, ${ui.span(stunts.sliding)}`, '', 1);
+    for (const n of news) this.tellStunt(n);
+  }
+
+  private tellStunt(n: StuntNews): void {
+    const { ui, sound } = this;
+    if (n.type === 'lost') return ui.showStunt('Points lost', '', 1.6);
+    if (n.type === 'banked') {
+      if (n.best) sound.chime([7, 12, 16]);
+      return ui.showStunt(n.best ? 'Your best yet' : 'In the bank', `${n.points} points`, 2.4, n.best);
+    }
+    const times = n.chain > 1 ? ` ×${n.chain}` : '';
+    const what = n.kind === 'near' ? 'Near miss' : `${STUNTS[n.kind]}, ${ui.span(n.metres)}`;
+    ui.showStunt(what, `+${n.points}${times}`, 4.2);
+    sound.chime([2 + 2 * n.chain]);
+  }
+
   private showJourney(): void {
     const { journey, racing } = this;
     const won = racing.tracks.filter((_, i) => racing.resultOf(i)?.place === 1).length;
     const { found, driven } = journey.log;
-    this.ui.showJourney(found.length, journey.sights.length, driven, won, racing.tracks.length);
+    const { points } = this.stunts.log;
+    this.ui.showJourney(found.length, journey.sights.length, driven, won, racing.tracks.length, points);
   }
 
   private pickPlace(i: number | null): void {
@@ -1201,6 +1230,7 @@ export class Game {
   private placeCar(pose: Pose): void {
     const afar = Math.hypot(pose.x - this.before.x, pose.z - this.before.z) > 120;
     this.car.place(pose, this.world);
+    this.stunts.reset();
     this.mend();
     this.remember();
     this.scenery.life.arrive(this.car, afar);
@@ -1425,6 +1455,7 @@ export class Game {
 
     const hit = car.takeImpact();
     this.batter(hit);
+    this.score(dt, pedals.handbrake, hit);
     this.burn(dt);
     this.fume(dt);
     this.witness();

@@ -880,7 +880,7 @@ body.touch.tilting #cruise {
 #hint {
   position: absolute;
   inset-inline: 0;
-  bottom: calc(var(--safe-b) + 26px);
+  bottom: calc(var(--safe-b) + 56px);
   width: fit-content;
   max-width: min(560px, 60cqw);
   margin-inline: auto;
@@ -896,6 +896,51 @@ body.touch.tilting #cruise {
 
 #hint.show {
   opacity: 1;
+}
+
+#stunt {
+  position: absolute;
+  inset-inline: 0;
+  bottom: var(--safe-b);
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: fit-content;
+  margin-inline: auto;
+  padding: 5px 20px 7px;
+  border-radius: var(--round);
+  background: rgb(42 31 51 / 0.72);
+  font-size: 22px;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  text-shadow: none;
+  white-space: nowrap;
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+
+#stunt.show {
+  opacity: 1;
+}
+
+#stunt b {
+  font-size: 27px;
+  font-weight: 600;
+  font-style: italic;
+  color: var(--sun);
+}
+
+#stunt b:empty {
+  display: none;
+}
+
+#stunt.best {
+  background: var(--sun);
+  color: var(--ink);
+}
+
+#stunt.best b {
+  color: inherit;
 }
 
 .corner {
@@ -1109,6 +1154,17 @@ body.touch #arrival h2 {
 
 body.touch #arrival-new {
   font-size: 16px;
+}
+
+body.touch #stunt {
+  bottom: calc(var(--safe-b) + 22px);
+  gap: 8px;
+  padding-inline: 14px;
+  font-size: 18px;
+}
+
+body.touch #stunt b {
+  font-size: 21px;
 }
 
 body.touch #hint {

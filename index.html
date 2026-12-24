@@ -134,6 +134,7 @@
           <button type="button" id="cruise-set" aria-pressed="false">Cruise</button>
           <button type="button" id="cruise-more" aria-label="Faster">+</button>
         </div>
+        <p id="stunt" aria-live="off"><span></span><b></b></p>
         <p id="hint"></p>
         <div class="corner">
           <button type="button" class="round touch-only" id="btn-horn" aria-label="Horn">
@@ -181,6 +182,10 @@
                 <dt>Races won</dt>
                 <dd id="journey-races"></dd>
               </div>
+              <div>
+                <dt>Stunt points</dt>
+                <dd id="journey-stunts"></dd>
+              </div>
             </dl>
           </header>
           <div class="actions">
@@ -218,6 +223,10 @@
               <label class="row" for="set-scenery-damage">
                 <span>Breakable scenery</span>
                 <input type="checkbox" id="set-scenery-damage" />
+              </label>
+              <label class="row" for="set-stunts">
+                <span>Points for stunts</span>
+                <input type="checkbox" id="set-stunts" />
               </label>
             </fieldset>
             <fieldset>
