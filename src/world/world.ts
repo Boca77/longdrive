@@ -9,7 +9,7 @@ import { landmarkColliders } from './landmarks';
 import { MAP } from './nature';
 import { GroundPaint, PAINT_H } from './paint';
 import { River } from './river';
-import type { Road, RoadHit, RoadNetwork } from './roads';
+import { GORE, GORE_END, type Road, type RoadHit, type RoadNetwork } from './roads';
 import { CHURCH, FOUNTAIN, generateScatter, type Scatter } from './scatter';
 import { Sites } from './sites';
 import { Surface } from './surfaces';
@@ -54,6 +54,12 @@ export interface Rail {
   from: number;
   to: number;
   bridge: boolean;
+}
+
+/** Where the parapets of two roads that part begin: a rounded wall from one to the other. */
+export interface Nose {
+  /** Along the foot of the wall. */
+  points: { x: number; y: number; z: number }[];
 }
 
 export type SpawnId = 'city' | 'town' | 'coast' | 'fields' | 'motorway' | 'mountain' | 'forest' | 'straight';
@@ -116,6 +122,7 @@ export class World implements DrivingWorld {
   readonly towers: readonly Tower[];
   readonly scatter: Scatter;
   readonly rails: Rail[];
+  readonly noses: Nose[];
   readonly dressing: Dressing;
   readonly colliders = new ColliderGrid();
   movers: readonly Mover[] = [];
@@ -140,6 +147,7 @@ export class World implements DrivingWorld {
     this.towers = generateTowers();
     this.medians = this.planMedians();
     this.rails = this.planRails();
+    this.noses = this.planNoses();
     this.dressing = dress(terrain, roads, this.scatter, sites);
     this.placeColliders();
   }
@@ -189,8 +197,8 @@ export class World implements DrivingWorld {
     const hit = this.roadUnder(x, y, z, low);
     if (hit) {
       const edge = hit.dist - hit.road.half;
-      const tunnel = hit.road.isTunnel(hit.t);
-      if (edge < 0.25 || tunnel || hit.road.isBridge(hit.t)) {
+      const tunnel = hit.road.isRoofed(hit.t);
+      if (edge < 0.25 || tunnel || hit.road.isDeck(hit.t)) {
         out.y = hit.y;
         out.surface = hit.road.kind === 'trail' ? Surface.Dirt : Surface.Asphalt;
         return out;
@@ -218,18 +226,20 @@ export class World implements DrivingWorld {
   private roadUnder(x: number, y: number, z: number, low: number): RoadHit | null {
     let best: RoadHit | null = null;
     let bestEdge = 0;
-    for (const h of this.roads.levels(x, z)) {
+    const hits = this.roads.levels(x, z);
+    for (const h of hits) {
       const edge = h.dist - h.road.half;
       if (h.road.isTunnel(h.t)) {
         // Inside, nothing above matters; up on the hill, the tunnel does not.
         if (edge < 4 && y < h.y + TUNNEL_HEIGHT) return h;
         continue;
       }
+      if (edge < 1.5 && h.road.isRoofed(h.t) && y < h.y + 4) return h;
       if (edge >= 1.5) continue;
       // Down below a deck.
       if (h.y - low >= DECK_CLEARANCE && y <= h.y - DECK_CLEARANCE) continue;
       // Wheels reach in under the parapet, and must find the deck there.
-      if (edge >= DECK_LEDGE && h.road.isBridge(h.t)) continue;
+      if (edge >= DECK_LEDGE && h.road.isDeck(h.t)) continue;
       const step = best ? h.y - best.y : 0;
       // Of two that are no more than a step apart, the one that is closer; or else the upper one, unless
       // the wheel is still down on the lower.
@@ -239,7 +249,23 @@ export class World implements DrivingWorld {
         bestEdge = edge;
       }
     }
-    return best;
+    return best ?? this.between(hits, x, y, z);
+  }
+
+  /** The paved wedge between two decks that part. */
+  private between(hits: readonly RoadHit[], x: number, y: number, z: number): RoadHit | null {
+    for (const a of hits) {
+      const ea = a.dist - a.road.half;
+      if (ea < 0 || ea > GORE_END || y <= a.y - DECK_CLEARANCE || !a.road.isDeck(a.t)) continue;
+      for (const b of hits) {
+        const eb = b.dist - b.road.half;
+        if (b.road === a.road || eb < ea || ea + eb > GORE_END || Math.abs(a.y - b.y) > 0.6) continue;
+        const [p, q] = [a.road.at(a.t), b.road.at(b.t)];
+        // Between them, not off to one side of both.
+        if ((p.x - x) * (q.x - x) + (p.z - z) * (q.z - z) < 0) return a;
+      }
+    }
+    return null;
   }
 
   /** Height of whatever is overhead in a tunnel, or Infinity in the open. */
@@ -351,6 +377,27 @@ export class World implements DrivingWorld {
     return x < MAP.x0 + 24 || x > MAP.x1 - 24 || Math.abs(z) > MAP.z1 - 24 || y < -1.3;
   }
 
+  private near(road: Road, p: { x: number; y: number; z: number }, gap: number): boolean {
+    const other = this.roads.beside(road, p.x, p.y, p.z);
+    return other !== null && other.dist < other.road.half + gap;
+  }
+
+  /**
+   * Whether a deck has neither kerb nor parapet on one side at a sample: because another road leaves it or
+   * joins it there, or because the parapet of a higher one right beside it does for both.
+   */
+  opens(road: Road, t: number, side: 1 | -1): boolean {
+    if (this.roads.gore(road, t, side)) return true;
+    const p = road.offset(t, side * road.half);
+    const other = this.roads.beside(road, p.x, p.y, p.z);
+    if (other && other.y - p.y > 0.6 && other.dist < other.road.half + 2 * DECK_LEDGE) return true;
+    // Never on another road, however narrow and wherever it lies.
+    const q = road.offset(t, side * (road.half + 0.72));
+    return this.roads
+      .levels(q.x, q.z)
+      .some((h) => h.road !== road && Math.abs(h.y - q.y) < 1.2 && h.dist < h.road.half + 0.3);
+  }
+
   private planRails(): Rail[] {
     const rails: Rail[] = [];
     for (const road of this.roads.roads) {
@@ -362,10 +409,8 @@ export class World implements DrivingWorld {
           const deckNear = road.isBridge(i - 1) || road.isBridge(i) || road.isBridge(i + 1);
           if (!deckNear && (i < 8 || i > road.n - 9)) return false;
           const p = road.offset(i, side * (road.half + 0.7));
-          // Leave gaps where another road joins. Between two decks side by side, the parapet belongs to
-          // whichever reaches further out, so that neither leaves it to the other.
-          const other = this.roads.beside(road, p.x, p.y, p.z);
-          if (other && other.dist < other.road.half + (deckNear ? 0.45 : 5)) return false;
+          // Leave gaps where another road joins.
+          if (deckNear ? this.opens(road, i, side) : this.near(road, p, 5)) return false;
           if (road.isTunnel(i) || this.sites.trackDistance(p.x, p.z) < 2.5) return false;
           if (deckNear) return true;
           if (road.id === 'cypress') return false;
@@ -393,8 +438,61 @@ export class World implements DrivingWorld {
     return rails;
   }
 
+  /** Closes the end of one parapet to the start of another where a slip road leaves a deck or joins it. */
+  private planNoses(): Nose[] {
+    const noses: Nose[] = [];
+    const ends = this.rails
+      .filter((r) => r.bridge)
+      .flatMap((r) =>
+        [r.from, r.to].map((t, k) => {
+          const p = r.road.offset(t, r.side * (r.road.half + 0.72));
+          const out = k ? 1 : -1;
+          return { road: r.road, x: p.x, y: p.y, z: p.z, ox: p.tx * out, oz: p.tz * out, used: false };
+        }),
+      );
+    for (const a of ends) {
+      if (a.used) continue;
+      let best: (typeof ends)[number] | null = null;
+      let least = GORE + 4;
+      for (const b of ends) {
+        if (b.road === a.road || b.used || Math.abs(a.y - b.y) > 0.8) continue;
+        // Both have to look the same way.
+        const d = Math.hypot(a.x - b.x, a.z - b.z);
+        if (d >= least || d < 0.3 || a.ox * b.ox + a.oz * b.oz < 0.8) continue;
+        // And nothing may be driven in between.
+        const mid = this.roads.nearest((a.x + b.x) / 2, (a.z + b.z) / 2);
+        if (mid && mid.dist < mid.road.half + 0.1) continue;
+        least = d;
+        best = b;
+      }
+      if (!best) continue;
+      a.used = best.used = true;
+      const b = best;
+      const points = Array.from({ length: 9 }, (_, i) => {
+        const t = i / 8;
+        const bulge = Math.sin(t * Math.PI) * Math.min(1.1, least * 0.45);
+        return {
+          x: a.x + (b.x - a.x) * t + a.ox * bulge,
+          y: a.y + (b.y - a.y) * t,
+          z: a.z + (b.z - a.z) * t + a.oz * bulge,
+        };
+      });
+      noses.push({ points });
+    }
+    return noses;
+  }
+
   private placeColliders(): void {
     const grid = this.colliders;
+    for (const { points } of this.noses) {
+      for (let i = 1; i < points.length; i++) {
+        const [a, b] = [points[i - 1]!, points[i]!];
+        const half = Math.hypot(b.x - a.x, b.z - a.z) / 2;
+        const angle = Math.atan2(b.z - a.z, b.x - a.x);
+        const [x, z] = [(a.x + b.x) / 2, (a.z + b.z) / 2];
+        grid.add(boxCollider(x, z, half + 0.05, 0.14, angle, a.y - 0.6, a.y + 1.1, false));
+      }
+    }
     for (const b of [...this.buildings, ...this.scatter.farms, ...this.scatter.homes.houses]) {
       grid.add(boxCollider(b.x, b.z, b.width / 2, b.depth / 2, b.angle, b.base - 3, b.base + b.height + 1.5));
     }

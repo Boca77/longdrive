@@ -11,7 +11,7 @@ import {
   Matrix4,
   Mesh,
   PlaneGeometry,
-  RGFormat,
+  RGBAFormat,
   ShaderMaterial,
   Vector3,
 } from 'three';
@@ -39,17 +39,28 @@ const WARM: Rgb = [1, 0.62, 0.28];
 const PALE: Rgb = [1, 0.84, 0.6];
 const RED: Rgb = [1, 0.09, 0.05];
 
+/** Light on the ground round the foot of a lamp. */
+export interface Pool {
+  x: number;
+  z: number;
+  y: number;
+  r: number;
+  /** Up on a bridge, with room for others below. */
+  raised: boolean;
+}
+
 /** Every lamp that stands still. */
-function bulbs(world: World): { bulbs: Bulb[]; pools: { x: number; z: number; y: number; r: number }[] } {
+function bulbs(world: World): { bulbs: Bulb[]; pools: Pool[] } {
   const out: Bulb[] = [];
-  const pools: { x: number; z: number; y: number; r: number }[] = [];
+  const pools: Pool[] = [];
+  const raised = (x: number, y: number, z: number): boolean => y - world.terrain.height(x, z) > 3;
   for (const l of world.scatter.lamps) {
     const reach = l.tall ? TALL_LAMP.reach : 1.04;
     const up = l.tall ? TALL_LAMP.height : 4.05;
     const x = l.x + Math.cos(l.angle) * reach;
     const z = l.z + Math.sin(l.angle) * reach;
     out.push({ x, y: l.y + up, z, up, size: l.tall ? 2.6 : 2.1, color: l.tall ? PALE : WARM });
-    pools.push({ x, z, y: l.y, r: l.tall ? 18 : 13 });
+    pools.push({ x, z, y: l.y, r: l.tall ? 18 : 13, raised: raised(l.x, l.y, l.z) });
   }
   for (const m of world.dressing.masts) {
     for (const s of [-1, 1]) {
@@ -57,7 +68,7 @@ function bulbs(world: World): { bulbs: Bulb[]; pools: { x: number; z: number; y:
       const z = m.z + Math.cos(m.angle) * 2.9 * s;
       out.push({ x, y: m.y + 11.5, z, up: 11.5, size: 3, color: PALE });
     }
-    pools.push({ x: m.x, z: m.z, y: m.y, r: 25 });
+    pools.push({ x: m.x, z: m.z, y: m.y, r: 25, raised: raised(m.x, m.y, m.z) });
   }
   // The lighthouse, see seascape.ts.
   out.push({ x: -250, y: 23.8, z: 640, up: 23.8, size: 11, color: PALE });
@@ -68,13 +79,16 @@ function bulbs(world: World): { bulbs: Bulb[]; pools: { x: number; z: number; y:
 const MAP_ACROSS = 1856;
 const MAP_DOWN = 1024;
 
-/** Lamplight on the ground, seen from above: strength in red, height of that ground in green. */
-export function lampMap(pools: readonly { x: number; z: number; y: number; r: number }[]): DataTexture {
-  const data = new Uint8Array(MAP_ACROSS * MAP_DOWN * 2);
+/**
+ * Lamplight on the ground, seen from above: strength in red, height of that ground in green. The same
+ * for what is up on bridges in blue and alpha, as one road may well be lit right above another.
+ */
+export function lampMap(pools: readonly Pool[]): DataTexture {
+  const data = new Uint8Array(MAP_ACROSS * MAP_DOWN * 4);
   const cx = MAP_W / MAP_ACROSS;
   const cz = MAP_D / MAP_DOWN;
-  const nearest = new Float32Array(MAP_ACROSS * MAP_DOWN).fill(Infinity);
-  for (const { x, z, y, r } of pools) {
+  const nearest = new Float32Array(MAP_ACROSS * MAP_DOWN * 2).fill(Infinity);
+  for (const { x, z, y, r, raised } of pools) {
     // The height reaches a little further than the light, so that it is right up to the edge.
     const reach = r + cx * 2;
     const i1 = Math.min(MAP_ACROSS - 1, Math.ceil((x + reach - MAP.x0) / cx));
@@ -83,7 +97,7 @@ export function lampMap(pools: readonly { x: number; z: number; y: number; r: nu
       for (let i = Math.max(0, Math.floor((x - reach - MAP.x0) / cx)); i <= i1; i++) {
         const d = Math.hypot((i + 0.5) * cx + MAP.x0 - x, (j + 0.5) * cz + MAP.z0 - z);
         if (d > reach) continue;
-        const k = j * MAP_ACROSS + i;
+        const k = (j * MAP_ACROSS + i) * 2 + (raised ? 1 : 0);
         const t = Math.max(0, 1 - (d / r) ** 2);
         data[k * 2] = Math.min(255, data[k * 2]! + t * t * (r > 14 ? 140 : 215));
         if (d >= nearest[k]!) continue;
@@ -92,7 +106,7 @@ export function lampMap(pools: readonly { x: number; z: number; y: number; r: nu
       }
     }
   }
-  const t = new DataTexture(data, MAP_ACROSS, MAP_DOWN, RGFormat);
+  const t = new DataTexture(data, MAP_ACROSS, MAP_DOWN, RGBAFormat);
   t.minFilter = t.magFilter = LinearFilter;
   t.needsUpdate = true;
   return t;

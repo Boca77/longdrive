@@ -1,6 +1,6 @@
 import { MeshBasicMaterial } from 'three';
 import { clamp, hash2, lerp, TAU } from '../core/math';
-import type { Road } from '../world/roads';
+import { GORE_END, type Road } from '../world/roads';
 import { FOUNTAIN } from '../world/scatter';
 import { Surface } from '../world/surfaces';
 import { DISTRICTS } from '../world/city';
@@ -142,41 +142,156 @@ function roadSurface(
       g.face(v0, v0 + 2, v0 + 3);
     }
     /** Whether another carriageway carries on from this one on a side. */
-    const joined = (side: number): boolean => {
-      const p = road.offset(i + 0.5, side * (h + 0.7));
+    const joined = (t: number, side: number): boolean => {
+      const p = road.offset(t, side * (h + 0.7));
       const other = world.roads.beside(road, p.x, p.y, p.z);
       return other !== null && other.dist < other.road.half + 0.3 && Math.abs(other.y - p.y) < 0.6;
     };
-    if (road.isBridge(i) || road.isBridge(i + 1)) {
+    const paved = [-1, 1].map((side) => !road.isTunnel(i) && paveGore(road, i, side as 1 | -1, world, g));
+    /** Whether there is a kerb along one side from sample `k` to the next. */
+    const kerbed = (k: number, side: 1 | -1): boolean => {
+      if (k === i ? paved[side > 0 ? 1 : 0] : goreAt(road, k, side, world) !== null) return false;
+      if (joined(k, side) || joined(k + 1, side)) return false;
+      return !(world.roads.gore(road, k, side) && world.roads.gore(road, k + 1, side));
+    };
+    const isDeck = (k: number): boolean => road.isDeck(k + 0.5);
+    if (isDeck(i)) {
       // Concrete deck with a parapet kerb on each side.
       const s = solid.for(road.x[i]!, road.z[i]!);
       const o = h + DECK_LEDGE;
-      for (const side of [-1, 1]) {
-        if (joined(side)) continue;
+      /** Where it is close above the ground it stands on an abutment, not on air. */
+      const foot = (t: number, lat: number): number => {
+        const p = road.offset(t, lat);
+        const under = world.terrain.height(p.x, p.z) - p.y;
+        return under > -3.4 ? Math.min(-1.1, under - 0.5) : -1.1;
+      };
+      for (const side of [-1, 1] as const) {
+        if (!kerbed(i, side)) continue;
         const A = (t: number, l: number, dy: number): P3 => at(t, side * l, dy);
         const q = (a: P3, b: P3, c: P3, d: P3, col: Rgb): void =>
           side > 0 ? s.quad(a, b, c, d, col) : s.quad(b, a, d, c, col);
-        q(A(i, o, -1.1), A(i + 1, o, -1.1), A(i + 1, o, 0.26), A(i, o, 0.26), CONCRETE);
+        const [f0, f1] = [foot(i, side * o), foot(i + 1, side * o)];
+        q(A(i, o, f0), A(i + 1, o, f1), A(i + 1, o, 0.26), A(i, o, 0.26), CONCRETE);
         q(A(i, h, 0.26), A(i, o, 0.26), A(i + 1, o, 0.26), A(i + 1, h, 0.26), KERB);
         q(A(i, h, -0.02), A(i, h, 0.26), A(i + 1, h, 0.26), A(i + 1, h, -0.02), CONCRETE_DARK);
+        for (const [t, dir] of [
+          [i, -1],
+          [i + 1, 1],
+        ] as const) {
+          const on = dir < 0 ? i - 1 : i + 1;
+          if (on >= 0 && on < road.n - 1 && isDeck(on) && kerbed(on, side)) continue;
+          // The kerb runs out in a ramp down to the ground, not in a blunt end.
+          const e = t + (dir * 1.5) / road.step;
+          const low = Math.min(-0.45, foot(t, side * o));
+          const tip = (l: number, dy: number): P3 => A(e, l, dy);
+          const w = dir * side > 0 ? 1 : -1;
+          const face = (a: P3, b: P3, c: P3, d: P3, col: Rgb): void =>
+            w > 0 ? s.quad(a, b, c, d, col) : s.quad(b, a, d, c, col);
+          face(A(t, h, 0.26), A(t, o, 0.26), tip(o, -0.04), tip(h, -0.04), KERB);
+          face(A(t, o, low), tip(o, low), tip(o, -0.04), A(t, o, 0.26), CONCRETE);
+          face(tip(h, low), A(t, h, low), A(t, h, 0.26), tip(h, -0.04), CONCRETE_DARK);
+          face(tip(o, low), tip(h, low), tip(h, -0.04), tip(o, -0.04), CONCRETE);
+        }
       }
       s.quad(at(i, o, -1.1), at(i, -o, -1.1), at(i + 1, -o, -1.1), at(i + 1, o, -1.1), CONCRETE_DARK);
-    } else if (!road.isTunnel(i)) {
-      // Skirts tuck the road edge into the verge.
-      const dirt = rgb(0xcdb083);
-      for (const side of [-1, 1]) {
-        if (joined(side)) continue;
-        const a = at(i, side * h);
-        const b = at(i + 1, side * h);
-        const c = at(i + 1, side * (h + 1.5), -0.42);
-        const d = at(i, side * (h + 1.5), -0.42);
-        if (side > 0) g.quad(d, c, b, a, dirt);
-        else g.quad(a, b, c, d, dirt);
+      // The face of the abutment, under the first and the last of the deck.
+      for (const [t, on] of [
+        [i, i - 1],
+        [i + 1, i + 1],
+      ] as const) {
+        if (on >= 0 && on < road.n - 1 && isDeck(on)) continue;
+        const [l, r] = [Math.min(-1.4, foot(t, -o)), Math.min(-1.4, foot(t, o))];
+        s.quad(at(t, -o, l), at(t, o, r), at(t, o, -0.04), at(t, -o, -0.04), CONCRETE);
+        s.quad(at(t, o, r), at(t, -o, l), at(t, -o, -0.04), at(t, o, -0.04), CONCRETE);
       }
+    }
+    if (road.isTunnel(i)) continue;
+    // Skirts tuck the road edge into the verge.
+    const dirt = rgb(0xcdb083);
+    /** How far the verge reaches: up to the edge of another road, if that is closer. Null on top of one. */
+    const room = (t: number, side: number): number | null => {
+      const p = road.offset(t, side * h);
+      let wide = 1.5;
+      for (const o of world.roads.levels(p.x, p.z)) {
+        const gap = o.dist - o.road.half;
+        if (o.road === road || Math.abs(o.y - p.y) > 1.5 || gap > wide) continue;
+        if (gap < 0.05) return null;
+        wide = gap;
+      }
+      return wide;
+    };
+    const verge = (t: number, side: number, wide: number): P3 => {
+      const p = road.offset(t, side * (h + wide));
+      return [p.x, p.y - 0.28 * wide + lift, p.z];
+    };
+    /** Where the ground falls away right beside the verge, a dry stone wall holds it up. */
+    const foot = ([x, y, z]: P3): P3 => [x, Math.min(y, world.terrain.height(x, z) - 0.3), z];
+    for (const side of [-1, 1] as const) {
+      if (paved[side > 0 ? 1 : 0]) continue;
+      const [w0, w1] = [room(i, side), room(i + 1, side)];
+      if (w0 === null && w1 === null) continue;
+      const a = at(i, side * h);
+      const b = at(i + 1, side * h);
+      const c = verge(i + 1, side, w1 ?? 0.05);
+      const d = verge(i, side, w0 ?? 0.05);
+      const [e, f] = [foot(c), foot(d)];
+      // A bridge has kerbs instead, except where a track comes up to it.
+      if (isDeck(i) && (kerbed(i, side) || Math.max(c[1] - e[1], d[1] - f[1]) > 2.5)) continue;
+      if (side > 0) g.quad(d, c, b, a, dirt);
+      else g.quad(a, b, c, d, dirt);
+      if (c[1] - e[1] < 0.35 && d[1] - f[1] < 0.35) continue;
+      const wall = solid.for(d[0], d[2]);
+      if (side > 0) wall.quad(f, e, c, d, WALL);
+      else wall.quad(d, c, e, f, WALL);
     }
   }
 }
 
+interface GoreEnd {
+  other: Road;
+  width: number;
+  y: number;
+}
+
+/** The wedge to pave between a road and one that leaves it or joins it, at both ends of one segment. */
+function goreAt(road: Road, i: number, side: 1 | -1, world: World): [GoreEnd, GoreEnd] | null {
+  if (!world.roads.gore(road, i, side) && !world.roads.gore(road, i + 1, side)) return null;
+  // A little further than the parapets need, so that it ends under them.
+  const a = world.roads.gore(road, i, side, GORE_END);
+  const b = world.roads.gore(road, i + 1, side, GORE_END);
+  if (!a || !b || a.other !== b.other || (a.width < 0.02 && b.width < 0.02)) return null;
+  // On solid ground the verges meet in the middle, but for the very tip.
+  if (!road.isDeck(i + 0.5) && Math.max(a.width, b.width) > 1.2) return null;
+  return [a, b];
+}
+
+/** Paves that wedge along a segment, and tells whether there was one. */
+function paveGore(road: Road, i: number, side: 1 | -1, world: World, g: GeoBuilder): boolean {
+  const gore = goreAt(road, i, side, world);
+  if (!gore) return false;
+  const [a, b] = gore;
+  const [mine, its] = [LIFT[road.kind], LIFT[a.other.kind]];
+  const near = (t: number): P3 => {
+    const p = road.offset(t, side * (road.half - 0.05));
+    return [p.x, p.y + mine - 0.004, p.z];
+  };
+  const far = (t: number, w: { width: number; y: number }): P3 => {
+    const p = road.offset(t, side * (road.half + w.width + 0.1));
+    return [p.x, w.y + its - 0.012, p.z];
+  };
+  const [p, q, r, s] = [near(i), near(i + 1), far(i + 1, b), far(i, a)];
+  const under = ([x, y, z]: P3): P3 => [x, y - 0.5, z];
+  if (side > 0) {
+    g.quad(s, r, q, p, ASPHALT);
+    g.quad(under(p), under(q), under(r), under(s), CONCRETE_DARK);
+  } else {
+    g.quad(p, q, r, s, ASPHALT);
+    g.quad(under(s), under(r), under(q), under(p), CONCRETE_DARK);
+  }
+  return true;
+}
+
+const WALL = rgb(0xc7a980);
 const EARTH = rgb(0xb4906a);
 const EARTH_WORN = rgb(0xd3b284);
 const EARTH_DARK = rgb(0x8d7152);
@@ -373,6 +488,18 @@ function railings(world: World, solid: ChunkedBuilder): void {
           g.quad(p(b, -1, y0), p(a, -1, y0), p(a, -1, y1), p(b, -1, y1), c);
           g.quad(p(a, 1, y1), p(b, 1, y1), p(b, -1, y1), p(a, -1, y1), c);
         }
+        for (const [t, on] of [
+          [r.from, i === r.from],
+          [r.to, i === r.to - 1],
+        ] as const) {
+          if (!on) continue;
+          // A stout pillar at either end, right down to the ground.
+          const e = r.road.offset(t, lat);
+          g.at = { x: e.x, y: e.y, z: e.z, cos: e.tx, sin: e.tz };
+          g.box(-0.34, -0.5, -0.24, 0.34, 1.22, 0.24, CONCRETE);
+          g.box(-0.4, 1.22, -0.3, 0.4, 1.36, 0.3, KERB);
+          g.reset();
+        }
         if ((i - r.from) % 2 === 0) {
           g.at = { x: a.x, y: a.y, z: a.z, cos: a.tx, sin: a.tz };
           g.box(-0.2, 0.2, -0.2, 0.2, 1.12, 0.2, KERB);
@@ -402,6 +529,60 @@ function railings(world: World, solid: ChunkedBuilder): void {
       rib(0.64, 0.74, 0.09, 0.03, STEEL);
       g.at = { x: a.x, y: a.y, z: a.z, cos: a.tx, sin: a.tz };
       g.box(-0.05, -0.7, -0.06, 0.05, 0.68, 0.06, STEEL_DARK);
+    }
+  }
+  // Rounded walls where two parapets part, banded so that they are seen in time.
+  for (const { points } of world.noses) {
+    const g = solid.for(points[0]!.x, points[0]!.z);
+    g.reset();
+    const mid = points[points.length >> 1]!;
+    const a = points[0]!;
+    const b = points.at(-1)!;
+    // Out towards whoever is coming.
+    const [ox, oz] = [mid.x - (a.x + b.x) / 2, mid.z - (a.z + b.z) / 2];
+    const l = Math.hypot(ox, oz) || 1;
+    const normal = (k: number): { x: number; z: number } => {
+      const p = points[Math.max(0, k - 1)]!;
+      const q = points[Math.min(points.length - 1, k + 1)]!;
+      const d = Math.hypot(q.x - p.x, q.z - p.z) || 1;
+      const n = { x: -(q.z - p.z) / d, z: (q.x - p.x) / d };
+      const s = n.x * ox + n.z * oz < 0 ? -1 : 1;
+      return { x: n.x * s, z: n.z * s };
+    };
+    const rows = [
+      [-0.5, 0.11, CONCRETE],
+      [0.4, 0.11, rgb(0xd9543f)],
+      [0.7, 0.11, rgb(0xfdf4e3)],
+      [0.86, 0.19, KERB],
+      [1, 0.19, KERB],
+    ] as const;
+    for (const out of [1, -1]) {
+      for (let j = 0; j < rows.length - 1; j++) {
+        const [y0, , c] = rows[j]!;
+        const [y1, w] = [rows[j + 1]![0], rows[j]![1]];
+        for (let k = 1; k < points.length; k++) {
+          const at = (i: number, y: number): P3 => {
+            const n = normal(i);
+            const p = points[i]!;
+            return [p.x + n.x * w * out, p.y + y, p.z + n.z * w * out];
+          };
+          const quad: [P3, P3, P3, P3] = [at(k - 1, y0), at(k, y0), at(k, y1), at(k - 1, y1)];
+          const turned =
+            (points[k]!.x - points[k - 1]!.x) * -(oz / l) + (points[k]!.z - points[k - 1]!.z) * (ox / l);
+          if (turned * out > 0) g.quad(...quad, c);
+          else g.quad(quad[1], quad[0], quad[3], quad[2], c);
+        }
+      }
+    }
+    for (let k = 1; k < points.length; k++) {
+      const at = (i: number, w: number): P3 => {
+        const n = normal(i);
+        const p = points[i]!;
+        return [p.x + n.x * w, p.y + 1, p.z + n.z * w];
+      };
+      const quad: [P3, P3, P3, P3] = [at(k - 1, 0.19), at(k, 0.19), at(k, -0.19), at(k - 1, -0.19)];
+      g.quad(...quad, KERB);
+      g.quad(quad[3], quad[2], quad[1], quad[0], KERB);
     }
   }
 }

@@ -46,18 +46,25 @@ describe('time of day and weather', () => {
 
 describe('lamplight', () => {
   it('falls round each lamp and remembers how high the ground is there', () => {
-    const map = lampMap([{ x: 100, z: -200, y: 42, r: 20 }]);
+    // One lamp on a bridge, and one on the road below.
+    const map = lampMap([
+      { x: 100, z: -200, y: 42, r: 20, raised: false },
+      { x: 100, z: -200, y: 50, r: 10, raised: true },
+    ]);
     const { data, width, height } = map.image as { data: Uint8Array; width: number; height: number };
-    const at = (x: number, z: number): [number, number] => {
+    const at = (x: number, z: number, layer = 0): [number, number] => {
       const i = Math.floor(((x - MAP.x0) / MAP_W) * width);
       const k = Math.floor(((z - MAP.z0) / MAP_D) * height) * width + i;
-      return [data[k * 2]!, data[k * 2 + 1]!];
+      return [data[k * 4 + layer * 2]!, data[k * 4 + layer * 2 + 1]!];
     };
     expect(at(100, -200)[0]).toBeGreaterThan(100);
     expect(at(112, -200)[0]).toBeLessThan(at(100, -200)[0]);
     expect(at(140, -200)[0]).toBe(0);
     // The ground's height still stands just outside the pool, so that its edge is not cut off.
     expect(at(121, -200)[1]).toBe(at(100, -200)[1]);
+    // Neither takes the other's place where one passes over the other.
+    expect(at(100, -200, 1)[0]).toBeGreaterThan(100);
+    expect(at(100, -200, 1)[1]).toBeGreaterThan(at(100, -200)[1]);
   });
 
   it('survives simplification, so that windows shine from afar', () => {

@@ -19,6 +19,12 @@ export interface RoadHit {
 
 export const SAMPLE_STEP = 4;
 const CELL = 40;
+/** How far the masonry of a portal stands out in front of the hill. */
+export const PORTAL_APRON = 6;
+/** Where two roads part, the wedge between them is paved over until it is this wide. */
+export const GORE = 2.6;
+/** The paving runs on under the first of the parapets, where the wedge is a little wider again. */
+export const GORE_END = GORE + 1.8;
 /** Two stretches of road further apart in height than this pass over one another. */
 const LEVEL = 3;
 
@@ -284,7 +290,8 @@ export class Road {
     for (let k = 0; k < this.n; k++) {
       const i = dir > 0 ? k : this.n - 1 - k;
       const hit = net.nearest(this.x[i]!, this.z[i]!);
-      if (!hit || hit.dist > host.half + this.half + 0.5) return k * this.step;
+      // As long as the ledges that carry the kerbs would still run into each other.
+      if (!hit || hit.dist > host.half + this.half + 2.1) return k * this.step;
     }
     return this.length / 2;
   }
@@ -427,6 +434,17 @@ export class Road {
     return this.fill[k] === 0 && this.tunnel[k] === 0;
   }
 
+  /** Whether the stretch between two samples is carried by a bridge: it is as soon as either end is. */
+  isDeck(t: number): boolean {
+    return this.isBridge(Math.floor(t)) || this.isBridge(Math.ceil(t));
+  }
+
+  /** Whether there is a roof overhead: in a tunnel, or in the masonry that stands out before its mouth. */
+  isRoofed(t: number): boolean {
+    const out = PORTAL_APRON / this.step;
+    return this.isTunnel(t) || this.isTunnel(t - out) || this.isTunnel(t + out);
+  }
+
   /** Interpolated centreline pose at a fractional sample index. */
   at(t: number): { x: number; z: number; y: number; tx: number; tz: number; cross: number } {
     const c = clamp(t, 0, this.n - 1.0001);
@@ -540,6 +558,25 @@ export class RoadNetwork {
   beside(road: Road, x: number, y: number, z: number): RoadHit | null {
     let best: RoadHit | null = null;
     for (const h of this.levels(x, z)) if (h.road !== road && Math.abs(h.y - y) < 2.6) best = h;
+    return best;
+  }
+
+  /**
+   * The wedge between a road and another that has just left it or is about to join it, on one side at a
+   * sample: which road, how wide it is, and how high the other edge. Null where there is none.
+   */
+  gore(road: Road, t: number, side: number, most = GORE): { other: Road; width: number; y: number } | null {
+    const edge = road.offset(t, side * road.half);
+    let best: { other: Road; width: number; y: number } | null = null;
+    for (const h of this.levels(edge.x, edge.z)) {
+      if (h.road === road || h.road.kind === 'trail' || Math.abs(h.y - edge.y) > 0.6) continue;
+      const width = Math.max(0, h.dist - h.road.half);
+      if (width > most || (best && width >= best.width)) continue;
+      // It has to lie on that side, not run across the end of this road.
+      const p = road.offset(t, side * (road.half + width + 0.5));
+      const there = this.levels(p.x, p.z).find((q) => q.road === h.road);
+      if (there && there.dist < there.road.half) best = { other: h.road, width, y: there.y };
+    }
     return best;
   }
 
@@ -688,7 +725,8 @@ function cloverleaf(id: string, m: Road, h: Road, radius: number, taper: number)
     );
     out.push(new Road(`${id}-loop-${k}`, 'ramp', RAMP_HALF, loop, alongside(from), alongside(to)));
     // Before the crossing, straight across the corner outside the loop.
-    const corner = (a + b) / 2 + radius + (radius + 2 * RAMP_HALF + 2.2) / Math.SQRT2;
+    // Far enough for each to have its own parapet, as they are not at the same height there.
+    const corner = (a + b) / 2 + radius + (radius + 2 * RAMP_HALF + 5) / Math.SQRT2;
     const slip = [
       place(la, -(corner + 88), from),
       place(la, -(corner + 74), from),

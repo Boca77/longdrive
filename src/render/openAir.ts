@@ -27,8 +27,10 @@ uniform vec3 uBeamDir;
 // Lamplight at a point: pools under the street lamps, and the headlights of the car.
 vec3 lamplight(vec3 at, vec3 n, vec3 up) {
   vec4 spot = texture2D(uLampMap, (at.xz - vec2(${MAP.x0.toFixed(1)}, ${MAP.z0.toFixed(1)})) / vec2(${MAP_W.toFixed(1)}, ${MAP_D.toFixed(1)}));
-  float rise = at.y - (spot.g * ${LAMP_RISE.toFixed(1)} + ${LAMP_FLOOR.toFixed(1)});
-  float pool = spot.r * (0.62 + 0.38 * dot(n, up)) * smoothstep(8.5, 2.5, rise) * smoothstep(-4.0, -2.0, rise);
+  // On the ground, and up on the bridges over it.
+  vec2 rise = at.y - (spot.ga * ${LAMP_RISE.toFixed(1)} + ${LAMP_FLOOR.toFixed(1)});
+  vec2 lit = spot.rb * smoothstep(8.5, 2.5, rise) * smoothstep(-4.0, -2.0, rise);
+  float pool = (lit.x + lit.y) * (0.62 + 0.38 * dot(n, up));
   vec3 light = vec3(1.0, 0.6, 0.27) * pool * 2.1;
   vec3 d = at - uBeamAt;
   float ahead = dot(d, uBeamDir);

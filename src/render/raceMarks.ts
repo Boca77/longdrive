@@ -97,8 +97,12 @@ class Column {
         },
         vertexShader: /* glsl */ `
           varying vec2 vAt;
+          varying vec3 vOut;
+          varying vec3 vTo;
           void main() {
             vAt = uv;
+            vOut = vec3(position.x, 0.0, position.z);
+            vTo = cameraPosition - (modelMatrix * vec4(position, 1.0)).xyz;
             gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
           }`,
         fragmentShader: /* glsl */ `
@@ -107,8 +111,13 @@ class Column {
           uniform float uStrength;
           uniform float uChequer;
           varying vec2 vAt;
+          varying vec3 vOut;
+          varying vec3 vTo;
           void main() {
             float h = vAt.y;
+            // Thins out towards its sides, so that they draw no line down the view.
+            float side = dot(normalize(vOut.xz), normalize(vTo.xz));
+            float soft = side * side;
             // Soft bands climb the column.
             float wave = 0.5 + 0.5 * sin((h * 5.0 - uTime * 0.55) * 6.2832);
             float a = pow(1.0 - h, 2.1) * (0.5 + 0.16 * wave) + 0.4 * smoothstep(0.045, 0.0, h);
@@ -117,7 +126,7 @@ class Column {
             float band = uChequer * step(h, 0.334);
             c = mix(c, mix(vec3(0.03, 0.02, 0.05), vec3(1.0, 0.9, 0.74), square), band);
             a = mix(a, 0.72, band);
-            gl_FragColor = vec4(c, a * uStrength);
+            gl_FragColor = vec4(c, a * soft * uStrength);
           }`,
       }),
     );
@@ -150,9 +159,8 @@ class Column {
     const { uniforms: u } = light.material;
     u['uColor']!.value = b.kind === 'spot' ? SUN : b.kind === 'finish' ? PAPER : POPPY;
     const dim = b.kind === 'later' ? 0.4 : 1;
-    // Gone by the time it is stood in, or its near side would split the view.
-    const outside = smoothstep(b.radius, b.radius + 7, away);
-    u['uStrength']!.value = dim * (0.3 * outside + 0.7 * smoothstep(b.radius + 2, 38, away)) + far * 0.8;
+    // Gone by the time it is reached, or its near side would split the view.
+    u['uStrength']!.value = dim * smoothstep(b.radius + 5, 38, away) + far * 0.8;
     u['uChequer']!.value = b.kind === 'finish' ? 1 : 0;
     // Out of the way of whoever stands there.
     flag.visible = b.kind === 'spot' && away > 13;

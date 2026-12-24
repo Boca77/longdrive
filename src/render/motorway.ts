@@ -11,7 +11,7 @@ import {
 } from 'three';
 import { clamp, lerp } from '../core/math';
 import type { GantryPanel } from '../world/dressing';
-import type { Road } from '../world/roads';
+import { PORTAL_APRON, type Road } from '../world/roads';
 import { PORTAL_ROOF } from '../world/terrain';
 import { TUNNEL_HEIGHT, tunnelRise, type World } from '../world/world';
 import { openAir } from './openAir';
@@ -27,8 +27,7 @@ const LINING = rgb(0xd9c2a0);
 const TILE = rgb(0xf0dfc0);
 const LAMP = rgb(0xffe3a6);
 
-/** How far the masonry of a portal stands out in front of the hill. */
-const APRON = 6;
+const APRON = PORTAL_APRON;
 
 /** Half the width of the lining, and the lateral positions its arch is cut at. */
 const archLats = (road: Road): number[] => {
@@ -428,8 +427,11 @@ function lining(road: Road, tube: ChunkedBuilder): void {
       const k = lit(t, y, 1 - Math.abs(lat) / inner);
       return sodium(base, k);
     };
+    // From one edge of the road to the other: a raised footway, the wall, the arch, and down again.
     const section: [number, number][] = [
-      [-inner, -0.3],
+      [0.04 - road.half, -0.04],
+      [0.01 - road.half, 0.13],
+      [-inner, 0.16],
       [-inner, 0.5],
       [-inner, 0.52],
       [-inner, 1.5],
@@ -437,7 +439,9 @@ function lining(road: Road, tube: ChunkedBuilder): void {
       [inner, 1.5],
       [inner, 0.52],
       [inner, 0.5],
-      [inner, -0.3],
+      [inner, 0.16],
+      [road.half - 0.01, 0.13],
+      [road.half - 0.04, -0.04],
     ];
     for (let i = 0; i < cuts.length - 1; i++) {
       const a = cuts[i]!;
