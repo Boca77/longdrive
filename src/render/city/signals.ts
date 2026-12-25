@@ -7,7 +7,7 @@ import {
   MeshBasicMaterial,
   type WebGLProgramParametersWithUniforms,
 } from 'three';
-import { AMBER, GREEN, phaseOf, ROUND, SIGNAL_POSTS } from '../../world/signals';
+import { AMBER, GREEN, phaseOf, ROUND, SIGNAL_POSTS, type SignalPost } from '../../world/signals';
 import { ChunkedBuilder, frame, GeoBuilder, type P3, type Rgb, rgb } from '../geo';
 import { DetailGroup } from '../lod';
 
@@ -22,12 +22,12 @@ export class Signals {
   readonly group: Group;
   private readonly detail = new DetailGroup(120, 260);
 
-  constructor() {
+  constructor(all: readonly SignalPost[] = SIGNAL_POSTS) {
     const posts = new ChunkedBuilder(64);
     const lenses = new GeoBuilder();
     /** Seconds each lens runs ahead, and which of the three it is. */
     const timing: number[] = [];
-    for (const s of SIGNAL_POSTS) {
+    for (const s of all) {
       const g = posts.for(s.x, s.z);
       // +x is the way the traffic is heading, so its drivers look at the -x side.
       g.at = lenses.at = frame(s.x, s.y, s.z, s.yaw);

@@ -36,6 +36,7 @@ import { findSights } from '../world/sights';
 import { planToWorld } from '../world/town';
 import type { SpawnId } from '../world/world';
 import { Life } from './life';
+import { Router } from '../life/routes';
 import { Racing } from './racing';
 import type { Region, Shot, Site } from './region';
 
@@ -123,7 +124,7 @@ export async function raiseRiviera({ renderer, scene, settings, helpers, progres
     ],
     ['Growing wheat', () => scene.add((cover = new GroundCover(textures, world.terrain, world.paint)).group)],
     ['Waking everybody up', () => scene.add((life = new Life(world)).group)],
-    ['Chalking the start lines', () => (racing = new Racing(life.traffic.lanes))],
+    ['Chalking the start lines', () => (racing = new Racing(new Router(life.traffic.lanes)))],
     ['Filling the sea', () => scene.add(createWater(textures.height), createSeascape(), createSky())],
   ];
   const eye = new PerspectiveCamera();

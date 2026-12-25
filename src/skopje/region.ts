@@ -6,19 +6,23 @@ import { Life } from '../game/life';
 import { Racing } from '../game/racing';
 import type { Region, Scenery, Shot, Site } from '../game/region';
 import { Animals } from '../life/animals';
-import { People } from '../life/people';
 import { Traffic } from '../life/traffic';
+import { Signals } from '../render/city/signals';
 import { warm } from '../render/pipeline';
 import { createSky } from '../render/sky';
+import { SKOPJE_COURSES } from '../race/courses';
 import type { SpawnId } from '../world/world';
 import { City } from './city';
 import { Crew } from './crew';
 import { Distance } from './distance';
 import { CityLamps } from './lamps';
+import { CityFolk } from './folk';
 import { Lay, Lie } from './lie';
+import { SIGHTS } from './places';
 import { CityPlan } from './plan';
 import { unpack } from './read';
 import { Land } from './tile';
+import { CityStreets } from './streets';
 import { Shop } from './work';
 import { SkopjeWorld } from './world';
 
@@ -62,8 +66,12 @@ export async function raiseSkopje(site: Site): Promise<Region> {
   const city = new City(world, crew, distance, await models);
   scene.add(distance.group, city.group, createSky());
 
-  const traffic = new Traffic(world, 7, []);
-  const people = new People(world, true);
+  const streets = new CityStreets(world);
+  world.post(streets.posts);
+  const signals = new Signals(streets.posts);
+  scene.add(signals.group);
+  const traffic = new Traffic(world, 7, streets);
+  const people = new CityFolk(world);
   const life = new Life(world, {
     traffic,
     people,
@@ -77,7 +85,7 @@ export async function raiseSkopje(site: Site): Promise<Region> {
     below: [],
   });
   scene.add(life.group);
-  const racing = new Racing(traffic.lanes, []);
+  const racing = new Racing(streets, SKOPJE_COURSES);
   const lamps = new CityLamps(world, city);
 
   const from = world.spawn(settings.spawn);
@@ -108,7 +116,7 @@ export async function raiseSkopje(site: Site): Promise<Region> {
     buildings: still,
     towers: still,
     suburbs: still,
-    signals: still,
+    signals,
     foliage: { setDistances: () => undefined, update: (camera) => city.crowd.update(camera), take, restore },
     cover: { update: () => undefined, setDensity: () => undefined },
     street: { ...still, take: (_, id) => take(id), restore: () => undefined },
@@ -130,7 +138,7 @@ export async function raiseSkopje(site: Site): Promise<Region> {
     world,
     scenery,
     plan: new CityPlan(lie, city, picture),
-    sights: [],
+    sights: SIGHTS,
     lamplight: lamps.light,
     lamps,
     alone: false,

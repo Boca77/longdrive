@@ -1,6 +1,5 @@
 /** Finding races and running them: start spots, the way there, the race itself and the records. */
-import type { Lane } from '../life/lanes';
-import { Router, trace } from '../life/routes';
+import { type Guide, trace } from '../life/routes';
 import type { Beacon } from '../render/raceMarks';
 import { type Course, COURSES, type CourseId } from '../race/courses';
 import { Race, type Result } from '../race/race';
@@ -50,7 +49,6 @@ export class Racing {
   readonly shade: Stance = { x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0 };
   private recorder: Recorder | null = null;
   private readonly ghosts = new Map<number, Ghost | null>();
-  private readonly router: Router;
   private readonly lines: Vec2[][];
   private way: Vec2[] = [];
   private wait = 0;
@@ -58,10 +56,9 @@ export class Racing {
   private over: Overlay = { way: [], track: [], gates: [], spots: [], rivals: [] };
 
   constructor(
-    lanes: readonly Lane[],
+    private readonly router: Guide,
     private readonly courses: readonly (Course & { id: CourseId })[] = COURSES,
   ) {
-    this.router = new Router(lanes);
     this.tracks = courses.map((c) => new Track(c, this.router));
     this.starts = this.tracks.map((t) => t.at(SPOT_AT));
     this.lines = this.tracks.map((t) => {

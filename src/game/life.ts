@@ -116,7 +116,7 @@ export class Life {
   readonly calls: Call[] = [];
   /** How far people and animals are drawn. */
   reach = 110;
-  private readonly vehicles = new VehicleModels();
+  private readonly vehicles: VehicleModels;
   private readonly folk = new FolkModels();
   private readonly beasts: BeastModels;
   private readonly extras: readonly Extra[];
@@ -134,6 +134,7 @@ export class Life {
 
   constructor(world: World, cast = rivieraCast(world)) {
     this.traffic = cast.traffic;
+    this.vehicles = new VehicleModels(this.traffic.kinds);
     this.people = cast.people;
     this.animals = cast.animals;
     this.beasts = new BeastModels(this.animals.all);

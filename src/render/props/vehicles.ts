@@ -514,6 +514,87 @@ function coach(s: Shell, n: number): void {
   }
 }
 
+/** A double-decker as they were in the fifties, with everything of today underneath. */
+function bus(s: Shell, n: number): void {
+  const w = 1.24;
+  const floor = (y0: number, y1: number, x0: number, x1: number, color: Rgb): void =>
+    hull(
+      s.paint,
+      {
+        x0,
+        x1,
+        w,
+        y0,
+        ends: 0.24,
+        soft: 0.3,
+        top: curve([
+          [x0, y1 - 0.1],
+          [x0 + 0.3, y1],
+          [x1 - 0.3, y1],
+          [x1, y1 - 0.1],
+        ]),
+      },
+      n,
+      color,
+    );
+  const pillars = [0.02, 0.12, 0.25, 0.38, 0.51, 0.64, 0.77, 0.89, 0.975];
+  floor(0.36, 1.32, -5.15, 5.15, WHITE);
+  cabin(
+    s,
+    { x0: -5.08, x1: 5.06, w: 1.21, y: 1.24 },
+    { x0: -5.06, x1: 4.96, w: 1.2, y: 2.06 },
+    { pillars, split: true, crown: 0.1, roof: s.paint, tint: WHITE },
+    n,
+  );
+  floor(2.0, 2.78, -5.15, 5.1, WHITE);
+  cabin(
+    s,
+    { x0: -5.08, x1: 5.0, w: 1.21, y: 2.7 },
+    { x0: -4.96, x1: 4.78, w: 1.1, y: 3.6 },
+    { pillars, split: true, crown: 0.42, roof: s.paint, tint: WHITE },
+    n,
+  );
+  // Cream lines under the windows of either deck.
+  for (const y of [1.2, 2.1, 2.62])
+    for (const z of [-1, 1])
+      bar(
+        s.trim,
+        [
+          [-4.7, y, z * (w + 0.008)],
+          [4.7, y, z * (w + 0.008)],
+        ],
+        0.03,
+        CREAM,
+        4,
+      );
+  // Where it goes, over the driver.
+  s.trim.box(5.04, 2.24, -0.72, 5.14, 2.56, 0.72, DARK, { bottom: true });
+  s.trim.glow = 0.8;
+  for (let i = 0; i < 5; i++)
+    s.trim.box(5.13, 2.32, -0.56 + i * 0.23, 5.15, 2.48, -0.42 + i * 0.23, rgb(0xffb347));
+  s.trim.glow = 0;
+  // Doors, on the side of the kerb.
+  for (const x of [3.95, -0.35])
+    s.trim.box(x - 0.55, 0.42, w - 0.03, x + 0.55, 2.02, w + 0.02, shade(GLASS, 0.8));
+  arches(s, VEHICLES.bus.axles, w, 0.48, n);
+  face(s, { front: 5.1, back: -5.12, w, lampY: 0.84, tailY: 0.9, r: 0.15, bumperY: 0.5 }, n);
+  // A tall grille.
+  for (let i = 0; i < 6; i++) {
+    const z = -0.3 + i * 0.12;
+    bar(
+      s.trim,
+      [
+        [5.17, 0.62, z],
+        [5.15, 1.14, z],
+      ],
+      0.02,
+      CHROME,
+      4,
+    );
+  }
+  mirrors(s, 4.8, 1.7, w);
+}
+
 function tractor(s: Shell, n: number): void {
   roundBox(s.paint, 0.05, 0.7, -0.33, 1.62, 1.4, 0.33, 0.2, WHITE, n > 12 ? 4 : 2);
   roundBox(s.trim, 1.54, 0.76, -0.28, 1.7, 1.34, 0.28, 0.08, CREAM, 2);
@@ -682,6 +763,7 @@ const BUILD: Record<Exclude<VehicleKind, 'coupe' | 'scooter'>, (s: Shell, n: num
   van,
   lorry,
   coach,
+  bus,
   tractor,
   bicycle,
 };
@@ -727,6 +809,7 @@ const WHEELS: Record<VehicleKind, { r: readonly [number, number]; z: number; w: 
   van: { r: [0.32, 0.32], z: 0.79, w: 0.2 },
   lorry: { r: [0.45, 0.45], z: 0.95, w: 0.27 },
   coach: { r: [0.46, 0.46], z: 1.05, w: 0.27 },
+  bus: { r: [0.48, 0.48], z: 1.1, w: 0.3 },
   tractor: { r: [0.42, 0.78], z: 0.72, w: 0.3 },
   bicycle: { r: [0.33, 0.33], z: 0, w: 0.5 },
   scooter: null,
@@ -860,7 +943,7 @@ export class VehicleModels {
   private readonly amber = new Color(3, 1.15, 0.1);
   private readonly steady = new Color(1, 1, 1);
 
-  constructor(limit = 48) {
+  constructor(kinds: readonly VehicleKind[] = VEHICLE_KINDS, limit = 48) {
     const material = (this.material = surfaceMaterial({ mottle: 0.03 }));
     const glow = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide });
     const add = (key: string, geometry: BufferGeometry, m: Material, size: number, casts: boolean): void => {
@@ -868,7 +951,7 @@ export class VehicleModels {
       this.pools.set(key, pool);
       this.group.add(pool.mesh);
     };
-    for (const kind of VEHICLE_KINDS) {
+    for (const kind of kinds) {
       for (const fine of [true, false]) {
         const g = vehicleGeometry(kind, fine);
         const tag = `${kind}${fine ? '+' : '-'}`;

@@ -6,6 +6,7 @@ import { AREA, Lay, type Lie, TILE } from './lie';
 import { layGround, layStreets, picture, stepFor } from './pave';
 import { type Batch, crowded, erect, fence, plant, TAKEN } from './plant';
 import { raise, trim, Yard } from './raise';
+import { clearLots, putWorkshops } from './shops';
 import { strip } from '../render/bake';
 import { lay, LAID, Land, LAND_ROW, readTile, type Tile } from './tile';
 
@@ -37,14 +38,6 @@ export interface Skin {
   laid: Uint8Array;
   land: Uint8Array;
   hard: Float32Array;
-  places: Places;
-}
-
-/** Where people may walk and sit. */
-export interface Places {
-  /** Walks to and fro: x and z in turn. */
-  paths: Float32Array[];
-  benches: Float32Array;
 }
 
 export const COARSE = 256;
@@ -86,6 +79,7 @@ export class Shop {
     const key = `${tx},${tz}`;
     if (this.last?.key !== key) {
       const tile = readTile(tx, tz, bytes);
+      clearLots(this.lie, tile);
       this.last = { key, tile, laid: lay(tile) };
     }
     return this.last!;
@@ -99,6 +93,7 @@ export class Shop {
     const old = new Yard(lie);
     fence(lie, tile, old, true);
     erect(lie, tile, old);
+    putWorkshops(lie, tile, old);
     const on = (x: number, z: number): number =>
       laid[
         Math.min(LAID - 1, Math.max(0, Math.floor((z - z0) * 2))) * LAID +
@@ -141,7 +136,6 @@ export class Shop {
       laid: laid.slice(),
       land: tile.land.slice(),
       hard: new Float32Array(yard.hard),
-      places: findPlaces(tile),
     };
   }
 }
@@ -242,10 +236,5 @@ function chart(tile: Tile, laid: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
 }
 
 /** Walks along the middle of pavements and squares. */
-function findPlaces(tile: Tile): Places {
-  const benches = tile.things.filter((t) => t.kind === 1).flatMap((t) => [t.x, t.z, t.angle]);
-  return { paths: [], benches: new Float32Array(benches) };
-}
-
 export const inArea = (tx: number, tz: number): boolean =>
   tx >= 0 && tz >= 0 && tx < (AREA.x1 - AREA.x0) / TILE && tz < (AREA.z1 - AREA.z0) / TILE;

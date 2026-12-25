@@ -74,11 +74,11 @@ export function dressUp(rng: Rng, where: 'town' | 'field' | 'beach' | 'rider' = 
 }
 
 /** A line to stroll along, sampled every {@link STRIDE} metres. */
-interface Path {
+export interface Path {
   points: { x: number; y: number; z: number }[];
   closed: boolean;
 }
-const STRIDE = 1.5;
+export const STRIDE = 1.5;
 
 export interface Person {
   x: number;
@@ -134,12 +134,12 @@ export class People {
   toppled: (x: number, z: number) => boolean = () => false;
   /** Where street musicians play. */
   readonly music: { x: number; z: number; tune: number }[] = [];
-  private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
-  private readonly cells = new Map<number, Person[]>();
-  private readonly rng = new Rng(5150);
+  protected readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
+  protected readonly cells = new Map<number, Person[]>();
+  protected readonly rng = new Rng(5150);
 
   constructor(
-    private readonly world: World,
+    protected readonly world: World,
     /** Leaves it to others to say who is where. */
     empty = false,
   ) {
@@ -160,13 +160,13 @@ export class People {
     }
   }
 
-  private key(x: number, z: number): number {
-    return Math.floor(x / 64 + 64) * 256 + Math.floor(z / 64 + 64);
+  protected key(x: number, z: number): number {
+    return Math.floor(x / 64 + 512) * 1024 + Math.floor(z / 64 + 512);
   }
 
   // --- Placement -----------------------------------------------------------------------------
 
-  private add(
+  protected add(
     x: number,
     z: number,
     yaw: number,
@@ -211,7 +211,7 @@ export class People {
     return p;
   }
 
-  private free(x: number, z: number, y: number, r = 0.32): boolean {
+  protected free(x: number, z: number, y: number, r = 0.32): boolean {
     return !this.world.colliders.blocks(x, y + 0.5, z, r) && !this.propAt(x, z);
   }
 
@@ -471,7 +471,7 @@ export class People {
     }
   }
 
-  private child(x: number, z: number, roam: number, where: 'town' | 'beach' = 'town'): void {
+  protected child(x: number, z: number, roam: number, where: 'town' | 'beach' = 'town'): void {
     const outfit = { ...dressUp(this.rng, where), scale: this.rng.range(0.6, 0.72) };
     this.add(x, z, 0, 'stand', outfit, { roam, pace: 3, rest: 0 });
   }
@@ -749,7 +749,7 @@ export class People {
     const cz = Math.floor(car.z / 64);
     for (let i = cx - r; i <= cx + r; i++) {
       for (let j = cz - r; j <= cz + r; j++) {
-        for (const p of this.cells.get((i + 64) * 256 + j + 64) ?? []) {
+        for (const p of this.cells.get((i + 512) * 1024 + j + 512) ?? []) {
           const d = Math.hypot(p.x - car.x, p.z - car.z);
           if (d > FOLK_REACH) continue;
           this.near.push(p);

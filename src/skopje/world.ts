@@ -7,6 +7,7 @@ import type { River } from '../world/river';
 import { RoadNetwork } from '../world/roads';
 import type { Scatter } from '../world/scatter';
 import type { Sites } from '../world/sites';
+import type { SignalPost } from '../world/signals';
 import { Surface } from '../world/surfaces';
 import type { Terrain } from '../world/terrain';
 import { breakable, fellable } from '../world/things';
@@ -17,6 +18,7 @@ import { AREA, type Edge, Lay, LIFT, type Lie, TILE, TILES_X, TILES_Z, Way } fro
 import { GROWN, PAVED } from './look';
 import type { Batch, ModelKind } from './plant';
 import { FROM } from './places';
+import { workshops } from './shops';
 import { LAID, Land, LAND_ROW } from './tile';
 
 /** What a car rolls on, by what lies there. */
@@ -86,6 +88,14 @@ export interface Loose {
   i: number;
 }
 
+/** Something that stands somewhere, and which way it is turned. */
+export interface Standing {
+  x: number;
+  y: number;
+  z: number;
+  yaw: number;
+}
+
 /** What is known of the ground of a square close by. */
 interface Floor {
   laid: Uint8Array;
@@ -127,6 +137,8 @@ export class SkopjeWorld extends World {
   /** By their numbers in `scatter`. */
   private readonly loose = new Map<number, Loose>();
   private readonly streets = new Map<number, [Edge, number][]>();
+  /** Bus shelters, by the squares they stand in. */
+  readonly stops = new Map<number, Standing[]>();
   private readonly city: CityColliders;
   private count = 0;
 
@@ -146,7 +158,7 @@ export class SkopjeWorld extends World {
     } as unknown as Terrain;
     const sites = {
       places: [],
-      workshops: [],
+      workshops: workshops(lie),
       tracks: [],
       of: () => [],
       taken: () => false,
@@ -212,13 +224,16 @@ export class SkopjeWorld extends World {
     this.city.drop(`skin ${square}`);
   }
 
-  has(square: number): boolean {
-    return this.floors.has(square);
+  /** Whether the ground of a square and all that stands there is known. */
+  settled(square: number): boolean {
+    return this.floors.has(square) && this.stops.has(square);
   }
 
   /** Makes everything in a square solid. */
   settle(square: number, hard: Float32Array, plants: readonly Batch[]): void {
     const all = blocks(hard);
+    const stops: Standing[] = [];
+    this.stops.set(square, stops);
     const { trees, lamps, benches } = this.scatter;
     for (const b of plants) {
       const m = b.matrices;
@@ -236,12 +251,13 @@ export class SkopjeWorld extends World {
           all.push(breakable(circleCollider(x, z, 0.13, y - 1, y + 5), 'lamp', id));
         } else if (b.kind === 'bench') {
           const id = place();
-          benches[id] = { x, y, z } as Scatter['benches'][number];
+          benches[id] = { x, y, z, angle: yaw } as Scatter['benches'][number];
           all.push(breakable(boxCollider(x, z, 0.95, 0.32, yaw, y - 1, y + 1, false), 'bench', id));
         } else if (b.kind === 'car') all.push(boxCollider(x, z, 2.05, 0.84, yaw, y - 1, y + 1.4, false));
         else if (b.kind === 'stop') {
           const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
           all.push(boxCollider(x - s * 0.59, z + c * 0.59, 2, 0.1, yaw, y - 1, y + 2.5, false));
+          stops.push({ x, y, z, yaw });
         } else if (b.kind === 'tap') all.push(circleCollider(x, z, 0.28, y - 1, y + 1.1));
         else if (b.kind === 'bollard') all.push(circleCollider(x, z, 0.1, y - 1, y + 0.85));
         else if (b.kind === 'bin') all.push(circleCollider(x, z, 0.27, y - 1, y + 0.9));
@@ -259,12 +275,18 @@ export class SkopjeWorld extends World {
 
   unsettle(square: number): void {
     this.city.drop(`body ${square}`);
+    this.stops.delete(square);
     const { trees, lamps, benches } = this.scatter;
     for (const [id, l] of this.loose) {
       if (l.square !== square) continue;
       this.loose.delete(id);
       for (const list of [trees, lamps, benches]) delete list[id];
     }
+  }
+
+  /** Puts up the traffic lights, which stay where they are. */
+  post(all: readonly SignalPost[]): void {
+    for (const p of all) this.city.add(circleCollider(p.x, p.z, 0.14, p.y - 1, p.y + 5));
   }
 
   /** What stands behind a number in `scatter`. */
@@ -374,6 +396,23 @@ export class SkopjeWorld extends World {
     return best;
   }
 
+  /** Every street that comes within about so many metres of a place. */
+  streetsAbout(x: number, z: number, reach: number): Set<Edge> {
+    const out = new Set<Edge>();
+    const n = Math.ceil(reach / HASH);
+    for (let i = -n; i <= n; i++)
+      for (let j = -n; j <= n; j++)
+        for (const [edge] of this.streets.get(key(x + i * HASH, z + j * HASH)) ?? []) out.add(edge);
+    return out;
+  }
+
+  /** Height of a street at a place, `t` of the way from one of its points to the next. */
+  streetHeight(e: Edge, i: number, t: number, x: number, z: number): number {
+    const [a, b] = [e.deck?.[i] ?? NaN, e.deck?.[i + 1] ?? NaN];
+    const deck = a + (b - a) * t;
+    return Number.isNaN(deck) ? this.lie.height(x, z) + LIFT[Lay.Road] : deck;
+  }
+
   /** In the lane that goes the way one is facing, or the only way there is. */
   private onto(s: OnStreet, yaw: number): Pose {
     const { edge, i, t } = s;
@@ -388,15 +427,7 @@ export class SkopjeWorld extends World {
     const right = edge.oneway ? (lanes > 1 ? edge.width / 4 : 0) : edge.width / 4;
     const x = ax + dx * t - tz * right;
     const z = az + dz * t + tx * right;
-    const up = (k: number): number => edge.deck?.[k] ?? NaN;
-    const [ya, yb] = [up(i), up(i + 1)];
-    const deck = Number.isNaN(ya) || Number.isNaN(yb) ? NaN : ya + (yb - ya) * t;
-    return {
-      x,
-      y: (Number.isNaN(deck) ? this.lie.height(x, z) + 0.05 : deck) + 1,
-      z,
-      yaw: Math.atan2(tz, tx),
-    };
+    return { x, y: this.streetHeight(edge, i, t, x, z) + 1, z, yaw: Math.atan2(tz, tx) };
   }
 
   override spawn(id: SpawnId): Pose {

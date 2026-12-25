@@ -150,6 +150,85 @@ export const COURSES = [
   },
 ] as const satisfies readonly Course[];
 
-export type CourseId = (typeof COURSES)[number]['id'];
+/** Round the bridges of Skopje. */
+const BRIDGES: readonly Place[] = [
+  { x: 628, z: 100, yaw: N },
+  { x: 440, z: -200, yaw: W },
+  { x: -290, z: -223, yaw: W },
+  { x: -432, z: 200, yaw: S },
+  { x: 27, z: 460, yaw: E },
+];
+/** Round the blocks of Aerodrom. */
+const BLOCKS: readonly Place[] = [
+  { x: 2155, z: 847, yaw: E },
+  { x: 3017, z: 1762 },
+  { x: 4391, z: 1442 },
+  { x: 2625, z: 526, yaw: W },
+];
+
+export const SKOPJE_COURSES = [
+  {
+    id: 'sk-bridges',
+    name: 'Both Banks',
+    about: 'Two rounds over the Vardar and back',
+    laps: 2,
+    via: [{ x: 300, z: 440 }, ...BRIDGES, ...BRIDGES, { x: 300, z: 440 }],
+  },
+  {
+    id: 'sk-boulevard',
+    name: 'Boulevard Sprint',
+    about: 'From Vlae to the centre, flat out',
+    laps: 1,
+    via: [
+      { x: -5400, z: -1400, yaw: E },
+      { x: -700, z: -130, yaw: E },
+    ],
+  },
+  {
+    id: 'sk-vodno',
+    name: 'Vodno Climb',
+    about: 'Out of the city, up into the woods',
+    laps: 1,
+    via: [
+      { x: -729, z: 400, yaw: S },
+      { x: -1285, z: 1000 },
+      { x: -1900, z: 2300 },
+    ],
+  },
+  {
+    id: 'sk-ring',
+    name: 'Skopje Bypass',
+    about: 'Top speed past the whole city',
+    laps: 1,
+    via: [
+      { x: -5896, z: -6299, yaw: 0.33 },
+      { x: 8262, z: -2609, yaw: 1.27 },
+    ],
+  },
+  {
+    id: 'sk-aerodrom',
+    name: 'Aerodrom Blocks',
+    about: 'Two rounds between the towers',
+    laps: 2,
+    via: [...BLOCKS, ...BLOCKS, { x: 2155, z: 847, yaw: E }],
+  },
+  {
+    id: 'sk-tour',
+    name: 'Tour of Skopje',
+    about: 'Every quarter, in one go',
+    laps: 1,
+    via: [
+      { x: 27, z: 460, yaw: E },
+      { x: 3017, z: 1762 },
+      { x: 4700, z: -670 },
+      { x: 1799, z: -4900 },
+      { x: -2013, z: -3120 },
+      { x: -5500, z: -1400 },
+      { x: -700, z: 330 },
+    ],
+  },
+] as const satisfies readonly Course[];
+
+export type CourseId = (typeof COURSES | typeof SKOPJE_COURSES)[number]['id'];
 
 export const courseOf = (id: string): Course | undefined => COURSES.find((c) => c.id === id);

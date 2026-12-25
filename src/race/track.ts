@@ -1,7 +1,7 @@
 /** The line a race follows, with all that a driver needs to know about it. */
 import { angleDelta, clamp, lerp } from '../core/math';
 import type { Lane } from '../life/lanes';
-import { type Router, trace } from '../life/routes';
+import { type Guide, trace } from '../life/routes';
 import type { Pose } from '../world/world';
 import type { Course } from './courses';
 
@@ -89,7 +89,7 @@ export class Track {
 
   constructor(
     readonly course: Course,
-    router: Router,
+    router: Guide,
   ) {
     const legs = router.route(course.via);
     if (!legs) throw new Error(`No way through ${course.id}`);
