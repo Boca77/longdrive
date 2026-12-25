@@ -14,9 +14,18 @@ def pieces(g):
     parts = shapely.get_parts(shapely.line_merge(g) if g.geom_type == 'MultiLineString' else g)
     return [p for p in parts if p.geom_type == 'LineString' and p.length > 1.2]
 
+def flats(g):
+    p = [p for p in shapely.get_parts(shapely.get_parts(g)) if p.geom_type == 'Polygon']
+    return shapely.multipolygons(p) if p else shapely.Polygon()
+
+def about(g, h, r=1):
+    """The part of a large area that lies round a small one."""
+    x0, z0, x1, z1 = h.bounds; return shapely.make_valid(shapely.clip_by_rect(g, x0 - r, z0 - r, x1 + r, z1 + r))
+
 def only(g):
     """The lines out of whatever came of an operation."""
-    return shapely.multilinestrings([p for p in shapely.get_parts(g) if p.geom_type == 'LineString'])
+    p = [p for p in shapely.get_parts(g) if p.geom_type == 'LineString']
+    return shapely.multilinestrings(p) if p else shapely.MultiLineString()
 
 def gardens(hs, wide, box, ways, walls):
     """The land that goes with each house: nearer to it than to any other, and not a street. By the number of the house."""
@@ -28,7 +37,7 @@ def gardens(hs, wide, box, ways, walls):
     for i in ids:
         g = hs.geo[i]; c = shapely.get_coordinates(shapely.segmentize(g.exterior if g.geom_type == 'Polygon' else g.convex_hull.exterior, 4))
         pts.append(c); own.append(np.full(len(c), i))
-    pts, own = np.concatenate(pts).round(2), np.concatenate(own)
+    pts, own = np.round(np.concatenate(pts) * 4) / 4, np.concatenate(own)
     _, first = np.unique(pts, axis=0, return_index=True); pts, own = pts[first], own[first]
     if len(pts) < 4: return {}
     cells = shapely.get_parts(shapely.voronoi_polygons(shapely.multipoints(pts), extend_to=wide.buffer(60)))
@@ -38,10 +47,13 @@ def gardens(hs, wide, box, ways, walls):
     out = {}
     for i in mine:
         if i not in whose: continue
-        cell = shapely.union_all(whose[i], grid_size=1 / 16)
+        try: cell = shapely.coverage_union_all(whose[i])
+        except shapely.errors.GEOSException: cell = shapely.union_all([q.buffer(0.02) for q in whose[i]])
         g = shapely.intersection(cell, hs.geo[i].buffer(DEEP, join_style='mitre', mitre_limit=1.5), grid_size=1 / 16)
-        g = shapely.multipolygons([q for q in shapely.get_parts(g) if q.geom_type == 'Polygon'])
-        g = shapely.difference(g, ways, grid_size=1 / 16)
+        g = [q for q in shapely.get_parts(g) if q.geom_type == 'Polygon']
+        if not g: continue
+        g = shapely.multipolygons(g)
+        g = shapely.difference(g, flats(about(ways, g)), grid_size=1 / 16)
         parts = [q for q in shapely.get_parts(g) if q.geom_type == 'Polygon' and q.area > 12]
         # What lies beyond the street belongs to nobody.
         parts = [q for q in parts if q.distance(hs.geo[i]) < 0.5]
@@ -54,13 +66,13 @@ def fences(hs, plots, box, ways, walls):
     by = ways.buffer(0.75); shapely.prepare(by); house = walls.buffer(0.35)
     out, drives, sides = [], [], []
     for i, plot in plots.items():
-        rim = shapely.boundary(plot)
-        sides.append(only(shapely.difference(rim, by, grid_size=1 / 16)))
+        rim = shapely.boundary(plot); street = flats(about(by, plot))
+        sides.append(only(shapely.difference(rim, street, grid_size=1 / 16)))
         if not shapely.contains_xy(box, *hs.xy[i]): continue
         luck = np.random.default_rng(int(hs.seed[i]) * 7919 + int(abs(hs.xy[i, 0]) * 8)).random(4)
         if luck[0] < 0.07: continue
         sort = RAIL if luck[0] < 0.46 else PLASTER if luck[0] < 0.8 else HEDGE
-        front = [shapely.simplify(q, 0.3) for q in pieces(shapely.difference(only(shapely.intersection(rim, by, grid_size=1 / 16)), house, grid_size=1 / 16))]
+        front = [shapely.simplify(q, 0.3) for q in pieces(shapely.difference(only(shapely.intersection(rim, street, grid_size=1 / 16)), flats(about(house, plot)), grid_size=1 / 16))]
         if not front: continue
         front.sort(key=lambda q: -q.length); best = front[0]
         for k, q in enumerate(front):
