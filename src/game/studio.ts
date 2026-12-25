@@ -119,6 +119,8 @@ export class Studio {
 
   begin(camera: PerspectiveCamera, over: P3): void {
     const { flight } = this;
+    // A click may come before the first picture does.
+    this.camera = camera;
     flight.begin(camera);
     // Up and back from wherever that was, for the ground ahead to be in view.
     flight.pitch = -0.42;
