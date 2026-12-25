@@ -32,7 +32,7 @@ export interface Tile {
   land: Uint8Array;
   stripes: { kind: number; line: Float32Array }[];
   trees: (Spot & { kind: number; size: number })[];
-  lamps: (Spot & { angle: number; tall: boolean })[];
+  lamps: (Spot & { angle: number; kind: number })[];
   cars: (Spot & { yaw: number })[];
   things: (Spot & { kind: number; angle: number; r: number })[];
   fences: { kind: number; line: Float32Array }[];
@@ -94,6 +94,8 @@ export const Land = {
   Court: 11,
   Sand: 12,
   Vines: 13,
+  /** Between blocks of flats. */
+  Block: 14,
 } as const;
 export const ThingKind = {
   Bench: 1,
@@ -108,7 +110,29 @@ export const ThingKind = {
   Tank: 10,
   Bastion: 11,
   Mast: 12,
+  Container: 13,
+  Billboard: 14,
+  Kiosk: 15,
 } as const;
+/** Fences, in the order of the tools; the first five are in the data of the map. */
+export const Fence = {
+  Wire: 0,
+  Wall: 1,
+  City: 2,
+  Hedge: 3,
+  Guard: 4,
+  /** Round gardens: iron on a low wall, plaster, a hedge on a low wall, gates, and what is between neighbours. */
+  Rail: 5,
+  Plaster: 6,
+  Green: 7,
+  Gate: 8,
+  Side: 9,
+  /** From pole to pole, and from a pole to a house. */
+  Line: 10,
+  Drop: 11,
+} as const;
+/** Lamps: in the lanes of the middle, over wide streets, on poles that carry wires, and anywhere else. */
+export const LampKind = { Bell: 0, Mast: 1, Pole: 2, Post: 3 } as const;
 export const LAND_ROW = TILE / 4;
 
 const turn = (v: number): number => (v / 256) * Math.PI * 2;
@@ -159,7 +183,7 @@ export function readTile(tx: number, tz: number, bytes: Uint8Array): Tile {
     land,
     stripes: lines(),
     trees: spots(() => ({ kind: r.u8(), size: r.u8() / 128 })),
-    lamps: spots(() => ({ angle: turn(r.u8()), tall: r.u8() === 1 })),
+    lamps: spots(() => ({ angle: turn(r.u8()), kind: r.u8() })),
     cars: spots(() => ({ yaw: turn(r.u8()) })),
     things: spots(() => ({ angle: turn(r.u8()), kind: r.u8(), r: r.u8() / 4 })),
     fences: lines(),

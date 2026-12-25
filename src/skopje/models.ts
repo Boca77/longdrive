@@ -6,7 +6,16 @@ import { frame, GeoBuilder, type P3, rgb, shade } from '../render/geo';
 const STEEL = rgb(0x6d6c70);
 const LIT = rgb(0xfff0cf);
 /** Where the light of each sort of lamp is: out from its foot, and up. */
-export const GLOW = { lamp: { reach: 1.05, up: 5.5, r: 14 }, mast: { reach: 2.1, up: 8.9, r: 19 } } as const;
+export const GLOW = {
+  lamp: { reach: 1.05, up: 5.5, r: 14 },
+  mast: { reach: 2.1, up: 8.9, r: 19 },
+  pole: { reach: 1.5, up: 6.9, r: 14 },
+  post: { reach: 1.3, up: 7.2, r: 15 },
+} as const;
+export const isLamp = (kind: string): kind is keyof typeof GLOW => kind in GLOW;
+
+/** Where the wires hang: how high, and how far to the sides of the pole. */
+export const WIRES = { up: 8.4, apart: [-0.55, 0, 0.55] } as const;
 
 const IRON = rgb(0x2f3133);
 const GREEN = rgb(0x3f6d58);
@@ -32,6 +41,43 @@ function lamp(tall: boolean, sides: number): BufferGeometry {
     g.cylinder(x, up - 0.04, 0, 0.16, up + 0.07, 0.26, sides, LIT, { cap: false });
     g.box(x - 0.13, up - 0.05, -0.13, x + 0.13, up - 0.03, 0.13, LIT, { bottom: true });
     g.glow = 0;
+  }
+  return g.build();
+}
+
+/** A plain post of steel with its lamp on an arm. Of concrete it carries the wires of the lane as well. */
+function post(wired: boolean, sides: number): BufferGeometry {
+  const g = new GeoBuilder();
+  const { reach, up } = GLOW[wired ? 'pole' : 'post'];
+  const c = wired ? rgb(0xaaa59b) : rgb(0x90959a);
+  const steel = rgb(0x8a8f92);
+  const tall = wired ? WIRES.up : up - 0.3;
+  g.cylinder(0, -0.3, 0, wired ? 0.17 : 0.1, tall, wired ? 0.1 : 0.055, wired ? 4 : sides, c);
+  g.beam([0, up - 0.35, 0], [reach - 0.25, up + 0.04, 0], 0.035, steel);
+  g.box(reach - 0.4, up - 0.02, -0.12, reach + 0.3, up + 0.09, 0.12, steel);
+  g.glow = 1;
+  g.box(reach - 0.3, up - 0.06, -0.09, reach + 0.22, up - 0.02, 0.09, LIT, { bottom: true });
+  g.glow = 0;
+  if (wired) {
+    for (const s of WIRES.apart) {
+      if (sides > 4) g.cylinder(s, tall - 0.42, 0, 0.045, tall - 0.24, 0.05, 6, rgb(0xd9d5ca));
+    }
+    g.box(-0.62, tall - 0.5, -0.05, 0.62, tall - 0.42, 0.05, steel, { bottom: true });
+  }
+  return g.build();
+}
+
+/** For the rubbish of a whole street: steel on four wheels, with a rounded lid. */
+function container(fine: boolean): BufferGeometry {
+  const g = new GeoBuilder();
+  const green = rgb(0x4a6b52);
+  g.box(-0.62, 0.2, -0.45, 0.62, 1.08, 0.45, green, { base: shade(green, 0.8), bottom: true });
+  g.box(-0.68, 1.04, -0.5, 0.68, 1.14, 0.5, shade(green, 1.15));
+  g.box(-0.62, 1.14, -0.36, 0.62, 1.32, 0.42, rgb(0x39413c));
+  if (fine) {
+    for (const x of [-0.35, 0, 0.35]) g.box(x - 0.03, 0.3, -0.48, x + 0.03, 1.04, -0.45, shade(green, 0.85));
+    for (const x of [-0.5, 0.5])
+      for (const z of [-0.34, 0.34]) g.box(x - 0.07, 0, z - 0.05, x + 0.07, 0.2, z + 0.05, IRON);
   }
   return g.build();
 }
@@ -121,11 +167,14 @@ function rose(fine: boolean): BufferGeometry {
 
 /** Each of them close by, and simpler further off. */
 export const smallModels = (): Record<
-  'lamp' | 'mast' | 'bench' | 'stop' | 'tap' | 'bollard' | 'bin' | 'rose',
+  'lamp' | 'mast' | 'post' | 'pole' | 'container' | 'bench' | 'stop' | 'tap' | 'bollard' | 'bin' | 'rose',
   readonly BufferGeometry[]
 > => ({
   lamp: [lamp(false, 8), lamp(false, 4)],
   mast: [lamp(true, 8), lamp(true, 4)],
+  post: [post(false, 7), post(false, 4)],
+  pole: [post(true, 7), post(true, 4)],
+  container: [container(true), container(false)],
   bench: [bench(true), bench(false)],
   stop: [stop()],
   tap: [tap()],

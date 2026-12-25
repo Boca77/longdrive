@@ -42,6 +42,7 @@ node tools/skopje/far.mjs $SKOPJE_DATA/far.rgb && python tools/skopje/far.py $SK
 | `relief.py`    | The finished heights, cut to fit the streets and rivers                        |
 | `houses.py`    | What each building is for, how high it is and what roof it has                 |
 | `whole.py`     | Which buildings are landmarks that the game builds by hand                     |
+| `plots.py`     | Gardens and their walls, places to park, poles with wires, containers, posters |
 | `tiles.py`     | Cuts it all into squares of 512 m                                              |
 | `build.py`     | Runs all of that and writes `city.sk` and the squares, four to a file          |
 

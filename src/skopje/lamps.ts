@@ -2,7 +2,7 @@
 import { AIR } from '../render/light';
 import { type Bulb, Lamplight, type Lamps, PALE, type Pool, WARM } from '../render/lamplight';
 import type { City } from './city';
-import { GLOW } from './models';
+import { GLOW, isLamp } from './models';
 import type { SkopjeWorld } from './world';
 
 /** The light on the ground is known within this square, moved on in steps. */
@@ -37,7 +37,7 @@ export class CityLamps {
     for (const s of this.city.squares.values()) {
       if (Math.hypot(s.x - x, s.z - z) > SEEN + 362) continue;
       for (const b of s.plants) {
-        if (b.kind !== 'lamp' && b.kind !== 'mast') continue;
+        if (!isLamp(b.kind)) continue;
         const { reach, up, r } = GLOW[b.kind];
         const m = b.matrices;
         for (let i = 0; i * 16 < m.length; i++) {

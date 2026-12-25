@@ -57,7 +57,15 @@ const PALE = rgb(0xf6f4ec);
 const POST = rgb(0x8d9294);
 
 /** Writes from `u` on along z, on the side of a board that looks back along x. */
-function write(g: GeoBuilder, text: string, u: number, y: number, dot: number, x: number, c: Rgb): number {
+export function write(
+  g: GeoBuilder,
+  text: string,
+  u: number,
+  y: number,
+  dot: number,
+  x: number,
+  c: Rgb,
+): number {
   for (const letter of text) {
     const rows = DOTS[letter];
     if (!rows) {
@@ -81,7 +89,7 @@ function write(g: GeoBuilder, text: string, u: number, y: number, dot: number, x
 }
 
 /** How far to the right a line of writing goes. */
-const long = (text: string, dot: number): number =>
+export const long = (text: string, dot: number): number =>
   [...text].reduce((n, l) => n + dot * (DOTS[l] ? 6 : 3), 0) - dot;
 
 /** An arrow, turned by quarters: 1 to the left, 2 ahead, 4 to the right. */

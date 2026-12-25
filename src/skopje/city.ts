@@ -86,6 +86,7 @@ export class City {
       mottle: 0.05,
       snow: 0.45,
       sheen: true,
+      pavers: true,
       polygonOffset: true,
       polygonOffsetFactor: -1,
       polygonOffsetUnits: -2,
@@ -160,6 +161,9 @@ export class City {
     const { propDistance: fine, reach, smallShadows: s } = t;
     crowd.setLimits('lamp', [fine, reach * 1.5], s);
     crowd.setLimits('mast', [fine, reach * 2.4], s);
+    crowd.setLimits('post', [fine, reach * 1.8], s);
+    crowd.setLimits('pole', [fine, reach * 1.8], s);
+    crowd.setLimits('container', [fine * 0.6, reach * 0.8], s);
     crowd.setLimits('car', [fine * 0.4, reach * 1.1], s);
     crowd.setLimits('bench', [fine * 0.5, reach * 0.6], s);
     crowd.setLimits('stop', [reach], s);

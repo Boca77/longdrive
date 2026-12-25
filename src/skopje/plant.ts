@@ -1,16 +1,30 @@
 /** What stands about in one square of the city: trees, lamps, parked cars, benches, fences. */
 import { Color, Matrix4, Quaternion, Vector3 } from 'three';
 import { hash2, noise2 } from '../core/math';
-import { frame, type GeoBuilder, type P3, rgb, shade } from '../render/geo';
+import { frame, type GeoBuilder, type P3, type Rgb, rgb, shade } from '../render/geo';
 import { SPECIES } from '../render/foliage';
 import type { TreeKind } from '../world/scatter';
 import { Lay, LIFT, type Lie, TILE } from './lie';
 import { CONCRETE, STEEL } from './look';
 import { STONE, type Yard } from './raise';
-import { fill, Land, LAID, LAND_ROW, ThingKind, type Tile } from './tile';
+import { long as length, write } from './signs';
+import { Fence, fill, LampKind, Land, LAID, LAND_ROW, ThingKind, type Tile } from './tile';
 
 /** What there are models of. */
-export const MODELS = ['lamp', 'mast', 'car', 'bench', 'stop', 'tap', 'bollard', 'bin', 'rose'] as const;
+export const MODELS = [
+  'lamp',
+  'mast',
+  'post',
+  'pole',
+  'car',
+  'bench',
+  'stop',
+  'tap',
+  'bollard',
+  'bin',
+  'container',
+  'rose',
+] as const;
 export type ModelKind = (typeof MODELS)[number] | TreeKind;
 
 /** Copies of one model, sorted by the small squares of the map they stand in. */
@@ -43,11 +57,20 @@ interface Copy {
 
 const UP = new Vector3(0, 1, 0);
 
+/** Leaves are darker here than by the sea. */
+const DEEP = new Color(0.72, 0.82, 0.72);
+
 /** Sorts of car by how often one sees their colour. */
 const PAINTS = [
   0xe9e8e4, 0xe9e8e4, 0xb9bdc0, 0xa3a8ac, 0x3b3f45, 0x2c2e33, 0x7d1f1d, 0xb23a2c, 0x2f4d74, 0x55708c,
   0x8b8f86, 0xd9d2c2,
 ] as const;
+
+const LAMPS: Partial<Record<number, ModelKind>> = {
+  [LampKind.Mast]: 'mast',
+  [LampKind.Pole]: 'pole',
+  [LampKind.Post]: 'post',
+};
 
 export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
   const { x0, z0 } = tile;
@@ -69,7 +92,10 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
     const [lo, hi] = SPECIES[kind].tints;
     q.setFromAxisAngle(UP, luck * 40);
     const tall = scale * (0.92 + ((luck * 7.3) % 1) * 0.2);
-    const color = new Color(lo).lerp(other.setHex(hi), luck).multiplyScalar(0.9 + ((luck * 13.7) % 1) * 0.22);
+    const color = new Color(lo)
+      .lerp(other.setHex(hi), luck)
+      .multiplyScalar(0.88 + ((luck * 13.7) % 1) * 0.26)
+      .multiply(DEEP);
     const y = lie.height(x, z) + (on(x, z) === Lay.Verge ? 0.15 : 0);
     add(kind, {
       matrix: new Matrix4().compose(new Vector3(x, y, z), q, new Vector3(scale, tall, scale)),
@@ -94,19 +120,21 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
     const luck = hash2(Math.round(t.x * 4), Math.round(t.z * 4), 3);
     // Planes and limes line the streets, with poplars and firs here and there.
     const kind: TreeKind = t.kind
-      ? luck < 0.62
+      ? luck < 0.42
         ? 'round'
-        : luck < 0.9
+        : luck < 0.94
           ? 'oak'
           : 'poplar'
-      : luck < 0.5
+      : luck < 0.46
         ? 'round'
-        : luck < 0.72
-          ? 'fir'
-          : luck < 0.86
-            ? 'poplar'
-            : 'almond';
-    tree(kind, t.x, t.z, t.size * (kind === 'oak' ? 0.8 : 1.05), (luck * 31) % 1);
+        : luck < 0.76
+          ? 'oak'
+          : luck < 0.9
+            ? 'fir'
+            : luck < 0.97
+              ? 'poplar'
+              : 'almond';
+    tree(kind, t.x, t.z, t.size * (kind === 'oak' ? 0.82 : 1.12), (luck * 31) % 1);
   }
   grow(tile, on, tree);
 
@@ -120,7 +148,7 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
     return lie.height(x, z) + (v < LIFT.length ? LIFT[v]! : 0);
   };
   for (const l of tile.lamps)
-    add(l.tall ? 'mast' : 'lamp', { matrix: place(l.x, level(l.x, l.z), l.z, l.angle) });
+    add(LAMPS[l.kind] ?? 'lamp', { matrix: place(l.x, level(l.x, l.z), l.z, l.angle) });
   for (const c of tile.cars) {
     const [cos, sin] = [Math.cos(c.yaw), Math.sin(c.yaw)];
     const [a, b] = [level(c.x + cos * 1.3, c.z + sin * 1.3), level(c.x - cos * 1.3, c.z - sin * 1.3)];
@@ -136,6 +164,7 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
     [ThingKind.Tap]: 'tap',
     [ThingKind.Bollard]: 'bollard',
     [ThingKind.Bin]: 'bin',
+    [ThingKind.Container]: 'container',
   };
   for (const t of tile.things) {
     const kind = NAMES[t.kind];
@@ -219,17 +248,23 @@ function grow(
         if (l > 0.24 || !free(x, z, 1.7)) continue;
         const p = luck(5);
         tree(
-          p < 0.4 ? 'round' : p < 0.55 ? 'almond' : p < 0.68 ? 'fir' : p < 0.76 ? 'cypress' : 'bush',
+          p < 0.5 ? 'round' : p < 0.53 ? 'almond' : p < 0.66 ? 'fir' : p < 0.72 ? 'cypress' : 'bush',
           x,
           z,
-          size * 0.78,
+          size * (p < 0.5 ? 0.72 : 0.85),
           tint,
         );
+      } else if (kind === Land.Block) {
+        // Limes, planes and firs that have grown as high as the fourth floor.
+        if (l > 0.16 + 0.2 * thick || !free(x, z, 1.9)) continue;
+        const p = luck(5);
+        const sort = p < 0.36 ? 'round' : p < 0.68 ? 'oak' : p < 0.84 ? 'fir' : p < 0.92 ? 'poplar' : 'bush';
+        tree(sort, x, z, size * (sort === 'oak' ? 1.05 : 1.3), tint);
       } else if (kind === Land.Scrub) {
         if (l > 0.3 * thick + 0.05 || !free(x, z, 1.2)) continue;
         tree(luck(5) < 0.75 ? 'bush' : 'oak', x, z, size * (luck(5) < 0.75 ? 1.1 : 0.6), tint);
       } else if (kind === Land.Orchard) {
-        if (l < 0.85 && free(x, z, 1)) tree('almond', (gx + 0.5) * STEP, (gz + 0.5) * STEP, 0.85, tint);
+        if (l < 0.85 && free(x, z, 1)) tree('round', (gx + 0.5) * STEP, (gz + 0.5) * STEP, 0.52, tint);
       } else if (kind === Land.Graves) {
         if (l < 0.16 && free(x, z, 1)) tree('cypress', x, z, size * 0.85, tint);
       } else if (kind === Land.Vines) {
@@ -273,7 +308,7 @@ function guard(g: GeoBuilder, p: P3, q: P3, angle: number, posts: number): void 
 export function fence(lie: Lie, tile: Tile, y: Yard, old: boolean): void {
   const g = y.solid;
   for (const { kind, line } of tile.fences) {
-    if ((kind === 2) !== old) continue;
+    if (kind > Fence.Guard || (kind === Fence.City) !== old) continue;
     for (let i = 0; i + 3 < line.length; i += 2) {
       const [ax, az, bx, bz] = [line[i]!, line[i + 1]!, line[i + 2]!, line[i + 3]!];
       const long = Math.hypot(bx - ax, bz - az);
@@ -388,12 +423,105 @@ export function erect(lie: Lie, tile: Tile, y: Yard): void {
         y.block(t.x, t.z, w, w, t.angle, h - 4, h + tall);
         break;
       }
+      case ThingKind.Billboard:
+        billboard(y, t.x, h, t.z, t.angle);
+        break;
+      case ThingKind.Kiosk:
+        kiosk(y, t.x, h, t.z, t.angle);
+        break;
       case ThingKind.Mast:
         mast(g, t.x, h, t.z);
         y.block(t.x, t.z, 1.4, 1.4, 0, h - 1, h + 40, false);
         break;
     }
   }
+}
+
+/** What there is to say on posters and over the windows of kiosks. */
+const POSTERS = [
+  'СКОПЈЕ',
+  'АЈВАР',
+  'БУРЕК',
+  'КАФЕ',
+  'ПАЗАР',
+  'ЛЕТО',
+  'КИНО',
+  'ВОДНО',
+  'ВАРДАР',
+  'ОХРИД',
+] as const;
+const INKS = [
+  [0xb5322c, 0xf6efe2, 0xe0a52e],
+  [0x25568f, 0xf6efe2, 0x7fb4cf],
+  [0xe3a92f, 0x3a2f2a, 0xb5322c],
+  [0x2f7450, 0xf6efe2, 0xe0a52e],
+  [0xefe8da, 0xb5322c, 0x2f5f9e],
+].map((l) => l.map(rgb));
+
+/** A board as wide as a lorry on two legs, for those who drive by. */
+function billboard(y: Yard, x: number, h: number, z: number, angle: number): void {
+  const g = y.solid;
+  const luck = (n: number): number => hash2(Math.round(x), Math.round(z), 90 + n);
+  const steel = rgb(0x7f868a);
+  const [w, lo, hi] = [2.55, 2.4, 4.95];
+  for (const back of [0, 1]) {
+    // Another poster on the back, for those who come the other way.
+    g.at = frame(x, h, z, angle + back * Math.PI);
+    const [ground, ink, more] = INKS[Math.floor(luck(back) * INKS.length)]! as [Rgb, Rgb, Rgb];
+    const at = (u: number, v: number, d = -0.14): P3 => [d, v, u];
+    g.quad(at(-w, lo), at(w, lo), at(w, hi), at(-w, hi), rgb(0xe9e6df));
+    g.quad(
+      at(-w + 0.1, lo + 0.1, -0.15),
+      at(w - 0.1, lo + 0.1, -0.15),
+      at(w - 0.1, hi - 0.1, -0.15),
+      at(-w + 0.1, hi - 0.1, -0.15),
+      ground,
+    );
+    const word = POSTERS[Math.floor(luck(2 + back) * POSTERS.length)]!;
+    const dot = Math.min(0.13, 4.3 / length(word, 1));
+    g.quad(
+      at(-w + 0.1, lo + 0.1, -0.16),
+      at(w - 0.1, lo + 0.1, -0.16),
+      at(w - 0.1, lo + 0.7, -0.16),
+      at(-w + 0.1, lo + 0.45, -0.16),
+      more,
+    );
+    write(g, word, -length(word, dot) / 2, lo + 1.05, dot, -0.17, ink);
+  }
+  g.at = frame(x, h, z, angle);
+  g.box(-0.12, lo - 0.05, -w, 0.12, hi + 0.05, w, steel, { bottom: true });
+  for (const v of [-1.5, 1.5]) {
+    g.box(-0.09, -0.6, v - 0.09, 0.09, lo, v + 0.09, steel);
+    y.block(x - Math.sin(angle) * v, z + Math.cos(angle) * v, 0.12, 0.12, angle, h - 1, h + lo, false);
+  }
+  g.reset();
+}
+
+/** Papers, cigarettes and cold drinks, by every other bus stop. It looks at the street along x. */
+function kiosk(y: Yard, x: number, h: number, z: number, angle: number): void {
+  const g = y.solid;
+  const [ground, ink] = INKS[Math.floor(hash2(Math.round(x), Math.round(z), 95) * 4)]! as [Rgb, Rgb];
+  const pale = rgb(0xe6e2d8);
+  g.at = frame(x, h, z, angle);
+  g.box(-1.1, -0.4, -1.55, 0.95, 2.35, 1.55, pale, { base: rgb(0xb9b4a9) });
+  g.box(-1.25, 2.35, -1.7, 1.45, 2.85, 1.7, ground, { bottom: true });
+  const at = (u: number, v: number, d: number): P3 => [d, v, -u];
+  g.quad(at(-1.4, 1.02, 0.96), at(1.4, 1.02, 0.96), at(1.4, 2.2, 0.96), at(-1.4, 2.2, 0.96), rgb(0x51656c));
+  g.box(0.95, 0.92, -1.45, 1.22, 1.0, 1.45, rgb(0xb8b6b0), { bottom: true });
+  // Papers and packets in rows behind the glass.
+  for (let k = 0; k < 15; k++) {
+    const u = -1.28 + (k % 5) * 0.56;
+    const v = 1.08 + Math.floor(k / 5) * 0.37;
+    const c = INKS[k % 5]![k % 3]!;
+    if (k !== 7)
+      g.quad(at(u, v, 0.97), at(u + 0.42, v, 0.97), at(u + 0.42, v + 0.29, 0.97), at(u, v + 0.29, 0.97), c);
+  }
+  const word = 'ТРАФИКА';
+  const dot = 0.052;
+  g.at = frame(x, h, z, angle + Math.PI);
+  write(g, word, -length(word, dot) / 2, 2.42, dot, -1.46, ink);
+  g.reset();
+  y.block(x, z, 1.15, 1.6, angle, h - 1, h + 2.8);
 }
 
 function pylon(g: GeoBuilder, x: number, y: number, z: number, angle: number): void {

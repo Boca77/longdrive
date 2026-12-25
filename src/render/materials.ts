@@ -68,6 +68,8 @@ export interface SurfaceOptions extends MeshLambertMaterialParameters {
   /** See OpenAirOptions. */
   snow?: number;
   sheen?: boolean;
+  /** Pavements of small square pavers instead of slabs. */
+  pavers?: boolean;
 }
 
 /**
@@ -75,7 +77,15 @@ export interface SurfaceOptions extends MeshLambertMaterialParameters {
  * variation so big planes never read as flat CGI.
  */
 export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMaterial {
-  const { mottle = 0.07, sway = 0, unflipped = false, snow = 1, sheen = false, ...params } = options;
+  const {
+    mottle = 0.07,
+    sway = 0,
+    unflipped = false,
+    snow = 1,
+    sheen = false,
+    pavers = false,
+    ...params
+  } = options;
   const material = new MeshLambertMaterial({ vertexColors: true, ...params });
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms['uNoise'] = uNoise;
@@ -145,7 +155,7 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
           float stroke = brushed.r - 0.5;
           float tone = (wash * 1.5 + stroke) * ${(mottle * 2.6).toFixed(3)};
           diffuseColor.rgb *= (1.0 + tone * vec3(1.12, 1.0, 0.8)) * vCloud;
-          ${sheen ? ROAD : ''}
+          ${sheen ? (pavers ? ROAD.replace('vec2(0.92, 0.62)', 'vec2(0.42, 0.42)') : ROAD) : ''}
         }`,
       );
     if (sway > 0) {
@@ -168,6 +178,6 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
     }
   };
   material.customProgramCacheKey = () =>
-    `surface-${mottle}-${sway}-${unflipped}-${sheen}-${params.map ? 1 : 0}`;
+    `surface-${mottle}-${sway}-${unflipped}-${sheen}${pavers ? '-pavers' : ''}-${params.map ? 1 : 0}`;
   return openAir(material, { snow, sheen, glows: true });
 }

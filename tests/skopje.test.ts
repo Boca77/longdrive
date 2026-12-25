@@ -3,13 +3,25 @@ import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { SKOPJE_COURSES } from '../src/race/courses';
 import { Track } from '../src/race/track';
-import { Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
+import { enclose } from '../src/skopje/garden';
+import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
 import { layStreets } from '../src/skopje/pave';
 import { FROM, SIGHTS } from '../src/skopje/places';
-import { raise, type Shell, trim } from '../src/skopje/raise';
+import { raise, type Shell, trim, Yard } from '../src/skopje/raise';
 import { Reader } from '../src/skopje/read';
 import { CityStreets, latsOf } from '../src/skopje/streets';
-import { fill, readTile, Stripe, type Tile } from '../src/skopje/tile';
+import {
+  Fence,
+  fill,
+  Land,
+  LAID,
+  LampKind,
+  lay,
+  readTile,
+  Stripe,
+  ThingKind,
+  type Tile,
+} from '../src/skopje/tile';
 import { SkopjeWorld } from '../src/skopje/world';
 import { mapOf, SKOPJE_SPAWNS } from '../src/world/which';
 
@@ -68,6 +80,56 @@ describe('Skopje', () => {
       expect(sound(trim(lie, t))).toBe(true);
       expect(sound(layStreets(lie, t).paved)).toBe(true);
     }
+  });
+
+  it('has gardens with gates, wires over the lanes, and none of it on the road', () => {
+    const count = (kind: number): number =>
+      tiles.reduce((n, t) => n + t.fences.filter((f) => f.kind === kind).length, 0);
+    expect(count(Fence.Gate)).toBeGreaterThan(15000);
+    expect(count(Fence.Side)).toBeGreaterThan(15000);
+    expect(count(Fence.Line)).toBeGreaterThan(1000);
+    expect(tiles.flatMap((t) => t.lamps).filter((l) => l.kind === LampKind.Pole).length).toBeGreaterThan(
+      5000,
+    );
+    expect(tiles.some((t) => t.land.includes(Land.Block))).toBe(true);
+    let [all, bad] = [0, 0];
+    for (const [x, z] of [
+      [301, 1895],
+      [812, -1490],
+      [-4305, -879],
+    ] as const) {
+      const t = around(x, z);
+      const laid = lay(t);
+      for (const { kind, line } of t.fences) {
+        if (kind < Fence.Rail || kind > Fence.Side) continue;
+        for (let i = 0; i + 3 < line.length; i += 2)
+          for (const u of [0.1, 0.5, 0.9]) {
+            const [px, pz] = [0, 1].map((k) => line[i + k]! + (line[i + 2 + k]! - line[i + k]!) * u);
+            const [a, b] = [Math.floor((px! - t.x0) * 2), Math.floor((pz! - t.z0) * 2)];
+            if (a < 0 || b < 0 || a >= LAID || b >= LAID) continue;
+            all++;
+            if (laid[b * LAID + a] === Lay.Road) bad++;
+          }
+      }
+      const yard = new Yard(lie);
+      enclose(lie, t, yard);
+      expect((yard.solid.build().getAttribute('position').array as Float32Array).every(Number.isFinite)).toBe(
+        true,
+      );
+      expect(yard.hard.every(Number.isFinite)).toBe(true);
+    }
+    expect(all).toBeGreaterThan(1000);
+    expect(bad / all).toBeLessThan(0.002);
+  });
+
+  it('has containers, posters and kiosks about its streets', () => {
+    const things = tiles.flatMap((t) => t.things);
+    for (const [kind, least] of [
+      [ThingKind.Container, 1000],
+      [ThingKind.Billboard, 150],
+      [ThingKind.Kiosk, 50],
+    ] as const)
+      expect(things.filter((t) => t.kind === kind).length, `kind ${kind}`).toBeGreaterThan(least);
   });
 
   it('gives the boulevards the lanes they have', () => {

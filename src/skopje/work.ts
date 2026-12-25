@@ -3,6 +3,7 @@ import type { Bare } from '../render/bake';
 import { layTrees, type Trees } from '../render/foliage';
 import { Decks, layDecks } from './deck';
 import { AREA, Lay, type Lie, TILE } from './lie';
+import { enclose } from './garden';
 import { layGround, layStreets, picture, stepFor } from './pave';
 import { type Batch, crowded, erect, fence, plant, TAKEN } from './plant';
 import { clearMonuments } from './monuments';
@@ -128,6 +129,7 @@ export class Shop {
     const streets = layStreets(lie, tile);
     const yard = new Yard(lie);
     fence(lie, tile, yard, false);
+    enclose(lie, tile, yard);
     const fine = [trim(lie, tile), yard.solid.empty ? null : strip(yard.solid.build())];
     const decks = layDecks(lie, this.decks, x0, z0, () => false);
     return {

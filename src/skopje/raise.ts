@@ -2,7 +2,7 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { hash2 } from '../core/math';
 import { type Bare, strip } from '../render/bake';
-import { BLANK, FacadeBuilder, PANELS, SHOPS } from '../render/city/facade';
+import { BLANK, FacadeBuilder, PANELS, PLAIN, SHOPS } from '../render/city/facade';
 import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import type { Lie } from './lie';
 import { build as buildMark } from './marks';
@@ -10,36 +10,39 @@ import { putMonuments } from './monuments';
 import { type House, Kind, type Rings, Roof, type Tile } from './tile';
 
 const hues = (...list: number[]): Rgb[] => list.map(rgb);
-/** Plaster, and here and there bare brick that is still waiting for some. */
+/** Plaster in the colours of these parts: whites and greys first, then ochre, peach and faded green. */
 const HOMES = hues(
-  0xf2ead9,
-  0xe9dcc0,
-  0xf4f0e6,
-  0xe3cfae,
-  0xd09068,
-  0xc58460,
-  0xdfd3c6,
-  0xefe0b8,
-  0xe8c9a8,
-  0xd8dccb,
-  0xecd9c9,
+  0xe9e4da,
+  0xdfd6c6,
+  0xeeebe4,
+  0xd9cbb2,
+  0xe3d3ae,
+  0xcdc6bb,
+  0xdcbf9f,
+  0xe6dfd0,
+  0xd3ab88,
+  0xc9cdb9,
+  0xe0d9cd,
+  0xc4beb4,
 );
+/** Hollow bricks that have been waiting for their plaster for years. */
+const BARE = hues(0xb0694a, 0xa9654a, 0xb97452);
 const FLATS = hues(
-  0xe6dcc8,
-  0xd9c4a0,
-  0xcfc6b8,
-  0xb48a70,
-  0xe4cf9e,
-  0xa5705a,
-  0xd9cdb9,
-  0xc6cbb4,
-  0xd8bd9c,
-  0xc9c4bc,
-  0xe9e3d6,
-  0xc9b08e,
+  0xd6d0c5,
+  0xc4bdb1,
+  0xb9b3a9,
+  0xa87c66,
+  0xdccdaa,
+  0x9a6655,
+  0xcfc9bf,
+  0xb8bdad,
+  0xc9ae92,
+  0xb3b1ad,
+  0xe2ded5,
+  0x8f8c88,
 );
 /** Towers: panels of concrete painted white, or red brick between bands of concrete. */
-const TOWERS = hues(0xe9e3d6, 0xddd3c2, 0xa06a58, 0xe2d6bf, 0x96604f, 0xd6cbb8, 0xe4d9c8);
+const TOWERS = hues(0xe4e0d7, 0xd3ccc0, 0xa06a58, 0xdcd2c0, 0x96604f, 0xc9c1b4, 0xdfd8cb);
 /** The City Wall was left as it came out of the moulds. */
 const RAW = hues(0xcfc3b0, 0xc4b8a6, 0xd6cab6, 0xbdb2a2);
 const SHADES = hues(0x3f7d5c, 0xc4502f, 0xd9a441, 0x3f6d94, 0xa83a35, 0xe6dcc6);
@@ -364,7 +367,13 @@ function dressOf(
   const tar = pick(TAR, s >> 3);
   switch (kind) {
     case Kind.House:
-      return { storey: 2.9, style: some(1) < 0.7 ? 1 : 2, shops: false, wall: pick(HOMES, s), roof: tiles };
+      return {
+        storey: 2.9,
+        style: isBare(h) ? 2 : 1,
+        shops: false,
+        wall: isBare(h) ? pick(BARE, s) : pick(HOMES, s),
+        roof: tiles,
+      };
     case Kind.Flats:
       return {
         storey: 2.9,
@@ -440,6 +449,15 @@ function dressOf(
 
 const SLOPE = 0.42;
 
+/** Houses that nobody has plastered yet. */
+const isBare = (h: House): boolean => h.kind === Kind.House && hash2(h.seed, 41, 7) < 0.13;
+
+/** Where the ground floor begins: on a slope the upper side is let into the hill. */
+function footOf(p: Plot, shops: boolean): number {
+  const d = p.high - p.low;
+  return d > 0.3 ? p.low + 0.1 + d * (shops ? 0.3 : 0.6) : p.low - 0.1;
+}
+
 function put(y: Yard, h: House, p: Plot): void {
   const { solid } = y;
   const away = Math.hypot(p.x, p.z);
@@ -467,10 +485,10 @@ function put(y: Yard, h: House, p: Plot): void {
   }
   y.stop(p);
   let from = p.low - 0.5;
-  if (p.high - p.low > 0.3) {
-    y.round(p.rings, from, p.high + 0.15, 0, 1, BLANK, h.seed, look.wall === STONE ? STONE : PLINTH);
-    from = p.high + 0.15;
-  } else from = p.low - 0.1;
+  const foot = footOf(p, look.shops);
+  if (p.high - p.low > 0.3)
+    y.round(p.rings, from, foot, 0, 1, BLANK, h.seed, look.wall === STONE ? STONE : PLINTH);
+  from = foot;
   const all = p.top - from;
   const shop = look.shops && all > 3 ? Math.min(3.5, all) : 0;
   const roof = shade(look.roof, 0.9 + 0.2 * hash2(h.seed, 5, 3));
@@ -480,7 +498,7 @@ function put(y: Yard, h: House, p: Plot): void {
   if (rest > 0.8) {
     const n = Math.max(1, Math.round(rest / look.storey));
     const made =
-      h.kind === Kind.House || h.kind === Kind.Bazaar || h.kind === Kind.Public ? h.seed : h.seed + PANELS;
+      h.seed + (h.kind === Kind.House || h.kind === Kind.Bazaar || h.kind === Kind.Public ? PLAIN : PANELS);
     y.round(p.rings, from + shop, p.top, 1, 1 + n, look.style, made, wall);
   }
   if (h.kind === Kind.Tower || h.kind === Kind.Wall) ribs(y, p, from + shop, wall);
@@ -631,7 +649,9 @@ export function trim(lie: Lie, tile: Tile): Bare | null {
       });
       g.reset();
     }
+    if (h.kind === Kind.House) homely(g, h, p, some);
     const flats = h.kind === Kind.Flats || h.kind === Kind.Tower || h.kind === Kind.Wall;
+    if (flats || h.kind === Kind.School || h.kind === Kind.Public) entrances(g, h, p);
     if (h.kind === Kind.Bazaar || h.kind === Kind.Shop || flats || h.kind === Kind.Office)
       shopfronts(g, h, p);
     const level = h.roof === Roof.Flat && (flats || h.kind === Kind.Office || h.kind === Kind.Public);
@@ -651,11 +671,101 @@ export function trim(lie: Lie, tile: Tile): Bare | null {
 }
 
 const CREAM = rgb(0xe9dfcd);
+const DOORS = hues(0x6a4630, 0x54382a, 0x8a8d8f, 0xe9e6df, 0x3f4a50);
+const COOLER = rgb(0xe9e6df);
+
+/** Stands a wall up: along x, with z out of it, from the height of its foot. */
+function face(g: GeoBuilder, w: ReturnType<typeof walls>[number], y: number): void {
+  const [x, z] = [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2];
+  g.at = frame(x, y, z, Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]));
+}
+
+/** The box outside that cools a room, with its fan. */
+function cooler(g: GeoBuilder, u: number, y: number): void {
+  shelf(g, u, y, u + 0.8, y + 0.55, 0.32, COOLER);
+  g.quad(
+    [u + 0.12, y + 0.08, 0.33],
+    [u + 0.52, y + 0.08, 0.33],
+    [u + 0.52, y + 0.47, 0.33],
+    [u + 0.12, y + 0.47, 0.33],
+    rgb(0x8c9092),
+  );
+}
+
+/** A front door under a little roof, floors that show in bare brick, and boxes that cool the rooms. */
+function homely(g: GeoBuilder, h: House, p: Plot, some: (n: number) => number): void {
+  const look = dressOf(h, 0);
+  const from = footOf(p, false);
+  const all = p.top - from;
+  const n = Math.max(1, Math.round(all / look.storey));
+  const step = all / n;
+  const sides = walls(p.rings);
+  const long = sides.reduce((a, b) => (b.long > a.long ? b : a));
+  const bare = isBare(h);
+  sides.forEach((w, k) => {
+    if (w.long < 2) return;
+    face(g, w, from);
+    if (bare) {
+      // The frame of concrete between the bricks.
+      const c = rgb(0xb9b2a6);
+      for (let f = 1; f <= n; f++) shelf(g, -w.long / 2, f * step - 0.3, w.long / 2, f * step, 0.05, c);
+      for (const u of [-w.long / 2, w.long / 2 - 0.3]) shelf(g, u, -0.1, u + 0.3, n * step, 0.045, c);
+    } else if (some(14) < 0.45) {
+      // The foot of the wall is painted darker, against the splashes.
+      shelf(g, -w.long / 2, -0.3, w.long / 2, 0.55, 0.04, shade(look.wall, 0.62));
+    }
+    if (w === long) {
+      const u = (some(15) - 0.5) * Math.max(0, w.long - 3);
+      const c = pick(DOORS, Math.floor(some(16) * 97));
+      shelf(g, u - 0.62, 0, u + 0.62, 2.25, 0.07, shade(c, 1.35));
+      g.quad([u - 0.5, 0.02, 0.08], [u + 0.5, 0.02, 0.08], [u + 0.5, 2.12, 0.08], [u - 0.5, 2.12, 0.08], c);
+      shelf(g, u - 1, 2.4, u + 1, 2.52, 1.1, rgb(0xb0a99d), shade(look.roof, 0.95));
+      shelf(g, u - 0.85, -0.5, u + 0.85, 0, 1, rgb(0xa9a297));
+    } else if (w.long > 4 && some(k + 60) < 0.4) {
+      cooler(g, w.long * (some(k + 70) - 0.5) * 0.6, step * Math.min(n - 1, 1) + 1.9);
+    }
+    g.reset();
+  });
+}
+
+/** The doors of a block, one to each staircase, with a slab over them. */
+function entrances(g: GeoBuilder, h: House, p: Plot): void {
+  const look = dressOf(h, Math.hypot(p.x, p.z));
+  const from = footOf(p, look.shops);
+  const sides = walls(p.rings).filter((w) => w.long > 9);
+  sides.sort((a, b) => b.long - a.long);
+  sides.slice(0, look.shops ? 1 : 2).forEach((w) => {
+    face(g, w, from);
+    const n = Math.max(1, Math.round(w.long / 19));
+    for (let i = 0; i < n; i++) {
+      const u = ((i + 0.5) / n - 0.5) * w.long;
+      shelf(g, u - 1.15, 0, u + 1.15, 2.55, 0.09, rgb(0x8f8a82));
+      g.quad(
+        [u - 0.95, 0.03, 0.1],
+        [u + 0.95, 0.03, 0.1],
+        [u + 0.95, 2.35, 0.1],
+        [u - 0.95, 2.35, 0.1],
+        rgb(0x33424a),
+      );
+      for (const v of [-0.97, -0.03, 0.91])
+        g.quad(
+          [u + v, 0.03, 0.115],
+          [u + v + 0.06, 0.03, 0.115],
+          [u + v + 0.06, 2.35, 0.115],
+          [u + v, 2.35, 0.115],
+          rgb(0xb9bcba),
+        );
+      shelf(g, u - 1.7, 2.6, u + 1.7, 2.8, 1.7, rgb(0xaaa399));
+      shelf(g, u - 1.5, -0.8, u + 1.5, 0, 1.4, rgb(0xa39c90));
+    }
+    g.reset();
+  });
+}
 
 /** Awnings and signs over the shops, each shopkeeper's as they please. */
 function shopfronts(g: GeoBuilder, h: House, p: Plot): void {
   const look = dressOf(h, Math.hypot(p.x, p.z));
-  const from = p.high - p.low > 0.3 ? p.high + 0.15 : p.low - 0.1;
+  const from = footOf(p, look.shops);
   const all = p.top - from;
   if (!look.shops || all <= 3) return;
   const high = Math.min(3.5, all);
@@ -751,7 +861,7 @@ function shelf(
 
 function balconies(g: GeoBuilder, lie: Lie, h: House, p: Plot, some: (n: number) => number): void {
   const look = dressOf(h, Math.hypot(p.x, p.z));
-  const from = p.high - p.low > 0.3 ? p.high + 0.15 : p.low - 0.1;
+  const from = footOf(p, look.shops);
   const all = p.top - from;
   const shop = look.shops && all > 3 ? Math.min(3.5, all) : 0;
   const n = Math.max(1, Math.round((all - shop) / look.storey));
@@ -792,10 +902,10 @@ function balconies(g: GeoBuilder, lie: Lie, h: House, p: Plot, some: (n: number)
         // Boxes that cool the rooms in summer, and awnings.
         const luck = hash2(h.seed + i * 13, f * 7 + k, 5);
         const more = (luck * 53) % 1;
-        if (!house && more < 0.2) {
+        if (!house && more < 0.36) {
           // Glazed in, to have a room more.
-          const [a, b] = [u - wide / 2 + 0.04, more < 0.12 ? u + wide / 2 - 0.04 : u];
-          const frames = more < 0.07 ? rgb(0x7a5236) : rgb(0xefebe2);
+          const [a, b] = [u - wide / 2 + 0.04, more < 0.25 ? u + wide / 2 - 0.04 : u];
+          const frames = more < 0.1 ? rgb(0x7a5236) : rgb(0xefebe2);
           shelf(g, a, y + 0.93, b, y + step - 0.16, d - 0.06, rgb(0x55707c));
           for (let q = 0; q <= 4; q++) {
             const e = a + ((b - a) * q) / 4;
@@ -808,7 +918,7 @@ function balconies(g: GeoBuilder, lie: Lie, h: House, p: Plot, some: (n: number)
             );
           }
           shelf(g, a, y + step - 0.28, b, y + step - 0.14, d, frames);
-        } else if (!house && more < 0.32) {
+        } else if (!house && more < 0.46) {
           // An awning against the sun.
           const c = pick(SHADES, Math.floor(luck * 89));
           const [a, b] = [u - wide / 2 + 0.1, u + wide / 2 - 0.1];
@@ -816,7 +926,7 @@ function balconies(g: GeoBuilder, lie: Lie, h: House, p: Plot, some: (n: number)
           g.quad([a, l, d + 0.45], [b, l, d + 0.45], [b, t, 0.02], [a, t, 0.02], c);
           g.quad([b, l, d + 0.45], [a, l, d + 0.45], [a, t, 0.02], [b, t, 0.02], shade(c, 0.6));
         }
-        if (luck < 0.3) shelf(g, r + 0.3, y + 0.6, r + 1.1, y + 1.15, 0.32, rgb(0xe9e6df));
+        if (luck < 0.45) cooler(g, r + 0.25, y + 0.6);
       }
     }
     g.reset();

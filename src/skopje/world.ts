@@ -17,6 +17,7 @@ import { Decks, layOf } from './deck';
 import { AREA, type Edge, Lay, LIFT, type Lie, TILE, TILES_X, TILES_Z, Way } from './lie';
 import { GROWN, PAVED } from './look';
 import type { Batch, ModelKind } from './plant';
+import { isLamp } from './models';
 import { FROM } from './places';
 import { workshops } from './shops';
 import { LAID, Land, LAND_ROW } from './tile';
@@ -245,7 +246,11 @@ export class SkopjeWorld extends World {
           this.loose.set(this.count, { square, kind: b.kind, i });
           return this.count++;
         };
-        if (b.kind === 'lamp' || b.kind === 'mast') {
+        if (b.kind === 'pole') {
+          // Of concrete: it stays where it is.
+          all.push(circleCollider(x, z, 0.17, y - 1, y + 8));
+        } else if (b.kind === 'container') all.push(boxCollider(x, z, 0.68, 0.5, yaw, y - 1, y + 1.3, false));
+        else if (isLamp(b.kind)) {
           const id = place();
           lamps[id] = { x, y, z } as Scatter['lamps'][number];
           all.push(breakable(circleCollider(x, z, 0.13, y - 1, y + 5), 'lamp', id));

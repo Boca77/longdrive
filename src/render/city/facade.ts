@@ -19,6 +19,8 @@ export const SHOPS = 5;
 export const BLANK = 6;
 /** Added to the number of a building that is put together from panels: no arches, no flowers, but joints. */
 export const PANELS = 4096;
+/** The same for one that is merely plain: neither arches nor flowers nor joints. */
+export const PLAIN = 8192;
 
 /** Width of a bay in metres, by style. */
 export const BAYS = [1.9, 2.7, 3, 4.2, 2.3, 4.2, 4] as const;
@@ -98,8 +100,9 @@ vec3 paneShop = vec3(0.0);
 {
   // Whole numbers, so that no two pixels of a room disagree.
   float style = floor(vFace.z + 0.5);
-  float panels = step(4095.5, vFace.w);
-  float seed = (floor(vFace.w + 0.5) - panels * 4096.0) * 0.371;
+  float plain = step(8191.5, vFace.w);
+  float panels = step(4095.5, vFace.w - plain * 8192.0);
+  float seed = (floor(vFace.w + 0.5) - panels * 4096.0 - plain * 8192.0) * 0.371;
   vec2 room = floor(vFace.xy);
   vec2 f = vFace.xy - room;
   vec2 px = fwidth(vFace.xy);
@@ -114,7 +117,7 @@ vec3 paneShop = vec3(0.0);
   vec2 e = max(px, vec2(0.004));
   vec2 in0 = smoothstep(r.xz - e * 0.5, r.xz + e * 0.5, f);
   // Some houses have round-headed windows.
-  float arch = panels < 0.5 && style > 0.5 && style < 2.5 && fract(seed * 7.31) > 0.42 ? 0.17 : 0.0;
+  float arch = panels + plain < 0.5 && style > 0.5 && style < 2.5 && fract(seed * 7.31) > 0.42 ? 0.17 : 0.0;
   float ox = clamp((f.x - (r.x + r.y) * 0.5) / max((r.y - r.x) * 0.5, 0.01), -1.0, 1.0);
   float head = r.w + arch * 0.55 - arch * (1.0 - sqrt(max(1.0 - ox * ox, 0.0)));
   vec2 in1 = 1.0 - smoothstep(vec2(r.y, head) - e * 0.5, vec2(r.y, head) + e * 0.5, f);
@@ -206,7 +209,7 @@ vec3 paneShop = vec3(0.0);
       vec2 rim = abs(f - mid) - vec2((r.y - r.x) * 0.5 + 0.055, (head - r.z) * 0.5 + 0.035);
       float ring = (1.0 - smoothstep(0.0, e.x, max(rim.x, rim.y))) * near;
       wall = mix(wall, min(wall * 1.3 + 0.05, vec3(0.92)), ring * 0.75);
-      if (k < 0.3) {
+      if (k < 0.3 && plain < 0.5) {
         vec2 box = vec2(f.x, f.y - r.z + 0.06);
         float bush = hash12(floor(vec2(vFace.x * 34.0, vFace.y * 38.0)) + seed);
         float full = step(r.x - 0.03, box.x) * step(box.x, r.y + 0.03) * step(-0.05, box.y) * step(box.y, 0.03 + 0.05 * bush);
