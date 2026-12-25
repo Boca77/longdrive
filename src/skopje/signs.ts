@@ -7,7 +7,7 @@ import type { Tile } from './tile';
 /** Letters of five dots by seven, one row after the other, each row a number whose bits are the dots. */
 const DOTS: Record<string, string> = {
   А: 'ehhvhhh',
-  Б: 'vggughu',
+  Б: 'vgguhhu',
   В: 'uhhuhhu',
   Г: 'vgggggg',
   Д: 'eaaaavh',

@@ -114,6 +114,8 @@ vec3 paneShop = vec3(0.0);
          : style < 4.5 ? vec4(0.22, 0.78, 0.07, 0.97)
          : style < 5.5 ? vec4(0.05, 0.95, 0.09, 0.82)
          : vec4(2.0, 3.0, 2.0, 3.0);
+  // In plain walls the sills are as high as a table.
+  if (plain + panels > 0.5 && style > 0.5 && style < 2.5) r = vec4(0.25, 0.75, 0.33, 0.81);
   vec2 e = max(px, vec2(0.004));
   vec2 in0 = smoothstep(r.xz - e * 0.5, r.xz + e * 0.5, f);
   // Some houses have round-headed windows.

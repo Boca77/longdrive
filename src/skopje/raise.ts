@@ -7,44 +7,45 @@ import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../rend
 import type { Lie } from './lie';
 import { build as buildMark } from './marks';
 import { putMonuments } from './monuments';
+import { long as length, write } from './signs';
 import { type House, Kind, type Rings, Roof, type Tile } from './tile';
 
 const hues = (...list: number[]): Rgb[] => list.map(rgb);
 /** Plaster in the colours of these parts: whites and greys first, then ochre, peach and faded green. */
 const HOMES = hues(
-  0xe9e4da,
-  0xdfd6c6,
-  0xeeebe4,
-  0xd9cbb2,
-  0xe3d3ae,
-  0xcdc6bb,
-  0xdcbf9f,
-  0xe6dfd0,
-  0xd3ab88,
-  0xc9cdb9,
-  0xe0d9cd,
-  0xc4beb4,
+  0xdedcd6,
+  0xcfccc4,
+  0xe6e4df,
+  0xc8c1b3,
+  0xd6ceb6,
+  0xb9b6b0,
+  0xcdb9a2,
+  0xdad7cf,
+  0xb9c0b4,
+  0xd3cfc7,
+  0xc3a78e,
+  0xaeaca8,
 );
 /** Hollow bricks that have been waiting for their plaster for years. */
 const BARE = hues(0xb0694a, 0xa9654a, 0xb97452);
 const FLATS = hues(
-  0xd6d0c5,
-  0xc4bdb1,
-  0xb9b3a9,
-  0xa87c66,
-  0xdccdaa,
-  0x9a6655,
-  0xcfc9bf,
-  0xb8bdad,
-  0xc9ae92,
-  0xb3b1ad,
-  0xe2ded5,
-  0x8f8c88,
+  0xc9c7c2,
+  0xb3b0aa,
+  0xa5a39f,
+  0x9c7768,
+  0xcfc7b2,
+  0x8b6157,
+  0xbfbdb8,
+  0xa9afa4,
+  0xb7a794,
+  0x9fa1a2,
+  0xd9d7d2,
+  0x7f7f7f,
 );
 /** Towers: panels of concrete painted white, or red brick between bands of concrete. */
-const TOWERS = hues(0xe4e0d7, 0xd3ccc0, 0xa06a58, 0xdcd2c0, 0x96604f, 0xc9c1b4, 0xdfd8cb);
+const TOWERS = hues(0xdcdad4, 0xc8c4bc, 0x966455, 0xd0cabe, 0x8c5b4d, 0xbcb7ae, 0xd6d2ca);
 /** The City Wall was left as it came out of the moulds. */
-const RAW = hues(0xcfc3b0, 0xc4b8a6, 0xd6cab6, 0xbdb2a2);
+const RAW = hues(0xc2bcb1, 0xb6b0a6, 0xc9c3b7, 0xafa9a0);
 const SHADES = hues(0x3f7d5c, 0xc4502f, 0xd9a441, 0x3f6d94, 0xa83a35, 0xe6dcc6);
 const SIGNS = hues(0xc4302b, 0x2f5f9e, 0x2f7d4f, 0xe0a52e, 0x3a3b40, 0xefe8da, 0x7a3b7c, 0xd9622b);
 const OFFICES = hues(0xd8d2c6, 0xbcc6c9, 0xc9bda9, 0xb9b2a8);
@@ -633,11 +634,11 @@ export function raise(lie: Lie, tile: Tile): Shell {
 }
 
 /** What only shows from close by: balconies, chimneys, what stands about on roofs. */
-export function trim(lie: Lie, tile: Tile): Bare | null {
-  const g = new GeoBuilder();
+export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBuilder): void {
   for (const h of tile.houses) {
     if (h.mark) continue;
     const p = measure(lie, h);
+    const g = near(p.x, p.z);
     const some = (n: number): number => hash2(h.seed * 7 + Math.round(p.x), n + Math.round(p.z), 31);
     if (h.kind === Kind.House && h.roof !== Roof.Flat && p.square) {
       g.at = frame(p.x, p.top, p.z, p.angle);
@@ -667,7 +668,6 @@ export function trim(lie: Lie, tile: Tile): Bare | null {
     if (flats) balconies(g, lie, h, p, some);
     else if (h.kind === Kind.House && p.top - p.high > 4.6 && some(7) < 0.55) balconies(g, lie, h, p, some);
   }
-  return g.empty ? null : strip(g.build());
 }
 
 const CREAM = rgb(0xe9dfcd);
@@ -762,6 +762,30 @@ function entrances(g: GeoBuilder, h: House, p: Plot): void {
   });
 }
 
+/** What shops here call themselves, by what they sell. */
+const TRADES = [
+  ...['АПТЕКА', 'ПЕКАРА', 'МАРКЕТ', 'КАФЕ', 'БУРЕК', 'ФРИЗЕР', 'МЕСАРА', 'ЦВЕЌАРА', 'ОПТИКА', 'КНИГИ'],
+  ...['БУТИК', 'СЛАТКИ', 'ОБУВКИ', 'МЕНУВАЧ', 'БАНКА', 'АВТО', 'СКАРА', 'ВИНО', 'ПИЦА', 'ЗООЛОГ'],
+] as const;
+const CRAFTS = [
+  'ЌЕБАПИ',
+  'ЧАЈ',
+  'ЗЛАТАР',
+  'КАЗАНЏИЈА',
+  'ЌИЛИМИ',
+  'ОПИНЦИ',
+  'КАФАНА',
+  'ГРАВЧЕ',
+  'БАКЛАВА',
+] as const;
+
+/** The middle of a wall, at some height. */
+const stand = (w: ReturnType<typeof walls>[number], y: number): [number, number, number] => [
+  (w.a[0] + w.b[0]) / 2,
+  y,
+  (w.a[1] + w.b[1]) / 2,
+];
+
 /** Awnings and signs over the shops, each shopkeeper's as they please. */
 function shopfronts(g: GeoBuilder, h: House, p: Plot): void {
   const look = dressOf(h, Math.hypot(p.x, p.z));
@@ -813,23 +837,24 @@ function shopfronts(g: GeoBuilder, h: House, p: Plot): void {
       }
       if (next < (old ? 0.4 : 0.8)) {
         const c = pick(SIGNS, Math.floor(luck * 997));
-        const pale = c[0] + c[1] + c[2] > 1.4;
+        const pale = c[0] + c[1] + c[2] > 1.05;
         const e = u0 + (u1 - u0) * (0.08 + 0.2 * luck);
         const f = u1 - (u1 - u0) * 0.12;
         shelf(g, e, y + 0.06, f, y + 0.58, 0.14, c);
-        // Letters, or what is left of them from here.
-        const word = 5 + Math.floor(luck * 6);
-        for (let j = 0; j < word; j++) {
-          const q = e + 0.25 + ((f - e - 0.5) * j) / word;
-          const tall = hash2(j, h.seed + i, 4) < 0.7 ? 0.24 : 0.17;
-          g.quad(
-            [q, y + 0.2, 0.15],
-            [q + ((f - e - 0.5) / word) * 0.62, y + 0.2, 0.15],
-            [q + ((f - e - 0.5) / word) * 0.62, y + 0.2 + tall, 0.15],
-            [q, y + 0.2 + tall, 0.15],
-            pale ? IRON : CREAM,
-          );
-        }
+        // What there is to be had, in dots.
+        const word = old ? pick(CRAFTS, Math.floor(luck * 7919)) : pick(TRADES, Math.floor(luck * 7919));
+        const dot = Math.min(0.045, (f - e - 0.3) / length(word, 1));
+        g.at = frame(...stand(w, from), Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]) - Math.PI / 2);
+        write(
+          g,
+          word,
+          (e + f) / 2 - length(word, dot) / 2,
+          y + 0.32 - dot * 3.5,
+          dot,
+          -0.15,
+          pale ? IRON : CREAM,
+        );
+        g.at = frame(...stand(w, from), Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]));
         // Some hang out over the pavement as well.
         if (luck > 0.8) {
           g.box(u0 - 0.04, y - 0.1, 0.1, u0 + 0.04, y + 0.7, 1, c, { bottom: true });

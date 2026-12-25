@@ -12,7 +12,6 @@ import {
 } from 'three';
 import type { TierSpec } from '../game/quality';
 import { type Bare, dress } from '../render/bake';
-import { parkedCarGeometry } from '../render/carModel';
 import { facadeMaterial } from '../render/city/facade';
 import { leafMaterial, type Trees } from '../render/foliage';
 import { handOver } from '../render/lod';
@@ -23,10 +22,11 @@ import { Crowd } from './crowd';
 import type { Distance } from './distance';
 import { AREA, SHEET, TILE, TILES_X, TILES_Z } from './lie';
 import { smallModels } from './models';
+import { CARS, parkedCar } from './parked';
 import type { Batch } from './plant';
 import { Reader, unpack } from './read';
 import { waterMaterial } from './water';
-import { type Body, COARSE, FINE, inArea, PLAN, type Skin } from './work';
+import { type Body, CELLS, COARSE, FINE, inArea, PLAN, type Skin } from './work';
 import type { SkopjeWorld } from './world';
 
 export interface Square {
@@ -52,6 +52,8 @@ interface Part {
   ground: Mesh;
   paint: DataTexture;
   casts: Mesh[];
+  /** What only shows from close by, in small squares: each with its middle. */
+  cells: { mesh: Mesh; x: number; z: number }[];
 }
 
 const LOW: readonly TreeKind[] = ['bush', 'vine', 'oleander'];
@@ -73,6 +75,8 @@ export class City {
   private near = 220;
   private far = 1100;
   private shade = 190;
+  /** From how far balconies, garden walls and wires are drawn. */
+  private fine = 180;
   private readonly sheets = new Map<string, Promise<Uint8Array[]>>();
   /** What has been built, and waits for its turn to be put up. */
   private readonly due: (() => void)[] = [];
@@ -130,24 +134,27 @@ export class City {
         false,
       );
     }
-    const cars = [parkedCarGeometry(0.42), parkedCarGeometry(0.16)];
-    this.crowd.define(
-      'car',
-      cars.map(({ paint, trim }, i) => ({
-        models: [
-          { geometry: paint, material: plain },
-          { geometry: trim, material: plain, plain: true },
-        ],
-        casts: i === 0,
-      })),
-      true,
-    );
+    for (const kind of CARS) {
+      const levels = [true, false].map((fine) => parkedCar(kind, fine));
+      this.crowd.define(
+        kind,
+        levels.map(({ paint, rest }, i) => ({
+          models: [
+            { geometry: paint, material: plain },
+            { geometry: rest, material: plain, plain: true },
+          ],
+          casts: i === 0,
+        })),
+        true,
+      );
+    }
   }
 
   setTier(t: TierSpec): void {
     this.near = t.reach < 100 ? 110 : t.reach < 250 ? 200 : 330;
     this.far = t.horizon * 0.72;
     this.shade = t.shadowDistance;
+    this.fine = this.near * 0.85;
     const { crowd } = this;
     for (const kind of TREE_KINDS) {
       const k = LOW.includes(kind) ? 0.6 : 1;
@@ -164,7 +171,7 @@ export class City {
     crowd.setLimits('post', [fine, reach * 1.8], s);
     crowd.setLimits('pole', [fine, reach * 1.8], s);
     crowd.setLimits('container', [fine * 0.6, reach * 0.8], s);
-    crowd.setLimits('car', [fine * 0.4, reach * 1.1], s);
+    for (const kind of CARS) crowd.setLimits(kind, [fine * 0.7, reach * 1.1], s);
     crowd.setLimits('bench', [fine * 0.5, reach * 0.6], s);
     crowd.setLimits('stop', [reach], s);
     crowd.setLimits('rose', [fine * 0.35, reach * 0.8], s * 0.5);
@@ -267,6 +274,13 @@ export class City {
   private dim(s: Square): void {
     const on = away(s, this.eye.x, this.eye.z) < this.shade;
     for (const part of [s.body, s.skin]) for (const m of part?.casts ?? []) m.castShadow = on;
+    const { x, z } = this.eye;
+    const half = TILE / CELLS / 2;
+    for (const c of s.skin?.cells ?? []) {
+      const d = Math.hypot(Math.max(0, Math.abs(c.x - x) - half), Math.max(0, Math.abs(c.z - z) - half));
+      c.mesh.visible = d < this.fine;
+      c.mesh.castShadow = d < Math.min(this.shade, this.fine * 0.5);
+    }
   }
 
   private async begin(s: Square, task: 'body' | 'skin'): Promise<void> {
@@ -352,7 +366,7 @@ export class City {
     ].filter((m) => m !== null);
     this.mesh(group, b.water, this.paints.water);
     ground.visible = !s.skin;
-    s.body = { group, ground, paint, casts };
+    s.body = { group, ground, paint, casts, cells: [] };
     s.plants = b.plants;
     s.plan = b.plan;
     this.group.add(group);
@@ -368,8 +382,12 @@ export class City {
     this.mesh(group, k.paved, this.paints.paved, 1);
     this.mesh(group, k.painted, this.paints.painted, 2);
     this.mesh(group, k.marks, this.paints.painted, 2);
-    const trim = this.mesh(group, k.trim, this.paints.solid);
-    s.skin = { group, ground, paint, casts: trim ? [trim] : [] };
+    const cells = k.trim.flatMap((bare, i) => {
+      const mesh = this.mesh(group, bare, this.paints.solid);
+      const at = (n: number): number => ((n + 0.5) / CELLS - 0.5) * TILE;
+      return mesh ? [{ mesh, x: s.x + at(i % CELLS), z: s.z + at(Math.floor(i / CELLS)) }] : [];
+    });
+    s.skin = { group, ground, paint, casts: [], cells };
     this.group.add(group);
     if (s.body) s.body.ground.visible = false;
     this.world.lay(s.id, k, k.hard);

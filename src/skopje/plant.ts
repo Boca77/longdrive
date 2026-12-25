@@ -6,6 +6,7 @@ import { SPECIES } from '../render/foliage';
 import type { TreeKind } from '../world/scatter';
 import { Lay, LIFT, type Lie, TILE } from './lie';
 import { CONCRETE, STEEL } from './look';
+import { CARS } from './parked';
 import { STONE, type Yard } from './raise';
 import { long as length, write } from './signs';
 import { Fence, fill, LampKind, Land, LAID, LAND_ROW, ThingKind, type Tile } from './tile';
@@ -16,7 +17,7 @@ export const MODELS = [
   'mast',
   'post',
   'pole',
-  'car',
+  ...CARS,
   'bench',
   'stop',
   'tap',
@@ -153,7 +154,8 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
     const [cos, sin] = [Math.cos(c.yaw), Math.sin(c.yaw)];
     const [a, b] = [level(c.x + cos * 1.3, c.z + sin * 1.3), level(c.x - cos * 1.3, c.z - sin * 1.3)];
     const luck = hash2(Math.round(c.x * 8), Math.round(c.z * 8), 9);
-    add('car', {
+    const sort = (luck * 113) % 1;
+    add(sort < 0.52 ? 'hatch' : sort < 0.74 ? 'small' : sort < 0.92 ? 'estate' : 'van', {
       matrix: place(c.x, (a + b) / 2, c.z, c.yaw, Math.atan2(a - b, 2.6)),
       color: new Color(PAINTS[Math.floor(luck * PAINTS.length)]!),
     });
@@ -305,8 +307,7 @@ function guard(g: GeoBuilder, p: P3, q: P3, angle: number, posts: number): void 
 }
 
 /** Fences and walls. Those of the fortress show from afar and go with the houses. */
-export function fence(lie: Lie, tile: Tile, y: Yard, old: boolean): void {
-  const g = y.solid;
+export function fence(lie: Lie, tile: Tile, yard: (x: number, z: number) => Yard, old: boolean): void {
   for (const { kind, line } of tile.fences) {
     if (kind > Fence.Guard || (kind === Fence.City) !== old) continue;
     for (let i = 0; i + 3 < line.length; i += 2) {
@@ -315,6 +316,8 @@ export function fence(lie: Lie, tile: Tile, y: Yard, old: boolean): void {
       if (long < 0.1) continue;
       const parts = Math.ceil(long / (old ? 6 : 8));
       const angle = Math.atan2(bz - az, bx - ax);
+      const y = yard((ax + bx) / 2, (az + bz) / 2);
+      const g = y.solid;
       for (let k = 0; k < parts; k++) {
         const at = (t: number): P3 => {
           const [x, z] = [ax + (bx - ax) * t, az + (bz - az) * t];

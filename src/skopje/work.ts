@@ -36,13 +36,15 @@ export interface Skin {
   paved: Bare;
   painted: Bare | null;
   marks: Bare | null;
-  trim: Bare | null;
+  /** In {@link CELLS} times as many small squares, row by row. */
+  trim: (Bare | null)[];
   /** What lies where, see `lay`. */
   laid: Uint8Array;
   land: Uint8Array;
   hard: Float32Array;
 }
 
+export const CELLS = 4;
 export const COARSE = 256;
 export const FINE = 512;
 export const PLAN = 384;
@@ -95,7 +97,7 @@ export class Shop {
     const { x0, z0 } = tile;
     const shell = raise(lie, tile);
     const old = new Yard(lie);
-    fence(lie, tile, old, true);
+    fence(lie, tile, () => old, true);
     erect(lie, tile, old);
     putWorkshops(lie, tile, old);
     putSigns(lie, tile, old);
@@ -127,10 +129,15 @@ export class Shop {
     const { tile, laid } = this.open(order);
     const { x0, z0 } = tile;
     const streets = layStreets(lie, tile);
-    const yard = new Yard(lie);
-    fence(lie, tile, yard, false);
-    enclose(lie, tile, yard);
-    const fine = [trim(lie, tile), yard.solid.empty ? null : strip(yard.solid.build())];
+    // What is not needed a few streets away is put together in small squares.
+    const cells = Array.from({ length: CELLS * CELLS }, () => new Yard(lie));
+    const near = (x: number, z: number): Yard => {
+      const at = (v: number): number => Math.min(CELLS - 1, Math.max(0, Math.floor((v / TILE) * CELLS)));
+      return cells[at(z - z0) * CELLS + at(x - x0)]!;
+    };
+    fence(lie, tile, near, false);
+    enclose(lie, tile, near);
+    trim(lie, tile, (x, z) => near(x, z).solid);
     const decks = layDecks(lie, this.decks, x0, z0, () => false);
     return {
       ground: layGround(lie, x0, z0, stepFor(lie, x0, z0)),
@@ -138,10 +145,10 @@ export class Shop {
       paved: streets.paved,
       painted: streets.painted,
       marks: decks.paint,
-      trim: joined(fine),
+      trim: cells.map((c) => (c.solid.empty ? null : strip(c.solid.build()))),
       laid: laid.slice(),
       land: tile.land.slice(),
-      hard: new Float32Array(yard.hard),
+      hard: new Float32Array(cells.flatMap((c) => c.hard)),
     };
   }
 }

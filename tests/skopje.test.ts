@@ -1,6 +1,8 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
+import { strip } from '../src/render/bake';
+import { GeoBuilder } from '../src/render/geo';
 import { SKOPJE_COURSES } from '../src/race/courses';
 import { Track } from '../src/race/track';
 import { enclose } from '../src/skopje/garden';
@@ -77,7 +79,9 @@ describe('Skopje', () => {
       expect(sound(shell.solid)).toBe(true);
       expect(shell.panes!.index!.length).toBeGreaterThan(500);
       expect(shell.hard.every(Number.isFinite)).toBe(true);
-      expect(sound(trim(lie, t))).toBe(true);
+      const g = new GeoBuilder();
+      trim(lie, t, () => g);
+      expect(sound(strip(g.build()))).toBe(true);
       expect(sound(layStreets(lie, t).paved)).toBe(true);
     }
   });
@@ -112,7 +116,7 @@ describe('Skopje', () => {
           }
       }
       const yard = new Yard(lie);
-      enclose(lie, t, yard);
+      enclose(lie, t, () => yard);
       expect((yard.solid.build().getAttribute('position').array as Float32Array).every(Number.isFinite)).toBe(
         true,
       );

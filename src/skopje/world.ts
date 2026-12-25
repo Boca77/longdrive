@@ -18,6 +18,7 @@ import { AREA, type Edge, Lay, LIFT, type Lie, TILE, TILES_X, TILES_Z, Way } fro
 import { GROWN, PAVED } from './look';
 import type { Batch, ModelKind } from './plant';
 import { isLamp } from './models';
+import { isCar } from './parked';
 import { FROM } from './places';
 import { workshops } from './shops';
 import { LAID, Land, LAND_ROW } from './tile';
@@ -258,7 +259,7 @@ export class SkopjeWorld extends World {
           const id = place();
           benches[id] = { x, y, z, angle: yaw } as Scatter['benches'][number];
           all.push(breakable(boxCollider(x, z, 0.95, 0.32, yaw, y - 1, y + 1, false), 'bench', id));
-        } else if (b.kind === 'car') all.push(boxCollider(x, z, 2.05, 0.84, yaw, y - 1, y + 1.4, false));
+        } else if (isCar(b.kind)) all.push(boxCollider(x, z, 2.05, 0.84, yaw, y - 1, y + 1.4, false));
         else if (b.kind === 'stop') {
           const [c, s] = [Math.cos(yaw), Math.sin(yaw)];
           all.push(boxCollider(x - s * 0.59, z + c * 0.59, 2, 0.1, yaw, y - 1, y + 2.5, false));

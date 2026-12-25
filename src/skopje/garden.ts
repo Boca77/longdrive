@@ -89,18 +89,20 @@ function pier(g: GeoBuilder, at: P3, angle: number, tall: number, c: Rgb): void 
   g.reset();
 }
 
-export function enclose(lie: Lie, tile: Tile, y: Yard): void {
-  const g = y.solid;
+/** Puts it all up, each part in the yard that is given for its place. */
+export function enclose(lie: Lie, tile: Tile, yard: (x: number, z: number) => Yard): void {
   for (const { kind, line } of tile.fences) {
     if (kind < Fence.Rail) continue;
     if (kind >= Fence.Line) {
-      wire(lie, g, line, kind === Fence.Drop);
+      wire(lie, yard, line, kind === Fence.Drop);
       continue;
     }
     for (let i = 0; i + 3 < line.length; i += 2) {
       const [ax, az, bx, bz] = [line[i]!, line[i + 1]!, line[i + 2]!, line[i + 3]!];
       const long = Math.hypot(bx - ax, bz - az);
       if (long < 0.15) continue;
+      const y = yard((ax + bx) / 2, (az + bz) / 2);
+      const g = y.solid;
       const angle = Math.atan2(bz - az, bx - ax);
       const luck = (n: number): number => hash2(Math.floor((ax + 3) / 17), Math.floor((az + 5) / 17), 60 + n);
       const every = kind === Fence.Green ? 2.6 : kind === Fence.Rail ? 5.4 : kind === Fence.Gate ? 99 : 8;
@@ -194,7 +196,7 @@ export function enclose(lie: Lie, tile: Tile, y: Yard): void {
 }
 
 /** Wires that sag from pole to pole, or a single one to the eaves of a house. */
-function wire(lie: Lie, g: GeoBuilder, line: Float32Array, single: boolean): void {
+function wire(lie: Lie, yard: (x: number, z: number) => Yard, line: Float32Array, single: boolean): void {
   const n = line.length / 2;
   const side = (i: number): [number, number] => {
     const [a, b] = [Math.max(0, i - 1), Math.min(n - 1, i + 1)];
@@ -208,6 +210,7 @@ function wire(lie: Lie, g: GeoBuilder, line: Float32Array, single: boolean): voi
     const long = Math.hypot(bx - ax, bz - az);
     // Where a pole is missing the wire is as well.
     if (long > 75 || long < 1) continue;
+    const g = yard((ax + bx) / 2, (az + bz) / 2).solid;
     const [s, t] = [side(i), side(i + 1)];
     const ya = lie.height(ax, az) + WIRES.up - 0.22;
     const yb = lie.height(bx, bz) + (single ? 4.6 : WIRES.up - 0.22);
