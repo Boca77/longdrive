@@ -1,0 +1,193 @@
+/** What landmarks are put together from: arcades, porticoes, parts of a plot. */
+import { BLANK } from '../render/city/facade';
+import { frame, type GeoBuilder, type P3, type Rgb, shade } from '../render/geo';
+import type { Plot, Yard } from './raise';
+import type { Rings } from './tile';
+
+/** Somewhere with a direction of its own. */
+export interface Spot {
+  x: number;
+  z: number;
+  angle: number;
+}
+
+export const from = (p: Spot, u: number, v: number): [number, number] => [
+  p.x + u * Math.cos(p.angle) - v * Math.sin(p.angle),
+  p.z + u * Math.sin(p.angle) + v * Math.cos(p.angle),
+];
+
+export const shape = (p: Spot, points: readonly (readonly [number, number])[]): Rings => [
+  new Float32Array(points.flatMap(([u, v]) => from(p, u, v))),
+];
+
+export const rect = (p: Spot, u0: number, v0: number, u1: number, v1: number): Rings =>
+  shape(p, [
+    [u0, v0],
+    [u1, v0],
+    [u1, v1],
+    [u0, v1],
+  ]);
+
+export const round = (p: Spot, u: number, v: number, r: number, n = 24, start = 0): Rings =>
+  shape(
+    p,
+    Array.from({ length: n }, (_, i) => {
+      const a = start + (i / n) * Math.PI * 2;
+      return [u + Math.cos(a) * r, v + Math.sin(a) * r] as const;
+    }),
+  );
+
+/** A box on the plot that stops whoever runs into it. */
+export function stop(
+  y: Yard,
+  p: Spot,
+  u0: number,
+  v0: number,
+  u1: number,
+  v1: number,
+  y0: number,
+  y1: number,
+): void {
+  const [x, z] = from(p, (u0 + u1) / 2, (v0 + v1) / 2);
+  y.block(x, z, Math.abs(u1 - u0) / 2, Math.abs(v1 - v0) / 2, p.angle, y0, y1);
+}
+
+export interface Wall {
+  style?: number;
+  floors?: number;
+  seed?: number;
+  roof?: Rgb;
+  /** How far the wall goes on past the roof. */
+  rim?: number;
+  /** A ledge about the top. */
+  ledge?: Rgb;
+}
+
+/** Walls with a level roof on them. */
+export function mass(y: Yard, rings: Rings, y0: number, y1: number, c: Rgb, o: Wall = {}): void {
+  const { style = BLANK, floors = 1, seed = 3, roof = shade(c, 0.8), rim = 0.5, ledge } = o;
+  y.round(rings, y0, y1, 1, 1 + floors, style, seed, c);
+  if (rim) y.round(rings, y1, y1 + rim, 0, 1, BLANK, seed, ledge ?? shade(c, 0.95));
+  y.cap(rings, y1 + rim, roof);
+}
+
+/** A row of columns along u, from `y0` to `y1`, with foot and head. */
+export function columns(
+  g: GeoBuilder,
+  u0: number,
+  u1: number,
+  v: number,
+  n: number,
+  y0: number,
+  y1: number,
+  r: number,
+  c: Rgb,
+): void {
+  for (let i = 0; i < n; i++) {
+    const u = n > 1 ? u0 + ((u1 - u0) * i) / (n - 1) : (u0 + u1) / 2;
+    g.box(u - r * 1.35, y0, v - r * 1.35, u + r * 1.35, y0 + r * 0.7, v + r * 1.35, c);
+    g.cylinder(u, y0 + r * 0.7, v, r, y1 - r, r * 0.84, 9, shade(c, 0.97), { cap: false });
+    g.cylinder(u, y1 - r, v, r * 0.84, y1 - r * 0.4, r * 1.3, 9, c, { cap: false });
+    g.box(u - r * 1.4, y1 - r * 0.4, v - r * 1.4, u + r * 1.4, y1, v + r * 1.4, c);
+  }
+}
+
+/** A gable of stone over a row of columns, that looks to the side `s` of v. */
+export function pediment(
+  g: GeoBuilder,
+  u0: number,
+  u1: number,
+  back: number,
+  front: number,
+  y: number,
+  high: number,
+  c: Rgb,
+  roof: Rgb,
+): void {
+  const m = (u0 + u1) / 2;
+  const s = Math.sign(front - back) || 1;
+  const face = (v: number, k: number, y0: number, h: number, inset: number, tone: Rgb): void => {
+    const [a, b]: [P3, P3] = [
+      [u0 + inset, y0, v],
+      [u1 - inset, y0, v],
+    ];
+    g.tri(k > 0 ? a : b, k > 0 ? b : a, [m, y0 + h, v], tone);
+  };
+  face(front, s, y, high, 0, c);
+  face(front + 0.06 * s, s, y + high * 0.13, high * 0.68, (u1 - u0) * 0.13, shade(c, 0.84));
+  const [f, b] = [front + 0.25 * s, back];
+  const [lo, hi] = s > 0 ? [b, f] : [f, b];
+  g.quad([u1 + 0.4, y, hi], [u1 + 0.4, y, lo], [m, y + high + 0.15, lo], [m, y + high + 0.15, hi], roof);
+  g.quad([u0 - 0.4, y, lo], [u0 - 0.4, y, hi], [m, y + high + 0.15, hi], [m, y + high + 0.15, lo], roof);
+}
+
+export interface Arcade {
+  /** Of each bay, how much is pier. */
+  pier?: number;
+  /** Where the arches spring from, else as high as fits with `crown` left over them. */
+  spring?: number;
+  crown?: number;
+  sides?: number;
+}
+
+/**
+ * A wall with round openings, from `u0` to `u1` and as thick as from `v0` to `v1`. Solid all round,
+ * so that one may walk or drive through.
+ */
+export function arcade(
+  g: GeoBuilder,
+  u0: number,
+  u1: number,
+  v0: number,
+  v1: number,
+  y0: number,
+  top: number,
+  n: number,
+  c: Rgb,
+  { pier = 0.28, spring, crown = 0.6, sides = 8 }: Arcade = {},
+): void {
+  const w = (u1 - u0) / n;
+  const r = (w * (1 - pier)) / 2;
+  const s = spring ?? Math.max(y0 + 0.4, top - crown - r);
+  const dim = shade(c, 0.82);
+  const low = shade(c, 0.88);
+  /** A piece of both faces, that goes up from `a` and `b` to the top. */
+  const both = (a: number, ya: number, b: number, yb: number, foot: Rgb): void => {
+    g.quad([a, ya, v1], [b, yb, v1], [b, top, v1], [a, top, v1], foot, c);
+    g.quad([b, yb, v0], [a, ya, v0], [a, top, v0], [b, top, v0], foot, c);
+  };
+  for (let i = 0; i < n; i++) {
+    const m = u0 + (i + 0.5) * w;
+    both(m - w / 2, y0, m - r, y0, low);
+    both(m + r, y0, m + w / 2, y0, low);
+    g.quad([m - r, y0, v1], [m - r, y0, v0], [m - r, s, v0], [m - r, s, v1], dim);
+    g.quad([m + r, y0, v0], [m + r, y0, v1], [m + r, s, v1], [m + r, s, v0], dim);
+    for (let k = 0; k < sides; k++) {
+      const at = (j: number): [number, number] => {
+        const a = Math.PI * (1 - j / sides);
+        return [m + Math.cos(a) * r, s + Math.sin(a) * r];
+      };
+      const [[a, ya], [b, yb]] = [at(k), at(k + 1)];
+      both(a, ya, b, yb, c);
+      g.quad([a, ya, v0], [b, yb, v0], [b, yb, v1], [a, ya, v1], dim);
+    }
+  }
+  g.quad([u0, top, v1], [u1, top, v1], [u1, top, v0], [u0, top, v0], shade(c, 1.05));
+  g.quad([u1, y0, v1], [u1, y0, v0], [u1, top, v0], [u1, top, v1], low, c);
+  g.quad([u0, y0, v0], [u0, y0, v1], [u0, top, v1], [u0, top, v0], low, c);
+}
+
+/** Works in the frame of a plot, heights counted from `y`. */
+export function within(y: Yard, p: Spot, height: number, draw: (g: GeoBuilder) => void): void {
+  y.solid.at = frame(p.x, height, p.z, p.angle);
+  draw(y.solid);
+  y.solid.reset();
+}
+
+/** The four sides of a rectangle that is filled by a plot, moved in by some metres. */
+export const inset = (p: Plot, d: number): [number, number, number, number] => [
+  -p.long + d,
+  -p.wide + d,
+  p.long - d,
+  p.wide - d,
+];

@@ -194,9 +194,9 @@ export const SIGHTS: readonly Sight[] = (
       'Skopje Aqueduct',
       'Fifty-five arches, and nobody knows whose',
       'North-west, past the barracks',
-      -1090,
-      -3190,
-      180,
+      -1180,
+      -2815,
+      110,
     ],
     [
       'sk-orizari',

@@ -6,6 +6,7 @@ import { BLANK, FacadeBuilder, SHOPS } from '../render/city/facade';
 import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import type { Lie } from './lie';
 import { build as buildMark } from './marks';
+import { putMonuments } from './monuments';
 import { type House, Kind, type Rings, Roof, type Tile } from './tile';
 
 const hues = (...list: number[]): Rgb[] => list.map(rgb);
@@ -185,13 +186,13 @@ export class Yard {
     }
   }
 
-  /** A level roof. */
-  cap(rings: Rings, y: number, c: Rgb): void {
+  /** A level roof, or a ceiling, seen from below. */
+  cap(rings: Rings, y: number, c: Rgb, below = false): void {
     const outline = rings.map((r) =>
       Array.from({ length: r.length / 2 }, (_, i) => new Vector2(r[i * 2], r[i * 2 + 1])),
     );
     const points = outline.flat();
-    const at = points.map((p) => this.solid.vertex([p.x, y, p.y], [0, 1, 0], c));
+    const at = points.map((p) => this.solid.vertex([p.x, y, p.y], [0, below ? -1 : 1, 0], c));
     for (const [i, j, k] of ShapeUtils.triangulateShape(outline[0]!, outline.slice(1)) as [
       number,
       number,
@@ -199,7 +200,7 @@ export class Yard {
     ][]) {
       const [p, q, r] = [points[i]!, points[j]!, points[k]!];
       const up = (q.y - p.y) * (r.x - p.x) - (q.x - p.x) * (r.y - p.y);
-      if (up > 0) this.solid.face(at[i]!, at[j]!, at[k]!);
+      if (up > 0 !== below) this.solid.face(at[i]!, at[j]!, at[k]!);
       else this.solid.face(at[i]!, at[k]!, at[j]!);
     }
   }
@@ -514,6 +515,7 @@ export function raise(lie: Lie, tile: Tile): Shell {
     if (h.mark && buildMark(y, p)) continue;
     put(y, h, p);
   }
+  putMonuments(lie, tile, y);
   return {
     panes: y.panes.empty ? null : strip(y.panes.build()),
     solid: y.solid.empty ? null : strip(y.solid.build()),

@@ -4,6 +4,7 @@ import { workshop } from '../render/props/workshop';
 import { GARAGE, toWorld } from '../world/landmarks';
 import type { Place, Workshop } from '../world/sites';
 import { AREA, Lay, type Lie, TILE } from './lie';
+import { clear } from './monuments';
 import type { Yard } from './raise';
 import type { Tile } from './tile';
 
@@ -42,16 +43,7 @@ export function clearLots(lie: Lie, tile: Tile): void {
       Math.abs(p.z - tile.z0 - TILE / 2) > TILE / 2 + 20
     )
       continue;
-    const free = <T extends { x: number; z: number }>(list: T[], pad: number): T[] =>
-      list.filter((t) => !inside(p, t.x, t.z, pad));
-    tile.trees = free(tile.trees, 2);
-    tile.cars = free(tile.cars, 2.5);
-    tile.lamps = free(tile.lamps, 0.5);
-    tile.things = free(tile.things, 1);
-    tile.fences = tile.fences.filter(({ line }) => {
-      for (let i = 0; i < line.length; i += 2) if (inside(p, line[i]!, line[i + 1]!, 1)) return false;
-      return true;
-    });
+    clear(tile, (x, z, pad) => inside(p, x, z, pad));
     const { x0, x1, z0, z1 } = YARD;
     const ring = [
       [x0, z0],

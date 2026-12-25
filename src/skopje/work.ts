@@ -5,6 +5,7 @@ import { Decks, layDecks } from './deck';
 import { AREA, Lay, type Lie, TILE } from './lie';
 import { layGround, layStreets, picture, stepFor } from './pave';
 import { type Batch, crowded, erect, fence, plant, TAKEN } from './plant';
+import { clearMonuments } from './monuments';
 import { raise, trim, Yard } from './raise';
 import { clearLots, putWorkshops } from './shops';
 import { strip } from '../render/bake';
@@ -80,6 +81,7 @@ export class Shop {
     if (this.last?.key !== key) {
       const tile = readTile(tx, tz, bytes);
       clearLots(this.lie, tile);
+      clearMonuments(tile);
       this.last = { key, tile, laid: lay(tile) };
     }
     return this.last!;

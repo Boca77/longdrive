@@ -15,10 +15,11 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { clamp01, noise2, smoothstep } from '../core/math';
-import { blend, type Rgb, rgb } from '../render/geo';
+import { blend, frame, GeoBuilder, type Rgb, rgb } from '../render/geo';
 import { handOver } from '../render/lod';
 import { surfaceMaterial } from '../render/materials';
 import { AREA, type Lie, TILES_X, TILES_Z } from './lie';
+import { cross, CROSS } from './monuments';
 
 const WIDTH = AREA.x1 - AREA.x0;
 const DEPTH = AREA.z1 - AREA.z0;
@@ -51,6 +52,11 @@ export class Distance {
     const material = this.cut(surfaceMaterial({ mottle: 0.06, vertexColors: false, map }));
     for (let j = 0; j < DOWN; j++) for (let i = 0; i < ACROSS; i++) this.add(plate(lie, i, j), material);
     this.add(mountains(around, lie), surfaceMaterial({ mottle: 0.12 }));
+    // The cross is seen from everywhere.
+    const g = new GeoBuilder();
+    g.at = frame(CROSS.x, lie.height(CROSS.x, CROSS.z), CROSS.z, CROSS.angle);
+    cross(g);
+    this.add(g.build(), surfaceMaterial({ mottle: 0 }));
   }
 
   private add(g: BufferGeometry, material: Material): void {
