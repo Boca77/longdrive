@@ -397,8 +397,99 @@ function span(r: Float32Array): number {
   return Math.max(x1 - x0, z1 - z0);
 }
 
+const PATCHES = [rgb(0x63625f), rgb(0x6c6a67), rgb(0x868480)] as const;
+const IRON = rgb(0x55534f);
+const RIM = rgb(0x918d86);
+
+/** Which way the street runs at a place, as far as what stands beside it and is painted on it tells. */
+function runs(tile: Tile): (x: number, z: number) => number | null {
+  const known: number[] = [];
+  for (const { kind, line } of tile.stripes) {
+    if (kind !== Stripe.Centre && kind !== Stripe.Dash) continue;
+    for (let i = 0; i + 3 < line.length; i += 2) {
+      const [ax, az, bx, bz] = [line[i]!, line[i + 1]!, line[i + 2]!, line[i + 3]!];
+      const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 12));
+      for (let k = 0; k <= n; k++)
+        known.push(ax + ((bx - ax) * k) / n, az + ((bz - az) * k) / n, Math.atan2(bz - az, bx - ax));
+    }
+  }
+  for (const l of tile.lamps) known.push(l.x, l.z, l.angle + Math.PI / 2);
+  return (x, z) => {
+    let [best, angle]: [number, number | null] = [16, null];
+    for (let i = 0; i < known.length; i += 3) {
+      const d = Math.hypot(known[i]! - x, known[i + 1]! - z);
+      if (d < best) [best, angle] = [d, known[i + 2]!];
+    }
+    return angle;
+  };
+}
+
+/** Where the street has been dug up and closed again, and the lids of what runs below it. */
+function mend(tile: Tile, laid: Uint8Array, tar: Drape, paint: Drape): void {
+  const along = runs(tile);
+  const lift = LIFT[Lay.Road]!;
+  const road = (x: number, z: number): boolean => {
+    const [i, j] = [Math.floor((x - tile.x0) * 2), Math.floor((z - tile.z0) * 2)];
+    return i >= 0 && j >= 0 && i < LAID && j < LAID && laid[j * LAID + i] === Lay.Road;
+  };
+  const STEP = 11;
+  const n = Math.floor(TILE / STEP);
+  const seed = tile.tx * 64 + tile.tz;
+  for (let j = 0; j < n; j++) {
+    for (let i = 0; i < n; i++) {
+      const luck = (k: number): number => hash2(i + j * n, k, seed);
+      const x = tile.x0 + (i + luck(1)) * STEP;
+      const z = tile.z0 + (j + luck(2)) * STEP;
+      if (!road(x, z) || luck(3) > 0.62) continue;
+      if (luck(3) < 0.24) {
+        const disc = (r: number, up: number, c: Rgb): void => {
+          for (let k = 0; k < 10; k++) {
+            const [a, b] = [(k / 10) * Math.PI * 2, ((k + 1) / 10) * Math.PI * 2];
+            paint.wedge(
+              [x, z],
+              [x + Math.cos(a) * r, z + Math.sin(a) * r],
+              [x + Math.cos(b) * r, z + Math.sin(b) * r],
+              lift + up,
+              c,
+            );
+          }
+        };
+        if (![0, 1, 2, 3].every((k) => road(x + Math.cos(k * 1.57) * 0.8, z + Math.sin(k * 1.57) * 0.8)))
+          continue;
+        disc(0.44, 0.008, RIM);
+        disc(0.32, 0.012, IRON);
+        continue;
+      }
+      const angle = along(x, z);
+      if (angle === null) continue;
+      // Most follow the street, some cross it.
+      const cross = luck(4) < 0.3;
+      const [long, half] = cross
+        ? [1.6 + luck(5), 0.35 + luck(6) * 0.3]
+        : [1.2 + luck(5) * 3.4, 0.5 + luck(6) * 0.7];
+      const turn = angle + (cross ? Math.PI / 2 : 0);
+      const [ux, uz] = [Math.cos(turn), Math.sin(turn)];
+      const corners = [-1, 1].flatMap((s) =>
+        [-1, 1].map((t) => [x + ux * long * s - uz * half * t, z + uz * long * s + ux * half * t] as const),
+      );
+      if (!corners.every(([px, pz]) => road(px, pz))) continue;
+      tar.stripe(
+        new Float32Array([x - ux * long, z - uz * long, x + ux * long, z + uz * long]),
+        half * 2,
+        lift + 0.007,
+        PATCHES[Math.floor(luck(7) * PATCHES.length)]!,
+      );
+    }
+  }
+}
+
 /** Everything that lies on the ground of a square, and the paint on it. */
-export function layStreets(lie: Lie, tile: Tile): { paved: Bare; painted: Bare | null; water: Bare | null } {
+export function layStreets(
+  lie: Lie,
+  tile: Tile,
+  /** What lies where, for all the wear and tear that only shows from close by. */
+  laid?: Uint8Array,
+): { paved: Bare; painted: Bare | null; water: Bare | null } {
   const paved = new GeoBuilder();
   const painted = new GeoBuilder();
   const wet = new GeoBuilder();
@@ -442,6 +533,7 @@ export function layStreets(lie: Lie, tile: Tile): { paved: Bare; painted: Bare |
       });
   }
   const paint = new Drape(lie, painted);
+  if (laid) mend(tile, laid, on, paint);
   const over = LIFT[Lay.Road]! + 0.012;
   for (const { kind, line } of tile.stripes) {
     if (kind === Stripe.Rails) {

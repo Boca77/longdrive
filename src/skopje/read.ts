@@ -13,7 +13,8 @@ export class Reader {
   vu(): number {
     let v = 0;
     for (let k = 1; ; k *= 128) {
-      const b = this.bytes[this.at++]!;
+      const b = this.bytes[this.at++];
+      if (b === undefined) throw new Error('The map ends too soon');
       v += (b & 127) * k;
       if (b < 128) return v;
     }

@@ -58,6 +58,11 @@ const ROAD = /* glsl */ `
           }
 `;
 
+/** The same with small square pavers, and with tar that the sun has bleached grey. */
+const TOWN = ROAD.replace('vec2(0.92, 0.62)', 'vec2(0.42, 0.42)')
+  .replace('smoothstep(0.17, 0.23, light)', 'smoothstep(0.23, 0.29, light)')
+  .replace('vec3(1.07, 1.02, 0.94)', 'vec3(1.02, 1.01, 0.99)');
+
 export interface SurfaceOptions extends MeshLambertMaterialParameters {
   /** Strength of the soft, large-scale painted variation. */
   mottle?: number;
@@ -155,7 +160,7 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
           float stroke = brushed.r - 0.5;
           float tone = (wash * 1.5 + stroke) * ${(mottle * 2.6).toFixed(3)};
           diffuseColor.rgb *= (1.0 + tone * vec3(1.12, 1.0, 0.8)) * vCloud;
-          ${sheen ? (pavers ? ROAD.replace('vec2(0.92, 0.62)', 'vec2(0.42, 0.42)') : ROAD) : ''}
+          ${sheen ? (pavers ? TOWN : ROAD) : ''}
         }`,
       );
     if (sway > 0) {

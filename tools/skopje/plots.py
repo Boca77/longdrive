@@ -104,13 +104,15 @@ def bays(city, near, wide, avoid):
     hs = city.houses; ids = hs.tree.query(wide.buffer(40), predicate='intersects')
     solid = [hs.geo[i] for i in ids if hs.kind[i] != H.CANOPY]
     big = [hs.geo[i] for i in ids if hs.kind[i] in BLOCKS or hs.kind[i] in (H.OFFICE, H.SHOP) and hs.area[i] > 500]
-    if not big: return [], []
+    if not big: return [], [], []
     high, stop = STRtree(big), STRtree(solid)
     streets = [e for e in near if e.number < 16]; lines = STRtree([e.line for e in streets])
     half = np.array([e.half for e in streets])
-    paved, cars = [], []
+    # Boulevards have rows of trees there instead.
+    wide_ones = STRtree([e.line.buffer(e.half + 7) for e in streets if e.number < 4])
+    paved, cars, trees = [], [], []
     for e in near:
-        if e.number not in (4, 5, 6, 7, 8) or e.link or e.s[-1] < 26: continue
+        if e.number not in (4, 5, 6, 7, 8) or e.link or e.number == 4 and e.oneway or e.s[-1] < 26: continue
         luck = np.random.default_rng(int(abs(e.pts[0][0]) * 16) * 31 + int(abs(e.pts[0][1]) * 16)).random(4)
         for n, side in enumerate((1, -1)):
             if luck[n] > (0.8 if e.number > 4 else 0.45): continue
@@ -127,6 +129,7 @@ def bays(city, near, wide, avoid):
             i, j = lines.query(test, predicate='dwithin', distance=np.full(len(test), 8.0))
             clash = np.array([streets[b] is not e and test[a].distance(streets[b].line) < half[b] + 0.4 for a, b in zip(i, j)], bool)
             ok[np.unique(i[clash])] = False
+            ok[np.unique(wide_ones.query(test, predicate='intersects')[0])] = False
             if avoid is not None: ok &= ~shapely.intersects(avoid, test)
             i = 0
             while i < len(s):
@@ -136,11 +139,12 @@ def bays(city, near, wide, avoid):
                 if j - i >= 4:
                     paved += list(rects(e.half - 0.3, e.half + 5, 1.36)[i:j])
                     rng = np.random.default_rng(int(m[i][0] * 4) & 0xffffff)
+                    trees += [(*(m[k] + v[k] * (e.half + 6.5)), 1, int(rng.integers(130, 200))) for k in range(i + 1, j, 3)]
                     for k in range(i, j):
                         if rng.random() < 0.84:
                             cars.append((m[k] + v[k] * (e.half + 2.75 + rng.random() * 0.3), np.arctan2(v[k][1], v[k][0]) + np.pi * (rng.random() < 0.3)))
                 i = j
-    return paved, cars
+    return paved, cars, trees
 
 def poles(city, near, box, free):
     """Along the lanes the wires go from pole to pole, with a lamp on each of them."""

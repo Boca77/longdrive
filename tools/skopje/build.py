@@ -50,6 +50,8 @@ if __name__ == '__main__':
     CITY.waters = STRtree([g for _, g in CITY.water_items]); say('ready')
     nx, nz = (X1 - X0) // TILE, (Z1 - Z0) // TILE
     lim = [int(v) for v in sys.argv[1:5]] or [0, 0, nx, nz]
+    # Four squares share a file, so they are always made together.
+    lim = [lim[0] // 2 * 2, lim[1] // 2 * 2, min(nx, (lim[2] + 1) // 2 * 2), min(nz, (lim[3] + 1) // 2 * 2)]
     todo = [(x, z) for x in range(lim[0], lim[2]) for z in range(lim[1], lim[3])]
     os.makedirs(OUT, exist_ok=True)
     with get_context('fork').Pool(4) as pool: made = dict(pool.imap_unordered(one, todo, 4))

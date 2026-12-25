@@ -60,6 +60,10 @@ describe('Skopje', () => {
       }
   });
 
+  it('says so when a file ends too soon, instead of reading on for ever', () => {
+    expect(() => new Reader(new Uint8Array([200])).vu()).toThrow(/too soon/);
+  });
+
   it('has each landmark that is built by hand once', () => {
     const marks = tiles.flatMap((t) => t.houses.map((h) => h.mark)).filter((m) => m > 0);
     for (const m of [3, 4, 5, 6, 8, 9, 12, 17, 18, 37, 38, 42, 44, 48, 51, 57, 58, 59, 60])
@@ -82,7 +86,7 @@ describe('Skopje', () => {
       const g = new GeoBuilder();
       trim(lie, t, () => g);
       expect(sound(strip(g.build()))).toBe(true);
-      expect(sound(layStreets(lie, t).paved)).toBe(true);
+      expect(sound(layStreets(lie, t, lay(t)).paved)).toBe(true);
     }
   });
 

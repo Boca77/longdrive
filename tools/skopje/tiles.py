@@ -114,7 +114,7 @@ class City:
         # Nobody parks where a bus stops, where people cross, or in front of a board.
         keep_off = [g.buffer(13) for c, _, g in (self.things[i] for i in self.thing_tree.query(wide.buffer(20), predicate='intersects')) if c in ('crossing', 'bus_stop')]
         keep_off += [shapely.Point(q[0], q[1]).buffer(9) for q in self.meet.signs if wide.buffer(20).contains(shapely.Point(q[0], q[1]))]
-        bays, nose = P.bays(self, near, wide, whole(keep_off) if keep_off else None)
+        bays, nose, shady = P.bays(self, near, wide, whole(keep_off) if keep_off else None)
         lots = whole(pick(self.thing_tree, self.things, ('parking',)))
         lot = grid(shapely.simplify(shapely.union(area([e for e in paved if e.number == 8]), whole([lots.buffer(-0.2), *bays])).buffer(1.6).buffer(-1.6), 0.18))
         lot = less(lot, road, dirt)
@@ -180,7 +180,7 @@ class City:
         # --- The lie of the land, one square of four metres at a time ---
         w.raw(self.kinds(box, wide, x0, z0, squares, plots))
         self.stripes(w, near, box, put, road, near_c)
-        self.stand(w, near, box, x0, z0, put, dict(road=road, hard=hard, walk=walk, plaza=plaza, verge=verge, walls=walls, river=river, lots=less(lots, road), path=path, lot=lot, nose=nose, garden=garden), near_c, built)
+        self.stand(w, near, box, x0, z0, put, dict(road=road, hard=hard, walk=walk, plaza=plaza, verge=verge, walls=walls, river=river, lots=less(lots, road), path=path, lot=lot, nose=nose, shady=shady, garden=garden), near_c, built)
         return bytes(w.b), len(polys), len(parts)
 
     def kinds(self, box, wide, x0, z0, squares, plots):
@@ -272,7 +272,7 @@ class City:
         cut_out = lambda g, *off: shapely.difference(shapely.intersection(g, box, grid_size=1e-3), whole(off), grid_size=1e-3)
         rng = np.random.default_rng(int(x0 * 7 + z0 * 13 + 1e6) % 2**32)
         block = whole([a['hard'].buffer(0.45), a['walls'].buffer(1.3), a['river'].buffer(1)]); shapely.prepare(block)
-        trees, lamps, cars, props = [], [], [], []
+        trees, lamps, cars, props = list(a['shady']), [], [], []
         kerb, face = a['hard'].buffer(0.25), a['walls'].buffer(0.3); shapely.prepare(kerb); shapely.prepare(face)
         joints = [shapely.points(self.at[n]).buffer(self.join[n] + 5) for e in near for n in (e.a, e.b) if n in self.join]
         corner = whole(joints); shapely.prepare(corner)
@@ -300,8 +300,13 @@ class City:
             if e.number in (2, 3, 4) and luck[0] < 0.94 or e.number == 5 and luck[0] < (0.7 if near_c else 0.3):
                 for side in (1, -1):
                     p, yaw = row(e, 5 + luck[1] * 6, 8 + 2 * luck[2], side * (e.half + (2.3 if e.number < 4 else 1.7)))
-                    ok = inside(p) & ~shapely.contains_xy(block, p[:, 0], p[:, 1]) & ~shapely.contains_xy(corner, p[:, 0], p[:, 1]) & (rng.random(len(p)) < 0.86)
+                    ok = inside(p) & ~shapely.contains_xy(block, p[:, 0], p[:, 1]) & ~shapely.contains_xy(corner, p[:, 0], p[:, 1]) & (rng.random(len(p)) < 0.94)
                     trees += [(*q, 1 if luck[3] < 0.55 else 0, *rng.integers(120, 200, 1)) for q in p[ok]]
+                    if e.number > 3: continue
+                    # A second row where the boulevards have room for it.
+                    p, yaw = row(e, 9 + luck[1] * 6, 9 + 2 * luck[2], side * (e.half + 8.6))
+                    ok = inside(p) & ~shapely.contains_xy(block, p[:, 0], p[:, 1]) & ~shapely.contains_xy(corner, p[:, 0], p[:, 1]) & (rng.random(len(p)) < 0.7)
+                    trees += [(*q, 0 if luck[3] < 0.55 else 1, *rng.integers(120, 200, 1)) for q in p[ok]]
             if e.number in (5, 7) or e.number == 4 and near_c:
                 full = 0.72 if near_c else 0.46 if np.hypot(x0, z0) < 5000 else 0.2
                 p, yaw = row(e, 7 + luck[1] * 4, 5.7, (1 if luck[2] < 0.5 or e.oneway else -1) * (e.half + (0.15 if e.number == 5 else 0.5)))

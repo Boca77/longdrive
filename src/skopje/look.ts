@@ -3,7 +3,7 @@ import { rgb, type Rgb } from '../render/geo';
 
 /** By what lies on the ground, see `Lay`. */
 export const PAVED = [
-  0xa9ac5c, 0x74706c, 0xb7b1a7, 0xccc0ae, 0x7d7973, 0xb09a7c, 0x87944c, 0xb5ab9c, 0x8f857c, 0x5f7a66,
+  0xa9ac5c, 0x7c7a77, 0xb7b1a7, 0xccc0ae, 0x83807c, 0xb09a7c, 0x87944c, 0xb5ab9c, 0x8f857c, 0x5f7a66,
 ] as const;
 export const PAVED_RGB: readonly Rgb[] = PAVED.map(rgb);
 

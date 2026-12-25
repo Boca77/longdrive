@@ -128,7 +128,7 @@ export class Shop {
     const { lie } = this;
     const { tile, laid } = this.open(order);
     const { x0, z0 } = tile;
-    const streets = layStreets(lie, tile);
+    const streets = layStreets(lie, tile, laid);
     // What is not needed a few streets away is put together in small squares.
     const cells = Array.from({ length: CELLS * CELLS }, () => new Yard(lie));
     const near = (x: number, z: number): Yard => {
