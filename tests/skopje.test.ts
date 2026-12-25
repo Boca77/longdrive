@@ -6,7 +6,7 @@ import { GeoBuilder } from '../src/render/geo';
 import { SKOPJE_COURSES } from '../src/race/courses';
 import { Track } from '../src/race/track';
 import { WALL, WIDE } from '../src/skopje/bank';
-import { Decks, layDecks } from '../src/skopje/deck';
+import { Decks, isHung, layDecks } from '../src/skopje/deck';
 import { enclose } from '../src/skopje/garden';
 import { LOOKS } from '../src/skopje/looks';
 import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
@@ -188,6 +188,10 @@ describe('Skopje', () => {
     ).toBeGreaterThan(0.6);
   });
 
+  it('hangs two of its footbridges from cables', () => {
+    expect(new Decks(lie).runs.filter(isHung)).toHaveLength(2);
+  });
+
   it('has a station up on its viaduct, and the buses below', () => {
     const v = lie.viaduct!;
     expect(v.platforms).toHaveLength(5);
@@ -299,6 +303,8 @@ describe('Skopje', () => {
     const houses = tiles.flatMap((t) => t.houses);
     for (const { x, z, look } of LOOKS)
       expect(houses.filter((h) => h.look === look).length, `the house at ${x}, ${z}`).toBe(1);
+    // Schools have a front of their own, also those that nobody has written down.
+    expect(houses.filter((h) => h.look?.order === 'school').length).toBeGreaterThan(150);
     // The City Wall goes on all the way round, also where nobody has been.
     expect(houses.filter((h) => h.look?.order === 'city').length).toBeGreaterThan(25);
     const t = around(-196, 211);

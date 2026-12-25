@@ -10,9 +10,10 @@ import { Fence, type House, Kind, Roof, type Tile } from './tile';
  * What a front is made of. `classical` has pilasters, a cornice and balustrades; `slabs` balconies as long as the
  * house; `boxes` balconies for one flat each; `fins` upright slabs of concrete; `bands` windows in long rows;
  * `stripes` upright bands of another colour; `city` is the City Wall; `frames` has frames round the windows that
- * stand out of the wall; and `bare` is a wall with windows.
+ * stand out of the wall; `school` rows of large windows between piers, with colour under them; and `bare` is a wall with windows.
  */
-type Order = 'classical' | 'slabs' | 'boxes' | 'fins' | 'bands' | 'stripes' | 'city' | 'frames' | 'bare';
+type Order =
+  'classical' | 'slabs' | 'boxes' | 'fins' | 'bands' | 'stripes' | 'city' | 'frames' | 'school' | 'bare';
 
 export interface Look {
   order: Order;
@@ -164,13 +165,79 @@ const HOUSES: Row[] = [
   [560, -40, 4, 'bands', 0xc2263a, 0xe0b84c, { style: 3 }],
   [448, -253, 4, 'slabs', 0xb9b8b2, 0xe2e1dc],
   [453, 472, 3, 'bare', 0xc4b89e, 0xdcd2bc, { foot: 'plain' }],
+  // Hospitals.
+  [-2470, -978, 6, 'bands', 0xd9d0bc, 0xcabfa6, { style: 3, foot: 'plain', high: 4 }],
+  [-1615, 616, 2, 'school', 0xa9b3a6, 0xc4ccc0, { foot: 'plain' }],
+  [-728, 772, 3, 'school', 0xe6e6e0, 0xd3d6d2, { foot: 'plain' }],
+  [-1047, 806, 3, 'school', 0xcfd8d2, 0xb3c4bc, { foot: 'plain' }],
+  [-980, 776, 3, 'school', 0xb9bdae, 0xd2d4c8, { foot: 'plain' }],
+  [-1148, 1003, 3, 'bands', 0xe9eae6, 0xf4f4f0, { foot: 'plain' }],
+  [-1065, 948, 2, 'bands', 0xe4e6e0, 0xf2f2ec, { foot: 'plain' }],
+  [-2463, -785, 8, 'bands', 0xb4a88e, 0xd2c8b0, { style: 3, foot: 'plain', high: 4 }],
+  [-2432, -1885, 6, 'bands', 0x6f8fa8, 0x8c99a6, { style: 0, foot: 'plain', high: 4 }],
+  [631, -718, 3, 'school', 0xe8dfda, 0xd39a94, { foot: 'plain' }],
+  [929, -2645, 1, 'school', 0xb7a598, 0x8a4a42, { foot: 'plain' }],
+  [2390, 890, 1, 'slabs', 0xa5614a, 0xddd8cc, { foot: 'plain', high: 3.4 }],
+  [-2543, -653, 3, 'school', 0x8f8286, 0x5f4a50, { foot: 'plain' }],
+  [680, 1062, 1, 'bands', 0xe7e6e0, 0xf0efe9, { foot: 'plain', high: 3.6 }],
+  // Schools and faculties.
+  [918, -327, 2, 'bands', 0xd8d4ca, 0xe8e5dc, { foot: 'plain', high: 3.6 }],
+  [823, -418, 2, 'school', 0xe2d486, 0xa7cda2, { foot: 'plain' }],
+  [870, -529, 2, 'school', 0xa9d0ad, 0xe6d885, { foot: 'plain' }],
+  [811, -287, 2, 'fins', 0xa7a196, 0xb8b2a6, { foot: 'plain', high: 3.8 }],
+  [609, 874, 1, 'school', 0xe2d3aa, 0xb9b19a, { foot: 'plain' }],
+  [-2887, -977, 1, 'school', 0xe3dac4, 0xb65a4e, { foot: 'plain' }],
+  [-776, 331, 3, 'bare', 0xeceae4, 0xf6f5f0, { foot: 'plain', high: 4 }],
+  [-1193, -341, 3, 'school', 0xb7a661, 0xa89852, { foot: 'plain', high: 3 }],
+  [3834, -595, 3, 'school', 0xb6c4c6, 0xd6858c, { foot: 'plain' }],
+  [-1035, -25, 2, 'school', 0xe8e8e2, 0x4aa596, { foot: 'plain' }],
+  [-2593, -303, 2, 'bare', 0xd3d6b8, 0xe4e6d0, { style: 4, foot: 'plain', high: 3.6 }],
+  [-1910, -852, 2, 'school', 0xe6e2da, 0x9a3f42, { foot: 'plain' }],
+  [-2011, -726, 1, 'school', 0x9db8cc, 0x5a92bc, { foot: 'plain' }],
+  [-2060, -878, 4, 'bands', 0xe6e5e0, 0xefeeea, { foot: 'plain', high: 3.8 }],
+  [-2660, -802, 1, 'school', 0xd9cfa4, 0xc8bb84, { foot: 'plain' }],
+  [3144, 1989, 1, 'school', 0x8a9ca8, 0xb4594a, { foot: 'plain', high: 3.8 }],
+  [-3216, -191, 2, 'bands', 0xd8b23e, 0xc98a3c, { foot: 'plain', high: 3.8 }],
+  [-3290, -203, 2, 'bands', 0x9c4f42, 0xb0604c, { foot: 'plain', high: 3.8 }],
+  [263, 1599, 2, 'school', 0xeae9e4, 0xf3f2ee, { foot: 'plain' }],
+  [-3369, -410, 5, 'frames', 0xb29a72, 0xf2f1ec, { foot: 'plain', high: 4 }],
+  [693, -1494, 3, 'school', 0xb0afb4, 0x8b7f88, { foot: 'plain' }],
+  [368, -1566, 2, 'school', 0xe0cf92, 0xa84f42, { foot: 'plain' }],
+  [-1114, -360, 2, 'school', 0xdcc060, 0xc9ab48, { foot: 'plain' }],
+  [990, 1865, 1, 'bare', 0xf0efeb, 0xf8f8f5, { foot: 'plain', high: 3.6 }],
+  [4008, -613, 3, 'school', 0xe6e6e2, 0xf2f2ee, { foot: 'plain' }],
+  [3393, 457, 5, 'bands', 0x58a392, 0xd6d9d5, { style: 0, foot: 'plain', high: 4.4 }],
+  [-4253, -540, 2, 'school', 0xd8bf6c, 0xe6d7a0, { foot: 'plain', mansard: 0x7d4a3e }],
+  // Ministries, courts and town halls.
+  [766, -71, 3, 'fins', 0xa8ada2, 0xbcc0b5, { foot: 'plain', high: 3.8 }],
+  [678, -132, 5, 'fins', 0x4a4142, 0x5c5152, { foot: 'plain', high: 4 }],
+  [780, -131, 5, 'classical', 0xe2dccd, 0xf1ece0, { foot: 'arches', high: 7.4, storey: 3.2 }],
+  [-558, -658, 4, 'bands', 0x5f4038, 0x6e4a40, { foot: 'plain', high: 3.6 }],
+  [-1075, -670, 1, 'bands', 0xe6e5de, 0xf2f1ec, { foot: 'plain', high: 3.8 }],
+  [-735, 704, 4, 'school', 0xe4e4de, 0xf0f0ea, { foot: 'plain' }],
+  [-1857, 271, 6, 'bands', 0x7fa8b4, 0xe4e6e4, { style: 0, foot: 'plain', high: 4 }],
+  [-944, -366, 3, 'bare', 0xb9b2a4, 0xcbc5b8, { foot: 'plain', high: 3.6 }],
+  [-1663, 465, 1, 'school', 0xe0b2ac, 0xeed2ca, { foot: 'plain' }],
+  [-3024, -750, 5, 'bands', 0xe0c25c, 0x6d9fb8, { foot: 'plain', high: 3.8 }],
+  // Banks, companies and hotels.
+  [-654, 491, 5, 'bands', 0x4f9e88, 0xe8e9e5, { style: 0, high: 4.4 }],
+  [-3332, -1132, 4, 'bands', 0x9a6a48, 0xb98a62, { foot: 'plain', high: 4 }],
+  [-202, -68, 7, 'fins', 0x5a4c46, 0x6e5e56, { foot: 'plain', high: 4.4 }],
+  [-515, 699, 6, 'classical', 0xe8d9a8, 0xf3ead0, { foot: 'arches', high: 7 }],
+  [3296, 740, 5, 'bare', 0xebe8de, 0xf4f2ea, { high: 4.6, mansard: 0x75604f }],
+  [-2211, -1048, 4, 'bands', 0x8fb0bc, 0xe6e8e6, { style: 0, high: 4.6 }],
+  [-3764, -1891, 2, 'bands', 0x59656e, 0x4a545c, { style: 0, foot: 'plain', high: 6, base: 0xe3e2dc }],
+  [3905, 69, 3, 'bands', 0x4a6072, 0xdfe2e2, { style: 0, foot: 'plain', high: 4 }],
+  [-3412, -166, 2, 'boxes', 0xebe8dc, 0xf5f3ea, { high: 4 }],
+  [-2125, -537, 3, 'bands', 0xe2c863, 0x78abc4, { foot: 'plain', high: 3.6 }],
+  [1564, 602, 7, 'bands', 0x54636e, 0xb03a3c, { style: 0, high: 4.4 }],
+  [-2378, -1874, 3, 'bands', 0x5e7890, 0x7b8894, { style: 0, foot: 'plain', high: 4 }],
+  [-136, 355, 5, 'boxes', 0xd3d5d0, 0xe6e7e2],
 ];
 
-/** Further out than this from the middle nobody has gone. */
-const FAR = 1100;
 const NEAR = 3;
 
-const styleOf = (order: Order): number => (order === 'bands' ? 3 : 2);
+const styleOf = (order: Order): number => (order === 'bands' || order === 'school' ? 3 : 2);
 
 /** Paint that has been in the sun and the smoke for years. */
 function aged(hex: number): Rgb {
@@ -184,9 +251,9 @@ export const LOOKS = HOUSES.map(([x, z, floors, order, wall, second, more = {}])
   const look: Look = {
     order,
     floors,
-    storey: 3,
+    storey: order === 'school' ? 3.4 : 3,
     foot: 'shops',
-    high: order === 'city' ? 6.8 : 3.8,
+    high: order === 'city' ? 6.8 : order === 'school' ? 3.4 : 3.8,
     base: aged(base ?? wall),
     wall: aged(wall),
     second: aged(second),
@@ -199,6 +266,40 @@ export const LOOKS = HOUSES.map(([x, z, floors, order, wall, second, more = {}])
 
 /** The bricks of the City Wall, which are not of one colour all the way round. */
 const BRICKS = [BRICK, 0xb8624a, OCHRE, BROWN, 0xa26a52].map(aged);
+
+/** Which looks are about, by squares of 64 m. */
+const CELL = 64;
+const cells = new Map<string, typeof LOOKS>();
+for (const k of LOOKS)
+  for (const x of new Set([k.x - NEAR, k.x + NEAR].map((v) => Math.floor(v / CELL))))
+    for (const z of new Set([k.z - NEAR, k.z + NEAR].map((v) => Math.floor(v / CELL))))
+      cells.set(`${x} ${z}`, [...(cells.get(`${x} ${z}`) ?? []), k]);
+
+const seen = (x: number, z: number): Look | undefined =>
+  cells
+    .get(`${Math.floor(x / CELL)} ${Math.floor(z / CELL)}`)
+    ?.find((k) => Math.abs(k.x - x) < NEAR && Math.abs(k.z - z) < NEAR)?.look;
+
+/** Schools and clinics are painted in pale colours, and brighter ones under the windows. */
+const CLASSES = [0xe8e4d6, 0xe2d6b0, 0xdfe2dc, 0xd9d3c4, 0xe6d9c0, 0xd2dccf].map(aged);
+const BRIGHT = [0xb65a4e, 0x5f97b8, 0xd8b24a, 0x6fa88a, 0xc9c3b2, 0xc98a52].map(aged);
+const CLINIC = /КЛИНИК|БОЛНИЦ|АМБУЛАНТ|ИНСТИТУТ/;
+
+function schoolOf(h: House): Look {
+  const wall = CLASSES[h.seed % CLASSES.length]!;
+  const plain = CLINIC.test(h.name);
+  return {
+    order: 'school',
+    floors: Math.max(1, Math.round(h.top / 3.4) - 1),
+    storey: 3.4,
+    foot: 'plain',
+    high: 3.4,
+    base: wall,
+    wall,
+    second: plain ? CLASSES[(h.seed + 2) % CLASSES.length]! : BRIGHT[(h.seed >> 3) % BRIGHT.length]!,
+    style: 3,
+  };
+}
 
 /** The middle of what an outline encloses. */
 function middle(r: Float32Array): [number, number] {
@@ -246,9 +347,8 @@ export function openFronts(tile: Tile): void {
 export function asSeen(h: House): void {
   const [ring] = h.rings;
   if (!ring || h.mark || h.kind === Kind.Canopy || h.kind === Kind.Shed) return;
-  if (Math.hypot(ring[0]!, ring[1]!) > FAR) return;
   const [x, z] = middle(ring);
-  const known = LOOKS.find((k) => Math.abs(k.x - x) < NEAR && Math.abs(k.z - z) < NEAR)?.look;
+  const known = seen(x, z);
   if (known) h.look = known;
   else if (h.kind === Kind.Wall && h.top < 32)
     h.look = {
@@ -262,6 +362,7 @@ export function asSeen(h: House): void {
       second: rgb(PIER),
       style: 2,
     };
+  else if (h.kind === Kind.School && h.top > 5.5) h.look = schoolOf(h);
   if (!h.look) return;
   h.top = h.look.high + h.look.floors * h.look.storey;
   h.roof = Roof.Flat;

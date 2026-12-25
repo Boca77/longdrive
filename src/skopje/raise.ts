@@ -520,6 +520,8 @@ function named(g: GeoBuilder, h: House, p: Plot): void {
   const high = Math.min(trade ? 1.9 : 1.5, all * 0.3);
   const y =
     from + Math.max(look.shops ? Math.min(3.6, all - high - 0.1) : 2.9, Math.min(all - high - 0.35, 7.5));
+  // In front of what stands out of the wall.
+  const off = h.look ? 0.3 : 0;
   for (const w of other ? [first, other] : [first]) {
     const wide = Math.min(w.long * 0.9, trade ? 22 : 26);
     const angle = Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]);
@@ -528,10 +530,10 @@ function named(g: GeoBuilder, h: House, p: Plot): void {
       const lines = h.name.length > 15 && h.name.includes(' ') ? 2 : 1;
       const need = Math.min(wide, (h.name.length / lines + 3) * 6 * (high / (lines * 9.5)));
       g.at = frame(x, y, z, angle);
-      shelf(g, -need / 2, 0, need / 2, high, 0.22, c);
+      shelf(g, -need / 2, 0, need / 2, high, 0.22 + off, c);
       g.reset();
-      signOn(g, { x, y, z, angle, out: 0.24 }, h.name, need * 0.92, high, pale ? IRON : CREAM, 2);
-    } else signOn(g, { x, y, z, angle, out: 0.09 }, h.name, wide * 0.8, high, c, 2);
+      signOn(g, { x, y, z, angle, out: 0.24 + off }, h.name, need * 0.92, high, pale ? IRON : CREAM, 2);
+    } else signOn(g, { x, y, z, angle, out: 0.09 + off }, h.name, wide * 0.8, high, c, 2);
   }
 }
 

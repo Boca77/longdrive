@@ -178,7 +178,25 @@ export function putSeen(y: Yard, h: House, p: Plot, look: Look, from: number): v
     else if (order === 'bands')
       for (let f = 0; f <= look.floors; f++)
         ledge(g, r, y0 + f * step - 0.42, y0 + f * step + 0.62, look.style ? 0.16 : 0.1, second, 0.1);
-    else if (order === 'stripes')
+    else if (order === 'school') {
+      // The ground floor is like the others.
+      const all = look.floors + 1;
+      const each = (y1 - from) / all;
+      for (let f = 0; f <= all; f++)
+        ledge(
+          g,
+          r,
+          from + f * each - (f ? 0.5 : 0),
+          from + f * each + (f < all ? each * 0.27 : 0.2),
+          0.07,
+          second,
+          0,
+        );
+      for (let i = 0; i <= bays; i++) {
+        before(g, r, Math.min(r.long - 0.2, Math.max(0.2, i * bay)), 0);
+        shelf(g, -0.2, from, 0.2, y1 + 0.2, 0.24, shade(wall, 1.06));
+      }
+    } else if (order === 'stripes')
       for (let i = 0; i <= bays; i++) {
         before(g, r, Math.min(r.long - 0.5, Math.max(0.5, i * bay)), 0);
         if (i % 3 === 1) shelf(g, -0.72, y0, 0.72, y1 + 0.3, 0.12, second);

@@ -178,6 +178,17 @@ export const isStone = (r: Run): boolean =>
 export const isFine = (r: Run): boolean => /^Мост на (уметноста|цивилизациите)/.test(r.edge.name);
 const PALE = rgb(0xf3efe4);
 
+/** The footbridges over the Vardar that hang from cables: by the ship, and at the hospital in Karpos. */
+const HUNG = [
+  [-103, -82],
+  [-2427, -1774],
+] as const;
+export const isHung = (r: Run): boolean =>
+  !r.bed &&
+  r.edge.way === Way.Footway &&
+  r.s[r.n - 1]! > 60 &&
+  HUNG.some(([x, z]) => Math.hypot(r.x[r.n >> 1]! - x, r.z[r.n >> 1]! - z) < 25);
+
 export class Decks {
   readonly runs: Run[] = [];
   private readonly cells = new Map<number, number[]>();
@@ -549,6 +560,8 @@ export function layDecks(
         ? [PALE, shade(PALE, 0.8)]
         : [CONCRETE, CONCRETE_DARK];
     if (fine) spans(g, lie, r, mine);
+    const hung = isHung(r);
+    if (hung) cables(g, lie, r, mine, hard);
     const at = (i: number, lat: number, dy: number): P3 => [
       r.x[i]! + r.ax[i]! * lat,
       r.y[i]! + dy,
@@ -742,7 +755,7 @@ export function layDecks(
           mast(g, x, y, z, -r.ax[i + 1]! * side, -r.az[i + 1]! * side);
         }
       }
-      if (pier && open && !stone && !fine && high > 3.2) pillars(g, lie, r, i, free, hard, dark);
+      if (pier && open && !stone && !fine && !hung && high > 3.2) pillars(g, lie, r, i, free, hard, dark);
     }
     // Round where it meets others, so that no wedge stays open between them.
     for (const [end, node] of [
@@ -771,6 +784,60 @@ export function layDecks(
 }
 
 const EDGING = rgb(0xcfc9bb);
+
+const CABLE = rgb(0x4d5358);
+
+/** Two gates of steel with cables over them, from which a footbridge hangs. */
+function cables(
+  g: GeoBuilder,
+  lie: Lie,
+  r: Run,
+  mine: (x: number, z: number) => boolean,
+  hard: number[],
+): void {
+  const all = r.s[r.n - 1]!;
+  const out = r.half + 0.55;
+  const spot = (s: number, lat: number, up: number): P3 => {
+    let i = 0;
+    while (i < r.n - 2 && r.s[i + 1]! < s) i++;
+    const t = (s - r.s[i]!) / (r.s[i + 1]! - r.s[i]! || 1);
+    const m = (l: Float32Array | Float64Array | number[]): number => l[i]! + (l[i + 1]! - l[i]!) * t;
+    return [m(r.x) + m(r.ax) * lat, m(r.y) + up, m(r.z) + m(r.az) * lat];
+  };
+  const gates = [all * 0.2, all * 0.8] as const;
+  const tall = all * 0.085;
+  /** How high the cable hangs over the deck. */
+  const over = (s: number): number => {
+    if (s < gates[0]) return 0.4 + (tall - 0.4) * (s / gates[0]);
+    if (s > gates[1]) return 0.4 + (tall - 0.4) * ((all - s) / (all - gates[1]));
+    const t = (s - all / 2) / (all / 2 - gates[0]);
+    return 1.3 + (tall - 1.3) * t * t;
+  };
+  const step = 2.4;
+  const n = Math.ceil(all / step);
+  for (const side of [-1, 1]) {
+    for (let k = 0; k < n; k++) {
+      const [a, b] = [(all * k) / n, (all * (k + 1)) / n];
+      const [p, q] = [spot(a, side * out, over(a)), spot(b, side * out, over(b))];
+      if (!mine((p[0] + q[0]) / 2, (p[2] + q[2]) / 2)) continue;
+      g.beam(p, q, 0.055, CABLE);
+      if (k) g.beam(spot(a, side * out, -0.3), p, 0.022, CABLE);
+    }
+    for (const s of gates) {
+      const [x, y, z] = spot(s, side * out, 0);
+      if (!mine(x, z)) continue;
+      const foot = lie.height(x, z) - 2;
+      g.cylinder(x, foot, z, 0.36, y + tall + 0.3, 0.26, 8, PALE);
+      hard.push(x, z, 0.36, 0.36, 0, foot, y + tall, 0);
+    }
+  }
+  for (const s of gates) {
+    const [x, , z] = spot(s, 0, 0);
+    if (!mine(x, z)) continue;
+    for (const up of [tall * 0.62, tall]) g.beam(spot(s, -out, up), spot(s, out, up), 0.2, PALE);
+  }
+}
+
 const lit = (r: Run): boolean => r.edge.way > Way.Trunk && r.edge.way <= Way.Tertiary && !r.edge.link;
 
 const SLEEPER = rgb(0x6d5f52);

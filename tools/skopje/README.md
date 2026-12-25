@@ -15,7 +15,7 @@ The Riviera is made up as the game starts. Skopje is not: its streets, houses, r
 
 The game says so beside the big map, and that must stay.
 
-The landmarks are built by hand in `src/skopje`, and the houses in the middle of the city after what was seen of them in photographs, written down house by house in `looks.ts`. The oldest of them were made after looking at photographs; the malls, Cevahir Sky City and Porta Vlae after their outlines and heights and what is commonly known of them. No photograph is part of the game.
+The landmarks are built by hand in `src/skopje`, and the houses in the middle of the city, and many schools, hospitals, banks and offices elsewhere, after what was seen of them in photographs, written down house by house in `looks.ts`. The oldest of them were made after looking at photographs; the malls, Cevahir Sky City and Porta Vlae after their outlines and heights and what is commonly known of them. No photograph is part of the game.
 
 ## Making it again
 
