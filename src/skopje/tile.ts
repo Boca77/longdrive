@@ -36,6 +36,15 @@ export interface Tile {
   cars: (Spot & { yaw: number })[];
   things: (Spot & { kind: number; angle: number; r: number })[];
   fences: { kind: number; line: Float32Array }[];
+  /** Boards that name the streets ahead: where they stand, half the width of the road, and what they say. */
+  signs: {
+    x: number;
+    z: number;
+    angle: number;
+    kind: number;
+    half: number;
+    rows: { turn: number; text: string }[];
+  }[];
 }
 
 /** Sorts of building, in the order of the tools. */
@@ -54,9 +63,22 @@ export const Kind = {
   Shed: 11,
   Landmark: 12,
   Canopy: 13,
+  /** Of the City Wall, as the high blocks round the centre are called. */
+  Wall: 14,
 } as const;
 export const Roof = { Flat: 0, Hip: 1, Gable: 2, Shallow: 3 } as const;
-export const Stripe = { Centre: 0, Dash: 1, Solid: 2, Stop: 3, Zebra: 4, Rails: 5, Edge: 6 } as const;
+export const Stripe = {
+  Centre: 0,
+  Dash: 1,
+  Solid: 2,
+  Stop: 3,
+  Zebra: 4,
+  Rails: 5,
+  Edge: 6,
+  Yellow: 7,
+  Yield: 8,
+  /** And more for each way that is allowed: 1 left, 2 ahead, 4 right. */ Arrow: 16,
+} as const;
 export const Land = {
   Yard: 0,
   Park: 1,
@@ -141,6 +163,14 @@ export function readTile(tx: number, tz: number, bytes: Uint8Array): Tile {
     cars: spots(() => ({ yaw: turn(r.u8()) })),
     things: spots(() => ({ angle: turn(r.u8()), kind: r.u8(), r: r.u8() / 4 })),
     fences: lines(),
+    signs: list(() => ({
+      x: x0 + r.vs() / UNIT,
+      z: z0 + r.vs() / UNIT,
+      angle: turn(r.u8()),
+      kind: r.u8(),
+      half: r.u8() / 8,
+      rows: list(() => ({ turn: r.u8(), text: r.text() })),
+    })),
   };
 }
 

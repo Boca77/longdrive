@@ -10,7 +10,7 @@ import { STONE, type Yard } from './raise';
 import { fill, Land, LAID, LAND_ROW, ThingKind, type Tile } from './tile';
 
 /** What there are models of. */
-export const MODELS = ['lamp', 'mast', 'car', 'bench', 'stop', 'tap', 'bollard', 'bin'] as const;
+export const MODELS = ['lamp', 'mast', 'car', 'bench', 'stop', 'tap', 'bollard', 'bin', 'rose'] as const;
 export type ModelKind = (typeof MODELS)[number] | TreeKind;
 
 /** Copies of one model, sorted by the small squares of the map they stand in. */
@@ -77,6 +77,20 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
     });
   };
   for (const t of tile.trees) {
+    if (t.kind === 2) {
+      const [turn, y] = [
+        hash2(Math.round(t.x * 4), Math.round(t.z * 4), 5) * 6.3,
+        lie.height(t.x, t.z) + 0.15,
+      ];
+      q.setFromAxisAngle(UP, turn);
+      const at = new Matrix4().compose(
+        new Vector3(t.x, y, t.z),
+        q,
+        new Vector3(1, 1, 1).multiplyScalar(t.size),
+      );
+      add('rose', { matrix: at });
+      continue;
+    }
     const luck = hash2(Math.round(t.x * 4), Math.round(t.z * 4), 3);
     // Planes and limes line the streets, with poplars and firs here and there.
     const kind: TreeKind = t.kind
@@ -230,6 +244,31 @@ function grow(
   }
 }
 
+/** A rail of steel on short posts, as along every motorway. */
+function guard(g: GeoBuilder, p: P3, q: P3, angle: number, posts: number): void {
+  const m = (t: number, up: number, s: number): P3 => [
+    p[0] + (q[0] - p[0]) * t - Math.sin(angle) * s,
+    p[1] + (q[1] - p[1]) * t + up,
+    p[2] + (q[2] - p[2]) * t + Math.cos(angle) * s,
+  ];
+  const c = rgb(0xb9bdbc);
+  for (const s of [1, -1]) {
+    const [a, b] = s > 0 ? [0, 1] : [1, 0];
+    g.quad(
+      m(a, 0.42, 0.05 * s),
+      m(b, 0.42, 0.05 * s),
+      m(b, 0.58, 0.1 * s),
+      m(a, 0.58, 0.1 * s),
+      shade(c, 0.8),
+    );
+    g.quad(m(a, 0.58, 0.1 * s), m(b, 0.58, 0.1 * s), m(b, 0.75, 0.05 * s), m(a, 0.75, 0.05 * s), c);
+  }
+  for (let k = 0; k < posts; k++) {
+    const t = (k + 0.5) / posts;
+    g.beam(m(t, -0.3, 0), m(t, 0.62, 0), 0.05, shade(c, 0.7));
+  }
+}
+
 /** Fences and walls. Those of the fortress show from afar and go with the houses. */
 export function fence(lie: Lie, tile: Tile, y: Yard, old: boolean): void {
   const g = y.solid;
@@ -259,6 +298,11 @@ export function fence(lie: Lie, tile: Tile, y: Yard, old: boolean): void {
             g.box(s, high, 0.45, s + 1.5, high + 1, 0.95, STONE);
           g.reset();
           y.block(x, z, half, 0.95, angle, low - 3, high + 1);
+          continue;
+        }
+        if (kind === 4) {
+          guard(g, p, q, angle, Math.max(1, Math.round((half * 2) / 4)));
+          y.block(x, z, half, 0.12, angle, low - 1, Math.max(p[1], q[1]) + 0.8, false);
           continue;
         }
         const [tall, wide, c] =

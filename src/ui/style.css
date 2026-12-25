@@ -701,6 +701,16 @@ body.pad .paints input:focus + span {
   font-size: 17px;
 }
 
+#atlas-credit {
+  padding-right: 20px;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+#atlas-credit a {
+  color: inherit;
+}
+
 #atlas .round {
   background: rgb(42 31 51 / 0.82);
 }

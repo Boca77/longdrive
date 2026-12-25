@@ -163,6 +163,7 @@ export class City {
     crowd.setLimits('car', [fine * 0.4, reach * 1.1], s);
     crowd.setLimits('bench', [fine * 0.5, reach * 0.6], s);
     crowd.setLimits('stop', [reach], s);
+    crowd.setLimits('rose', [fine * 0.35, reach * 0.8], s * 0.5);
     for (const kind of ['tap', 'bollard', 'bin'] as const) crowd.setLimits(kind, [fine], s);
     this.eye.x = Infinity;
   }

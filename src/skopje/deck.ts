@@ -43,6 +43,10 @@ const COBBLE = rgb(0xb7a68f);
 export const isStone = (r: Run): boolean =>
   r.edge.way >= Way.Pedestrian && r.edge.way !== Way.Rail && Math.hypot(r.x[r.n >> 1]!, r.z[r.n >> 1]!) < 60;
 
+/** The two bridges of ten years ago: white, on arches, with rails like those of a palace. */
+export const isFine = (r: Run): boolean => /^Мост на (уметноста|цивилизациите)/.test(r.edge.name);
+const PALE = rgb(0xf3efe4);
+
 export class Decks {
   readonly runs: Run[] = [];
   private readonly cells = new Map<number, number[]>();
@@ -194,7 +198,13 @@ export function layDecks(
     const stone = isStone(r);
     const foot = r.edge.way >= Way.Pedestrian && r.edge.way !== Way.Rail;
     const top = stone ? COBBLE : PAVED_RGB[layOf(r)]!;
-    const [wall, dark]: [Rgb, Rgb] = stone ? [STONE, shade(STONE, 0.86)] : [CONCRETE, CONCRETE_DARK];
+    const fine = isFine(r);
+    const [wall, dark]: [Rgb, Rgb] = stone
+      ? [STONE, shade(STONE, 0.86)]
+      : fine
+        ? [PALE, shade(PALE, 0.8)]
+        : [CONCRETE, CONCRETE_DARK];
+    if (fine) spans(g, lie, r, mine);
     const at = (i: number, lat: number, dy: number): P3 => [
       r.x[i]! + r.ax[i]! * lat,
       r.y[i]! + dy,
@@ -255,7 +265,21 @@ export function layDecks(
         // A parapet of concrete along roads, and railings along footways.
         const rail = foot && !stone;
         const tall = stone ? 0.85 : rail ? 1.05 : 0.86;
-        if (rail) {
+        if (fine) {
+          const [a, b] = [at(p, lat, 0), at(q, lat, 0)];
+          g.quad(...edge(at, i, side, r.half, out), wall);
+          const ends = (v: P3, up: number): P3 => [v[0], v[1] + up, v[2]];
+          g.beam(ends(a, 0.09), ends(b, 0.09), 0.13, wall);
+          g.beam(ends(a, 1), ends(b, 1), 0.13, wall);
+          const n = Math.max(1, Math.round(long / 0.55));
+          for (let s = 0; s < n; s++) {
+            const t = (s + 0.5) / n;
+            const m = (k: 0 | 1 | 2): number => a[k] + (b[k] - a[k]) * t;
+            const [x, y, z] = [m(0), m(1), m(2)];
+            g.cylinder(x, y + 0.15, z, 0.07, y + 0.45, 0.12, 5, wall, { cap: false });
+            g.cylinder(x, y + 0.45, z, 0.12, y + 0.92, 0.06, 5, wall, { cap: false });
+          }
+        } else if (rail) {
           g.quad(...edge(at, i, side, r.half, out), wall);
           for (const h of [0.35, 0.7, 1.05])
             g.beam(at(i, side * (r.half + 0.1), h), at(i + 1, side * (r.half + 0.1), h), 0.025, STEEL);
@@ -288,7 +312,7 @@ export function layDecks(
           0,
         );
       }
-      if (pier && open && !stone && high > 3.2) pillars(g, lie, r, i, free, hard, dark);
+      if (pier && open && !stone && !fine && high > 3.2) pillars(g, lie, r, i, free, hard, dark);
       if (r.edge.way <= Way.Tertiary && !r.edge.oneway && r.half > 2.9) {
         for (let s = 1; s + 3 <= long + 0.5 || s === 1; s += 7.5) {
           const [t0, t1] = [Math.min(1, s / long), Math.min(1, (s + 3) / long)];
@@ -316,6 +340,47 @@ export function layDecks(
     paint: paint.empty ? null : strip(paint.build()),
     hard,
   };
+}
+
+/** Arches of white concrete under a bridge, from bank to bank, on two stout piers in the river. */
+function spans(g: GeoBuilder, lie: Lie, r: Run, mine: (x: number, z: number) => boolean): void {
+  const all = r.s[r.n - 1]!;
+  const at = (s: number, lat: number, y: (deck: number, ground: number) => number): P3 => {
+    let i = 0;
+    while (i < r.n - 2 && r.s[i + 1]! < s) i++;
+    const t = Math.min(1, Math.max(0, (s - r.s[i]!) / (r.s[i + 1]! - r.s[i]! || 1)));
+    const lerp = (l: Float32Array): number => l[i]! + (l[i + 1]! - l[i]!) * t;
+    const [x, z] = [lerp(r.x) + lerp(r.ax) * lat, lerp(r.z) + lerp(r.az) * lat];
+    return [x, y(lerp(r.y), lie.height(x, z)), z];
+  };
+  const n = Math.max(1, Math.round(all / 28));
+  const steps = 12;
+  for (let k = 0; k < n; k++) {
+    const [s0, s1] = [(all * k) / n, (all * (k + 1)) / n];
+    for (const lat of [-r.half * 0.8, 0, r.half * 0.8])
+      for (let j = 0; j < steps; j++) {
+        const rib = (m: number): P3 => {
+          const u = (m / steps) * 2 - 1;
+          return at(s0 + ((s1 - s0) * m) / steps, lat, (deck, ground) => {
+            const crown = deck - THICK - 0.25;
+            const foot = Math.max(ground - 0.5, crown - 4.6);
+            return foot + (crown - foot) * (1 - u * u);
+          });
+        };
+        const [a, b] = [rib(j), rib(j + 1)];
+        if (!mine((a[0] + b[0]) / 2, (a[2] + b[2]) / 2)) continue;
+        g.beam(a, b, 0.34, shade(PALE, 0.93));
+      }
+    if (!k) continue;
+    const p = at(s0, 0, (_, ground) => ground - 1);
+    const q = at(s0, 0, (deck) => deck - THICK);
+    if (!mine(p[0], p[2])) continue;
+    const e = at(s0, 1, (deck) => deck);
+    g.at = frame(p[0], 0, p[2], Math.atan2(e[2] - p[2], e[0] - p[0]));
+    g.box(-r.half - 0.5, p[1], -1, r.half + 0.5, q[1] - 3.6, 1, PALE);
+    g.box(-r.half, q[1] - 3.6, -0.6, r.half, q[1], 0.6, shade(PALE, 0.95));
+    g.reset();
+  }
 }
 
 /** The ledge outside the road, from above. */

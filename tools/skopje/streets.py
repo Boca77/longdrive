@@ -16,6 +16,12 @@ KINDS = {
     'pedestrian': (10, 5.5, 5.5, 0, 0, 0), 'footway': (11, 2.2, 2.2, 0, 0, 0), 'path': (12, 1.5, 1.5, 0, 0, 0),
     'cycleway': (13, 2.2, 2.2, 0, 0, 0), 'steps': (14, 2.4, 2.4, 0, 0, 0), 'rail': (15, 3.4, 3.4, 0, 0, 0),
 }
+# How many lanes the great boulevards have on each side, which the map data does not tell.
+WIDE = {
+    'Партизански одреди': 3, 'Илинден': 3, '8-ми Септември': 3, 'Србија': 3, 'Јане Сандански': 3, 'Гоце Делчев': 3,
+    'Крсте Мисирков': 3, 'Кочо Рацин': 3, 'АСНОМ': 3, 'Александар Македонски': 3, 'Кузман Јосифовски Питу': 3,
+    'Свети Климент Охридски': 3, 'Киро Глигоров': 3, 'Никола Карев': 3,
+}
 DRIVEN = set(range(10))
 UNKNOWN = {'unknown': 'service', 'bridleway': 'path'}
 
@@ -92,6 +98,8 @@ def read():
             if width and 2 < width < 30: w = width
             lanes = (n[4], 0) if oneway else (n[3], n[3])
             if link: lanes = (1, 0 if oneway else 1)
+            elif oneway and 1 < n[0] < 5 and WIDE.get(name.removeprefix('Булевар ')): lanes, w = (3, 0), 9.8
+            elif name == 'Митрополит Теодосиј Гологанов' and not oneway: lanes, w = (2, 2), 12.6
             pieces.append(Edge(kind, *ids, q, oneway, link, name, lv, br, surf, limits[0] if limits else 0, w, lanes=lanes))
     return pieces, len(nodes)
 

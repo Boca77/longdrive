@@ -3,8 +3,9 @@ import { SHOPS } from '../render/city/facade';
 import { type GeoBuilder, type P3, rgb, shade } from '../render/geo';
 import { BRONZE, figure, lion, MARBLE, rider } from './figures';
 import { AREA, type Edge, type Lie, TILE } from './lie';
-import { arcade, columns, mass, rect, round, shape, type Spot, stop, within } from './masonry';
+import { arcade, columns, mass, rect, round, shape, type Spot, stop, within, candelabra } from './masonry';
 import { STONE, type Yard } from './raise';
+import { beggar, bull, carousel, cleaner, diver, shoppers } from './sights';
 import type { Tile } from './tile';
 
 const deg = Math.PI / 180;
@@ -278,8 +279,8 @@ export function cross(g: GeoBuilder): void {
       }
     }
   };
-  lattice((t, a, b) => [a * 2.9, 6 + t * 60, b * 2.9], 11, 0.3);
-  for (const s of [-1, 1]) lattice((t, a, b) => [s * (2.9 + t * 18), 44.4 + a * 2.9, b * 2.9], 4, 0.28);
+  lattice((t, a, b) => [a * 2.9, 6 + t * 60, b * 2.9], 11, 0.46);
+  for (const s of [-1, 1]) lattice((t, a, b) => [s * (2.9 + t * 18), 44.4 + a * 2.9, b * 2.9], 4, 0.44);
 }
 
 function platform(y: Yard, p: Spot, h: number): void {
@@ -349,6 +350,18 @@ function crowds(y: Yard, tile: Tile): void {
       if (Math.floor((x - AREA.x0) / TILE) !== tile.tx || Math.floor((z - AREA.z0) / TILE) !== tile.tz)
         return;
       const off = e.width / 2 + 0.55;
+      if (i % 3 === 0)
+        for (const s of [-1, 1]) {
+          const [dx, dz] = [Math.cos(turn) * (art ? 2.6 : 3.2), Math.sin(turn) * (art ? 2.6 : 3.2)];
+          candelabra(
+            y.solid,
+            x + dx - Math.sin(turn) * off * s,
+            h - 0.2,
+            z + dz + Math.cos(turn) * off * s,
+            MARBLE,
+            4.8,
+          );
+        }
       for (const s of art ? [-1, 1] : [i % 2 ? 1 : -1]) {
         const p = { x: x - Math.sin(turn) * off * s, z: z + Math.cos(turn) * off * s, angle: turn };
         within(y, p, h, (g) => {
@@ -421,6 +434,12 @@ const ALL: readonly Monument[] = [
         });
     }),
   },
+  { x: -94, z: 62, angle: 0, clear: about(7), build: carousel },
+  { x: -7, z: 43, angle: 0.8, build: diver },
+  { x: -188, z: 214, angle: 1.9, clear: about(2), build: bull },
+  { x: -176, z: 189, angle: 0.6, clear: about(2), build: beggar },
+  { x: -169, z: 199, angle: -2.4, clear: about(2), build: cleaner },
+  { x: -204, z: 262, angle: 1.2, clear: about(2), build: shoppers },
   { x: 68, z: 382, angle: 2, clear: about(2), build: hero(3.6, { arm: 'up' }) },
   { x: -268, z: -200, angle: Math.PI, clear: about(4), build: beast },
   { x: -273, z: -243, angle: Math.PI, clear: about(4), build: beast },

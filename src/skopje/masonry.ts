@@ -1,8 +1,16 @@
 /** What landmarks are put together from: arcades, porticoes, parts of a plot. */
 import { BLANK } from '../render/city/facade';
-import { frame, type GeoBuilder, type P3, type Rgb, shade } from '../render/geo';
-import type { Plot, Yard } from './raise';
+import { frame, type GeoBuilder, type P3, type Rgb, rgb, shade } from '../render/geo';
+import { type Plot, walls, type Yard } from './raise';
 import type { Rings } from './tile';
+
+export type Builder = (y: Yard, p: Plot) => void;
+
+export const WHITE = rgb(0xf3efe6);
+export const CREAM = rgb(0xefe4cc);
+export const GOLD = rgb(0xe0b652);
+export const GLASS = rgb(0x86aab8);
+export const DARK = rgb(0x3d3a3c);
 
 /** Somewhere with a direction of its own. */
 export interface Spot {
@@ -191,3 +199,103 @@ export const inset = (p: Plot, d: number): [number, number, number, number] => [
   p.long - d,
   p.wide - d,
 ];
+
+/** What is put on every wall of a ring that is long enough, in the wall's own frame: u along it, v out. */
+export function onWalls(
+  y: Yard,
+  rings: Rings,
+  least: number,
+  draw: (g: GeoBuilder, long: number, k: number) => void,
+): void {
+  walls(rings).forEach((w, k) => {
+    if (w.long < least) return;
+    y.solid.at = frame(
+      (w.a[0] + w.b[0]) / 2,
+      0,
+      (w.a[1] + w.b[1]) / 2,
+      Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]),
+    );
+    draw(y.solid, w.long, k);
+  });
+  y.solid.reset();
+}
+
+/** A ledge round a building. */
+export function cornice(y: Yard, rings: Rings, y0: number, high: number, out: number, c: Rgb): void {
+  onWalls(y, rings, 0.6, (g, l) => {
+    const e = Math.min(out, l / 2);
+    g.box(-l / 2 - e, y0, -0.1, l / 2 + e, y0 + high, out, c, { bottom: true, base: shade(c, 0.9) });
+  });
+}
+
+/** Flat pillars on the walls, one every so many metres. */
+export function pilasters(
+  y: Yard,
+  rings: Rings,
+  y0: number,
+  y1: number,
+  step: number,
+  wide: number,
+  out: number,
+  c: Rgb,
+): void {
+  onWalls(y, rings, 2.4, (g, l) => {
+    const n = Math.max(1, Math.round(l / step));
+    for (let i = 0; i <= n; i++) {
+      const u = -l / 2 + wide / 2 + ((l - wide) * i) / n;
+      g.box(u - wide / 2, y0, 0, u + wide / 2, y1, out, c);
+      g.box(u - wide / 2 - 0.1, y1 - 0.5, 0, u + wide / 2 + 0.1, y1, out + 0.12, shade(c, 1.05), {
+        bottom: true,
+      });
+    }
+  });
+}
+
+/** Turned posts under a rail, along v = `v` in the frame that is set. */
+export function balusters(
+  g: GeoBuilder,
+  u0: number,
+  u1: number,
+  v: number,
+  y: number,
+  c: Rgb,
+  high = 0.95,
+): void {
+  g.box(u0, y, v - 0.17, u1, y + 0.16, v + 0.17, shade(c, 0.94));
+  g.box(u0, y + high - 0.14, v - 0.19, u1, y + high, v + 0.19, c, { bottom: true });
+  const n = Math.max(1, Math.round((u1 - u0) / 0.62));
+  for (let i = 0; i <= n; i++) {
+    const u = u0 + ((u1 - u0) * i) / n;
+    const w = i % 5 ? 0.09 : 0.2;
+    g.cylinder(u, y + 0.16, v, w * 0.8, y + high * 0.45, w * 1.25, 5, c, { cap: false });
+    g.cylinder(u, y + high * 0.45, v, w * 1.25, y + high - 0.12, w * 0.7, 5, c, { cap: false });
+  }
+}
+
+/** All round the edge of a roof. */
+export function balustrade(y: Yard, rings: Rings, height: number, c: Rgb, back = 0.25): void {
+  onWalls(y, rings, 1.2, (g, l) => balusters(g, -l / 2, l / 2, -back, height, c));
+}
+
+const IRON = [0.05, 0.05, 0.055] as const;
+
+/** The lamps of the new centre: a white foot, a black post, and globes like grapes. */
+export function candelabra(g: GeoBuilder, u: number, y: number, v: number, white: Rgb, high = 5.4): void {
+  const iron: Rgb = [...IRON];
+  g.cylinder(u, y - 0.2, v, 0.62, y + 0.25, 0.55, 8, white);
+  g.cylinder(u, y + 0.25, v, 0.4, y + 1.05, 0.2, 8, white);
+  g.cylinder(u, y + 1.05, v, 0.12, y + high, 0.07, 7, iron, { cap: false });
+  g.cylinder(u, y + high * 0.48, v, 0.19, y + high * 0.56, 0.19, 7, white);
+  const globe: Rgb = [0.93, 0.86, 0.7];
+  for (let i = 0; i < 4; i++) {
+    const [a, b] = [Math.cos((i * Math.PI) / 2) * 0.62, Math.sin((i * Math.PI) / 2) * 0.62];
+    g.beam([u, y + high * 0.76, v], [u + a, y + high * 0.82, v + b], 0.035, iron);
+    lantern(g, u + a, y + high * 0.82, v + b, globe, iron);
+  }
+  lantern(g, u, y + high, v, globe, iron);
+}
+
+function lantern(g: GeoBuilder, x: number, y: number, z: number, globe: Rgb, iron: Rgb): void {
+  g.cylinder(x, y, z, 0.1, y + 0.4, 0.2, 6, globe, { cap: false });
+  g.cylinder(x, y + 0.4, z, 0.24, y + 0.6, 0.03, 6, iron, { cap: false });
+}

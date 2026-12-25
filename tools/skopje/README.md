@@ -1,0 +1,48 @@
+# The map of Skopje
+
+The Riviera is made up as the game starts. Skopje is not: its streets, houses, rivers and hills come from open data, which these scripts turn into the small files in `public/skopje`. The game only reads those, so none of this is needed to play or build it.
+
+## Where the data comes from
+
+- **Streets, buildings, water, land use, crossings, signals, bus stops:** [Overture Maps](https://overturemaps.org), release 2026-12-16.0, © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and Overture Maps Foundation, under the [ODbL](https://opendatacommons.org/licenses/odbl/1-0/). Some buildings are from Microsoft ML Buildings, also ODbL. The files in `public/skopje` are made out of this and are under the ODbL as well.
+- **Heights:** [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen on AWS, tiles `N41E021` and `N42E021`: SRTM, courtesy of the U.S. Geological Survey.
+
+The game says so beside the big map, and that must stay.
+
+The landmarks are built by hand in `src/skopje`, after looking at photographs. No photograph is part of the game.
+
+## Making it again
+
+Python 3.12 or later with `numpy scipy shapely pyarrow requests pillow`, and a folder for the downloads:
+
+```sh
+export SKOPJE_DATA=/some/folder PYTHONPATH=$PWD/tools/skopje
+cd $SKOPJE_DATA
+for k in infrastructure land land_cover land_use water; do python $PYTHONPATH/fetch.py $k base; done
+python $PYTHONPATH/fetch.py building buildings
+for k in segment connector; do python $PYTHONPATH/fetch.py $k transportation; done
+for n in N41E021 N42E021; do
+  curl -O https://s3.amazonaws.com/elevation-tiles-prod/skadi/${n:0:3}/$n.hgt.gz
+done
+cd -
+python tools/skopje/build.py                 # the city; AFRESH=1 after a change to streets, water or heights
+python tools/skopje/around.py                # the mountains on the horizon
+node tools/skopje/far.mjs $SKOPJE_DATA/far.rgb && python tools/skopje/far.py $SKOPJE_DATA/far.rgb
+```
+
+## What is what
+
+| Script         | What it does                                                                   |
+| -------------- | ------------------------------------------------------------------------------ |
+| `fetch.py`     | Downloads the part of one kind of data that covers the city                    |
+| `ground.py`    | Bare ground, out of heights that have houses and trees in them                 |
+| `streets.py`   | The network of streets: how wide, how many lanes, and how high they run        |
+| `crossings.py` | Stop lines, giving way, arrows, zebras, and boards that name the streets ahead |
+| `water.py`     | Rivers and lakes                                                               |
+| `relief.py`    | The finished heights, cut to fit the streets and rivers                        |
+| `houses.py`    | What each building is for, how high it is and what roof it has                 |
+| `whole.py`     | Which buildings are landmarks that the game builds by hand                     |
+| `tiles.py`     | Cuts it all into squares of 512 m                                              |
+| `build.py`     | Runs all of that and writes `city.sk` and the squares, four to a file          |
+
+East is x, south is z, and the middle of the Stone Bridge is where both are 0. Heights are metres above the sea, less 200.

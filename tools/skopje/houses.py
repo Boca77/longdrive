@@ -4,7 +4,7 @@ from scipy.spatial import cKDTree
 from shapely.strtree import STRtree
 from common import *
 
-HOUSE, FLATS, TOWER, OFFICE, PUBLIC, WORKS, SHOP, BAZAAR, MOSQUE, CHURCH, SCHOOL, SHED, LANDMARK, CANOPY = range(14)
+HOUSE, FLATS, TOWER, OFFICE, PUBLIC, WORKS, SHOP, BAZAAR, MOSQUE, CHURCH, SCHOOL, SHED, LANDMARK, CANOPY, WALL = range(15)
 FLAT, HIP, GABLE, SHALLOW = range(4)
 
 CLASS = {
@@ -17,17 +17,13 @@ CLASS = {
     'shelter': CANOPY, 'service': SHED, 'guardhouse': SHED, 'parking': SHOP,
 }
 
-# Built by hand in the game: what each is called there, and a place inside its footprint.
-LANDMARKS = [
-    ('station', -2, 0), ('warrior', 0, 0),
-]
 # Old quarters with rows of little shops: the bazaar between the fortress and Bit Pazar.
 BAZAAR_AREA = shapely.Polygon([(150, -250), (215, -420), (300, -700), (430, -860), (640, -860), (700, -640), (640, -470), (470, -300), (330, -245)])
 
 class Houses:
     def __init__(self):
         rows, geo = load('building', ['num_floors', 'height', 'class', 'names', 'roof_shape', 'is_underground'])
-        lu, lug = load('land_use', ['class', 'subtype'])
+        lu, lug = load('land_use', ['class', 'subtype', 'names'])
         geo = shapely.simplify(geo, 0.35)
         ok = np.array([not r['is_underground'] for r in rows]) & (shapely.area(geo) > 9) & \
             np.isin(shapely.get_type_id(geo), [3, 6])
@@ -50,6 +46,10 @@ class Houses:
             sel = [g for r, g in zip(lu, lug) if r['class'] == name]
             if not sel: continue
             i, _ = STRtree(c).query(sel, predicate='contains')[::-1]; self.use[i] = name
+        # The bazaar as it is drawn, and what was built round the centre as its wall after the earthquake.
+        named = [g for r, g in zip(lu, lug) if ((r['names'] or {}).get('primary') or '') == 'Стара скопска чаршија']
+        self.bazaar = shapely.union_all([BAZAAR_AREA, *named])
+        self.wall = np.array([((r['names'] or {}).get('primary') or '').startswith(('Кула Градски', 'Блок Градски')) for r in self.rows])
         self.kinds()
 
     def kinds(self):
@@ -62,10 +62,11 @@ class Houses:
         r = np.hypot(*self.xy.T); luck = rng.random(n)
         dense = cKDTree(self.xy[self.area > 60]).query_ball_point(self.xy, 60, return_length=True, workers=-1)
         kind = np.zeros(n, int); top = np.zeros(n); roof = np.zeros(n, int); seed = rng.integers(0, 256, n)
-        old = shapely.contains(BAZAAR_AREA, shapely.points(self.xy))
+        old = shapely.contains(self.bazaar, shapely.points(self.xy))
         for i, row in enumerate(self.rows):
             a = self.area[i]; w = self.wide[i]; ratio = self.long[i] / w; u = self.use[i]
             t = CLASS.get(row['class']); f = floors[i]
+            if old[i] and not f and t in (None, FLATS, HOUSE, OFFICE, SHOP) and a < 1300: t = BAZAAR
             near = [kf[j] for j, q in zip(k[i], d[i]) if np.isfinite(q)]
             around = float(np.median(near)) if near else 0
             if t is None or (t == FLATS and row['class'] == 'residential' and a < 260):
@@ -92,6 +93,7 @@ class Houses:
                 elif t == BAZAAR: f = 1.3 if luck[i] < 0.6 else 2
                 elif t in (MOSQUE, CHURCH): f = 3
                 else: f = 1
+            if old[i] and t in (FLATS, OFFICE, SHOP): f = min(f, 4)
             if t == FLATS and f >= 11 and ratio < 1.9: t = TOWER
             if t == OFFICE and f >= 15: t = TOWER
             h = f * (3.05 if t in (HOUSE, FLATS, TOWER) else 3.5) + (0.5 if t in (HOUSE, BAZAAR) else 0.9)
@@ -103,5 +105,8 @@ class Houses:
             elif t == WORKS: q = GABLE if boxy and w < 42 else FLAT
             elif t in (FLATS, SCHOOL) and f < 5 and boxy and w < 17: q = HIP if luck[i] < 0.6 else FLAT
             else: q = FLAT
+            if self.wall[i]:
+                t, q = WALL, FLAT
+                if not f or 'Блок' in row['names']['primary'] and not row['num_floors']: h = 8 * 3 + 1
             kind[i], top[i], roof[i] = t, h, q
         self.kind, self.top, self.roof, self.seed = kind, top, roof, seed

@@ -1,21 +1,42 @@
 /** The buildings that everybody in Skopje knows, put up by hand. */
+import {
+  constantine,
+  demetrius,
+  gallery,
+  marriott,
+  philharmonic,
+  ristic,
+  television,
+  teresa,
+} from './centre';
+import { archaeology, finance, foreign, struggle, theatre } from './classical';
 import { SHOPS } from '../render/city/facade';
-import { frame, type P3, type Rgb, rgb, shade } from '../render/geo';
-import { figure, MARBLE } from './figures';
-import { arcade, columns, from, inset, mass, pediment, rect, round, stop, within } from './masonry';
+import { blend, frame, type P3, type Rgb, rgb, shade } from '../render/geo';
+import {
+  arcade,
+  columns,
+  from,
+  inset,
+  mass,
+  pediment,
+  rect,
+  round,
+  stop,
+  within,
+  type Builder,
+  WHITE,
+  CREAM,
+  GOLD,
+  GLASS,
+  DARK,
+} from './masonry';
+import { galleon } from './ships';
+import { bezisten } from './sights';
 import { LEAD, type Plot, STONE, type Yard } from './raise';
 
-type Builder = (y: Yard, p: Plot) => void;
-
-const WHITE = rgb(0xf3efe6);
-const CREAM = rgb(0xefe4cc);
 const CONCRETE = rgb(0xc2b9ac);
 const BRICK = rgb(0xc9977a);
 const TILES = rgb(0xb0573b);
-const COPPER = rgb(0x7fae9c);
-const GOLD = rgb(0xe0b652);
-const GLASS = rgb(0x86aab8);
-const DARK = rgb(0x3d3a3c);
 
 /** Bands of stone and brick by turns, as builders here liked it five hundred years ago. */
 function banded(y: Yard, rings: Plot['rings'], y0: number, y1: number, step = 0.75): void {
@@ -182,185 +203,184 @@ const inn =
     });
   };
 
-interface Hall {
-  /** The side of v with the columns. */
-  side: 1 | -1;
-  floors: number;
-  wall?: Rgb;
-  /** Of the front, how much is taken up by the columns. */
-  porch?: number;
-  gable?: boolean;
-  dome?: Rgb;
-  /** Statues along the edge of the roof. */
-  figures?: number;
-  round?: boolean;
-}
-
-/** One of the white halls with columns of ten years ago. */
-const classic =
-  ({ side, floors, wall = WHITE, porch = 0.5, gable, dome, figures = 0, round: turret }: Hall): Builder =>
-  (y, p) => {
-    const { long: l, wide: w, top } = p;
-    const y0 = p.low - 0.5;
-    const foot = p.high + 1;
-    y.stop(p);
-    y.round(p.rings, y0, foot, 0, 1, 6, 3, shade(wall, 0.86));
-    mass(y, p.rings, foot, top, wall, {
-      style: 4,
-      floors,
-      seed: p.house.seed,
-      rim: 1.1,
-      ledge: wall,
-      roof: rgb(0xa9a49b),
-    });
-    const front = w * side;
-    const out = (d: number): number => front + d * side;
-    within(y, p, 0, (g) => {
-      const band = (y1: number, h: number, d: number, c: Rgb): void => {
-        if (!p.square) return;
-        for (const s of [-1, 1]) {
-          g.box(-l - d, y1, Math.min(s * w, s * (w + d)), l + d, y1 + h, Math.max(s * w, s * (w + d)), c, {
-            bottom: true,
-          });
-          g.box(Math.min(s * l, s * (l + d)), y1, -w, Math.max(s * l, s * (l + d)), y1 + h, w, c, {
-            bottom: true,
-          });
-        }
-      };
-      band(top - 0.9, 0.35, 0.3, shade(wall, 0.92));
-      band(top - 0.2, 0.45, 0.75, wall);
-      band(foot + (top - foot) / floors - 0.25, 0.3, 0.25, shade(wall, 0.94));
-      const pw = l * porch;
-      const [near, far] = [Math.min(out(0), out(4)), Math.max(out(0), out(4))];
-      g.box(-pw - 0.6, y0, near, pw + 0.6, foot, far, shade(wall, 0.9));
-      for (let i = 0; i < 4; i++) {
-        const [a, b] = [out(4), out(4 + (4 - i) * 0.42)];
-        g.box(
-          -pw,
-          y0,
-          Math.min(a, b),
-          pw,
-          y0 + ((foot - y0) * (i + 1)) / 5,
-          Math.max(a, b),
-          shade(wall, 0.84),
-        );
-      }
-      const beam = top - (gable ? 1.5 : 2.2);
-      const n = Math.max(4, Math.round((pw * 2) / 3.1));
-      columns(g, -pw + 0.4, pw - 0.4, out(3.2), n, foot, beam, 0.52, wall);
-      g.box(-pw - 0.5, beam, near, pw + 0.5, beam + 1.5, far, wall, { bottom: true });
-      if (gable)
-        pediment(g, -pw - 0.7, pw + 0.7, out(-3), out(4), beam + 1.5, pw * 0.36, wall, shade(LEAD, 0.95));
-      for (let i = 0; i < figures; i++) {
-        const u = -l * 0.92 + (l * 1.84 * i) / Math.max(1, figures - 1);
-        if (gable && Math.abs(u) < pw + 1) continue;
-        figure(g, u, top + 1.1, front - 0.5 * side, 2.7, (side * Math.PI) / 2, MARBLE, {
-          robe: i % 2 === 0,
-          arm: i % 3 ? 'down' : 'up',
-        });
-      }
-    });
-    if (dome) {
-      const r = Math.min(w * 0.55, 8);
-      const [x, z] = from(p, turret ? l - r * 0.9 : 0, turret ? (w - r * 0.9) * side : 0);
-      y.solid.cylinder(x, turret ? y0 : top, z, r, top + r * 0.75, r, 20, wall, { cap: false });
-      within(y, { x, z, angle: p.angle }, 0, (g) => {
-        for (let i = 0; i < 12; i++) {
-          const a = (i / 12) * Math.PI * 2;
-          columns(
-            g,
-            Math.cos(a) * (r + 0.5),
-            Math.cos(a) * (r + 0.5),
-            Math.sin(a) * (r + 0.5),
-            1,
-            top + 1,
-            top + r * 0.75,
-            0.3,
-            wall,
-          );
-        }
-      });
-      y.solid.cylinder(x, top + r * 0.75, z, r + 1, top + r * 0.75 + 0.6, r + 1, 20, wall);
-      y.dome(x, top + r * 0.75 + 0.6, z, r, dome, 0.95, 20);
-      y.solid.cylinder(x, top + r * 1.68, z, r * 0.16, top + r * 2.05, r * 0.14, 8, wall);
-      y.dome(x, top + r * 2.05, z, r * 0.17, dome, 1.4, 8);
-    }
-  };
-
-/** St Clement: no wall at all, but one arch and dome after the other. */
+/**
+ * St Clement: vaults like handkerchiefs held up by their corners, one at each corner of a square, and
+ * over the middle a dome with eight great windows cut into it. Ribs of white, sheets of green lead.
+ */
 const clement: Builder = (y, p) => {
-  const y0 = p.low - 0.5;
+  const y0 = (p.low + p.high) / 2 - 0.1;
   const { x, z, angle } = p;
-  const pale = rgb(0xf2ead8);
-  const brown = rgb(0x8d5a41);
-  const r = 13.2;
-  y.block(x, z, 14, 14, angle, y0 - 3, p.top + 6);
-  y.solid.cylinder(x, y0, z, r, y0 + 7, r, 32, pale, { cap: false });
-  y.dome(x, y0 + 7, z, r * 1.02, brown, 0.92, 32);
-  y.solid.cylinder(x, y0 + 18.4, z, 2.6, y0 + 20.4, 2.6, 14, pale);
-  y.dome(x, y0 + 20.4, z, 2.7, brown, 0.9, 14);
-  y.cross(x, y0 + 22.6, z, 3.4, angle);
-  // Four great arches with half a dome in each, and four small ones between them.
-  for (let i = 0; i < 8; i++) {
-    const a = angle + (i * Math.PI) / 4;
-    const big = i % 2 === 0;
-    const rr = big ? 7.6 : 5;
-    const d = big ? 12.6 : 13.4;
-    const [cx, cz] = [x + Math.cos(a) * d, z + Math.sin(a) * d];
-    y.block(cx, cz, rr * 0.75, rr * 0.75, a, y0 - 3, y0 + (big ? 11 : 7));
-    y.solid.cylinder(cx, y0, cz, rr, y0 + (big ? 4.6 : 2.8), rr, 20, pale, { cap: false });
-    y.dome(cx, y0 + (big ? 4.6 : 2.8), cz, rr * 1.02, brown, 0.98, 20);
-    y.solid.at = frame(cx + Math.cos(a) * (rr - 0.6), y0, cz + Math.sin(a) * (rr - 0.6), a + Math.PI / 2);
-    const g = y.solid;
-    const h = big ? 4.2 : 2.6;
-    // The rim of the arch stands out white, with glass in it.
-    const w = rr * 0.66;
-    const steps = 12;
+  const g = y.solid;
+  const sheet = rgb(0x7f8f84);
+  const white = rgb(0xf7f5ee);
+  const ochre = rgb(0xd0a36a);
+  const half = 8.7;
+  const mid = p.long - half + 0.6;
+  /** White along an arch of radius `r` that stands on `foot`, seen along x at `cut`. */
+  const arch = (cut: number, r: number, foot: number, wide: number, deep: number, steps = 16): void => {
+    const at = (k: number, q: number, out: number): P3 => {
+      const t = (k / steps) * Math.PI;
+      return [cut + out, foot + Math.sin(t) * q, Math.cos(t) * q];
+    };
     for (let k = 0; k < steps; k++) {
-      const at = (j: number, q: number): P3 => {
-        const t = Math.PI * (1 - j / steps);
-        return [Math.cos(t) * w * q, h + Math.sin(t) * w * q, -1.35];
-      };
-      const toward = (v: P3, by: number): P3 => [v[0], v[1], v[2] + by];
-      for (const [q0, q1, tone] of [
-        [0.86, 1.12, WHITE],
-        [0.02, 0.86, GLASS],
-      ] as const) {
-        const by = -0.4;
-        g.quad(
-          toward(at(k, q0), by),
-          toward(at(k + 1, q0), by),
-          toward(at(k + 1, q1), by),
-          toward(at(k, q1), by),
-          tone,
-        );
-      }
+      g.quad(at(k + 1, r - wide, deep), at(k, r - wide, deep), at(k, r, deep), at(k + 1, r, deep), white);
+      g.quad(at(k, r, -deep), at(k + 1, r, -deep), at(k + 1, r, deep), at(k, r, deep), white);
       g.quad(
-        toward(at(k, 1.12), 0),
-        toward(at(k, 1.12), -0.4),
-        toward(at(k + 1, 1.12), -0.4),
-        toward(at(k + 1, 1.12), 0),
-        WHITE,
+        at(k + 1, r - wide, -deep),
+        at(k, r - wide, -deep),
+        at(k, r - wide, deep),
+        at(k + 1, r - wide, deep),
+        shade(white, 0.85),
+      );
+      g.quad(
+        at(k, r - wide, -deep),
+        at(k + 1, r - wide, -deep),
+        at(k + 1, r, -deep),
+        at(k, r, -deep),
+        shade(white, 0.8),
       );
     }
+  };
+  for (const [a, b] of [
+    [1, 1],
+    [1, -1],
+    [-1, -1],
+    [-1, 1],
+  ] as const) {
+    const [cx, cz] = from(p, a * mid, b * mid);
+    g.at = frame(cx, y0, cz, angle);
+    const n = 12;
+    const big = half * Math.SQRT2;
+    const at = (i: number, j: number): P3 => {
+      const [u, v] = [-half + (2 * half * i) / n, -half + (2 * half * j) / n];
+      return [u, Math.sqrt(Math.max(0, big * big - u * u - v * v)) + 0.35, v];
+    };
+    const lit = (q: P3): Rgb => blend(shade(sheet, 0.86), shade(sheet, 1.12), q[1] / big);
+    for (let i = 0; i < n; i++)
+      for (let j = 0; j < n; j++) {
+        const [q, r, s, t] = [at(i, j), at(i + 1, j), at(i + 1, j + 1), at(i, j + 1)];
+        const tone = shade(lit(s), (i + j) % 2 ? 0.97 : 1.02);
+        g.quad(t, s, r, q, tone);
+        g.quad(
+          [q[0], q[1] - 0.3, q[2]],
+          [r[0], r[1] - 0.3, r[2]],
+          [s[0], s[1] - 0.3, s[2]],
+          [t[0], t[1] - 0.3, t[2]],
+          shade(white, 0.7),
+        );
+      }
+    for (const turn of a === b ? (a > 0 ? [0, 1] : [2, 3]) : a > 0 ? [0, 3] : [1, 2]) {
+      g.at = frame(cx, y0, cz, angle + (turn * Math.PI) / 2);
+      arch(half, half + 0.35, 0, 0.75, 0.32);
+      // Walls of yellow stone stand well back under it, with doors and glass.
+      const w = half - 1.2;
+      g.box(1.4, -1, -w, 1.9, 5.6, w, ochre, { base: shade(ochre, 0.86) });
+      g.box(1.9, 0, -1.7, 2, 4.3, 1.7, rgb(0x4a3528));
+      for (const e of [-1, 1]) g.box(1.9, 1.4, e * 4.6 - 0.45, 2, 4.4, e * 4.6 + 0.45, GLASS);
+      g.box(1.5, 5.6, -w + 1.2, 1.8, 10.4, w - 1.2, shade(GLASS, 0.55));
+      for (let k = -2; k <= 2; k++) g.box(1.75, 5.6, k * 2 - 0.09, 1.95, 10.4, k * 2 + 0.09, white);
+    }
+    g.at = frame(cx, y0, cz, angle);
+    g.box(a * half - 0.75, -1, b * half - 0.75, a * half + 0.75, 1.9, b * half + 0.75, white);
     g.reset();
+    const [px, pz] = from(p, a * (mid + half), b * (mid + half));
+    y.block(px, pz, 0.8, 0.8, angle, y0 - 2, y0 + 3);
+    const [bx, bz] = from(p, a * (mid - 2.6), b * (mid - 2.6));
+    y.block(bx, bz, 4.6, 4.6, angle, y0 - 2, y0 + 11);
   }
+  y.block(x, z, 12, 12, angle, y0 - 2, y0 + 20);
+  // Between them, turrets with a lid of their own.
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    const [tx, tz] = from(p, Math.cos(a) * (p.long - 3.4), Math.sin(a) * (p.long - 3.4));
+    g.cylinder(tx, y0 - 1, tz, 2.3, y0 + 12.4, 2.1, 12, shade(white, 0.96), { cap: false });
+    for (let k = 0; k < 8; k++) {
+      const b = angle + ((k + 0.5) / 8) * Math.PI * 2;
+      g.beam(
+        [tx + Math.cos(b) * 2.06, y0 + 8.6, tz + Math.sin(b) * 2.06],
+        [tx + Math.cos(b) * 2.02, y0 + 11.4, tz + Math.sin(b) * 2.02],
+        0.32,
+        DARK,
+      );
+    }
+    g.cylinder(tx, y0 + 12.3, tz, 2.6, y0 + 12.8, 2.6, 14, white);
+    y.dome(tx, y0 + 12.8, tz, 2.45, sheet, 0.85, 14);
+    y.cross(tx, y0 + 14.8, tz, 1.7, angle + 0.78, GOLD);
+    y.block(tx, tz, 2.2, 2.2, angle, y0 - 2, y0 + 14);
+  }
+  // The dome itself: wherever it would go past one of eight planes there is a window instead.
+  const foot = y0 + 9.4;
+  const [r, cut] = [13.6, 12.1];
+  g.at = frame(x, foot, z, angle + Math.PI / 8);
+  const [rows, sides] = [12, 64];
+  const spot = (i: number, j: number): { p: P3; flat: boolean } => {
+    const [up, b] = [(j / rows) * (Math.PI / 2), (i / sides) * Math.PI * 2];
+    const flat = Math.cos(up) * r;
+    const near = Math.round(b / (Math.PI / 4)) * (Math.PI / 4);
+    const over = flat * Math.cos(b - near) - cut;
+    const q = over > 0 ? cut / Math.cos(b - near) : flat;
+    return { p: [Math.cos(b) * q, Math.sin(up) * r, Math.sin(b) * q], flat: over > -0.02 };
+  };
+  for (let j = 0; j < rows; j++)
+    for (let i = 0; i < sides; i++) {
+      const [a, b, c, d] = [spot(i, j), spot(i + 1, j), spot(i + 1, j + 1), spot(i, j + 1)];
+      const glass = [a, b, c, d].filter((s) => s.flat).length > 2;
+      const tone = glass
+        ? shade(GLASS, i % 2 ? 0.34 : 0.42)
+        : shade(sheet, 0.88 + (0.26 * j) / rows + (i % 2 ? 0.03 : 0));
+      g.quad(b.p, a.p, d.p, c.p, tone);
+    }
+  g.reset();
+  const w = Math.sqrt(r * r - cut * cut);
+  for (let i = 0; i < 8; i++) {
+    g.at = frame(x, foot, z, angle + Math.PI / 8 + (i * Math.PI) / 4);
+    arch(cut + 0.1, w + 0.4, 0, 0.55, 0.4, 14);
+    // A cross in every window, as big as itself.
+    g.box(cut, 0, -0.13, cut + 0.24, w - 0.1, 0.13, white);
+    g.box(cut, w * 0.55, -w * 0.72, cut + 0.24, w * 0.55 + 0.24, w * 0.72, white);
+  }
+  g.reset();
+  g.cylinder(x, y0 + 5, z, 12.6, foot, 13.3, 24, shade(white, 0.92), { cap: false });
+  // A cross with a clover leaf at each end.
+  const top = foot + r - 0.2;
+  g.cylinder(x, top - 0.3, z, 1.5, top + 0.4, 1.1, 12, white);
+  g.at = frame(x, top + 0.4, z, angle + 0.78);
+  g.box(-0.22, 0, -0.2, 0.22, 3.9, 0.2, white);
+  g.box(-1.5, 2.1, -0.2, 1.5, 2.55, 0.2, white);
+  for (const [u, v] of [
+    [-1.6, 2.33],
+    [1.6, 2.33],
+    [0, 4],
+  ] as const)
+    for (const [m, n] of [
+      [0.35, 0],
+      [-0.35, 0],
+      [0, 0.35],
+      [0, -0.35],
+    ] as const)
+      g.box(u + m - 0.24, v + n - 0.24, -0.22, u + m + 0.24, v + n + 0.24, 0.22, white, { bottom: true });
+  g.reset();
+  // The fountain on the square before it.
+  const [fx, fz] = from(p, p.long + 12, p.long + 12);
+  const fy = y.lie.height(fx, fz);
+  g.cylinder(fx, fy - 0.5, fz, 7.4, fy + 0.7, 7.2, 28, shade(white, 0.88), { capColor: rgb(0x4e9ea0) });
+  g.cylinder(fx, fy + 0.6, fz, 1.1, fy + 1.8, 0.7, 12, shade(white, 0.8));
+  g.cylinder(fx, fy + 1.8, fz, 0.7, fy + 2.4, 3, 18, shade(white, 0.85), { capColor: rgb(0x8fbcbd) });
+  y.block(fx, fz, 5.6, 5.6, 0, fy - 1, fy + 0.8, false);
   // The belfry stands by itself.
   const [bx, bz] = from(p, p.long + 13, -p.wide - 4);
   const by = y.lie.height(bx, bz);
+  g.at = frame(bx, by, bz, angle);
   for (const [u, v] of [
     [-1.6, -1.6],
     [1.6, -1.6],
     [1.6, 1.6],
     [-1.6, 1.6],
-  ] as const) {
-    y.solid.at = frame(bx, by, bz, angle);
-    y.solid.box(u - 0.45, -1, v - 0.45, u + 0.45, 38, v + 0.45, pale);
-  }
-  for (const h of [8, 16, 24, 31, 37.4])
-    y.solid.box(-2.1, h, -2.1, 2.1, h + 0.7, 2.1, pale, { bottom: true });
-  y.solid.reset();
-  y.dome(bx, by + 38, bz, 2.2, brown, 1, 12);
+  ] as const)
+    g.box(u - 0.4, -1, v - 0.4, u + 0.4, 38, v + 0.4, white);
+  for (const h of [8, 16, 24, 31, 37.4]) g.box(-2.05, h, -2.05, 2.05, h + 0.6, 2.05, white, { bottom: true });
+  g.reset();
+  y.dome(bx, by + 38, bz, 2.2, sheet, 1, 12);
   y.cross(bx, by + 40, bz, 3, angle);
   y.block(bx, bz, 2.1, 2.1, angle, by - 3, by + 40);
 };
@@ -858,8 +878,8 @@ const transit: Builder = (y, p) => {
 
 /** By the numbers that `tools/skopje/whole.py` gives them. */
 const MARKS: Partial<Record<number, Builder>> = {
-  3: classic({ side: -1, floors: 2, porch: 0.62, gable: true, figures: 8 }),
-  4: classic({ side: 1, floors: 3, wall: CREAM, porch: 0.3, gable: true, dome: rgb(0x8d6a55), figures: 9 }),
+  3: archaeology(true, 1, -1),
+  4: theatre,
   5: post,
   6: opera,
   8: station,
@@ -884,7 +904,7 @@ const MARKS: Partial<Record<number, Builder>> = {
   27: cubes(1),
   28: cubes(2, rgb(0xe4dccd)),
   29: prism(rgb(0x7c8f95)),
-  30: classic({ side: -1, floors: 3, wall: CREAM, porch: 0.55, figures: 8 }),
+  30: struggle,
   32: mosque({ dome: false, minaret: 27, porch: 3 }),
   33: mosque({ dome: false, minaret: 38, porch: 4 }),
   34: mosque({ dome: false, minaret: 48, porch: 5 }),
@@ -892,9 +912,27 @@ const MARKS: Partial<Record<number, Builder>> = {
   37: universal,
   38: arena,
   39: spas,
-  42: classic({ side: -1, floors: 4, porch: 0.4, dome: COPPER, figures: 0 }),
-  43: classic({ side: 1, floors: 4, porch: 0.62, gable: true, figures: 12 }),
-  44: classic({ side: 1, floors: 3, porch: 0.42, dome: COPPER, round: true, figures: 10 }),
+  42: finance,
+  43: foreign(rgb(0xc9b98c), 1),
+  44: foreign(rgb(0xe9dcc4), 1),
+  45: archaeology(false, -1, 1),
+  46: archaeology(false, 0, 1, rgb(0xf3eee4)),
+  47: foreign(rgb(0xf6f3ec), 1),
+  48: marriott,
+  49: gallery,
+  50: philharmonic,
+  51: teresa,
+  52: ristic,
+  53: ristic,
+  54: constantine,
+  55: demetrius,
+  56: gallery,
+  57: television,
+  58: galleon,
+  59: galleon,
+  60: galleon,
+  61: hamam,
+  62: bezisten,
 };
 
 /** Puts up a landmark. Returns whether it is one that is known here. */

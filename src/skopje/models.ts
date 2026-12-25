@@ -1,28 +1,38 @@
 /** The small things there are many of in the streets of Skopje, near and far. */
 import type { BufferGeometry } from 'three';
 import { bar, steps } from '../render/curves';
-import { frame, GeoBuilder, type P3, rgb } from '../render/geo';
+import { frame, GeoBuilder, type P3, rgb, shade } from '../render/geo';
 
 const STEEL = rgb(0x6d6c70);
 const LIT = rgb(0xfff0cf);
 /** Where the light of each sort of lamp is: out from its foot, and up. */
 export const GLOW = { lamp: { reach: 1.05, up: 5.5, r: 14 }, mast: { reach: 2.1, up: 8.9, r: 19 } } as const;
 
+const IRON = rgb(0x2f3133);
+const GREEN = rgb(0x3f6d58);
+
+/** Tall ones have two arms bent like shepherds' crooks; those in the lanes one, with a bell on it. */
 function lamp(tall: boolean, sides: number): BufferGeometry {
   const g = new GeoBuilder();
   const { reach, up } = GLOW[tall ? 'mast' : 'lamp'];
-  g.cylinder(0, -0.3, 0, 0.14, 0.9, 0.12, sides, STEEL, { cap: false });
-  g.cylinder(0, 0.9, 0, 0.085, up - 0.7, 0.055, sides, STEEL, { cap: false });
-  const arm = steps(0, 1, sides > 4 ? 6 : 2).map((t): P3 => [
-    reach * 0.85 * t,
-    up - 0.7 + 0.8 * Math.sin((t * Math.PI) / 2),
-    0,
-  ]);
-  bar(g, arm, 0.045, STEEL, sides > 4 ? 6 : 3);
-  g.box(reach - 0.4, up + 0.03, -0.14, reach + 0.32, up + 0.16, 0.14, STEEL);
-  g.glow = 1;
-  g.box(reach - 0.32, up, -0.11, reach + 0.26, up + 0.04, 0.11, LIT, { bottom: true });
-  g.glow = 0;
+  const c = tall ? STEEL : IRON;
+  g.cylinder(0, -0.3, 0, tall ? 0.15 : 0.13, 1, tall ? 0.13 : 0.1, sides, c, { cap: false });
+  g.cylinder(0, 1, 0, 0.09, up + 0.1, 0.05, sides, c, { cap: false });
+  for (const s of tall ? [1, -0.72] : [1]) {
+    const n = sides > 4 ? 8 : 3;
+    const r = (reach * Math.abs(s)) / 2;
+    const arm = steps(0, 1, n).map((t): P3 => {
+      const a = Math.PI * (1 - t);
+      return [Math.sign(s) * (r + Math.cos(a) * r), up + 0.1 + Math.sin(a) * r * 0.85, 0];
+    });
+    bar(g, arm, 0.04, c, sides > 4 ? 6 : 3);
+    const x = reach * s;
+    g.cylinder(x, up + 0.06, 0, 0.3, up + 0.32, 0.07, sides, tall ? GREEN : IRON, { cap: false });
+    g.glow = 1;
+    g.cylinder(x, up - 0.04, 0, 0.16, up + 0.07, 0.26, sides, LIT, { cap: false });
+    g.box(x - 0.13, up - 0.05, -0.13, x + 0.13, up - 0.03, 0.13, LIT, { bottom: true });
+    g.glow = 0;
+  }
   return g.build();
 }
 
@@ -86,9 +96,32 @@ function bin(): BufferGeometry {
   return g.build();
 }
 
+/** A low bush of roses, as in the middle of every boulevard here. */
+function rose(fine: boolean): BufferGeometry {
+  const g = new GeoBuilder();
+  const green = [rgb(0x4f7038), rgb(0x65843f), rgb(0x587a3a)];
+  const n = fine ? 3 : 1;
+  for (let k = 0; k < n; k++) {
+    const a = k * 2.1;
+    const [x, z] = fine ? [Math.cos(a) * 0.36, Math.sin(a) * 0.36] : [0, 0];
+    const w = fine ? 0.4 : 0.7;
+    g.cylinder(x, -0.05, z, w * 0.7, 0.4 + k * 0.05, w, 6, green[k]!, { cap: false });
+    g.cylinder(x, 0.4 + k * 0.05, z, w, 0.68 + k * 0.05, w * 0.45, 6, shade(green[k]!, 1.12));
+  }
+  const buds = [rgb(0xc62f3f), rgb(0xe0566a), rgb(0xc62f3f), rgb(0xf0c9c4)];
+  for (let k = 0; k < (fine ? 11 : 4); k++) {
+    const a = k * 2.4;
+    const r = 0.2 + 0.11 * (k % 5);
+    const [x, z, h] = [Math.cos(a) * r, Math.sin(a) * r, 0.8 - r * 0.45];
+    const s = fine ? 0.075 : 0.13;
+    g.box(x - s, h - s, z - s, x + s, h + s, z + s, buds[k % 4]!);
+  }
+  return g.build();
+}
+
 /** Each of them close by, and simpler further off. */
 export const smallModels = (): Record<
-  'lamp' | 'mast' | 'bench' | 'stop' | 'tap' | 'bollard' | 'bin',
+  'lamp' | 'mast' | 'bench' | 'stop' | 'tap' | 'bollard' | 'bin' | 'rose',
   readonly BufferGeometry[]
 > => ({
   lamp: [lamp(false, 8), lamp(false, 4)],
@@ -98,4 +131,5 @@ export const smallModels = (): Record<
   tap: [tap()],
   bollard: [bollard()],
   bin: [bin()],
+  rose: [rose(true), rose(false)],
 });

@@ -8,6 +8,7 @@ import { type Batch, crowded, erect, fence, plant, TAKEN } from './plant';
 import { clearMonuments } from './monuments';
 import { raise, trim, Yard } from './raise';
 import { clearLots, putWorkshops } from './shops';
+import { putSigns } from './signs';
 import { strip } from '../render/bake';
 import { lay, LAID, Land, LAND_ROW, readTile, type Tile } from './tile';
 
@@ -96,6 +97,7 @@ export class Shop {
     fence(lie, tile, old, true);
     erect(lie, tile, old);
     putWorkshops(lie, tile, old);
+    putSigns(lie, tile, old);
     const on = (x: number, z: number): number =>
       laid[
         Math.min(LAID - 1, Math.max(0, Math.floor((z - z0) * 2))) * LAID +

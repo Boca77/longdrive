@@ -3,10 +3,10 @@ import { ShapeUtils, Vector2 } from 'three';
 import { clamp, hash2, noise2 } from '../core/math';
 import type { Bare } from '../render/bake';
 import { strip } from '../render/bake';
-import { GeoBuilder, type P3, type Rgb } from '../render/geo';
+import { GeoBuilder, type P3, type Rgb, rgb } from '../render/geo';
 import { GROWN, KERB, LINE, PAVED, PAVED_RGB, SLEEPER, STEEL } from './look';
 import { Lay, LIFT, type Lie, TILE } from './lie';
-import { LAID, LAND_ROW, type Rings, Stripe, type Tile } from './tile';
+import { LAID, LAND_ROW, type Rings, Stripe, ThingKind, type Tile } from './tile';
 
 /** How deep the edge of a square goes down, so that nobody sees between it and a coarser one. */
 const HEM = 7;
@@ -278,6 +278,59 @@ export class Drape {
     }
   }
 
+  /** Kerbstones along an outline, painted by turns where `paint` says so. */
+  kerb(
+    ring: Float32Array,
+    hole: boolean,
+    lift: number,
+    paint: (x: number, z: number) => readonly [Rgb, Rgb] | null,
+    keep: (x: number, z: number) => boolean,
+  ): void {
+    let area = 0;
+    const n = ring.length;
+    for (let i = 0; i < n; i += 2) area += ring[i]! * ring[(i + 3) % n]! - ring[(i + 2) % n]! * ring[i + 1]!;
+    const s = area > 0 !== hole ? 1 : -1;
+    let due = 0;
+    for (let i = 0; i < n; i += 2) {
+      const [ax, az, bx, bz] = [ring[i]!, ring[i + 1]!, ring[(i + 2) % n]!, ring[(i + 3) % n]!];
+      const l = Math.hypot(bx - ax, bz - az);
+      if (l < 0.05) continue;
+      const [ux, uz] = [(bx - ax) / l, (bz - az) / l];
+      // Into the pavement, and out onto the road.
+      const [vx, vz] = [-uz * s, ux * s];
+      for (let a = 0; a < l - 0.02;) {
+        const b = Math.min(l, (Math.floor(due + a + 1.001) || 1) - due);
+        const m = (a + b) / 2;
+        const [x, z] = [ax + ux * m, az + uz * m];
+        const tones = keep(x, z) ? paint(x, z) : null;
+        if (tones) {
+          const c = tones[Math.floor(due + m) % 2]!;
+          const at = (t: number, off: number, up: number): P3 => {
+            const [px, pz] = [ax + ux * t + vx * off, az + uz * t + vz * off];
+            return [px, this.lie.height(px, pz) + up, pz];
+          };
+          const [p, q] = s > 0 ? [b, a] : [a, b];
+          this.out.quad(
+            at(p, -0.02, -0.04),
+            at(q, -0.02, -0.04),
+            at(q, -0.02, lift + 0.02),
+            at(p, -0.02, lift + 0.02),
+            c,
+          );
+          this.out.quad(
+            at(p, -0.02, lift + 0.02),
+            at(q, -0.02, lift + 0.02),
+            at(q, 0.17, lift + 0.02),
+            at(p, 0.17, lift + 0.02),
+            c,
+          );
+        }
+        a = b;
+      }
+      due = (due + l) % 2;
+    }
+  }
+
   /** A strip of paint along a line; `on` and `off` for a broken one. */
   stripe(line: Float32Array, wide: number, lift: number, c: Rgb, on = Infinity, off = 0): void {
     const points = this.trace(line);
@@ -302,6 +355,20 @@ export class Drape {
     }
   }
 
+  /** Three corners, whichever way round. */
+  wedge(
+    p: readonly [number, number],
+    q: readonly [number, number],
+    r: readonly [number, number],
+    lift: number,
+    c: Rgb,
+  ): void {
+    const [a, b, d] = [p, q, r].map(([x, z]) => this.spot(x, z, lift, c)) as [number, number, number];
+    const up = (q[1] - p[1]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[1] - p[1]);
+    if (up > 0) this.out.face(a, b, d);
+    else this.out.face(a, d, b);
+  }
+
   strip(ax: number, az: number, bx: number, bz: number, half: number, lift: number, c: Rgb): void {
     const l = Math.hypot(bx - ax, bz - az) || 1;
     const [nx, nz] = [(-(bz - az) / l) * half, ((bx - ax) / l) * half];
@@ -314,6 +381,22 @@ export class Drape {
   }
 }
 
+const YELLOW = rgb(0xe0b23c);
+const RED_WHITE = [rgb(0xa8564a), rgb(0xe9e2d4)] as const;
+const YELLOW_BLACK = [rgb(0xd2aa48), rgb(0x55524f)] as const;
+
+/** How far an outline reaches from end to end. */
+function span(r: Float32Array): number {
+  let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
+  for (let i = 0; i < r.length; i += 2) {
+    x0 = Math.min(x0, r[i]!);
+    x1 = Math.max(x1, r[i]!);
+    z0 = Math.min(z0, r[i + 1]!);
+    z1 = Math.max(z1, r[i + 1]!);
+  }
+  return Math.max(x1 - x0, z1 - z0);
+}
+
 /** Everything that lies on the ground of a square, and the paint on it. */
 export function layStreets(lie: Lie, tile: Tile): { paved: Bare; painted: Bare | null; water: Bare | null } {
   const paved = new GeoBuilder();
@@ -324,6 +407,16 @@ export function layStreets(lie: Lie, tile: Tile): { paved: Bare; painted: Bare |
   // The edge of the square is no edge of the pavement.
   const keep = (x: number, z: number): boolean =>
     x > x0 + 0.05 && x < x0 + TILE - 0.05 && z > z0 + 0.05 && z < z0 + TILE - 0.05;
+  // Kerbs are painted red and white by crossings and stops, and yellow and black round islands.
+  const near: number[] = [];
+  for (const { kind, line } of tile.stripes)
+    if (kind === Stripe.Zebra) near.push((line[0]! + line[2]!) / 2, (line[1]! + line[3]!) / 2, 10);
+  for (const t of tile.things) if (t.kind === ThingKind.BusStop) near.push(t.x, t.z, 12);
+  const red = (x: number, z: number): readonly [Rgb, Rgb] | null => {
+    for (let i = 0; i < near.length; i += 3)
+      if (Math.hypot(x - near[i]!, z - near[i + 1]!) < near[i + 2]!) return RED_WHITE;
+    return null;
+  };
   for (const { lay, rings } of tile.surfaces) {
     if (lay === Lay.Water) {
       const outline = rings.map((r) =>
@@ -342,7 +435,11 @@ export function layStreets(lie: Lie, tile: Tile): { paved: Bare; painted: Bare |
     const lift = LIFT[lay]!;
     on.shape(rings, lift, PAVED_RGB[lay]!);
     if (lay === Lay.Walk || lay === Lay.Plaza || lay === Lay.Verge)
-      rings.forEach((r, i) => on.side(r, i > 0, lift, -0.06, KERB, keep));
+      rings.forEach((r, i) => {
+        on.side(r, i > 0, lift, -0.06, KERB, keep);
+        const small = i === 0 && r.length > 8 && span(r) < 14;
+        if (lay !== Lay.Plaza) on.kerb(r, i > 0, lift, small ? () => YELLOW_BLACK : red, keep);
+      });
   }
   const paint = new Drape(lie, painted);
   const over = LIFT[Lay.Road]! + 0.012;
@@ -358,10 +455,21 @@ export function layStreets(lie: Lie, tile: Tile): { paved: Bare; painted: Bare |
       for (let s = 0.35; s < l - 0.2; s += 1) {
         const [x, z] = [ax + ux * (s + 0.05), az + uz * (s + 0.05)];
         paint.strip(x + uz * 1.7, z - ux * 1.7, x - uz * 1.7, z + ux * 1.7, 0.25, over, LINE);
+        // Beside it, between rows of squares, bicycles cross as well.
+        if (l > 9)
+          for (const o of [2.3, 4.1])
+            paint.strip(x + uz * o, z - ux * o, x + uz * (o + 0.45), z - ux * (o + 0.45), 0.23, over, LINE);
       }
       continue;
     }
-    if (kind === Stripe.Centre) paint.stripe(line, 0.13, over, LINE, 3, 4.5);
+    if (kind >= Stripe.Arrow) {
+      point(paint, line, kind - Stripe.Arrow, over);
+      continue;
+    }
+    if (kind === Stripe.Stop) paint.stripe(line, 0.45, over, LINE);
+    else if (kind === Stripe.Yield) paint.stripe(line, 0.42, over, LINE, 0.55, 0.4);
+    else if (kind === Stripe.Yellow) paint.stripe(line, 0.14, over, YELLOW);
+    else if (kind === Stripe.Centre) paint.stripe(line, 0.13, over, LINE, 3, 4.5);
     else if (kind === Stripe.Dash) paint.stripe(line, 0.13, over, LINE, 3, 6);
     else paint.stripe(line, 0.13, over, LINE);
   }
@@ -370,6 +478,39 @@ export function layStreets(lie: Lie, tile: Tile): { paved: Bare; painted: Bare |
     painted: painted.empty ? null : strip(painted.build()),
     water: wet.empty ? null : strip(wet.build()),
   };
+}
+
+/** An arrow in a lane, from its tail to where it ends ahead. */
+function point(on: Drape, line: Float32Array, ways: number, lift: number): void {
+  const [ax, az, bx, bz] = [line[0]!, line[1]!, line[2]!, line[3]!];
+  const l = Math.hypot(bx - ax, bz - az) || 1;
+  const [ux, uz] = [(bx - ax) / l, (bz - az) / l];
+  /** So far along, and so far to the right. */
+  const at = (s: number, r: number): [number, number] => [ax + ux * s - uz * r, az + uz * s + ux * r];
+  const leg = (s0: number, r0: number, s1: number, r1: number): void => {
+    const [p, q] = [at(s0, r0), at(s1, r1)];
+    on.strip(p[0], p[1], q[0], q[1], 0.08, lift, LINE);
+  };
+  const head = (s: number, r: number, ds: number, dr: number): void =>
+    on.wedge(
+      at(s + dr * 0.34, r - ds * 0.34),
+      at(s - dr * 0.34, r + ds * 0.34),
+      at(s + ds * 1.15, r + dr * 1.15),
+      lift,
+      LINE,
+    );
+  const ahead = ways & 2;
+  leg(0, 0, ahead ? l - 1.1 : l * 0.62, 0);
+  if (ahead) head(l - 1.15, 0, 1, 0);
+  for (const [bit, side] of [
+    [1, -1],
+    [4, 1],
+  ] as const) {
+    if (!(ways & bit)) continue;
+    const s = ahead ? l * 0.36 : l * 0.6;
+    leg(s, 0, s + 0.62, 0.42 * side);
+    head(s + 0.62, 0.4 * side, 0.32, 0.95 * side);
+  }
 }
 
 /** Sleepers and rails. */
