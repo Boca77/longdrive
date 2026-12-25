@@ -6,6 +6,7 @@ import {
   type Group,
   IcosahedronGeometry,
   Matrix4,
+  type MeshLambertMaterial,
   type PerspectiveCamera,
   Quaternion,
   Vector3,
@@ -59,7 +60,7 @@ const blob = (x: number, y: number, z: number, rx: number, ry = rx, rz = rx): Bl
 
 const cone = (y: number, r: number, h: number): Blob => ({ ...blob(0, y, 0, r, h), cone: true });
 
-const SPECIES: Record<TreeKind, Species> = {
+export const SPECIES: Record<TreeKind, Species> = {
   round: {
     blobs: [
       blob(0, 4.5, 0, 1.95, 1.75),
@@ -558,6 +559,20 @@ export const layTrees = (): Trees =>
     ]),
   ) as Trees;
 
+/** What trees are made of, trunks and leaves alike. */
+export const leafMaterial = (): MeshLambertMaterial =>
+  surfaceMaterial({
+    mottle: 0.05,
+    // Boughs catch more of it than walls do.
+    snow: 1.3,
+    sway: 0.006,
+    unflipped: true,
+    side: DoubleSide,
+    map: leafSheet(),
+    alphaTest: 0.5,
+    alphaToCoverage: true,
+  });
+
 /** All trees, with leaves and roundness lost by distance. */
 export class Foliage {
   private readonly field = new InstanceField();
@@ -570,17 +585,7 @@ export class Foliage {
     private readonly trees: readonly Tree[],
     models: Trees,
   ) {
-    const material = surfaceMaterial({
-      mottle: 0.05,
-      // Boughs catch more of it than walls do.
-      snow: 1.3,
-      sway: 0.006,
-      unflipped: true,
-      side: DoubleSide,
-      map: leafSheet(),
-      alphaTest: 0.5,
-      alphaToCoverage: true,
-    });
+    const material = leafMaterial();
     const kinds = new Map<TreeKind, Copy[]>();
     const q = new Quaternion();
     const up = new Vector3(0, 1, 0);

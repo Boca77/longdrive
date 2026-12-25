@@ -1,0 +1,202 @@
+/** The lie of the land in and around Skopje, and what is known of the whole city from the start. */
+import { clamp } from '../core/math';
+import { Reader } from './read';
+
+/** The map, in metres from the middle of the Stone Bridge: x to the east, z to the south. */
+export const AREA = { x0: -9216, x1: 9216, z0: -6656, z1: 7680 } as const;
+/** Metres from one height to the next, across a square of the city, and across what one file holds. */
+export const GRID = 8;
+export const TILE = 512;
+export const SHEET = 1024;
+export const NX = (AREA.x1 - AREA.x0) / GRID + 1;
+export const NZ = (AREA.z1 - AREA.z0) / GRID + 1;
+export const TILES_X = (AREA.x1 - AREA.x0) / TILE;
+export const TILES_Z = (AREA.z1 - AREA.z0) / TILE;
+/** Parts of a metre in which places are written down. */
+export const UNIT = 16;
+/** The game counts heights from 200 metres over the sea, a little below the lowest of the city. */
+const FLOOR = 0;
+const FINE = 32;
+const WATER_STEP = 64;
+const WX = (AREA.x1 - AREA.x0) / WATER_STEP + 1;
+const WZ = (AREA.z1 - AREA.z0) / WATER_STEP + 1;
+
+/** What lies on the ground, in the order of the tools. */
+export const Lay = {
+  None: 0,
+  Road: 1,
+  Walk: 2,
+  Plaza: 3,
+  Lot: 4,
+  Dirt: 5,
+  Verge: 6,
+  Path: 7,
+  Ballast: 8,
+  Water: 9,
+} as const;
+/** How far each of them stands above the land. */
+export const LIFT = [0, 0.05, 0.19, 0.13, 0.04, 0.03, 0.2, 0.06, 0.09, 0] as const;
+
+/** Sorts of street, from the widest down, as OpenStreetMap has them. */
+export const Way = {
+  Motorway: 0,
+  Trunk: 1,
+  Primary: 2,
+  Secondary: 3,
+  Tertiary: 4,
+  Residential: 5,
+  Unclassified: 6,
+  Living: 7,
+  Service: 8,
+  Track: 9,
+  Pedestrian: 10,
+  Footway: 11,
+  Path: 12,
+  Cycleway: 13,
+  Steps: 14,
+  Rail: 15,
+} as const;
+
+export interface Edge {
+  id: number;
+  way: number;
+  oneway: boolean;
+  link: boolean;
+  unpaved: boolean;
+  width: number;
+  /** Lanes with and against the way it is drawn. */
+  lanes: readonly [number, number];
+  name: string;
+  /** The junctions at its ends. */
+  a: number;
+  b: number;
+  /** x and z in turn. */
+  line: Float32Array;
+  /** Height where it is up on a deck, else NaN; `null` if it never is. */
+  deck: Float32Array | null;
+}
+
+export class Lie {
+  private readonly heights = new Int16Array(NX * NZ);
+  private readonly water = new Float32Array(WX * WZ);
+  readonly names: string[] = [''];
+  /** Junctions: x and z in turn, and whether there are lights. */
+  readonly nodes: Float32Array;
+  readonly lit: Uint8Array;
+  readonly edges: Edge[] = [];
+
+  constructor(readonly bytes: Uint8Array) {
+    const r = new Reader(bytes);
+    this.readHeights(r);
+    let level = 0;
+    for (let i = 0; i < this.water.length; i++) this.water[i] = FLOOR + (level += r.vs()) / FINE;
+    for (let n = r.vu(); n > 0; n--) this.names.push(r.text());
+    const n = r.vu();
+    this.nodes = new Float32Array(n * 2);
+    this.lit = new Uint8Array(n);
+    let [x, z] = [0, 0];
+    for (let i = 0; i < n; i++) {
+      x += r.vs();
+      z += r.vs();
+      this.nodes[i * 2] = AREA.x0 + x / UNIT;
+      this.nodes[i * 2 + 1] = AREA.z0 + z / UNIT;
+      this.lit[i] = r.u8();
+    }
+    let a = 0;
+    for (let id = 0, m = r.vu(); id < m; id++) {
+      const way = r.u8();
+      const flags = r.u8();
+      const width = r.vu() / 10;
+      const lanes = r.u8();
+      const name = this.names[r.vu()]!;
+      a += r.vs();
+      const b = a + r.vs();
+      const from = [this.nodes[a * 2]! - AREA.x0, this.nodes[a * 2 + 1]! - AREA.z0];
+      const line = r.line(AREA.x0, AREA.z0, UNIT, [from[0]! * UNIT, from[1]! * UNIT]);
+      let deck: Float32Array | null = null;
+      if (flags & 4) {
+        deck = new Float32Array(line.length / 2);
+        for (let i = 0; i < deck.length; i++) {
+          const v = r.vu();
+          deck[i] = v ? FLOOR + (v - 1) / FINE : NaN;
+        }
+      }
+      this.edges.push({
+        id,
+        way,
+        oneway: !!(flags & 1),
+        link: !!(flags & 2),
+        unpaved: !!(flags & 8),
+        width,
+        lanes: [lanes >> 4, lanes & 15],
+        name,
+        a,
+        b,
+        line,
+        deck,
+      });
+    }
+  }
+
+  private readHeights(r: Reader): void {
+    const { heights: h } = this;
+    const small = r.raw(NX * NZ);
+    const large = Array.from({ length: r.vu() }, () => r.vu());
+    let k = 0;
+    for (let j = 0, i = 0; j < NZ; j++) {
+      for (let x = 0; x < NX; x++, i++) {
+        const s = small[i]!;
+        const v = s < 255 ? s : large[k++]!;
+        const off = v % 2 ? -(v + 1) / 2 : v / 2;
+        const west = x ? h[i - 1]! : 0;
+        const north = j ? h[i - NX]! : 0;
+        const both = x && j ? h[i - NX - 1]! : 0;
+        h[i] = off + west + north - both;
+      }
+    }
+  }
+
+  /** At one of the places measured. */
+  private spot(i: number, j: number): number {
+    return this.heights[clamp(j, 0, NZ - 1) * NX + clamp(i, 0, NX - 1)]!;
+  }
+
+  /** Height of the land: a smooth surface over the heights measured, as the tools have it too. */
+  height(x: number, z: number): number {
+    const u = (x - AREA.x0) / GRID;
+    const v = (z - AREA.z0) / GRID;
+    const i = Math.floor(u + 0.5);
+    const j = Math.floor(v + 0.5);
+    const s = u - i;
+    const t = v - j;
+    const [a0, a1, a2] = [0.5 * (0.5 - s) ** 2, 0.75 - s * s, 0.5 * (0.5 + s) ** 2];
+    const [b0, b1, b2] = [0.5 * (0.5 - t) ** 2, 0.75 - t * t, 0.5 * (0.5 + t) ** 2];
+    const row = (k: number): number =>
+      a0 * this.spot(i - 1, k) + a1 * this.spot(i, k) + a2 * this.spot(i + 1, k);
+    return FLOOR + (b0 * row(j - 1) + b1 * row(j) + b2 * row(j + 1)) / FINE;
+  }
+
+  /** How it rises along x and z. */
+  slope(x: number, z: number): [number, number] {
+    const e = 1;
+    return [
+      (this.height(x + e, z) - this.height(x - e, z)) / (2 * e),
+      (this.height(x, z + e) - this.height(x, z - e)) / (2 * e),
+    ];
+  }
+
+  /** How high water stands about a place, if there is any. */
+  level(x: number, z: number): number {
+    const u = clamp((x - AREA.x0) / WATER_STEP, 0, WX - 1.001);
+    const v = clamp((z - AREA.z0) / WATER_STEP, 0, WZ - 1.001);
+    const [i, j] = [Math.floor(u), Math.floor(v)];
+    const [s, t] = [u - i, v - j];
+    const w = this.water;
+    const k = j * WX + i;
+    return (w[k]! * (1 - s) + w[k + 1]! * s) * (1 - t) + (w[k + WX]! * (1 - s) + w[k + WX + 1]! * s) * t;
+  }
+
+  inside(x: number, z: number, pad = 0): boolean {
+    return x > AREA.x0 + pad && x < AREA.x1 - pad && z > AREA.z0 + pad && z < AREA.z1 - pad;
+  }
+}

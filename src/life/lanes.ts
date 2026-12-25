@@ -23,6 +23,12 @@ export interface Exit {
   weight: number;
 }
 
+interface Vec3 {
+  x: number;
+  y: number;
+  z: number;
+}
+
 export interface LanePose {
   x: number;
   y: number;
@@ -58,14 +64,15 @@ export class Lane {
   private readonly step: number;
   /** Safe speed at each point. */
   private readonly limit: Float32Array;
-  /** In order along the lane; those at its very end are where it leads. */
-  readonly exits: Exit[] = [];
+  private readonly ways: Exit[] = [];
+  /** Lays the turns it leads to, the first time that anybody asks where it goes. */
+  lead: (() => void) | null = null;
   /** Turns that cross this one: only one of a pair may be in use. */
   readonly conflicts = new Set<Lane>();
   /** Never used by traffic, only by whoever is shown the way along it. */
   quiet = false;
   /** Traffic to give way to before setting off. */
-  yields: { lane: Lane; s: number } | null = null;
+  yields: readonly { lane: Lane; s: number }[] | null = null;
   /** The traffic light to wait for. */
   signal: { axis: Street['axis']; offset: number } | null = null;
 
@@ -115,6 +122,14 @@ export class Lane {
     }
   }
 
+  /** In order along the lane; those at its very end are where it leads. */
+  get exits(): Exit[] {
+    const { lead } = this;
+    this.lead = null;
+    lead?.();
+    return this.ways;
+  }
+
   /** Pose at `s` metres along, `lat` metres to the right. */
   pose(s: number, lat: number, out: LanePose): LanePose {
     const t = clamp(s / this.step, 0, this.n - 1.0001);
@@ -162,9 +177,72 @@ const LATS: Record<Road['kind'], readonly { lat: number; pass: number }[]> = {
   runway: [{ lat: 4, pass: 0 }],
 };
 
-interface End {
+/** A place on a lane. */
+export interface End {
   lane: Lane;
   s: number;
+}
+
+/** The way from a place on one lane to a place on another, and how sharply it bends. */
+export function across(from: End, to: End, world: Pick<World, 'ground'>): { points: Vec3[]; bend: number } {
+  const a = from.lane.pose(from.s, 0, { x: 0, y: 0, z: 0, yaw: 0 });
+  const b = to.lane.pose(to.s, 0, { x: 0, y: 0, z: 0, yaw: 0 });
+  const sample: GroundSample = { y: 0, surface: Surface.Asphalt };
+  const d = Math.hypot(b.x - a.x, b.z - a.z);
+  const bend = Math.abs(angleDelta(a.yaw, b.yaw));
+  // Country corners are cut close, to stay off the grass.
+  const paved = (l: Lane): boolean => l.kind === 'avenue' || l.kind === 'street' || l.kind === 'block';
+  const hug = paved(from.lane) || paved(to.lane) ? 0.4 : 0.56;
+  const k = d * lerp(0.34, hug, bend / (Math.PI / 2));
+  const px = [a.x, a.x + Math.cos(a.yaw) * k, b.x - Math.cos(b.yaw) * k, b.x];
+  const pz = [a.z, a.z + Math.sin(a.yaw) * k, b.z - Math.sin(b.yaw) * k, b.z];
+  const count = Math.max(6, Math.round(d / 1.5));
+  const points: Vec3[] = [];
+  for (let i = 0; i <= count; i++) {
+    const t = i / count;
+    const u = 1 - t;
+    const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
+    const x = w.reduce((sum, v, j) => sum + v * px[j]!, 0);
+    const z = w.reduce((sum, v, j) => sum + v * pz[j]!, 0);
+    const { y } = world.ground(x, lerp(a.y, b.y, t) + 1, z, sample);
+    points.push({ x, y, z });
+  }
+  return { points, bend };
+}
+
+/** Finds out which of the turns at a crossing get in each other's way. */
+export function crossing(turns: readonly Lane[]): void {
+  const pose: LanePose = { x: 0, y: 0, z: 0, yaw: 0 };
+  /** Where each goes: x and z by turns. */
+  const ways = new Map(
+    turns.map((lane) => {
+      const way: number[] = [];
+      for (let s = 0; s <= lane.length; s += 1.2) {
+        lane.pose(s, 0, pose);
+        way.push(pose.x, pose.z);
+      }
+      return [lane, way];
+    }),
+  );
+  for (const a of turns) {
+    for (const b of turns) {
+      if (a === b || a.conflicts.has(b)) continue;
+      let close = a.exits[0]!.lane === b.exits[0]!.lane;
+      const p = ways.get(a)!;
+      const q = ways.get(b)!;
+      for (let i = 0; i < p.length && !close; i += 2) {
+        for (let j = 0; j < q.length && !close; j += 2) {
+          const dx = p[i]! - q[j]!;
+          const dz = p[i + 1]! - q[j + 1]!;
+          close = dx * dx + dz * dz < 2.9 * 2.9;
+        }
+      }
+      if (close) {
+        a.conflicts.add(b);
+        b.conflicts.add(a);
+      }
+    }
+  }
 }
 
 /** Whether a side road may join this one: trails are only ever the end of other trails. */
@@ -193,66 +271,13 @@ export function buildLanes(world: World): Lane[] {
 
   /** A smooth turn between two lanes, entered with probability or weight `weight`. */
   const turn = (from: End, to: End, weight: number, wide: boolean, kind: LaneKind = 'turn'): Lane => {
-    const a = { ...from.lane.pose(from.s, 0, pose) };
-    const b = { ...to.lane.pose(to.s, 0, pose) };
-    const d = Math.hypot(b.x - a.x, b.z - a.z);
-    const bend = Math.abs(angleDelta(a.yaw, b.yaw));
-    // Country corners are cut close, to stay off the grass.
-    const paved = (l: Lane): boolean => l.kind === 'avenue' || l.kind === 'street' || l.kind === 'block';
-    const hug = paved(from.lane) || paved(to.lane) ? 0.4 : 0.56;
-    const k = d * lerp(0.34, hug, bend / (Math.PI / 2));
-    const px = [a.x, a.x + Math.cos(a.yaw) * k, b.x - Math.cos(b.yaw) * k, b.x];
-    const pz = [a.z, a.z + Math.sin(a.yaw) * k, b.z - Math.sin(b.yaw) * k, b.z];
-    const count = Math.max(6, Math.round(d / 1.5));
-    const points = [];
-    for (let i = 0; i <= count; i++) {
-      const t = i / count;
-      const u = 1 - t;
-      const w = [u * u * u, 3 * u * u * t, 3 * u * t * t, t * t * t];
-      const x = w.reduce((sum, v, j) => sum + v * px[j]!, 0);
-      const z = w.reduce((sum, v, j) => sum + v * pz[j]!, 0);
-      const { y } = world.ground(x, lerp(a.y, b.y, t) + 1, z, sample);
-      points.push({ x, y, z });
-    }
+    const { points, bend } = across(from, to, world);
     // Slip roads are taken at speed; street corners are not.
     const pace = kind === 'turn' && bend < 0.35 ? 9.5 : undefined;
     const lane = add(kind, points, 0, wide, pace);
     join(from.lane, from.s, lane, 0, weight);
     join(lane, lane.length, to.lane, to.s, 1);
     return lane;
-  };
-
-  const crossing = (turns: readonly Lane[]): void => {
-    /** Where each goes: x and z by turns. */
-    const ways = new Map(
-      turns.map((lane) => {
-        const way: number[] = [];
-        for (let s = 0; s <= lane.length; s += 1.2) {
-          lane.pose(s, 0, pose);
-          way.push(pose.x, pose.z);
-        }
-        return [lane, way];
-      }),
-    );
-    for (const a of turns) {
-      for (const b of turns) {
-        if (a === b || a.conflicts.has(b)) continue;
-        let close = a.exits[0]!.lane === b.exits[0]!.lane;
-        const p = ways.get(a)!;
-        const q = ways.get(b)!;
-        for (let i = 0; i < p.length && !close; i += 2) {
-          for (let j = 0; j < q.length && !close; j += 2) {
-            const dx = p[i]! - q[j]!;
-            const dz = p[i + 1]! - q[j + 1]!;
-            close = dx * dx + dz * dz < 2.9 * 2.9;
-          }
-        }
-        if (close) {
-          a.conflicts.add(b);
-          b.conflicts.add(a);
-        }
-      }
-    }
   };
 
   // --- Country roads ---
@@ -323,7 +348,7 @@ export function buildLanes(world: World): Lane[] {
       else {
         const to = { lane: host.lane, s: Math.min(host.lane.length, s + 34) };
         const merge = turn({ lane: ramp.lane, s: ramp.lane.length }, to, 1, true, 'ramp');
-        merge.yields = to;
+        merge.yields = [to];
       }
     }
   }
@@ -362,7 +387,7 @@ export function buildLanes(world: World): Lane[] {
       for (const k of of(road, end ? 1 : -1)) {
         const to = { lane: near.lane, s: Math.min(near.lane.length, s + room) };
         const merge = turn({ lane: k.lane, s: k.lane.length }, to, 1, true);
-        merge.yields = to;
+        merge.yields = [to];
         turns.push(merge);
       }
       for (const k of of(road, end ? -1 : 1)) {

@@ -2,6 +2,7 @@
 import type { PerspectiveCamera } from 'three';
 import { clamp, damp } from '../core/math';
 import { MAP } from '../world/nature';
+import type { Plan } from '../ui/chart';
 import type { PadButton, Reading } from './gamepad';
 
 const KEYS: Record<string, readonly [forward: number, right: number, up: number]> = {
@@ -51,7 +52,10 @@ export class Flight {
   private readonly thumb = { id: -1, x: 0, y: 0 };
 
   /** `height` is that of the ground under a height, or of the water over it. */
-  constructor(private readonly height: (x: number, z: number, y: number) => number) {}
+  constructor(
+    private readonly height: (x: number, z: number, y: number) => number,
+    private readonly area: Plan['area'] = MAP,
+  ) {}
 
   begin(camera: PerspectiveCamera): void {
     const { x, y, z } = camera.position;
@@ -180,8 +184,9 @@ export class Flight {
     this.vx = damp(this.vx, (forward * cy * cp - right * sy) * v, 6, dt);
     this.vz = damp(this.vz, (forward * sy * cp + right * cy) * v, 6, dt);
     this.vy = damp(this.vy, (forward * sp + up) * v, 6, dt);
-    this.x = clamp(this.x + this.vx * dt, MAP.x0 - MARGIN, MAP.x1 + MARGIN);
-    this.z = clamp(this.z + this.vz * dt, MAP.z0 - MARGIN, MAP.z1 + MARGIN);
+    const { area } = this;
+    this.x = clamp(this.x + this.vx * dt, area.x0 - MARGIN, area.x1 + MARGIN);
+    this.z = clamp(this.z + this.vz * dt, area.z0 - MARGIN, area.z1 + MARGIN);
     const floor = this.height(this.x, this.z, this.y) + 1.1;
     this.y = clamp(this.y + this.vy * dt, floor, Math.max(CEILING, floor));
   }

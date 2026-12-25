@@ -1,5 +1,5 @@
 /** The best that has been done in each race, kept between visits. */
-import { COURSES, type CourseId } from './courses';
+import { COURSES, type CourseId, SKOPJE_COURSES } from './courses';
 import type { Result } from './race';
 
 // The game's first name. It stays, or everybody would lose what they have saved.
@@ -11,7 +11,7 @@ export type Records = Partial<Record<CourseId, Result>>;
 export function sanitiseRecords(raw: unknown): Records {
   const out: Records = {};
   if (typeof raw !== 'object' || raw === null) return out;
-  for (const { id } of COURSES) {
+  for (const { id } of [...COURSES, ...SKOPJE_COURSES]) {
     const r = (raw as Record<string, unknown>)[id];
     if (typeof r !== 'object' || r === null) continue;
     const { time, place } = r as Record<string, unknown>;

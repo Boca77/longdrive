@@ -107,7 +107,7 @@ export class Studio {
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
 
   constructor(private readonly world: World) {
-    this.flight = new Flight((x, z, y) => world.footAt(x, z, y + 1));
+    this.flight = new Flight((x, z, y) => world.footAt(x, z, y + 1), world.area);
     this.flight.rush = ['l3'];
     this.flight.onWheel = (turn) => this.turn(turn * 7.5);
     this.flight.onTap = (x, y) => this.tap(x, y);
@@ -119,6 +119,8 @@ export class Studio {
 
   begin(camera: PerspectiveCamera, over: P3): void {
     const { flight } = this;
+    // A click may come before the first picture does.
+    this.camera = camera;
     flight.begin(camera);
     // Up and back from wherever that was, for the ground ahead to be in view.
     flight.pitch = -0.42;

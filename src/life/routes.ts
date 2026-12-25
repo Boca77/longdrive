@@ -104,7 +104,13 @@ class Queue {
   }
 }
 
-export class Router {
+/** Whoever knows the way. */
+export interface Guide {
+  /** The quickest way through all the places in turn, or null if there is none. */
+  route(places: readonly Place[]): Leg[] | null;
+}
+
+export class Router implements Guide {
   private readonly links = new Map<Lane, Link[]>();
   private readonly cells = new Map<number, Mark[]>();
   private count = 0;

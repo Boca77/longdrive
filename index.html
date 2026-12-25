@@ -60,6 +60,7 @@
       <section id="title" aria-labelledby="game-name" hidden>
         <h1 id="game-name" class="wordmark">Cruisetta</h1>
         <p class="lede" id="lede">Sun’s out, tank’s full, nowhere to be.</p>
+        <div id="maps" role="group" aria-label="Map"></div>
         <div class="corner">
           <button type="button" id="open-garage">Garage</button>
           <button type="button" id="install" hidden>Install</button>
@@ -76,19 +77,7 @@
           </div>
           <fieldset class="picks">
             <legend>Start from, time and weather</legend>
-            <select id="pick-spawn" name="spawn" aria-label="Start from">
-              <option value="city">City</option>
-              <option value="town">Old town</option>
-              <option value="coast">Coast road</option>
-              <option value="fields">Fields</option>
-              <option value="mountain">Mountain pass</option>
-              <option value="forest">Forest valley</option>
-              <option value="straight">Long straight</option>
-              <option value="airfield">Airfield</option>
-              <option value="island">Island</option>
-              <option value="snow">Snowy village</option>
-              <option value="motorway">Motorway</option>
-            </select>
+            <select id="pick-spawn" name="spawn" aria-label="Start from"></select>
             <select id="pick-time" name="time" aria-label="Time of day"></select>
             <select id="pick-weather" name="weather" aria-label="Weather"></select>
           </fieldset>
@@ -379,6 +368,15 @@
           </div>
           <ul id="race-list"></ul>
           <p id="atlas-help"></p>
+          <p id="atlas-credit" hidden>
+            Map data ©
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+              >OpenStreetMap contributors</a
+            >,
+            <a href="https://overturemaps.org/attribution" target="_blank" rel="noopener"
+              >Overture Maps Foundation</a
+            >. Heights: Mapzen, SRTM courtesy of the U.S. Geological Survey.
+          </p>
         </div>
         <div class="corner">
           <button type="button" class="round" id="atlas-in" aria-label="Zoom in">

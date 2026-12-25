@@ -1,5 +1,6 @@
 import { type StationId, STATIONS } from '../radio/score';
 import { HORNS, type HornId, type PaintId, PAINTS, type StickerId, STICKERS } from './garage';
+import { SETTINGS, SPAWNS } from '../world/which';
 import { CAR_IDS, type CarId } from '../vehicle/specs';
 import { type Custom, sanitiseCustom, sanitiseTune, type Tune } from '../vehicle/tuning';
 
@@ -7,19 +8,7 @@ export const QUALITIES = ['auto', 'low', 'medium', 'high'] as const;
 export type Quality = (typeof QUALITIES)[number];
 export type Tier = Exclude<Quality, 'auto'>;
 
-export const SPAWNS = [
-  'city',
-  'town',
-  'coast',
-  'fields',
-  'mountain',
-  'forest',
-  'straight',
-  'airfield',
-  'island',
-  'snow',
-  'motorway',
-] as const;
+export { SPAWNS };
 
 export const TRAFFIC = ['off', 'light', 'normal'] as const;
 
@@ -69,7 +58,6 @@ export interface Settings {
 }
 
 // The game's first name. It stays, or everybody would lose what they have saved.
-const KEY = 'longdrive:settings:v1';
 
 const each = <T>(of: (id: CarId) => T): Record<CarId, T> =>
   Object.fromEntries(CAR_IDS.map((id) => [id, of(id)])) as Record<CarId, T>;
@@ -149,7 +137,7 @@ export function sanitise(raw: unknown, base: Settings): Settings {
 export function loadSettings(): Settings {
   const base = defaults(window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   try {
-    const text = localStorage.getItem(KEY);
+    const text = localStorage.getItem(SETTINGS);
     return text ? sanitise(JSON.parse(text), base) : base;
   } catch {
     return base;
@@ -158,7 +146,7 @@ export function loadSettings(): Settings {
 
 export function saveSettings(s: Settings): void {
   try {
-    localStorage.setItem(KEY, JSON.stringify(s));
+    localStorage.setItem(SETTINGS, JSON.stringify(s));
   } catch {
     // Storage may be full or blocked; settings then last for this visit only.
   }

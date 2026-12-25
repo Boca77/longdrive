@@ -17,6 +17,8 @@ import { surfaceMaterial } from '../materials';
 /** Beyond the styles of `TowerStyle`: the shops at the foot, and wall without windows. */
 export const SHOPS = 5;
 export const BLANK = 6;
+/** Added to the number of a building that is put together from panels: no arches, no flowers, but joints. */
+export const PANELS = 4096;
 
 /** Width of a bay in metres, by style. */
 export const BAYS = [1.9, 2.7, 3, 4.2, 2.3, 4.2, 4] as const;
@@ -96,7 +98,8 @@ vec3 paneShop = vec3(0.0);
 {
   // Whole numbers, so that no two pixels of a room disagree.
   float style = floor(vFace.z + 0.5);
-  float seed = floor(vFace.w + 0.5) * 0.371;
+  float panels = step(4095.5, vFace.w);
+  float seed = (floor(vFace.w + 0.5) - panels * 4096.0) * 0.371;
   vec2 room = floor(vFace.xy);
   vec2 f = vFace.xy - room;
   vec2 px = fwidth(vFace.xy);
@@ -111,7 +114,7 @@ vec3 paneShop = vec3(0.0);
   vec2 e = max(px, vec2(0.004));
   vec2 in0 = smoothstep(r.xz - e * 0.5, r.xz + e * 0.5, f);
   // Some houses have round-headed windows.
-  float arch = style > 0.5 && style < 2.5 && fract(seed * 7.31) > 0.42 ? 0.17 : 0.0;
+  float arch = panels < 0.5 && style > 0.5 && style < 2.5 && fract(seed * 7.31) > 0.42 ? 0.17 : 0.0;
   float ox = clamp((f.x - (r.x + r.y) * 0.5) / max((r.y - r.x) * 0.5, 0.01), -1.0, 1.0);
   float head = r.w + arch * 0.55 - arch * (1.0 - sqrt(max(1.0 - ox * ox, 0.0)));
   vec2 in1 = 1.0 - smoothstep(vec2(r.y, head) - e * 0.5, vec2(r.y, head) + e * 0.5, f);
@@ -190,9 +193,14 @@ vec3 paneShop = vec3(0.0);
     wall *= 1.0 + line * 0.3 * near;
     if (style > 2.5 && style < 3.5) wall *= 1.0 - 0.12 * near * smoothstep(r.w, r.w + 0.03, f.y);
     if (style > 1.5 && style < 2.5)
-      wall *= 1.0 - 0.09 * near * step(0.5, fract(f.y * 14.0 + step(0.5, fract(vFace.x * 4.0)) * 0.5));
+      wall *= 1.0 - 0.09 * near * (1.0 - panels) * step(0.5, fract(f.y * 14.0 + step(0.5, fract(vFace.x * 4.0)) * 0.5));
     if (style > 0.5 && style < 1.5) wall *= 1.0 - 0.1 * near * (1.0 - smoothstep(0.0, 0.03 + e.y, f.y));
-    if (style > 0.5 && style < 2.5) {
+    if (panels > 0.5) {
+      // Joints between the panels, and what has run out of them over the years.
+      vec2 joint = min(f, 1.0 - f) / max(px, vec2(0.012));
+      wall *= 1.0 - 0.2 * near * (1.0 - smoothstep(0.5, 1.4, min(joint.x, joint.y)));
+      wall *= 0.95 + 0.1 * near * hash12(room * 1.3 + seed);
+    } else if (style > 0.5 && style < 2.5) {
       // A pale surround, and boxes of flowers under some of the sills.
       vec2 mid = vec2((r.x + r.y) * 0.5, (r.z + head) * 0.5);
       vec2 rim = abs(f - mid) - vec2((r.y - r.x) * 0.5 + 0.055, (head - r.z) * 0.5 + 0.035);

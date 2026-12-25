@@ -23,6 +23,7 @@ export const VEHICLE_KINDS = [
   'scooter',
   'tractor',
   'bicycle',
+  'bus',
 ] as const;
 export type VehicleKind = (typeof VEHICLE_KINDS)[number];
 
@@ -140,6 +141,19 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     axles: [0.52, -0.5],
     colors: [0xd9593f, 0x4f93a0, 0xf0b843, 0x5c9a6e],
   },
+  // The red double-deckers of Skopje.
+  bus: {
+    length: 10.4,
+    width: 2.5,
+    height: 4.1,
+    mass: 11500,
+    pace: 0.84,
+    top: 16,
+    big: true,
+    axles: [3.2, -2.7],
+    colors: [0xc4231c],
+    falls: { cg: 1.35, roof: [-5, 4.8, 1.1] },
+  },
 };
 
 /** How often each kind turns up on each sort of road. */
@@ -179,6 +193,15 @@ export interface Driver {
   yaw: number;
   vx: number;
   vz: number;
+}
+
+/** A lane that has been left, where, and where the next was joined. */
+interface Behind {
+  lane: Lane;
+  at: number;
+  s: number;
+  /** The one before that. */
+  from: Behind | null;
 }
 
 interface Spot {
@@ -260,7 +283,7 @@ export class Vehicle implements Mover {
   passing = false;
   route: Exit[] = [];
   /** Where it joined the lane it is on. */
-  from: { lane: Lane; at: number; s: number } | null = null;
+  from: Behind | null = null;
   claim: Lane | null = null;
   /** Seconds held up, and whether by the player. */
   waiting = 0;
@@ -382,9 +405,23 @@ export interface Honk {
   size: number;
 }
 
+/** Streets without end, of which only those about the player are laid out. */
+export interface Streets {
+  /** All that have been so far. */
+  readonly lanes: readonly Lane[];
+  /** The lanes round about a place, or null if they are the same as before. */
+  about(x: number, z: number): readonly Lane[] | null;
+  /** How often each kind of vehicle turns up there. */
+  readonly mix: Partial<Record<LaneKind, Partial<Record<VehicleKind, number>>>>;
+}
+
+/** Turns that a driver has made up their mind about. */
+const AHEAD = 3;
+const AHEAD_IN_TOWN = 7;
+
 export class Traffic {
-  readonly lanes: Lane[];
   readonly vehicles: Vehicle[] = [];
+  readonly lanes: readonly Lane[];
   /** The most there may be at once. */
   limit = 30;
   /** Seconds on the clock of the traffic lights. */
@@ -409,17 +446,30 @@ export class Traffic {
   constructor(
     private readonly world: World,
     seed = 7,
+    private readonly streets: Streets | null = null,
   ) {
     this.rng = new Rng(seed);
-    this.lanes = buildLanes(world);
-    for (const lane of this.lanes) {
+    this.lanes = streets ? streets.lanes : buildLanes(world);
+    this.mark(this.lanes);
+    world.movers = this.vehicles;
+  }
+
+  /** Notes where on some lanes a vehicle may appear. */
+  private mark(lanes: readonly Lane[]): void {
+    this.spots.length = 0;
+    for (const lane of lanes) {
       if (!SPACING[lane.kind] || lane.quiet) continue;
       for (let s = 6; s < lane.length - 6; s += SPOT) {
         const p = lane.pose(s, 0, this.pose);
         this.spots.push({ lane, s, x: p.x, z: p.z });
       }
     }
-    world.movers = this.vehicles;
+  }
+
+  /** Those that are to be met at all. */
+  get kinds(): VehicleKind[] {
+    const mix = Object.values(this.streets?.mix ?? MIX);
+    return VEHICLE_KINDS.filter((k) => mix.some((m) => m[k]));
   }
 
   /** Starts afresh around a new place, as if it had always been busy there. */
@@ -476,6 +526,11 @@ export class Traffic {
   }
 
   private count(player: Driver): void {
+    const lanes = this.streets?.about(player.x, player.z);
+    if (lanes) {
+      this.mark(lanes);
+      this.survey();
+    }
     let sum = 0;
     for (const p of this.spots) {
       if (Math.hypot(p.x - player.x, p.z - player.z) < within(p.lane.kind))
@@ -529,7 +584,7 @@ export class Traffic {
   }
 
   private pickKind(lane: Lane): VehicleKind {
-    const mix = Object.entries(MIX[lane.kind]!) as [VehicleKind, number][];
+    const mix = Object.entries((this.streets?.mix ?? MIX)[lane.kind]!) as [VehicleKind, number][];
     let r = this.rng.next() * mix.reduce((sum, [, w]) => sum + w, 0);
     for (const [kind, w] of mix) if ((r -= w) <= 0) return kind;
     return 'hatch';
@@ -537,7 +592,7 @@ export class Traffic {
 
   /** Decides on the next few turns. */
   private plan(v: Vehicle): void {
-    while (v.route.length < 3) {
+    while (v.route.length < (this.streets ? AHEAD_IN_TOWN : AHEAD)) {
       const last = v.route[v.route.length - 1];
       const lane = last ? last.lane : v.lane;
       const s = last ? last.s : v.s;
@@ -620,7 +675,9 @@ export class Traffic {
       v.rolled += v.v * dt;
       while (v.s >= v.route[0]!.at) {
         const e = v.route.shift()!;
-        v.from = { lane: v.lane, at: e.at, s: e.s };
+        v.from = { lane: v.lane, at: e.at, s: e.s, from: v.from };
+        // Nobody is as long as four of them.
+        if (v.from.from?.from) v.from.from.from.from = null;
         v.s = v.s - e.at + e.s;
         v.lane = e.lane;
         if (v.claim && v.claim !== e.lane) v.claim = null;
@@ -764,8 +821,13 @@ export class Traffic {
   /** A point on the vehicle's path, `d` metres ahead of its middle or behind it. */
   private along(v: Vehicle, d: number, out: LanePose): LanePose {
     let s = v.s + d;
-    if (s < 0 || (v.from && s < v.from.s)) {
-      if (v.from) return v.from.lane.pose(v.from.at - (v.from.s - s), v.lat, out);
+    if (v.from ? s < v.from.s : s < 0) {
+      let b = v.from;
+      while (b) {
+        s = b.at - (b.s - s);
+        if (!b.from || s >= b.from.s) return b.lane.pose(s, v.lat, out);
+        b = b.from;
+      }
       s = 0;
     }
     let lane = v.lane;
@@ -790,16 +852,17 @@ export class Traffic {
       if (o.lane === onto.lane && o.v < 1.5 && o.s > onto.s - 1 && o.s - o.hx < onto.s + v.spec.length + 1) {
         return true;
       }
-      if (!turn.yields || o.lane !== turn.yields.lane || (o.v < 1 && v.waiting > 3)) continue;
-      const gap = turn.yields.s - o.s;
+      const to = turn.yields?.find((y) => y.lane === o.lane);
+      if (!to || (o.v < 1 && v.waiting > 3)) continue;
+      const gap = to.s - o.s;
       const window =
         turn.kind === 'ramp'
           ? 16 + Math.max(0, o.v - v.v) * 2.6
           : 12 + o.v * Math.max(1.1, 2.4 - v.waiting * 0.06) + v.spec.length;
       if (gap > -8 && gap < window) return true;
     }
-    if (turn.yields) {
-      const p = turn.yields.lane.pose(turn.yields.s, 0, this.pose);
+    for (const y of turn.yields ?? []) {
+      const p = y.lane.pose(y.s, 0, this.pose);
       const dx = p.x - player.x;
       const dz = p.z - player.z;
       const speed = Math.hypot(player.vx, player.vz);
