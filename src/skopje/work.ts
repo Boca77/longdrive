@@ -7,8 +7,11 @@ import { enclose } from './garden';
 import { layGround, layStreets, picture, stepFor } from './pave';
 import { type Batch, crowded, erect, fence, plant, TAKEN } from './plant';
 import { clearMonuments } from './monuments';
+import { buildQuay, furnishQuay, trimQuay } from './quay';
 import { raise, trim, Yard } from './raise';
+import { fillRiver } from './river';
 import { clearLots, putWorkshops } from './shops';
+import { putPosts } from './signpost';
 import { putSigns } from './signs';
 import { strip } from '../render/bake';
 import { lay, LAID, Land, LAND_ROW, readTile, type Tile } from './tile';
@@ -86,6 +89,7 @@ export class Shop {
       const tile = readTile(tx, tz, bytes);
       clearLots(this.lie, tile);
       clearMonuments(tile);
+      furnishQuay(this.lie, tile);
       this.last = { key, tile, laid: lay(tile) };
     }
     return this.last!;
@@ -101,6 +105,8 @@ export class Shop {
     erect(lie, tile, old);
     putWorkshops(lie, tile, old);
     putSigns(lie, tile, old);
+    buildQuay(lie, tile, old);
+    fillRiver(lie, tile, old);
     const on = (x: number, z: number): number =>
       laid[
         Math.min(LAID - 1, Math.max(0, Math.floor((z - z0) * 2))) * LAID +
@@ -135,6 +141,8 @@ export class Shop {
     fence(lie, tile, near, false);
     enclose(lie, tile, near);
     trim(lie, tile, (x, z) => near(x, z).solid);
+    trimQuay(lie, tile, near);
+    putPosts(lie, tile, near);
     const decks = layDecks(lie, this.decks, x0, z0, () => Lay.Road);
     return {
       ground: layGround(lie, x0, z0, stepFor(lie, x0, z0)),

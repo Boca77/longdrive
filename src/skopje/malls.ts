@@ -1,6 +1,6 @@
 /** Where Skopje goes shopping, and the tall houses everybody finds their way by. */
 import { hash2 } from '../core/math';
-import { BLANK } from '../render/city/facade';
+import { BLANK, PANELS } from '../render/city/facade';
 import { frame, type P3, type Rgb, rgb, shade } from '../render/geo';
 import { type Builder, CREAM, onWalls } from './masonry';
 import { type Plot, walls, type Yard } from './raise';
@@ -267,43 +267,46 @@ const mall =
     for (const d of m.doors) front(y, p, m, d, foot);
   };
 
-/** The four towers by the bypass, higher than anything else in the country. */
+/** The four towers by the bypass, higher than anything else in the country: white from the street to the crown. */
 const cevahir: Builder = (y, p) => {
   const foot = p.high + 0.1;
-  const c = rgb(0xece3d2);
-  const brown = rgb(0x8d5a44);
-  const glass = rgb(0x5f7f92);
+  const c = rgb(0xeceae4);
+  const dim = shade(c, 0.9);
+  const glass = rgb(0x44596a);
   y.stop(p);
   y.round(p.rings, p.low - 0.6, foot, 0, 1, BLANK, 3, SLATE);
   y.round(p.rings, foot, foot + 9, 1, 3, 0, 4, GLAZED);
-  y.round(p.rings, foot + 9, p.top, 3, 42, 2, p.house.mark, c);
+  y.round(p.rings, foot + 9, p.top, 3, 42, 2, p.house.mark + PANELS, c);
   onWalls(y, p.rings, 2.2, (g, long) => {
     const e = long / 2;
-    // The corners are brown from the street to the roof, and in the middle of each side the rooms are all glass.
-    for (const s of [-1, 1])
-      g.box(s * e - 0.75, foot + 8, -0.1, s * e + 0.75, p.top + 1.2, 0.35, brown, { bottom: true });
-    g.box(-e, foot + 8.6, 0, e, foot + 9.6, 0.7, brown, { bottom: true });
+    g.box(-e, foot + 8.6, 0, e, foot + 9.6, 0.6, dim, { bottom: true });
     if (long < 11) return;
     const n = long > 30 ? 3 : long > 18 ? 2 : 1;
     for (let i = 0; i < n; i++) {
       const u = ((i + 0.5) / n - 0.5) * long;
-      g.box(u - 1.9, foot + 9.6, 0, u + 1.9, p.top + 2.6, 0.9, glass, { bottom: true, top: brown });
-      for (const s of [-1, 1])
-        g.box(u + s * 2.05 - 0.2, foot + 9.6, 0, u + s * 2.05 + 0.2, p.top + 3.4, 1.15, brown, {
-          bottom: true,
-        });
+      const part = long / n / 2;
+      // Each side comes forward in two steps, and dark glass runs up the middle.
+      for (const s of [-1, 1]) {
+        const [a, b, d] = [u + s * 1.5, u + s * Math.min(part - 0.6, 4.4), u + s * Math.min(part - 0.2, 5.2)];
+        g.box(Math.min(a, b), foot + 9.6, 0, Math.max(a, b), p.top + 3.2, 1.3, c, { bottom: true });
+        g.box(Math.min(b, d), foot + 9.6, 0, Math.max(b, d), p.top + 2, 0.6, dim, { bottom: true });
+        for (let h = foot + 11; h < p.top; h += 3.05)
+          g.box(Math.min(a, b) + 0.4, h, 1.2, Math.max(a, b) - 0.4, h + 1.35, 1.32, glass);
+      }
+      g.box(u - 1.5, foot + 9.6, 0, u + 1.5, p.top + 1.6, 0.8, glass, { bottom: true, top: c });
       for (let h = foot + 12.8; h < p.top; h += 3.05)
-        g.box(u - 1.9, h - 0.35, 0.85, u + 1.9, h + 0.35, 1.05, c, { bottom: true });
+        g.box(u - 1.5, h - 0.1, 0.75, u + 1.5, h + 0.1, 0.9, dim, { bottom: true });
     }
   });
-  y.round(p.rings, p.top, p.top + 1.4, 0, 1, BLANK, 3, brown);
+  y.round(p.rings, p.top, p.top + 1.4, 0, 1, BLANK, 3, c);
   y.cap(p.rings, p.top + 0.6, ROOF);
+  // The crown: a white frame round what stands on the roof.
   const g = y.solid;
   g.at = frame(p.x, p.top, p.z, p.angle);
   const [l, w] = [p.long * 0.42, p.wide * 0.45];
-  g.box(-l, 0, -w, l, 6, w, c, { top: ROOF });
-  g.box(-l - 1.2, 6, -w - 1.2, l + 1.2, 6.9, w + 1.2, brown, { bottom: true });
-  g.beam([0, 6.9, 0], [0, 17, 0], 0.18, rgb(0xd9d5cc));
+  g.box(-l, 0, -w, l, 6, w, dim, { top: ROOF });
+  g.box(-l - 1.2, 6, -w - 1.2, l + 1.2, 7.1, w + 1.2, c, { bottom: true });
+  g.beam([0, 7.1, 0], [0, 17, 0], 0.18, rgb(0xd9d5cc));
   g.reset();
 };
 

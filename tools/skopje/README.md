@@ -9,6 +9,8 @@ The Riviera is made up as the game starts. Skopje is not: its streets, houses, r
 - **Colours of roofs, what is green, and how long the shadows are in winter:** Copernicus Sentinel-2, contains modified Copernicus Sentinel data 2023–2025.
 - **Trees and how high they are:** [High Resolution Canopy Height Maps](https://registry.opendata.aws/dataforgood-fb-forests/) by Meta and World Resources Institute, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Heights:** [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen on AWS, tiles `N41E021` and `N42E021`: SRTM, courtesy of the U.S. Geological Survey.
+- **Streets that were missing:** OpenStreetMap as of December 2026, and [RoadDetections](https://github.com/microsoft/RoadDetections) by Microsoft, both under the ODbL.
+- **What stands along the streets, and the colours of walls:** [Mapillary](https://www.mapillary.com), its map features and what could be measured from pictures by its contributors, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Only places and colours were taken from them.
 
 The game says so beside the big map, and that must stay.
 
@@ -36,6 +38,16 @@ python tools/skopje/around.py                # the mountains on the horizon
 node tools/skopje/far.mjs $SKOPJE_DATA/far.rgb && python tools/skopje/far.py $SKOPJE_DATA/far.rgb
 ```
 
+After that, the finished files are worked on in place. These need `opencv-python` as well, and no downloads but the last two:
+
+```sh
+python tools/skopje/mend.py                  # streets that are missing, from missing.json
+python tools/skopje/quay.py                  # the quay of the Vardar
+MAPILLARY_TOKEN=... python tools/skopje/harvest.py $SKOPJE_DATA/seen
+python tools/skopje/mapped.py $SKOPJE_DATA/seen
+node tools/skopje/roads.mjs
+```
+
 ## What is what
 
 | Script         | What it does                                                                   |
@@ -53,6 +65,13 @@ node tools/skopje/far.mjs $SKOPJE_DATA/far.rgb && python tools/skopje/far.py $SK
 | `plots.py`     | Gardens and their walls, places to park, poles with wires, containers, posters |
 | `tiles.py`     | Cuts it all into squares of 512 m                                              |
 | `build.py`     | Runs all of that and writes `city.sk` and the squares, four to a file          |
+| `sheets.py`    | Reads and writes the finished files, for all the scripts below                 |
+| `missing.py`   | Looks for streets the map does not have, and lists them in `missing.json`      |
+| `mend.py`      | Adds them, with kerbs and garden walls, and joins them to the others           |
+| `quay.py`      | Both banks of the Vardar: walls, stairs, and the walks along them              |
+| `harvest.py`   | Downloads what Mapillary knows of each square, and a few small pictures of it  |
+| `colours.py`   | Measures the colours of walls in those, and lists them in `colours.json`       |
+| `mapped.py`    | Lamps, poles, wires, signs, posters, bins and shops where they really are      |
 | `roads.mjs`    | Drives every lane of the finished city and lists what stands in the way        |
 
 East is x, south is z, and the middle of the Stone Bridge is where both are 0. Heights are metres above the sea, less 200.

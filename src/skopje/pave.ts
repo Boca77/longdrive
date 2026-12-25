@@ -3,7 +3,7 @@ import { ShapeUtils, Vector2 } from 'three';
 import { clamp, hash2, noise2 } from '../core/math';
 import type { Bare } from '../render/bake';
 import { strip } from '../render/bake';
-import { GeoBuilder, type P3, type Rgb, rgb } from '../render/geo';
+import { GeoBuilder, type P3, type Rgb, rgb, shade } from '../render/geo';
 import { GROWN, KERB, LINE, PAVED, PAVED_RGB, SLEEPER, STEEL } from './look';
 import { Lay, LIFT, type Lie, TILE } from './lie';
 import { LAID, LAND_ROW, type Rings, Stripe, type Tile } from './tile';
@@ -13,6 +13,9 @@ const HEM = 7;
 
 /** The land as a grid of so many metres, with a hem round it. */
 export function layGround(lie: Lie, x0: number, z0: number, step: number, hem = HEM): Bare {
+  const quay = lie.quay?.touches(x0, z0, TILE) ? lie.quay : null;
+  // The quay has edges that nothing coarser would follow.
+  if (quay) step = Math.min(step, 4);
   const n = TILE / step + 1;
   const pos: number[] = [];
   const nor: number[] = [];
@@ -29,7 +32,11 @@ export function layGround(lie: Lie, x0: number, z0: number, step: number, hem = 
   for (let j = 0; j < n - 1; j++)
     for (let i = 0; i < n - 1; i++) {
       const a = j * n + i;
-      index.push(a, a + n, a + 1, a + 1, a + n, a + n + 1);
+      for (const f of [
+        [a, a + n, a + 1],
+        [a + 1, a + n, a + n + 1],
+      ])
+        if (!quay?.hides(f.flatMap((v) => [pos[v * 3]!, pos[v * 3 + 2]!]))) index.push(...f);
     }
   // Once round, seen from outside.
   const rim: number[] = [];
@@ -64,6 +71,7 @@ export function layGround(lie: Lie, x0: number, z0: number, step: number, hem = 
 
 /** The largest step whose straight edges stay close enough to the land for what is draped over it. */
 export function stepFor(lie: Lie, x0: number, z0: number): number {
+  if (lie.quay?.touches(x0, z0, TILE)) return 4;
   for (let x = x0; x < x0 + TILE; x += 16) {
     for (let z = z0; z < z0 + TILE; z += 16) {
       for (const [dx, dz] of [
@@ -139,7 +147,7 @@ export class Drape {
   private spot(x: number, z: number, lift: number, c: Rgb): number {
     const [sx, sz] = this.lie.slope(x, z);
     const l = Math.hypot(sx, 1, sz);
-    return this.out.vertex([x, this.lie.height(x, z) + lift, z], [-sx / l, 1 / l, -sz / l], c);
+    return this.out.vertex([x, this.lie.paving(x, z) + lift, z], [-sx / l, 1 / l, -sz / l], c);
   }
 
   /** Whether the land between two places is too far from straight. Says the same of both ways round. */
@@ -148,9 +156,9 @@ export class Drape {
     if (far < 5) return false;
     if (far > 40) return true;
     const { lie } = this;
-    const [a, b] = [lie.height(ax, az), lie.height(bx, bz)];
+    const [a, b] = [lie.paving(ax, az), lie.paving(bx, bz)];
     for (const t of far > 16 ? [0.25, 0.5, 0.75] : [0.5]) {
-      const h = lie.height(ax + (bx - ax) * t, az + (bz - az) * t);
+      const h = lie.paving(ax + (bx - ax) * t, az + (bz - az) * t);
       if (Math.abs(h - a - (b - a) * t) > 0.022) return true;
     }
     return false;
@@ -267,7 +275,7 @@ export class Drape {
     for (let i = 1; i < points.length; i++) {
       const [p, q] = out > 0 ? [points[i]!, points[i - 1]!] : [points[i - 1]!, points[i]!];
       if (!keep((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)) continue;
-      const [y, w] = [this.lie.height(p[0], p[1]), this.lie.height(q[0], q[1])];
+      const [y, w] = [this.lie.paving(p[0], p[1]), this.lie.paving(q[0], q[1])];
       this.out.quad(
         [p[0], y + foot, p[1]],
         [q[0], w + foot, q[1]],
@@ -278,13 +286,18 @@ export class Drape {
     }
   }
 
-  /** Kerbstones along an outline, painted by turns where `paint` says so. */
+  /**
+   * Kerbstones along an outline, painted by turns where `paint` says so. Next to a road, as told by `gutter`,
+   * they stand `high` over what they hold up, dark with dirt below, and a strip of concrete runs along the foot.
+   */
   kerb(
     ring: Float32Array,
     hole: boolean,
     lift: number,
     paint: (x: number, z: number) => readonly [Rgb, Rgb] | null,
     keep: (x: number, z: number) => boolean,
+    gutter: (x: number, z: number) => boolean = () => false,
+    high = 0.02,
   ): void {
     let area = 0;
     const n = ring.length;
@@ -307,23 +320,48 @@ export class Drape {
           const c = tones[Math.floor(due + m) % 2]!;
           const at = (t: number, off: number, up: number): P3 => {
             const [px, pz] = [ax + ux * t + vx * off, az + uz * t + vz * off];
-            return [px, this.lie.height(px, pz) + up, pz];
+            return [px, this.lie.paving(px, pz) + up, pz];
           };
           const [p, q] = s > 0 ? [b, a] : [a, b];
+          const wet = gutter(x - vx * 0.7, z - vz * 0.7);
+          const top = lift + (wet ? high : 0.02);
+          // Tyres and rain have left the lower half of it nearly black.
+          const foot = shade(c, wet ? 0.42 : 1);
+          const deep = wet && high > 0.05 ? 0.26 : 0.17;
           this.out.quad(
             at(p, -0.02, -0.04),
             at(q, -0.02, -0.04),
-            at(q, -0.02, lift + 0.02),
-            at(p, -0.02, lift + 0.02),
-            c,
+            at(q, -0.02, top),
+            at(p, -0.02, top),
+            foot,
+            shade(c, wet ? 0.74 : 1),
           );
           this.out.quad(
-            at(p, -0.02, lift + 0.02),
-            at(q, -0.02, lift + 0.02),
-            at(q, 0.17, lift + 0.02),
-            at(p, 0.17, lift + 0.02),
-            c,
+            at(p, -0.02, top),
+            at(q, -0.02, top),
+            at(q, deep, top),
+            at(p, deep, top),
+            wet ? shade(c, 1.1) : c,
           );
+          if (wet && high > 0.05)
+            this.out.quad(
+              at(q, deep, lift - 0.06),
+              at(p, deep, lift - 0.06),
+              at(p, deep, top),
+              at(q, deep, top),
+              shade(c, 0.9),
+            );
+          if (wet) {
+            const up = LIFT[Lay.Road]! + 0.009;
+            const wide = high > 0.05 ? 0.44 : 0.26;
+            this.out.quad(
+              at(p, -wide, up),
+              at(q, -wide, up),
+              at(q, -0.02, up),
+              at(p, -0.02, up),
+              shade(c, 0.8),
+            );
+          }
         }
         a = b;
       }
@@ -485,6 +523,10 @@ export function layStreets(
   // The edge of the square is no edge of the pavement.
   const keep = (x: number, z: number): boolean =>
     x > x0 + 0.05 && x < x0 + TILE - 0.05 && z > z0 + 0.05 && z < z0 + TILE - 0.05;
+  const beside = (x: number, z: number): boolean => {
+    const [i, j] = [Math.floor((x - x0) * 2), Math.floor((z - z0) * 2)];
+    return !!laid && i >= 0 && j >= 0 && i < LAID && j < LAID && laid[j * LAID + i] === Lay.Road;
+  };
   for (const { lay, rings } of tile.surfaces) {
     if (lay === Lay.Water) {
       const outline = rings.map((r) =>
@@ -505,8 +547,9 @@ export function layStreets(
     if (lay === Lay.Walk || lay === Lay.Plaza || lay === Lay.Verge)
       rings.forEach((r, i) => {
         on.side(r, i > 0, lift, -0.06, KERB, keep);
-        // Kerbstones of grey concrete, a little lighter where the last ones were put in.
-        if (lay !== Lay.Plaza) on.kerb(r, i > 0, lift, () => STONES, keep);
+        // Kerbstones of grey concrete, a little lighter where the last ones were put in, and high round grass.
+        if (lay !== Lay.Plaza)
+          on.kerb(r, i > 0, lift, () => STONES, keep, beside, lay === Lay.Verge ? 0.13 : 0.02);
       });
   }
   const paint = new Drape(lie, painted);

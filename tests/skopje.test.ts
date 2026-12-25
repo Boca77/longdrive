@@ -5,14 +5,17 @@ import { strip } from '../src/render/bake';
 import { GeoBuilder } from '../src/render/geo';
 import { SKOPJE_COURSES } from '../src/race/courses';
 import { Track } from '../src/race/track';
+import { WALL, WIDE } from '../src/skopje/bank';
 import { Decks } from '../src/skopje/deck';
 import { enclose } from '../src/skopje/garden';
 import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
 import { isMark } from '../src/skopje/marks';
 import { layStreets } from '../src/skopje/pave';
 import { FROM, SIGHTS } from '../src/skopje/places';
+import { buildQuay, trimQuay } from '../src/skopje/quay';
 import { raise, type Shell, trim, Yard } from '../src/skopje/raise';
 import { Reader } from '../src/skopje/read';
+import { putPosts, SIGNS } from '../src/skopje/signpost';
 import { DOTS } from '../src/skopje/signs';
 import { CityStreets, latsOf } from '../src/skopje/streets';
 import {
@@ -206,6 +209,76 @@ describe('Skopje', () => {
       [ThingKind.Kiosk, 50],
     ] as const)
       expect(things.filter((t) => t.kind === kind).length, `kind ${kind}`).toBeGreaterThan(least);
+  });
+
+  it('has what was seen along its streets: signs, posters, boxes of wires, and shops', () => {
+    const things = tiles.flatMap((t) => t.things);
+    for (const [kind, least] of [
+      [ThingKind.Sign, 2000],
+      [ThingKind.Panel, 2000],
+      [ThingKind.Cabinet, 1500],
+    ] as const)
+      expect(things.filter((t) => t.kind === kind).length, `kind ${kind}`).toBeGreaterThan(least);
+    for (const t of things) if (t.kind === ThingKind.Sign) expect(SIGNS[Math.round(t.r * 4)]).toBeDefined();
+    const houses = tiles.flatMap((t) => t.houses);
+    expect(houses.filter((h) => h.shops).length).toBeGreaterThan(2000);
+    expect(houses.filter((h) => h.shops === false).length).toBeGreaterThan(20000);
+    const t = around(301, 420);
+    const yard = new Yard(lie);
+    putPosts(lie, t, () => yard);
+    expect(sound(strip(yard.solid.build()))).toBe(true);
+    expect(yard.hard.every(Number.isFinite)).toBe(true);
+  });
+
+  it('paints houses in the colours of their neighbourhood', () => {
+    const tones = lie.tones!;
+    expect(tones.size).toBeGreaterThan(1000);
+    expect(tones.at(-9000, 7600, 1)).toBeNull();
+    let [seen, blue] = [0, 0];
+    for (let x = -3000; x < 4000; x += 90)
+      for (let z = -2000; z < 2500; z += 90) {
+        const c = tones.at(x, z, x + z);
+        if (!c) continue;
+        seen++;
+        expect(c.every((v) => v > 0 && v <= 1)).toBe(true);
+        if (c[2] > c[0] * 1.25) blue++;
+      }
+    expect(seen).toBeGreaterThan(1500);
+    expect(blue / seen).toBeLessThan(0.02);
+  });
+
+  it('has a quay on both banks of the Vardar: a walk by the water, a wall, and the city above', () => {
+    const quay = lie.quay!;
+    expect(quay.banks).toHaveLength(2);
+    for (const b of quay.banks) {
+      expect(b.stairs.length).toBeGreaterThan(5);
+      let walled = 0;
+      for (let s = 40; s < (b.n - 2) * b.step; s += 23) {
+        if (b.mix(b.wall, s) < 1 || b.mix(b.fade, s) < 1 || b.bridged(s, 12) || b.stair(s, 6)) continue;
+        const h = (d: number): number => lie.height(...b.at(s, d));
+        const water = lie.level(...b.at(s, 0));
+        expect(h(5) - water).toBeGreaterThan(1);
+        expect(h(12) - h(5)).toBeGreaterThan(2);
+        expect(h(-8)).toBeLessThan(water);
+        walled++;
+      }
+      expect(walled).toBeGreaterThan(20);
+      // One can walk all the way down each of the stairs.
+      for (const t of b.stairs) {
+        const [top, foot] = [t.from + 0.1, t.to - 0.1].map((s) => lie.height(...b.at(s, WALL - WIDE / 2)));
+        expect(top! - foot!).toBeGreaterThan(2);
+        for (let s = t.from; s < t.to - 0.5; s += 0.5) {
+          const [p, q] = [s, s + 0.5].map((v) => lie.height(...b.at(v, WALL - WIDE / 2)));
+          expect(Math.abs(p! - q!)).toBeLessThan(0.45);
+        }
+      }
+    }
+    const t = around(-150, -200);
+    const yard = new Yard(lie);
+    buildQuay(lie, t, yard);
+    trimQuay(lie, t, () => yard);
+    expect(yard.solid.empty).toBe(false);
+    expect(sound(strip(yard.solid.build()))).toBe(true);
   });
 
   it('gives the boulevards the lanes they have', () => {

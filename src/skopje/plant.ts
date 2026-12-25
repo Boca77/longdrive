@@ -7,6 +7,7 @@ import type { TreeKind } from '../world/scatter';
 import { Lay, LIFT, type Lie, TILE } from './lie';
 import { CONCRETE, STEEL } from './look';
 import { CARS } from './parked';
+import { PLANTED } from './quay';
 import { STONE, type Yard } from './raise';
 import { long as length, write } from './signs';
 import { Fence, fill, LampKind, Land, LAID, LAND_ROW, ThingKind, type Tile } from './tile';
@@ -66,7 +67,15 @@ const HIGH: Partial<Record<TreeKind, number>> = {
   fir: 11.4,
   poplar: 13,
   almond: 4,
+  palm: 6,
   bush: 1.9,
+};
+
+/** Those that were planted on purpose, see `PLANTED`. */
+const PLANTS: Partial<Record<number, TreeKind>> = {
+  [PLANTED.Plane]: 'oak',
+  [PLANTED.Palm]: 'palm',
+  [PLANTED.Bush]: 'bush',
 };
 
 /** Leaves are darker here than by the sea. */
@@ -120,7 +129,8 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
     const tall = Math.min(14, t.size * MEASURED);
     // Limes and maples mostly, with firs and poplars where they are high enough for that.
     const kind: TreeKind =
-      tall < 4.2
+      PLANTS[t.kind] ??
+      (tall < 4.2
         ? luck < 0.45
           ? 'round'
           : luck < 0.75
@@ -140,7 +150,7 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
               ? 'oak'
               : luck < 0.88
                 ? 'fir'
-                : 'poplar';
+                : 'poplar');
     tree(kind, t.x, t.z, tall / HIGH[kind]!, (luck * 31) % 1);
   }
   grow(tile, on, tree);
@@ -428,7 +438,7 @@ export function erect(lie: Lie, tile: Tile, y: Yard): void {
 }
 
 /** What there is to say on posters and over the windows of kiosks. */
-const POSTERS = [
+export const POSTERS = [
   'СКОПЈЕ',
   'АЈВАР',
   'БУРЕК',
@@ -440,7 +450,7 @@ const POSTERS = [
   'ВАРДАР',
   'ОХРИД',
 ] as const;
-const INKS = [
+export const INKS = [
   [0xb5322c, 0xf6efe2, 0xe0a52e],
   [0x25568f, 0xf6efe2, 0x7fb4cf],
   [0xe3a92f, 0x3a2f2a, 0xb5322c],

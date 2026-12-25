@@ -1,6 +1,8 @@
 /** The lie of the land in and around Skopje, and what is known of the whole city from the start. */
 import { clamp } from '../core/math';
+import { Quay } from './bank';
 import { Reader } from './read';
+import { Tones } from './tones';
 
 /** The map, in metres from the middle of the Stone Bridge: x to the east, z to the south. */
 export const AREA = { x0: -9216, x1: 9216, z0: -6656, z1: 7680 } as const;
@@ -84,6 +86,10 @@ export class Lie {
   readonly nodes: Float32Array;
   readonly lit: Uint8Array;
   readonly edges: Edge[] = [];
+  /** How the banks of the Vardar are built up in the city, if the file says so. */
+  readonly quay: Quay | null = null;
+  /** What colours its walls have, if the file says so. */
+  readonly tones: Tones | null = null;
 
   constructor(readonly bytes: Uint8Array) {
     const r = new Reader(bytes);
@@ -136,6 +142,14 @@ export class Lie {
         deck,
       });
     }
+    if (r.at < bytes.length)
+      this.quay = new Quay(
+        r,
+        { x0: AREA.x0, z0: AREA.z0, unit: UNIT },
+        (px, pz) => this.level(px, pz),
+        (px, pz) => this.land(px, pz),
+      );
+    if (r.at < bytes.length) this.tones = new Tones(r, AREA.x0, AREA.z0);
   }
 
   private readHeights(r: Reader): void {
@@ -161,8 +175,20 @@ export class Lie {
     return this.heights[clamp(j, 0, NZ - 1) * NX + clamp(i, 0, NX - 1)]!;
   }
 
-  /** Height of the land: a smooth surface over the heights measured, as the tools have it too. */
+  /** Height of the land, with the quay cut into it. */
   height(x: number, z: number): number {
+    const raw = this.land(x, z);
+    return this.quay ? this.quay.height(x, z, raw) : raw;
+  }
+
+  /** The same without the stairs of the quay, for the paving that runs on below them. */
+  paving(x: number, z: number): number {
+    const raw = this.land(x, z);
+    return this.quay ? this.quay.height(x, z, raw, false) : raw;
+  }
+
+  /** As it was measured: a smooth surface over the heights, as the tools have it too. */
+  land(x: number, z: number): number {
     const u = (x - AREA.x0) / GRID;
     const v = (z - AREA.z0) / GRID;
     const i = Math.floor(u + 0.5);
@@ -180,8 +206,8 @@ export class Lie {
   slope(x: number, z: number): [number, number] {
     const e = 1;
     return [
-      (this.height(x + e, z) - this.height(x - e, z)) / (2 * e),
-      (this.height(x, z + e) - this.height(x, z - e)) / (2 * e),
+      (this.paving(x + e, z) - this.paving(x - e, z)) / (2 * e),
+      (this.paving(x, z + e) - this.paving(x, z - e)) / (2 * e),
     ];
   }
 

@@ -136,6 +136,7 @@ export function measure(lie: Lie, house: House): Plot {
     high = Math.max(high, h);
   }
   const turned = v1 - v0 > u1 - u0;
+  if (house.wall === undefined) house.wall = lie.tones?.at(u * c - v * s, u * s + v * c, house.seed) ?? null;
   return {
     house,
     rings: house.rings,
@@ -377,11 +378,31 @@ export class Yard {
 
 const HERE = frame(0, 0, 0);
 
+interface Dress {
+  storey: number;
+  style: number;
+  shops: boolean;
+  wall: Rgb;
+  roof: Rgb;
+}
+
+/** Sorts of building whose walls are in the colours of the neighbourhood; the others have their own. */
+const LOCAL: ReadonlySet<number> = new Set([
+  ...[Kind.House, Kind.Flats, Kind.Tower, Kind.Wall, Kind.Office, Kind.Public, Kind.School, Kind.Shop],
+]);
+
+function dressOf(h: House, away: number): Dress {
+  const look = usual(h, away);
+  // A few are as one would expect, for where all pictures are of the same three houses.
+  if (h.wall && LOCAL.has(h.kind) && look.style && !isBare(h) && hash2(h.seed, 3, 78) < 0.85)
+    look.wall = h.wall;
+  // Where somebody has looked, there are shops where they have seen one.
+  if (h.shops !== undefined && h.kind !== Kind.Bazaar && h.kind !== Kind.Shop) look.shops = h.shops;
+  return look;
+}
+
 /** Height of a storey and the sort of windows in it, by what a building is for. */
-function dressOf(
-  h: House,
-  away: number,
-): { storey: number; style: number; shops: boolean; wall: Rgb; roof: Rgb } {
+function usual(h: House, away: number): Dress {
   const { seed: s, kind } = h;
   const some = (n: number): number => hash2(s, n, 77);
   const middle = away < 1900;
@@ -400,7 +421,7 @@ function dressOf(
       return {
         storey: 2.9,
         style: some(1) < 0.55 ? 2 : some(1) < 0.75 ? 3 : 1,
-        shops: middle ? some(2) < 0.62 : some(2) < 0.2,
+        shops: middle ? some(2) < 0.4 : some(2) < 0.08,
         wall: pick(FLATS, s),
         roof: tar,
       };
@@ -416,7 +437,7 @@ function dressOf(
       return {
         storey: 3,
         style: some(1) < 0.5 ? 2 : 3,
-        shops: some(2) < 0.75,
+        shops: some(2) < 0.5,
         wall: pick(RAW, s),
         roof: tar,
       };
@@ -424,7 +445,7 @@ function dressOf(
       return {
         storey: 3.4,
         style: some(1) < 0.4 ? 0 : some(1) < 0.75 ? 3 : 4,
-        shops: middle && some(2) < 0.5,
+        shops: middle && some(2) < 0.35,
         wall: some(1) < 0.4 ? rgb(0x7f9aa6) : pick(OFFICES, s),
         roof: tar,
       };
@@ -724,10 +745,10 @@ export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBu
       });
       g.reset();
     }
-    if (h.kind === Kind.House) homely(g, h, p, some);
+    if (h.kind === Kind.House && !h.shops) homely(g, h, p, some);
     const flats = h.kind === Kind.Flats || h.kind === Kind.Tower || h.kind === Kind.Wall;
     if (flats || h.kind === Kind.School || h.kind === Kind.Public) entrances(g, h, p);
-    if (h.kind === Kind.Bazaar || h.kind === Kind.Shop || flats || h.kind === Kind.Office)
+    if (h.shops || h.kind === Kind.Bazaar || h.kind === Kind.Shop || flats || h.kind === Kind.Office)
       shopfronts(g, h, p);
     const level = h.roof === Roof.Flat && (flats || h.kind === Kind.Office || h.kind === Kind.Public);
     if (level && p.wide > 5) {
@@ -884,11 +905,13 @@ function shopfronts(g: GeoBuilder, h: House, p: Plot): void {
       const next = (luck * 17) % 1;
       const [u0, u1] = [-w.long / 2 + i * wide + 0.15, -w.long / 2 + (i + 1) * wide - 0.15];
       const y = high - (old ? 0.75 : 0.62);
-      if (luck < (old ? 0.72 : 0.34)) {
+      if (luck < (old ? 0.6 : 0.15)) {
         const c = pick(SHADES, Math.floor(next * 97));
         const d = old ? 1.7 : 1.35;
         const drop = 0.62;
-        const m = 7;
+        // Most are of one colour.
+        const striped = (luck * 29) % 1 < 0.35;
+        const m = striped ? 7 : 1;
         g.quad(
           [u1, y - drop, d],
           [u0, y - drop, d],
@@ -898,7 +921,7 @@ function shopfronts(g: GeoBuilder, h: House, p: Plot): void {
         );
         for (let j = 0; j < m; j++) {
           const [a, b] = [u0 + ((u1 - u0) * j) / m, u0 + ((u1 - u0) * (j + 1)) / m];
-          const tone = j % 2 ? CREAM : c;
+          const tone = j % 2 && striped ? CREAM : c;
           g.quad([a, y - drop, d], [b, y - drop, d], [b, y, 0.02], [a, y, 0.02], tone);
           g.quad(
             [a, y - drop - 0.22, d],
@@ -909,7 +932,7 @@ function shopfronts(g: GeoBuilder, h: House, p: Plot): void {
           );
         }
       }
-      if (next < (old ? 0.4 : 0.8)) {
+      if (next < (old ? 0.4 : 0.62)) {
         const c = pick(SIGNS, Math.floor(luck * 997));
         const pale = c[0] + c[1] + c[2] > 1.05;
         const e = u0 + (u1 - u0) * (0.08 + 0.2 * luck);

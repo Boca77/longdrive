@@ -1,4 +1,5 @@
 /** One square of the city as it is written down: what lies on the ground, and what stands on it. */
+import type { Rgb } from '../render/geo';
 import { Reader } from './read';
 import { AREA, Lay, TILE, UNIT } from './lie';
 
@@ -17,6 +18,10 @@ export interface House {
   tint: number;
   /** What is written on it, if anything. */
   name: string;
+  /** Whether there are shops in it; not there if nobody has looked. */
+  shops?: boolean;
+  /** The colour of its walls, once it has been measured; see `Tones`. */
+  wall?: Rgb | null;
   rings: Rings;
 }
 
@@ -119,6 +124,10 @@ export const ThingKind = {
   Container: 13,
   Billboard: 14,
   Kiosk: 15,
+  /** A poster on a foot, a box of wires, and a traffic sign, whose sort is four times its `r`. */
+  Panel: 16,
+  Cabinet: 17,
+  Sign: 18,
 } as const;
 /** Fences, in the order of the tools; the first five are in the data of the map. */
 export const Fence = {
@@ -173,7 +182,12 @@ export function readTile(tx: number, tz: number, bytes: Uint8Array): Tile {
     const roof = r.u8();
     const [top, seed, mark] = [r.vu() / 10, r.u8(), r.vu()];
     const name = roof & 32 ? r.text() : '';
-    return { kind, roof: roof & 3, tint: (roof >> 2) & 7, top, seed, mark, name, rings: rings(r, x0, z0) };
+    const house: House = {
+      ...{ kind, roof: roof & 3, tint: (roof >> 2) & 7, top, seed, mark, name },
+      rings: rings(r, x0, z0),
+    };
+    if (roof & 64) house.shops = !!(roof & 128);
+    return house;
   }).filter((h) => h.rings.length);
   const land = r.raw(LAND_ROW * LAND_ROW);
   const lines = (): { kind: number; line: Float32Array }[] =>
