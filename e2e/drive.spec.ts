@@ -28,6 +28,23 @@ test('drives, pauses and takes a photo', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('goes to Skopje and drives there', async ({ page }) => {
+  const errors = await open(page);
+  await expect(page.locator('#map-riviera')).toHaveAttribute('aria-pressed', 'true');
+  await page.click('#map-skopje');
+  await expect(page.locator('#map-skopje')).toHaveAttribute('aria-pressed', 'true', { timeout: LOADING });
+  await expect(page.locator('#ui')).toHaveAttribute('data-mode', 'title', { timeout: LOADING });
+  await page.getByRole('button', { name: 'Drive' }).click();
+  await expect(page.locator('#hud')).toBeVisible();
+  await page.keyboard.down('KeyW');
+  await expect.poll(() => speed(page)).toBeGreaterThan(20);
+  await page.keyboard.up('KeyW');
+  // Whoever drew the map is named beside it.
+  await page.keyboard.press('KeyM');
+  await expect(page.locator('#atlas-credit')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('can be passed on and installed', async ({ page, request }) => {
   await page.addInitScript(() => {
     Object.assign(navigator, {
