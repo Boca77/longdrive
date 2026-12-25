@@ -137,11 +137,14 @@ class City:
         major = area([e for e in paved if e.number in (0, 1, 2, 3, 4)])
         between = major.buffer(9.5, quad_segs=2).buffer(-9.6, quad_segs=2)
         verge = whole([p for p in flat(less(between, road, lot, plaza).buffer(-0.45).buffer(0.45)) if p.area > 26])
-        verge = less(grid(shapely.simplify(verge, 0.15)), hard, plaza)
+        # People who cross a boulevard walk through what grows in the middle, not over it.
+        feet = area([e for e in near if e.number in (11, 12, 13, 14)])
+        verge = less(grid(shapely.simplify(verge, 0.15)), hard, plaza, feet.buffer(0.5))
+        verge = whole([p for p in flat(verge) if p.area > 4])
         walk = less(grid(shapely.simplify(walk.buffer(0.9).buffer(-0.9), 0.15)), hard, plaza, river, verge, walls)
         walk = whole([p for p in flat(walk.buffer(-0.12).buffer(0.12)) if p.area > 2]) if not walk.is_empty else walk
         walk = less(grid(walk), hard)
-        path = area([e for e in near if e.number in (11, 12, 13, 14)])
+        path = shapely.union(feet, shapely.intersection(feet.buffer(0.5), between))
         path = less(grid(shapely.simplify(path, 0.15)), hard, plaza, walk, verge, river, walls)
         surfaces = [(ROAD, road), (WALK, walk), (PLAZA, plaza), (LOT, lot), (DIRT, dirt), (VERGE, verge), (PATH, path), (BALLAST, rail),
                     (WATER, river.buffer(2.5) if not river.is_empty else river)]

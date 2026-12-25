@@ -9,7 +9,7 @@ import { FROM, SIGHTS } from '../src/skopje/places';
 import { raise, type Shell, trim } from '../src/skopje/raise';
 import { Reader } from '../src/skopje/read';
 import { CityStreets, latsOf } from '../src/skopje/streets';
-import { readTile, Stripe, type Tile } from '../src/skopje/tile';
+import { fill, readTile, Stripe, type Tile } from '../src/skopje/tile';
 import { SkopjeWorld } from '../src/skopje/world';
 import { mapOf, SKOPJE_SPAWNS } from '../src/world/which';
 
@@ -89,6 +89,22 @@ describe('Skopje', () => {
     for (const s of signs) {
       expect(s.rows.length).toBeGreaterThan(0);
       for (const r of s.rows) expect(r.text.length).toBeGreaterThan(0);
+    }
+  });
+
+  it('starts out in the open, not in a house', () => {
+    for (const id of SKOPJE_SPAWNS) {
+      if (!FROM[id].free) continue;
+      const { x, z } = world.spawn(id);
+      const t = around(x, z);
+      const size = 1024;
+      const built = new Uint8Array(size * size);
+      for (const h of t.houses) fill(h.rings, t.x0, t.z0, 2, size, (a, b) => built.fill(1, a, b));
+      for (let dx = -4; dx <= 4; dx++)
+        for (let dz = -4; dz <= 4; dz++) {
+          const [i, j] = [Math.floor((x + dx - t.x0) * 2), Math.floor((z + dz - t.z0) * 2)];
+          if (i >= 0 && j >= 0 && i < size && j < size) expect(built[j * size + i], id).toBe(0);
+        }
     }
   });
 

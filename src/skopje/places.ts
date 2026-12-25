@@ -12,7 +12,7 @@ export interface From {
 }
 
 export const FROM: Record<SkopjeSpawnId, From> = {
-  square: { x: -62, z: 152, yaw: Math.PI, free: true },
+  square: { x: -70, z: 98, yaw: 2.76, free: true },
   bridge: { x: 20, z: 52, yaw: -1.75, free: true },
   bazaar: { x: 470, z: -205, yaw: Math.PI },
   fortress: { x: -120, z: -420, yaw: 0 },
