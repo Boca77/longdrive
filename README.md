@@ -20,7 +20,7 @@ There is a second map, picked at the top of the title screen: the capital of Nor
 
 It has starts, places, garages and races of its own. Points, cars and tuning are the same on both maps.
 
-Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and [Overture Maps Foundation](https://overturemaps.org), under the ODbL. Heights are from Mapzen's Terrain Tiles: SRTM, courtesy of the U.S. Geological Survey. How the map is made is in [`tools/skopje`](tools/skopje/README.md).
+Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) and [Overture Maps Foundation](https://overturemaps.org), under the ODbL. Heights are from Mapzen's Terrain Tiles: SRTM, courtesy of the U.S. Geological Survey. Trees are from the [canopy height maps](https://registry.opendata.aws/dataforgood-fb-forests/) of Meta and World Resources Institute (CC BY 4.0), and what is green and the colours of roofs from Copernicus Sentinel-2 (contains modified Copernicus Sentinel data 2023–2025). How the map is made is in [`tools/skopje`](tools/skopje/README.md).
 
 ## Places and the radio
 
@@ -77,6 +77,8 @@ The game can be put on the home screen, where it opens full screen with an icon 
 ## Races
 
 Open the map with **M**, by clicking the small map, or from the pause menu. Drag and zoom it, and pick one of ten races from the list or by its flag. **Show the way** draws a route there that follows you if you turn off; **Go straight there** takes you at once. Every start also stands in the world as a column of light with a chequered flag, so you can come across them.
+
+Click or tap any road on the map to set a waypoint there. **Drive there** leads you: the next turn, how far off it is and the street to turn into show over the road, the way is drawn on the small map, and a column of light stands at its end. **Teleport there** puts the car on that spot at once, and **Remove** takes the waypoint away. Without a mouse, move the cross in the middle with the arrow keys or the right stick, and set the waypoint with **X** (on a keyboard and on an Xbox controller).
 
 At a start, press **Enter** (X on a controller, or the button on a phone). The road is cleared of traffic, three rivals in cars like yours line up ahead of you, and the way is marked by gates that have to be driven through in order. Your best time and place are kept in the browser.
 
@@ -138,6 +140,7 @@ Then open the address it prints. The game needs WebGL 2.
 | Photo mode       | P                     | View        | Pause menu     |
 | Pause            | Esc                   | Menu        | Pause icon     |
 | Map and places   | M                     | D-pad up    | Small map      |
+| Waypoint, on map | Click a road, or X    | X           | Tap a road     |
 | Horn             | H                     | Left stick  | Horn icon      |
 | Next station     | T                     | Right stick | Note icon      |
 | Mute             | N                     |             | Pause menu     |

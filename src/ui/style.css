@@ -719,6 +719,85 @@ body.pad .paints input:focus + span {
   background: var(--ink);
 }
 
+/* The waypoint, or how to set one: in the part of the map that nothing covers. */
+#point {
+  position: absolute;
+  left: calc(var(--left, 0px) + 12px);
+  right: 12px;
+  bottom: calc(max(var(--bottom, 0px), var(--safe-b)) + 12px);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  max-width: calc(100% - var(--left, 0px) - 24px);
+  margin-inline: auto;
+  padding: 12px 14px 12px 20px;
+  border-radius: var(--round);
+  background: rgb(42 31 51 / 0.9);
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+
+#point > div {
+  flex: 1 1 auto;
+  margin-right: 8px;
+}
+
+#point h3 {
+  margin: 0;
+  font-size: 26px;
+  line-height: 1.1;
+}
+
+/* The next turn, over the road. */
+#way {
+  position: absolute;
+  top: var(--safe-t);
+  inset-inline: 0;
+  display: grid;
+  grid-template-columns: auto auto;
+  column-gap: 14px;
+  align-items: center;
+  width: fit-content;
+  max-width: min(440px, 46cqw);
+  margin-inline: auto;
+  padding: 10px 20px 10px 14px;
+  border-radius: var(--round);
+  background: rgb(42 31 51 / 0.82);
+  text-shadow: none;
+  font-size: 20px;
+  line-height: 1.12;
+  font-variant-numeric: tabular-nums;
+}
+
+#way svg {
+  grid-row: 1 / span 3;
+  width: 58px;
+  height: 58px;
+  fill: none;
+  stroke: var(--sun);
+  stroke-width: 6;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#way-away {
+  font-size: 34px;
+  font-weight: 600;
+  font-style: italic;
+}
+
+#way-left {
+  font-size: 17px;
+  opacity: 0.8;
+}
+
+/* What is said in the middle goes below it. */
+#way:not([hidden]) ~ #arrival {
+  top: calc(var(--safe-t) + 120px);
+}
+
 #speedo {
   position: absolute;
   right: var(--safe-r);
@@ -1128,6 +1207,65 @@ body.touch #open-map svg {
   width: 24px;
   height: 24px;
   padding: 5px;
+}
+
+/* Between the small map and the dial. */
+body.touch #way {
+  left: calc(var(--safe-l) + 118px);
+  right: auto;
+  max-width: calc(50cqw - var(--dial) / 2 - var(--safe-l) - 126px);
+  padding: 6px 14px 6px 10px;
+  column-gap: 10px;
+  font-size: 16px;
+}
+
+/* Below the small map, where there is no room beside it. */
+@container stage (max-width: 640px) {
+  body.touch #way {
+    left: var(--safe-l);
+    top: calc(var(--safe-t) + 120px);
+    max-width: 200px;
+  }
+}
+
+body.touch #way svg {
+  width: 40px;
+  height: 40px;
+}
+
+body.touch #way-away {
+  font-size: 25px;
+}
+
+body.touch #way-left {
+  font-size: 14px;
+}
+
+body.touch #point {
+  gap: 8px;
+  padding: 8px 12px 10px 14px;
+  font-size: 16px;
+}
+
+/* Its name above the buttons, so that these stay in one row. */
+body.touch #point > div {
+  flex-basis: 100%;
+}
+
+body.touch #point h3 {
+  display: inline;
+  margin-right: 8px;
+  font-size: 20px;
+}
+
+body.touch #point p {
+  display: inline;
+}
+
+body.touch #point button {
+  flex: 1 0 auto;
+  padding: 8px 12px;
+  font-size: 18px;
 }
 
 body.touch #race {

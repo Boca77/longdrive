@@ -142,32 +142,9 @@ function bin(): BufferGeometry {
   return g.build();
 }
 
-/** A low bush of roses, as in the middle of every boulevard here. */
-function rose(fine: boolean): BufferGeometry {
-  const g = new GeoBuilder();
-  const green = [rgb(0x4f7038), rgb(0x65843f), rgb(0x587a3a)];
-  const n = fine ? 3 : 1;
-  for (let k = 0; k < n; k++) {
-    const a = k * 2.1;
-    const [x, z] = fine ? [Math.cos(a) * 0.36, Math.sin(a) * 0.36] : [0, 0];
-    const w = fine ? 0.4 : 0.7;
-    g.cylinder(x, -0.05, z, w * 0.7, 0.4 + k * 0.05, w, 6, green[k]!, { cap: false });
-    g.cylinder(x, 0.4 + k * 0.05, z, w, 0.68 + k * 0.05, w * 0.45, 6, shade(green[k]!, 1.12));
-  }
-  const buds = [rgb(0xc62f3f), rgb(0xe0566a), rgb(0xc62f3f), rgb(0xf0c9c4)];
-  for (let k = 0; k < (fine ? 11 : 4); k++) {
-    const a = k * 2.4;
-    const r = 0.2 + 0.11 * (k % 5);
-    const [x, z, h] = [Math.cos(a) * r, Math.sin(a) * r, 0.8 - r * 0.45];
-    const s = fine ? 0.075 : 0.13;
-    g.box(x - s, h - s, z - s, x + s, h + s, z + s, buds[k % 4]!);
-  }
-  return g.build();
-}
-
 /** Each of them close by, and simpler further off. */
 export const smallModels = (): Record<
-  'lamp' | 'mast' | 'post' | 'pole' | 'container' | 'bench' | 'stop' | 'tap' | 'bollard' | 'bin' | 'rose',
+  'lamp' | 'mast' | 'post' | 'pole' | 'container' | 'bench' | 'stop' | 'tap' | 'bollard' | 'bin',
   readonly BufferGeometry[]
 > => ({
   lamp: [lamp(false, 8), lamp(false, 4)],
@@ -180,5 +157,4 @@ export const smallModels = (): Record<
   tap: [tap()],
   bollard: [bollard()],
   bin: [bin()],
-  rose: [rose(true), rose(false)],
 });

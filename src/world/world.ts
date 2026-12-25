@@ -57,6 +57,15 @@ export interface Pose {
   yaw: number;
 }
 
+/** Somewhere on a road, and what the road is called if it has a name. */
+export interface RoadPlace {
+  pose: Pose;
+  name: string;
+}
+
+/** Whoever points at a spot further than this from any road does not mean a road. */
+export const FAR_OFF = 450;
+
 /** A continuous run of guard rail on one side of a road, in sample indices. */
 export interface Rail {
   road: Road;
@@ -532,6 +541,15 @@ export class World implements DrivingWorld {
     const p = road.at(t);
     const ahead = p.tx * Math.cos(yaw) + p.tz * Math.sin(yaw) >= 0 ? 1 : -1;
     return this.poseOn(road, clamp(t, 6, road.n - 7), ahead);
+  }
+
+  /**
+   * The place on a road that somebody means who points at the map, for a waypoint. `slack` is how many
+   * metres off their finger may be. Null if there is no road anywhere near.
+   */
+  onRoad(x: number, z: number, yaw: number, slack = 0): RoadPlace | null {
+    const pose = this.recover(x, z, yaw);
+    return Math.hypot(pose.x - x, pose.z - z) > FAR_OFF + slack ? null : { pose, name: '' };
   }
 
   private planMedians(): Span[] {

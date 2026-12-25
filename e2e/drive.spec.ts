@@ -42,6 +42,42 @@ test('goes to Skopje and drives there', async ({ page }) => {
   // Whoever drew the map is named beside it.
   await page.keyboard.press('KeyM');
   await expect(page.locator('#atlas-credit')).toBeVisible();
+  // Any street in the city will do for a waypoint.
+  await page.locator('#atlas-map').click({ position: { x: 590, y: 140 } });
+  await expect(page.locator('#point-name')).not.toBeEmpty();
+  await page.getByRole('button', { name: 'Teleport there' }).click();
+  await expect(page.locator('#hud')).toBeVisible();
+  await expect(page.locator('#way')).toBeHidden();
+  // It stays dark until all is standing there, and then one can drive off.
+  await page.keyboard.down('KeyW');
+  await expect.poll(() => speed(page)).toBeGreaterThan(15);
+  await page.keyboard.up('KeyW');
+  expect(errors).toEqual([]);
+});
+
+test('sets a waypoint on the map, is shown where to turn, and goes there at once', async ({ page }) => {
+  const errors = await open(page);
+  await page.getByRole('button', { name: 'Drive' }).click();
+  await page.keyboard.press('KeyM');
+  const card = page.getByRole('group', { name: 'Waypoint' });
+  await expect(card).toContainText('any road');
+  await expect(card.getByRole('button', { name: 'Remove' })).toBeHidden();
+  const map = page.locator('#atlas-map');
+  await map.click({ position: { x: 450, y: 150 } });
+  await expect(card).toContainText(/by road|crow/);
+  // Out of sight again, and set once more from the keyboard, in the middle of the map.
+  await card.getByRole('button', { name: 'Remove' }).click();
+  await expect(card).toContainText('any road');
+  await page.keyboard.press('KeyX');
+  await expect(card).toContainText(/by road|crow/);
+  await card.getByRole('button', { name: 'Drive there' }).click();
+  const way = page.getByRole('group', { name: 'The way' });
+  await expect(way).toBeVisible();
+  await expect(page.locator('#way-away')).toHaveText(/\d (m|km)$/);
+  await page.keyboard.press('KeyM');
+  await card.getByRole('button', { name: 'Teleport there' }).click();
+  await expect(page.locator('#hud')).toBeVisible();
+  await expect(way).toBeHidden();
   expect(errors).toEqual([]);
 });
 

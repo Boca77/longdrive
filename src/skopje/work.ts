@@ -106,10 +106,7 @@ export class Shop {
         Math.min(LAID - 1, Math.max(0, Math.floor((z - z0) * 2))) * LAID +
           Math.min(LAID - 1, Math.max(0, Math.floor((x - x0) * 2)))
       ]!;
-    const decks = layDecks(lie, this.decks, x0, z0, (x, z) => {
-      const v = on(x, z);
-      return v === Lay.None || v === Lay.Verge || v === Lay.Water;
-    });
+    const decks = layDecks(lie, this.decks, x0, z0, on);
     const wet = tile.surfaces.some((s) => s.lay === Lay.Water) ? pool(lie, tile) : null;
     return {
       ground: layGround(lie, x0, z0, 16, 9),
@@ -138,7 +135,7 @@ export class Shop {
     fence(lie, tile, near, false);
     enclose(lie, tile, near);
     trim(lie, tile, (x, z) => near(x, z).solid);
-    const decks = layDecks(lie, this.decks, x0, z0, () => false);
+    const decks = layDecks(lie, this.decks, x0, z0, () => Lay.Road);
     return {
       ground: layGround(lie, x0, z0, stepFor(lie, x0, z0)),
       paint: picture(tile, laid, FINE),

@@ -43,6 +43,8 @@ export interface Overlay {
   /** Places, on the big map. */
   pins?: readonly Pin[];
   garages?: readonly (Vec2 & { on: boolean })[];
+  /** Where the driver has put a waypoint. */
+  flag?: Vec2 | null;
   /** What the player has built. */
   works?: readonly Piece[];
 }
@@ -436,6 +438,28 @@ export function drawPin(c: CanvasRenderingContext2D, x: number, y: number, k: nu
   c.textAlign = 'center';
   c.textBaseline = 'middle';
   c.fillText('?', x, y + r * 0.08);
+}
+
+/** A waypoint: a drop that stands on its tip, right on the spot. */
+export function drawWaypoint(c: CanvasRenderingContext2D, x: number, y: number, k: number): void {
+  const r = 12 * k;
+  const up = y - r * 2.1;
+  c.beginPath();
+  c.moveTo(x, y);
+  c.quadraticCurveTo(x - r * 0.35, up + r * 1.35, x - r * 0.87, up + r * 0.5);
+  c.arc(x, up, r, Math.PI * 0.833, Math.PI * 0.167);
+  c.quadraticCurveTo(x + r * 0.35, up + r * 1.35, x, y);
+  c.closePath();
+  c.lineJoin = 'round';
+  c.lineWidth = 5 * k;
+  c.strokeStyle = PAPER;
+  c.stroke();
+  c.fillStyle = POPPY;
+  c.fill();
+  c.beginPath();
+  c.arc(x, up, r * 0.42, 0, Math.PI * 2);
+  c.fillStyle = PAPER;
+  c.fill();
 }
 
 /** The player's car, pointing the way it is heading. */

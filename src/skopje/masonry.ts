@@ -1,16 +1,13 @@
 /** What landmarks are put together from: arcades, porticoes, parts of a plot. */
 import { BLANK } from '../render/city/facade';
-import { frame, type GeoBuilder, type P3, type Rgb, rgb, shade } from '../render/geo';
+import { frame, type GeoBuilder, type P3, type Rgb, shade } from '../render/geo';
+import { CREAM, DARK, GLASS, GOLD, WHITE } from './look';
 import { type Plot, walls, type Yard } from './raise';
 import type { Rings } from './tile';
 
-export type Builder = (y: Yard, p: Plot) => void;
+export { WHITE, CREAM, GOLD, GLASS, DARK };
 
-export const WHITE = rgb(0xf3efe6);
-export const CREAM = rgb(0xefe4cc);
-export const GOLD = rgb(0xe0b652);
-export const GLASS = rgb(0x86aab8);
-export const DARK = rgb(0x3d3a3c);
+export type Builder = (y: Yard, p: Plot) => void;
 
 /** Somewhere with a direction of its own. */
 export interface Spot {

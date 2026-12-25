@@ -5,12 +5,15 @@ import { strip } from '../src/render/bake';
 import { GeoBuilder } from '../src/render/geo';
 import { SKOPJE_COURSES } from '../src/race/courses';
 import { Track } from '../src/race/track';
+import { Decks } from '../src/skopje/deck';
 import { enclose } from '../src/skopje/garden';
 import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
+import { isMark } from '../src/skopje/marks';
 import { layStreets } from '../src/skopje/pave';
 import { FROM, SIGHTS } from '../src/skopje/places';
 import { raise, type Shell, trim, Yard } from '../src/skopje/raise';
 import { Reader } from '../src/skopje/read';
+import { DOTS } from '../src/skopje/signs';
 import { CityStreets, latsOf } from '../src/skopje/streets';
 import {
   Fence,
@@ -68,6 +71,71 @@ describe('Skopje', () => {
     const marks = tiles.flatMap((t) => t.houses.map((h) => h.mark)).filter((m) => m > 0);
     for (const m of [3, 4, 5, 6, 8, 9, 12, 17, 18, 37, 38, 42, 44, 48, 51, 57, 58, 59, 60])
       expect(marks.filter((v) => v === m).length, `landmark ${m}`).toBeGreaterThan(0);
+  });
+
+  it('has the malls, Cevahir Sky City, Porta Vlae and the post office, each built by hand', () => {
+    const marks = new Set(tiles.flatMap((t) => t.houses.map((h) => h.mark)));
+    for (const m of [19, 20, 21, 22, 63, 64, 65, 66, 67, 68, 70, 71, 72, 73, 74, 75, 78, 79, 80]) {
+      expect(marks.has(m), `landmark ${m}`).toBe(true);
+      expect(isMark(m), `landmark ${m}`).toBe(true);
+    }
+  });
+
+  it('puts up the malls and towers without a hole in them', () => {
+    const known = tiles.filter((t) => t.houses.some((h) => h.mark >= 63 || (h.mark >= 19 && h.mark <= 22)));
+    expect(known.length).toBeGreaterThan(8);
+    for (const t of known) {
+      const shell = raise(lie, t);
+      expect(sound(shell.solid)).toBe(true);
+      expect(shell.hard.every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it('writes the names of shops, schools and hotels on them, in letters it has', () => {
+    const names = tiles.flatMap((t) => t.houses.map((h) => h.name)).filter(Boolean);
+    expect(names.length).toBeGreaterThan(400);
+    const letters = new Set(names.join(''));
+    letters.delete(' ');
+    expect([...letters].filter((l) => !DOTS[l])).toEqual([]);
+  });
+
+  it('has trees as high as they are, and shelters that look at the street', () => {
+    const tall = tiles.flatMap((t) => t.trees.map((v) => (v.size * 128) / 9)).sort((a, b) => a - b);
+    expect(tall.length).toBeGreaterThan(200000);
+    expect(tall[tall.length >> 1]).toBeLessThan(8);
+    expect(tall[Math.floor(tall.length * 0.98)]).toBeLessThan(18);
+    const roads = lie.edges.filter((e) => e.way <= Way.Service);
+    const stops = tiles.flatMap((t) => t.things).filter((t) => t.kind === ThingKind.BusStop);
+    expect(stops.length).toBeGreaterThan(300);
+    let square = 0;
+    for (const s of stops) {
+      let best = [Infinity, 0, 0];
+      for (const { line } of roads) {
+        if (Math.abs(line[0]! - s.x) > 1500 || Math.abs(line[1]! - s.z) > 1500) continue;
+        for (let i = 0; i + 3 < line.length; i += 2) {
+          const [ax, az, bx, bz] = [line[i]!, line[i + 1]!, line[i + 2]!, line[i + 3]!];
+          const [dx, dz] = [bx - ax, bz - az];
+          const l2 = dx * dx + dz * dz || 1;
+          const u = Math.min(1, Math.max(0, ((s.x - ax) * dx + (s.z - az) * dz) / l2));
+          const [ex, ez] = [ax + dx * u - s.x, az + dz * u - s.z];
+          const d = Math.hypot(ex, ez);
+          if (d < best[0]!) best = [d, ex / (d || 1), ez / (d || 1)];
+        }
+      }
+      if (Math.cos(s.angle) * best[1]! + Math.sin(s.angle) * best[2]! > 0.9) square++;
+    }
+    expect(square / stops.length).toBeGreaterThan(0.9);
+  });
+
+  it('has bridges over the Vardar that lie low, as they do', () => {
+    const decks = new Decks(lie);
+    const over = decks.runs.filter((r) => /^(Камен мост|Мост )/.test(r.edge.name) && r.s[r.n - 1]! > 60);
+    expect(over.length).toBeGreaterThan(5);
+    for (const r of over) {
+      const top = Math.max(...r.y);
+      expect(top - Math.max(r.y[0]!, r.y[r.n - 1]!), r.edge.name).toBeLessThan(5);
+    }
+    expect(decks.runs.filter((r) => r.bed)).toHaveLength(3);
   });
 
   it('puts up the centre without a hole in it', () => {

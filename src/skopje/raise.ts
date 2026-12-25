@@ -5,10 +5,13 @@ import { type Bare, strip } from '../render/bake';
 import { BLANK, FacadeBuilder, PANELS, PLAIN, SHOPS } from '../render/city/facade';
 import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import type { Lie } from './lie';
-import { build as buildMark } from './marks';
+import { LEAD, STONE } from './look';
+import { build as buildMark, isMark } from './marks';
 import { putMonuments } from './monuments';
-import { long as length, write } from './signs';
-import { type House, Kind, type Rings, Roof, type Tile } from './tile';
+import { long as length, signOn, write } from './signs';
+import { type House, Kind, type Rings, Roof, type Tile, Tint } from './tile';
+
+export { LEAD, STONE };
 
 const hues = (...list: number[]): Rgb[] => list.map(rgb);
 /** Plaster in the colours of these parts: whites and greys first, then ochre, peach and faded green. */
@@ -29,21 +32,21 @@ const HOMES = hues(
 /** Hollow bricks that have been waiting for their plaster for years. */
 const BARE = hues(0xb0694a, 0xa9654a, 0xb97452);
 const FLATS = hues(
-  0xc9c7c2,
-  0xb3b0aa,
-  0xa5a39f,
-  0x9c7768,
-  0xcfc7b2,
-  0x8b6157,
-  0xbfbdb8,
-  0xa9afa4,
-  0xb7a794,
-  0x9fa1a2,
-  0xd9d7d2,
-  0x7f7f7f,
+  0xd3d0c9,
+  0xc2beb6,
+  0xb5b1aa,
+  0xcbb79c,
+  0xd8cfb8,
+  0xa89a8c,
+  0xe0ddd6,
+  0xb9bdb2,
+  0xc4b29e,
+  0xaeb0ae,
+  0xdedbd3,
+  0xb08a74,
 );
 /** Towers: panels of concrete painted white, or red brick between bands of concrete. */
-const TOWERS = hues(0xdcdad4, 0xc8c4bc, 0x966455, 0xd0cabe, 0x8c5b4d, 0xbcb7ae, 0xd6d2ca);
+const TOWERS = hues(0xdcdad4, 0xc8c4bc, 0xa3705c, 0xd0cabe, 0xc9b79f, 0xbcb7ae, 0xd6d2ca);
 /** The City Wall was left as it came out of the moulds. */
 const RAW = hues(0xc2bcb1, 0xb6b0a6, 0xc9c3b7, 0xafa9a0);
 const SHADES = hues(0x3f7d5c, 0xc4502f, 0xd9a441, 0x3f6d94, 0xa83a35, 0xe6dcc6);
@@ -54,8 +57,6 @@ const OLD = hues(0xf1e8d6, 0xe8d8b8, 0xf5eee0, 0xe2cba2, 0xd9c3a5);
 const TILES = hues(0xb5583a, 0xa84c33, 0xc06a44, 0x9c5038, 0x8f5a48, 0xb96242);
 const TAR = hues(0x9c9288, 0x8d857c, 0xa89e92, 0x958a80);
 const SHEETS = hues(0x9fa8aa, 0xb4b5b0, 0x8f9da3, 0xa9927c);
-export const STONE = rgb(0xd9c8ab);
-export const LEAD = rgb(0x93a0a4);
 const PLINTH = rgb(0xa89b8d);
 const IRON = rgb(0x5d5a5c);
 
@@ -73,6 +74,8 @@ export interface Plot {
   angle: number;
   /** Whether it fills the rectangle round it. */
   square: boolean;
+  /** Whether it has all four corners, so that nobody is stopped by one that is not there. */
+  full: boolean;
   /** Lowest and highest ground about it, and its eaves. */
   low: number;
   high: number;
@@ -84,6 +87,23 @@ const areaOf = (r: Float32Array): number => {
   for (let i = 0, j = r.length - 2; i < r.length; j = i, i += 2) sum += r[j]! * r[i + 1]! - r[i]! * r[j + 1]!;
   return sum / 2;
 };
+
+/** Whether there is a corner of the ring near each of those of the rectangle round it. */
+function cornered(
+  ring: Float32Array,
+  r: { angle: number; u0: number; u1: number; v0: number; v1: number },
+): boolean {
+  const [c, s] = [Math.cos(r.angle), Math.sin(r.angle)];
+  for (const u of [r.u0, r.u1])
+    for (const v of [r.v0, r.v1]) {
+      const [x, z] = [u * c - v * s, u * s + v * c];
+      let near = Infinity;
+      for (let i = 0; i < ring.length; i += 2)
+        near = Math.min(near, Math.hypot(ring[i]! - x, ring[i + 1]! - z));
+      if (near > 0.4) return false;
+    }
+  return true;
+}
 
 export function measure(lie: Lie, house: House): Plot {
   const [ring] = house.rings as [Float32Array];
@@ -125,6 +145,7 @@ export function measure(lie: Lie, house: House): Plot {
     wide: (turned ? u1 - u0 : v1 - v0) / 2,
     angle: turned ? angle + Math.PI / 2 : angle,
     square: house.rings.length === 1 && Math.abs(areaOf(ring)) > best.size * 0.87,
+    full: house.rings.length === 1 && Math.abs(areaOf(ring)) > best.size * 0.9 && cornered(ring, best),
     low,
     high,
     top: Math.max((low + high) / 2 + house.top, high + 2.2),
@@ -175,7 +196,7 @@ export class Yard {
 
   /** Makes what is there solid. */
   stop(p: Plot, top = p.top): void {
-    if (p.square) {
+    if (p.full) {
       this.block(p.x, p.z, p.long, p.wide, p.angle, p.low - 3, top);
       return;
     }
@@ -448,6 +469,49 @@ function dressOf(
   }
 }
 
+/** Roofs that are something else than one would think, as they look from above. */
+const SEEN: Partial<Record<number, Rgb>> = {
+  [Tint.Red]: rgb(0xa9553c),
+  [Tint.Brown]: rgb(0x835343),
+  [Tint.White]: rgb(0xd9d8d2),
+  [Tint.Pale]: rgb(0xb3afa7),
+  [Tint.Dark]: rgb(0x746f6b),
+  [Tint.Green]: rgb(0x6d8c78),
+  [Tint.Blue]: rgb(0x617f99),
+};
+const roofOf = (h: House, else_: Rgb): Rgb => SEEN[h.tint] ?? else_;
+
+/** The name of a house, over its door and round the corner. Shops have it on a board in their colours. */
+function named(g: GeoBuilder, h: House, p: Plot): void {
+  const look = dressOf(h, Math.hypot(p.x, p.z));
+  const from = footOf(p, look.shops);
+  const all = p.top - from;
+  const sides = walls(p.rings).filter((w) => w.long > 6);
+  if (!sides.length || all < 3) return;
+  sides.sort((a, b) => b.long - a.long);
+  const first = sides[0]!;
+  const other = sides.find((w) => w.n[0] * first.n[0] + w.n[1] * first.n[1] < 0.3);
+  const trade = h.kind === Kind.Shop || h.kind === Kind.Works || h.kind === Kind.Office;
+  const c = trade ? pick(SIGNS, h.seed + h.name.length) : IRON;
+  const pale = c[0] + c[1] + c[2] > 1.05;
+  const high = Math.min(trade ? 1.9 : 1.5, all * 0.3);
+  const y =
+    from + Math.max(look.shops ? Math.min(3.6, all - high - 0.1) : 2.9, Math.min(all - high - 0.35, 7.5));
+  for (const w of other ? [first, other] : [first]) {
+    const wide = Math.min(w.long * 0.9, trade ? 22 : 26);
+    const angle = Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]);
+    const [x, z] = [(w.a[0] + w.b[0]) / 2, (w.a[1] + w.b[1]) / 2];
+    if (trade) {
+      const lines = h.name.length > 15 && h.name.includes(' ') ? 2 : 1;
+      const need = Math.min(wide, (h.name.length / lines + 3) * 6 * (high / (lines * 9.5)));
+      g.at = frame(x, y, z, angle);
+      shelf(g, -need / 2, 0, need / 2, high, 0.22, c);
+      g.reset();
+      signOn(g, { x, y, z, angle, out: 0.24 }, h.name, need * 0.92, high, pale ? IRON : CREAM, 2);
+    } else signOn(g, { x, y, z, angle, out: 0.09 }, h.name, wide * 0.8, high, c, 2);
+  }
+}
+
 const SLOPE = 0.42;
 
 /** Houses that nobody has plastered yet. */
@@ -492,7 +556,7 @@ function put(y: Yard, h: House, p: Plot): void {
   from = foot;
   const all = p.top - from;
   const shop = look.shops && all > 3 ? Math.min(3.5, all) : 0;
-  const roof = shade(look.roof, 0.9 + 0.2 * hash2(h.seed, 5, 3));
+  const roof = shade(roofOf(h, look.roof), 0.9 + 0.2 * hash2(h.seed, 5, 3));
   const wall = shade(look.wall, 0.94 + 0.1 * hash2(h.seed, 9, 3));
   if (shop) y.round(p.rings, from, from + shop, 0, 1, SHOPS, h.seed, wall);
   const rest = all - shop;
@@ -604,8 +668,17 @@ function shrine(y: Yard, p: Plot, church: boolean): void {
     y.dome(x, p.top + r + 3.5, z, 1.55, roof, 1, 10);
     y.cross(x, p.top + r + 5, z, 1.5, p.angle);
   } else {
-    const [u, v] = [p.long * 0.92, p.wide + 1.1];
-    const [x, z] = [p.x + c * u - s * v, p.z + s * u + c * v];
+    // By that corner of the hall which sticks out the furthest, and never into the street beside it.
+    const ring = p.rings[0]!;
+    let far = 0;
+    let [x, z] = [p.x, p.z];
+    for (let i = 0; i < ring.length; i += 2) {
+      const [dx, dz] = [ring[i]! - p.x, ring[i + 1]! - p.z];
+      const d = Math.hypot(dx, dz);
+      if (d <= far) continue;
+      far = d;
+      [x, z] = [p.x + dx * (1 - 1.5 / d), p.z + dz * (1 - 1.5 / d)];
+    }
     y.minaret(x, y.lie.height(x, z), z, Math.max(17, (p.top - p.low) * 2.6));
   }
 }
@@ -636,9 +709,10 @@ export function raise(lie: Lie, tile: Tile): Shell {
 /** What only shows from close by: balconies, chimneys, what stands about on roofs. */
 export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBuilder): void {
   for (const h of tile.houses) {
-    if (h.mark) continue;
+    if (isMark(h.mark)) continue;
     const p = measure(lie, h);
     const g = near(p.x, p.z);
+    if (h.name) named(g, h, p);
     const some = (n: number): number => hash2(h.seed * 7 + Math.round(p.x), n + Math.round(p.z), 31);
     if (h.kind === Kind.House && h.roof !== Roof.Flat && p.square) {
       g.at = frame(p.x, p.top, p.z, p.angle);

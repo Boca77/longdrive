@@ -1,8 +1,10 @@
 """What the buildings are like: what they are for, how many floors they have, and what roof."""
+import os, re
 import numpy as np, shapely
 from scipy.spatial import cKDTree
 from shapely.strtree import STRtree
 from common import *
+import seen
 
 HOUSE, FLATS, TOWER, OFFICE, PUBLIC, WORKS, SHOP, BAZAAR, MOSQUE, CHURCH, SCHOOL, SHED, LANDMARK, CANOPY, WALL = range(15)
 FLAT, HIP, GABLE, SHALLOW = range(4)
@@ -50,7 +52,11 @@ class Houses:
         named = [g for r, g in zip(lu, lug) if ((r['names'] or {}).get('primary') or '') == 'Стара скопска чаршија']
         self.bazaar = shapely.union_all([BAZAAR_AREA, *named])
         self.wall = np.array([((r['names'] or {}).get('primary') or '').startswith(('Кула Градски', 'Блок Градски')) for r in self.rows])
-        self.kinds()
+        self.tint = np.zeros(len(self.rows), int); self.guess = None
+        if seen.there():
+            d = np.load(seen.FILE)
+            if len(d['floors']) == len(self.rows): self.guess, self.tint = d['floors'].astype(float), d['roofs'].astype(int)
+        self.kinds(); self.sign = names(self)
 
     def kinds(self):
         n = len(self.rows); rng = np.random.default_rng(2)
@@ -62,13 +68,17 @@ class Houses:
         r = np.hypot(*self.xy.T); luck = rng.random(n)
         dense = cKDTree(self.xy[self.area > 60]).query_ball_point(self.xy, 60, return_length=True, workers=-1)
         kind = np.zeros(n, int); top = np.zeros(n); roof = np.zeros(n, int); seed = rng.integers(0, 256, n)
-        old = shapely.contains(self.bazaar, shapely.points(self.xy))
+        old = shapely.contains(self.bazaar, shapely.points(self.xy)); g = self.guess
+        # Those counted are mostly high, so what is learnt from them says too much of small houses; their order holds.
+        small = np.zeros(n, int); low = self.area < 330
+        if g is not None: small[low] = np.searchsorted([0.2, 0.7, 0.975], np.argsort(np.argsort(g[low])) / low.sum()) + 1
         for i, row in enumerate(self.rows):
             a = self.area[i]; w = self.wide[i]; ratio = self.long[i] / w; u = self.use[i]
             t = CLASS.get(row['class']); f = floors[i]
             if old[i] and not f and t in (None, FLATS, HOUSE, OFFICE, SHOP) and a < 1300: t = BAZAAR
             near = [kf[j] for j, q in zip(k[i], d[i]) if np.isfinite(q)]
             around = float(np.median(near)) if near else 0
+            if g is not None: around = g[i]
             if t is None or (t == FLATS and row['class'] == 'residential' and a < 260):
                 works = u in ('industrial', 'works') or (a > 1500 and r[i] > 1800 and u != 'residential')
                 if a < 32: t = SHED
@@ -76,10 +86,12 @@ class Houses:
                 elif old[i] and a < 420: t = BAZAAR
                 elif u in ('school', 'hospital', 'university') and a > 250: t = SCHOOL
                 elif u == 'retail': t = SHOP
-                elif a < 330: t = HOUSE
-                elif a < 1500 and w > 8.5: t = FLATS if around > 3.5 or r[i] < 1900 or luck[i] < 0.25 else HOUSE if a < 480 else SHOP
+                elif a < 330: t = FLATS if g is not None and g[i] > 5.4 and w > 9 else HOUSE
+                elif a < 1500 and w > 8.5: t = FLATS if around > 3.5 or g is None and (r[i] < 1900 or luck[i] < 0.25) else HOUSE if a < 480 else SHOP
                 else: t = SHOP
             if t == HOUSE and f > 4: t = FLATS
+            if not f and g is not None and t in (HOUSE, FLATS, OFFICE, PUBLIC, SCHOOL):
+                f = small[i] if t == HOUSE and low[i] else np.clip(round(g[i]), 2, 4) if t == HOUSE else np.clip(round(g[i]), *((3, 24) if t == FLATS else (2, 20) if t == OFFICE else (1, 6)))
             if not f:
                 if t == HOUSE:
                     f = 1 if a < 70 else 2 if luck[i] < 0.62 else 3
@@ -89,7 +101,7 @@ class Houses:
                 elif t == OFFICE: f = np.clip(round((around or 4) + (luck[i] - 0.4) * 3), 2, 14)
                 elif t in (PUBLIC, SCHOOL): f = 2 if a < 700 else 3 if luck[i] < 0.7 else 4
                 elif t == WORKS: f = 2 if a < 900 else 2.6
-                elif t == SHOP: f = 1.4 if a < 500 else 2
+                elif t == SHOP: f = 1.4 if a < 500 else np.clip(g[i] - 0.9, 1.5, 3.4) if g is not None else 2
                 elif t == BAZAAR: f = 1.3 if luck[i] < 0.6 else 2
                 elif t in (MOSQUE, CHURCH): f = 3
                 else: f = 1
@@ -110,3 +122,31 @@ class Houses:
                 if not f or 'Блок' in row['names']['primary'] and not row['num_floors']: h = 8 * 3 + 1
             kind[i], top[i], roof[i] = t, h, q
         self.kind, self.top, self.roof, self.seed = kind, top, roof, seed
+
+# What the names on houses are not: who owns them, and quotation marks.
+JUNK = re.compile(r'["„“”‘’\'«»()]|\b(ДООЕЛ|ДОО|АД|DOOEL|DOO|LTD|ЈЗУ|ЈУ|ОУ|СОУ|ОС|JZU|PZU|ПЗУ)\b\.?', re.I)
+SHOWN = re.compile(r'[A-ZА-ЯЃЌЅЈЉЊЏ0-9 .&+-]{3,44}$')
+# Places people drive to, and would look for the name of.
+KNOWN = ('shopping_mall', 'supermarket', 'grocery_store', 'department_store', 'hotel', 'furniture_store', 'hardware_store', 'home_improvement_store', 'electronics_store',
+         'car_dealer', 'bank', 'casino', 'movie_theater', 'hospital', 'theater', 'museum', 'gym', 'sports_complex', 'college_university', 'gas_station', 'shoe_store', 'toy_store', 'wholesale_store')
+
+def plain(n):
+    n = re.sub(r'\s+', ' ', JUNK.sub(' ', n)).strip(' .-').upper()
+    while len(n) > 44 and ' ' in n: n = n.rsplit(' ', 1)[0]
+    n = re.sub(r'( ЗА| НА| И| ОД| OF| AND| &| -)+$', '', n)
+    return n if SHOWN.match(n) else ''
+
+def names(hs):
+    """What is written on the larger houses: their own name, or that of the best known place in them."""
+    out = {}
+    for i, r in enumerate(hs.rows):
+        n = (r['names'] or {}).get('primary') or ''
+        if n and hs.area[i] > 260 and hs.kind[i] in (OFFICE, PUBLIC, WORKS, SHOP, SCHOOL): n = plain(n); out.update({i: n} if n else {})
+    if not os.path.exists(f'{DATA}/place.parquet'): return out
+    rows, geo = load('place', ['names', 'basic_category', 'confidence'])
+    ok = [k for k, r in enumerate(rows) if r['basic_category'] in KNOWN and (r['confidence'] or 0) > 0.72]
+    a, b = STRtree(hs.geo).query(geo[ok], predicate='within'); best = {}
+    for k, i in zip(a, b):
+        r = rows[ok[k]]; n = plain(r['names']['primary'])
+        if n and i not in out and hs.area[i] > 420 and hs.kind[i] in (OFFICE, PUBLIC, WORKS, SHOP): best[i] = max(best.get(i, (0, 9, '')), (r['confidence'], -KNOWN.index(r['basic_category']), n))
+    out.update({i: v[2] for i, v in best.items()}); return out

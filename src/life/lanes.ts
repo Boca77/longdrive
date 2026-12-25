@@ -69,6 +69,8 @@ export class Lane {
   lead: (() => void) | null = null;
   /** Turns that cross this one: only one of a pair may be in use. */
   readonly conflicts = new Set<Lane>();
+  /** The street it is part of, where streets have names. */
+  name = '';
   /** Never used by traffic, only by whoever is shown the way along it. */
   quiet = false;
   /** Traffic to give way to before setting off. */

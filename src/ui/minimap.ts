@@ -5,6 +5,7 @@ import {
   drawLines,
   drawRival,
   drawSpot,
+  drawWaypoint,
   drawWorks,
   type Overlay,
   type Plan,
@@ -58,6 +59,8 @@ export class Minimap {
       const p = at(r, false);
       if (p) drawRival(c, ...p, 1.7);
     }
+    const flag = over.flag && at(over.flag, true);
+    if (flag) drawWaypoint(c, ...flag, 1.5);
     drawCar(c, 0, 0, 1, yaw);
   }
 }

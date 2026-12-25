@@ -1,10 +1,24 @@
 /** What stands in Skopje that is not a house on a plot: statues, arches, the cross, and the GTC. */
-import { SHOPS } from '../render/city/facade';
+import { BLANK, SHOPS } from '../render/city/facade';
 import { type GeoBuilder, type P3, rgb, shade } from '../render/geo';
 import { BRONZE, figure, lion, MARBLE, rider } from './figures';
 import { AREA, type Edge, type Lie, TILE } from './lie';
-import { arcade, columns, mass, rect, round, shape, type Spot, stop, within, candelabra } from './masonry';
+import {
+  arcade,
+  columns,
+  DARK,
+  from,
+  mass,
+  rect,
+  round,
+  shape,
+  type Spot,
+  stop,
+  within,
+  candelabra,
+} from './masonry';
 import { STONE, type Yard } from './raise';
+import { signOn } from './signs';
 import { beggar, bull, carousel, cleaner, diver, shoppers } from './sights';
 import type { Tile } from './tile';
 
@@ -29,9 +43,10 @@ function warrior(y: Yard, p: Spot, h: number): void {
       [8.4, 9.4],
     ] as const)
       g.cylinder(0, a, 0, 2.32, b, 2.28, 20, BRONZE);
-    g.cylinder(0, 10.2, 0, 2.1, 11, 3, 20, MARBLE, { cap: false });
-    g.box(-3.1, 11, -2.2, 3.1, 11.8, 2.2, MARBLE, { bottom: true });
-    rider(g, -0.6, 11.8, 0, 5.4, 0.5, 0, BRONZE);
+    g.cylinder(0, 10.2, 0, 2.1, 11, 3.4, 20, MARBLE, { cap: false });
+    g.box(-4.2, 11, -2.6, 4.2, 11.8, 2.6, MARBLE, { bottom: true });
+    // Fourteen metres and a half of bronze, on ten of stone.
+    rider(g, -0.9, 11.8, 0, 7.6, 0.5, 0, BRONZE);
     for (let i = 0; i < 8; i++) {
       const a = ((i + 0.5) / 8) * Math.PI * 2;
       figure(g, Math.cos(a) * 4.5, 1.6, Math.sin(a) * 4.5, 3, a, BRONZE, { shield: true, sword: true });
@@ -235,6 +250,23 @@ function trade(y: Yard, p: Spot, h: number): void {
     [-76, 42, 71, 60],
   ] as const)
     stop(y, p, u0, v0, u1, v1, h + deck - 0.5, h + deck + 8.5);
+  // What everybody calls it, on the sides towards the square, the river and the street.
+  for (const [u, v, turn, wide] of [
+    [-127, 12, Math.PI / 2, 40],
+    [-10, 60, 0, 70],
+    [-12, -51, Math.PI, 70],
+    [145, -11, -Math.PI / 2, 26],
+  ] as const) {
+    const [x, z] = from(p, u, v);
+    signOn(
+      y.solid,
+      { x, y: h + deck + 0.95, z, angle: p.angle + turn, out: 0.3 },
+      'ГТЦ',
+      wide,
+      4.4,
+      rgb(0xb3362c),
+    );
+  }
   // Light for the arcades within.
   within(y, p, h + deck + 8.4, (g) => {
     for (const u of [-52, 4, 60]) {
@@ -285,7 +317,19 @@ export function cross(g: GeoBuilder): void {
 
 function platform(y: Yard, p: Spot, h: number): void {
   const white = rgb(0xefebe2);
-  mass(y, round(p, 0, 0, 12, 12), h - 3, h + 3.4, white, { style: 4, rim: 0.9, ledge: white });
+  mass(y, round(p, 0, 0, 12, 12), h - 3, h + 3.4, white, { style: BLANK, rim: 0.9, ledge: white });
+  within(y, p, h, (g) => {
+    // Doors all round, tall and dark, with arches over them.
+    for (let i = 0; i < 12; i++) {
+      const a = ((i + 0.5) / 12) * Math.PI * 2;
+      const at = (r: number, s: number, v: number): P3 => [
+        Math.cos(a) * r - Math.sin(a) * s,
+        v,
+        Math.sin(a) * r + Math.cos(a) * s,
+      ];
+      g.quad(at(12, 0.8, 0), at(12, -0.8, 0), at(12, -0.8, 2.5), at(12, 0.8, 2.5), DARK);
+    }
+  });
   within(y, p, h + 3.4, (g) => {
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;

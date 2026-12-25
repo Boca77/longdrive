@@ -35,3 +35,12 @@ export const CONCRETE_DARK = rgb(0xa39688);
 
 /** Roofs as seen from far above: flat ones and pitched ones, see `far.mjs`. */
 export const ROOFS = { 255: 0xa79c91, 254: 0xb0694c } as const;
+
+/** What landmarks are made of. Kept here, where nothing else has to be ready first. */
+export const WHITE = rgb(0xf3efe6);
+export const CREAM = rgb(0xefe4cc);
+export const GOLD = rgb(0xe0b652);
+export const GLASS = rgb(0x86aab8);
+export const DARK = rgb(0x3d3a3c);
+export const STONE = rgb(0xd9c8ab);
+export const LEAD = rgb(0x93a0a4);

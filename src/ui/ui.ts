@@ -25,6 +25,7 @@ import { clamp } from '../core/math';
 import { clockText, ORDINALS } from '../race/race';
 import { MAP_NAMES, type MapId, mapOf, MAPS, SPAWN_NAMES, SPAWNS } from '../world/which';
 import { bindInstall } from './install';
+import type { Advice, Bearing } from '../life/turns';
 import { isTouch, stage } from './stage';
 import { type StudioEvents, StudioPanel } from './studioPanel';
 import type { StudioState } from '../game/studio';
@@ -118,6 +119,29 @@ const OUTLOOK: Record<Weather, string> = {
   snow: 'Snow’s down',
 };
 
+/** Arrows for the next turn, drawn in a square of 48. */
+const ARROWS: Record<Bearing, string> = {
+  on: 'M24 42V8M12 20 24 8l12 12',
+  left: 'M34 42V24a6 6 0 0 0-6-6H8M19 7 8 18l11 11',
+  right: 'M14 42V24a6 6 0 0 1 6-6h20M29 7l11 11-11 11',
+  'soft-left': 'M30 42V28L12 10M12 25V10h15',
+  'soft-right': 'M18 42V28l18-18M21 10h15v15',
+  back: 'M34 42V18a10 10 0 0 0-20 0v20M4 28l10 10 10-10',
+  there: 'M24 44c9-12 14-18 14-25a14 14 0 1 0-28 0c0 7 5 13 14 25zM24 24a5 5 0 1 0 0-10 5 5 0 0 0 0 10z',
+};
+const into =
+  (what: string) =>
+  (name: string): string =>
+    name ? `${what} into ${name}` : what;
+const TURNS: Record<Exclude<Bearing, 'there'>, (name: string) => string> = {
+  on: () => 'Straight on',
+  left: into('Turn left'),
+  right: into('Turn right'),
+  'soft-left': into('Bear left'),
+  'soft-right': into('Bear right'),
+  back: () => 'Turn round when you can',
+};
+
 export interface UiEvents {
   start(): void;
   resume(): void;
@@ -151,6 +175,12 @@ export interface UiEvents {
   pickGarage(garage: number | null): void;
   guideGarage(garage: number): void;
   travelGarage(garage: number): void;
+  waypoint: {
+    drive(): void;
+    /** Puts the car there at once. */
+    teleport(): void;
+    remove(): void;
+  };
   flight(): void;
   /** Opens the ramp studio; the rest is what one does there. */
   studio(): void;
@@ -295,6 +325,12 @@ export class Ui {
     el('atlas-in').addEventListener('click', () => events.zoom(1.6));
     el('atlas-out').addEventListener('click', () => events.zoom(1 / 1.6));
     el('leave-race').addEventListener('click', () => events.leaveRace());
+    el('point-go').addEventListener('click', () => events.waypoint.drive());
+    el('point-jump').addEventListener('click', () => events.waypoint.teleport());
+    el('point-off').addEventListener('click', () => {
+      events.waypoint.remove();
+      el('atlas-close').focus({ preventScroll: true, focusVisible: false } as FocusOptions);
+    });
     el('offer-go').addEventListener('click', () => {
       events.accept();
       el('offer-go').blur();
@@ -304,6 +340,64 @@ export class Ui {
       el('offer-other').blur();
     });
     this.sections.atlas.addEventListener('keydown', (e) => this.keepFocus(this.sections.atlas, e));
+    new ResizeObserver(() => this.besideList()).observe(el('races'));
+  }
+
+  /** How much of the foot of the map the card about the waypoint covers. */
+  get pointHeight(): number {
+    return el('point').offsetHeight + 12;
+  }
+
+  /** Keeps the card about the waypoint beside the list, which has no size until the map is open. */
+  private besideList(): void {
+    const { left, bottom } = this.mapInset;
+    el('point').style.setProperty('--left', `${left}px`);
+    el('point').style.setProperty('--bottom', `${bottom}px`);
+  }
+
+  /** The card about the waypoint on the map, or how to set one. */
+  showWaypoint(point: { name: string; text: string; set: boolean } | null): void {
+    const card = el('point');
+    card.hidden = !point;
+    if (!point) return;
+    const how = this.pad
+      ? `Move the cross to a road and press ${l.x} to set a waypoint`
+      : `${isTouch ? 'Tap' : 'Click'} any road to set a waypoint or teleport there`;
+    el('point-name').textContent = point.name;
+    el('point-name').hidden = !point.name;
+    el('point-text').textContent = point.text || how;
+    for (const id of ['point-go', 'point-jump', 'point-off']) el(id).hidden = !point.set;
+  }
+
+  private advised = '';
+
+  /** The next turn, over the road. */
+  showAdvice(a: Advice | null): void {
+    const away = a ? this.near(a.away) : '';
+    const text = a ? `${a.bearing}|${away}|${a.name}|${this.far(a.left)}` : '';
+    if (text === this.advised) return;
+    this.advised = text;
+    el('way').hidden = !a;
+    if (!a) return;
+    el('way-arrow').setAttribute('d', ARROWS[a.bearing]);
+    el('way-away').textContent = away;
+    el('way-what').textContent =
+      a.bearing === 'there' ? a.name || 'You’re nearly there' : TURNS[a.bearing](a.name);
+    el('way-left').textContent = a.bearing === 'there' ? '' : `${this.far(a.left)} to go`;
+  }
+
+  /** A distance to the next turn, in steps that can be read at a glance. */
+  private near(metres: number): string {
+    const metric = this.settings.units === 'kmh';
+    const n = metric ? metres : metres * 3.28084;
+    if (n >= (metric ? 950 : 1900)) return this.length(metres);
+    const step = n < 100 ? 10 : n < 400 ? 20 : 50;
+    return `${Math.round(n / step) * step} ${metric ? 'm' : 'ft'}`;
+  }
+
+  /** How far it is altogether. */
+  far(metres: number): string {
+    return metres < 950 ? this.near(metres) : this.length(metres);
   }
 
   private length(metres: number): string {
@@ -1132,8 +1226,8 @@ export class Ui {
     el('atlas-help').textContent = this.pad
       ? `Right stick to move, ${l.lt} and ${l.rt} to zoom, ${l.b} to close`
       : device === 'touch'
-        ? 'Drag to move, pinch to zoom, tap a marker'
-        : 'Drag to move, scroll to zoom, M to close';
+        ? 'Drag to move, pinch to zoom, tap a marker or a road'
+        : 'Drag to move, scroll to zoom, click a road for a waypoint, M to close';
     el('photo-help').textContent =
       device === 'pad'
         ? `Right stick to look around, ${l.lt} and ${l.rt} to zoom, left stick for height`

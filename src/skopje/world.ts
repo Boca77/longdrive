@@ -12,8 +12,9 @@ import { Surface } from '../world/surfaces';
 import type { Terrain } from '../world/terrain';
 import { breakable, fellable } from '../world/things';
 import type { SpawnId } from '../world/which';
-import { type GroundSample, type Pose, World } from '../world/world';
+import { FAR_OFF, type GroundSample, type Pose, type RoadPlace, World } from '../world/world';
 import { Decks, layOf } from './deck';
+import { latin } from './latin';
 import { AREA, type Edge, Lay, LIFT, type Lie, TILE, TILES_X, TILES_Z, Way } from './lie';
 import { GROWN, PAVED } from './look';
 import type { Batch, ModelKind } from './plant';
@@ -233,7 +234,12 @@ export class SkopjeWorld extends World {
 
   /** Makes everything in a square solid. */
   settle(square: number, hard: Float32Array, plants: readonly Batch[]): void {
-    const all = blocks(hard);
+    this.city.put(`body ${square}`, [...blocks(hard), ...this.solids(square, plants)]);
+  }
+
+  /** What of all that stands about in a square one can run into. */
+  solids(square: number, plants: readonly Batch[]): Collider[] {
+    const all: Collider[] = [];
     const stops: Standing[] = [];
     this.stops.set(square, stops);
     const { trees, lamps, benches } = this.scatter;
@@ -276,7 +282,7 @@ export class SkopjeWorld extends World {
         }
       }
     }
-    this.city.put(`body ${square}`, all);
+    return all;
   }
 
   unsettle(square: number): void {
@@ -441,6 +447,42 @@ export class SkopjeWorld extends World {
     if (from.free) return { x: from.x, z: from.z, y: this.lie.height(from.x, from.z) + 1.2, yaw: from.yaw };
     return this.recover(from.x, from.z, from.yaw);
   }
+
+  override onRoad(x: number, z: number, yaw: number, slack = 0): RoadPlace | null {
+    if (!this.lie.inside(x, z, 60)) return null;
+    const drives = (e: Edge): boolean => e.way <= Way.Service;
+    // A finger is wider than a lane, so what lies under it is more likely the larger street.
+    const main = slack ? this.street(x, z, (e) => e.way <= Way.Tertiary, slack + HASH) : null;
+    const any = this.street(x, z, drives, FAR_OFF + slack);
+    const s = main && main.dist <= slack ? main : any;
+    if (!s || s.dist > FAR_OFF + slack) return null;
+    const pose = this.onto(s, yaw);
+    // Nobody wants to look at the end of a blind alley.
+    const blind = !s.edge.oneway && this.stuck(s.edge, pose);
+    return { pose: blind ? this.onto(s, pose.yaw + Math.PI) : pose, name: latin(s.edge.name) };
+  }
+
+  /** Whether a street ends a little way ahead, with nothing going on from there. */
+  private stuck(e: Edge, at: Pose): boolean {
+    if (!this.arms.size)
+      for (const f of this.lie.edges)
+        if (f.way <= Way.Service) for (const n of [f.a, f.b]) this.arms.set(n, (this.arms.get(n) ?? 0) + 1);
+    const l = e.line;
+    const m = l.length;
+    const ends = [
+      [e.a, l[0]!, l[1]!, l[2]!, l[3]!],
+      [e.b, l[m - 2]!, l[m - 1]!, l[m - 4]!, l[m - 3]!],
+    ] as const;
+    return ends.some(
+      ([n, x, z, px, pz]) =>
+        this.arms.get(n) === 1 &&
+        Math.hypot(x - at.x, z - at.z) < 35 &&
+        (x - px) * Math.cos(at.yaw) + (z - pz) * Math.sin(at.yaw) > 0,
+    );
+  }
+
+  /** How many streets meet at each place where some do. */
+  private readonly arms = new Map<number, number>();
 
   override recover(x: number, z: number, yaw: number, y?: number): Pose {
     const { x0, x1, z0, z1 } = AREA;

@@ -1,6 +1,8 @@
 """The city cut into squares, with everything that lies or stands in each of them."""
 from collections import defaultdict
-import numpy as np, shapely
+import numpy as np, shapely, shapely.ops
+from scipy import ndimage as nd
+from scipy.spatial import cKDTree
 from shapely.strtree import STRtree
 from common import *
 from pack import Writer
@@ -8,6 +10,7 @@ from relief import spline
 import houses as H
 from crossings import Crossings
 import plots as P
+import seen
 
 TILE, UNIT, MARGIN = 512, 16, 36
 ROAD, WALK, PLAZA, LOT, DIRT, VERGE, PATH, BALLAST, WATER = range(1, 10)
@@ -46,16 +49,27 @@ def strip(p, half): return shapely.buffer(shapely.LineString(p), half, cap_style
 class City:
     def __init__(self, edges, nodes, grid, water, houses):
         self.edges, self.nodes, self.grid, self.water, self.houses = edges, nodes, grid, water, houses
-        arms = defaultdict(list)
+        arms = defaultdict(list); weak = []; held = set(); self.aside()
         for i, e in enumerate(edges):
-            e.deck = np.zeros(len(e.pts), bool)
             low = spline(grid, e.pts); up = e.y - low
-            deck = (up > 0.3) | (e.bridge & (up > -0.4))
+            deck = (up > 0.3) | (e.bridge & (up > 0.12))
             if e.number in (11, 12, 13, 14): deck &= e.bridge | (up > 1.2)
-            # Too short to be a bridge is only a bump.
-            e.deck = deck if (up[deck] > 0.8).any() or (e.bridge & deck).any() else np.zeros(len(deck), bool)
+            deck &= ~e.barred
+            # Too low to be a bridge is only a bump, unless it goes on from one.
+            e.deck = np.zeros(len(deck), bool); cut = np.flatnonzero(np.diff(np.r_[0, deck.astype(int), 0]))
+            for a, b in zip(cut[::2], cut[1::2]):
+                ends = [n for n, on in ((e.a, a == 0), (e.b, b == len(deck))) if on]
+                if (up[a:b] > 1.2).any() or e.bridge[a:b].any(): e.deck[a:b] = True; held.update(ends)
+                elif ends: weak.append((e, a, b, ends))
             e.line = shapely.LineString(e.pts)
             if e.number < 9: arms[e.a].append(i); arms[e.b].append(i)
+        more = True
+        while more:
+            more = [q for q in weak if held & set(q[3])]; weak = [q for q in weak if not held & set(q[3])]
+            for e, a, b, ends in more: e.deck[a:b] = True; held.update(ends)
+        for e in edges:
+            # Nothing of the land shows through a deck, and it ends level with the street that goes on from it.
+            e.y = np.where(e.deck, np.maximum(e.y, spline(grid, e.pts) + 0.06), spline(grid, e.pts) + 0.05)
         self.arms = arms
         self.tree = STRtree([e.line for e in edges])
         at = np.zeros((nodes, 2))
@@ -75,8 +89,42 @@ class City:
         rows, geo = load('land_cover', ['subtype']); self.cover = [(r['subtype'], g) for r, g in zip(rows, geo)]
         self.cover_tree = STRtree([g for _, g in self.cover])
         self.house_tree = houses.tree = STRtree(houses.geo)
+        self.seen = seen.Seen() if seen.there() else None
+        # Where people walk beside a street on a way of its own.
+        self.beside = STRtree([e.line for e in edges if e.number in (10, 11, 13)])
         self.meet = Crossings(edges, self.join, self.things)
         self.paint_tree = STRtree([shapely.Point(p.mean(0)) for _, p in self.meet.paint])
+
+    def aside(self):
+        """Stairs and ramps for people on foot, where they climb beside a street, are moved out of its way."""
+        Q, Y, H = [], [], []
+        for e in self.edges:
+            e.barred = np.zeros(len(e.pts), bool)
+            if e.number > 8: continue
+            s = np.arange(0, e.s[-1] + 2, 2.0); Q.append(np.c_[np.interp(s, e.s, e.pts[:, 0]), np.interp(s, e.s, e.pts[:, 1])]); Y.append(np.interp(s, e.s, e.y)); H.append(np.full(len(s), e.half))
+        Q, Y, H = np.vstack(Q), np.concatenate(Y), np.concatenate(H); tree = cKDTree(Q)
+        def clash(e, p, k):
+            for j in tree.query(p, k=24, distance_upper_bound=14)[1]:
+                if j == len(Q): break
+                need = H[j] + e.half + 0.6 - np.hypot(*(p - Q[j]))
+                if need > 0 and -0.6 < e.y[k] - Y[j] < 4.4: return j, need
+        for e in self.edges:
+            if e.number not in (10, 11, 12, 13, 14): continue
+            up = e.y - spline(self.grid, e.pts)
+            if not (up > 0.8).any(): continue
+            for k in np.flatnonzero(up > 0.3):
+                hit = clash(e, e.pts[k], k)
+                if hit and 0 < k < len(e.pts) - 1:
+                    d = e.pts[k] - Q[hit[0]]; l = np.hypot(*d); p = e.pts[k] + d / (l + 1e-6) * (hit[1] + 0.1)
+                    if l > 1.5 and hit[1] < 6 and not clash(e, p, k): e.pts = e.pts.copy(); e.pts[k] = p; continue
+                e.barred[k] = hit is not None
+            # Nor does it come down steeply into the street from high above.
+            for k in range(len(e.pts) - 1):
+                a, b = (k, k + 1) if e.y[k] < e.y[k + 1] else (k + 1, k)
+                if up[b] < 0.8 or e.barred[a] or e.barred[b]: continue
+                for t in (0.2, 0.4, 0.6, 0.8):
+                    p = e.pts[a] + (e.pts[b] - e.pts[a]) * t; y = e.y[a] + (e.y[b] - e.y[a]) * t; j = tree.query(p)[1]
+                    if H[j] + e.half + 0.2 > np.hypot(*(p - Q[j])) and -0.6 < y - Y[j] < 3.6: e.barred[a] = True; break
 
     def runs(self, e, want):
         """The stretches of an edge that are on a deck, or those that are not."""
@@ -117,20 +165,24 @@ class City:
         bays, nose, shady = P.bays(self, near, wide, whole(keep_off) if keep_off else None)
         lots = whole(pick(self.thing_tree, self.things, ('parking',)))
         lot = grid(shapely.simplify(shapely.union(area([e for e in paved if e.number == 8]), whole([lots.buffer(-0.2), *bays])).buffer(1.6).buffer(-1.6), 0.18))
-        lot = less(lot, road, dirt)
+        # Cars are parked under the large landmarks as well, but nobody sees those.
+        known = [i for i in self.house_tree.query(wide, predicate='intersects') if self.houses.mark.get(i, 0) > 1]
+        lot = less(lot, road, dirt, *[self.houses.geo[i].buffer(0.3) for i in known])
         rail = grid(shapely.simplify(area([e for e in near if e.number == 15], 0.1).buffer(1.2).buffer(-1.2), 0.2))
         rail = less(rail, road, lot, dirt)
         squares = whole(pick(self.use_tree, self.use, ('plaza', 'pedestrian')))
         plaza = shapely.union(area([e for e in near if e.number == 10]), squares)
         plaza = less(grid(shapely.simplify(plaza, 0.15)), road, lot, rail, dirt, river)
         hard = whole([road, lot, dirt, rail])
+        # What is up on a deck is not on the ground, but nothing may stand in its way either.
+        aloft = whole([strip(e.pts[i:j + 1], e.half + 0.45) for e in near if e.number < 10 or e.number == 15 for i, j in self.runs(e, True)]); shapely.prepare(aloft)
         # Houses that a street runs into give way to it.
         ids = self.house_tree.query(wide, predicate='intersects'); built = []
-        gap = whole([road.buffer(0.7), lot.buffer(0.15), dirt.buffer(0.3), rail.buffer(0.8)]); shapely.prepare(gap)
+        gap = whole([road.buffer(0.7), lot.buffer(0.15), dirt.buffer(0.3), rail.buffer(0.8), aloft.buffer(0.3)]); shapely.prepare(gap)
         for i in ids:
             g = self.houses.geo[i]
             if shapely.intersects(gap, g):
-                if self.houses.kind[i] == H.CANOPY: continue
+                if self.houses.kind[i] == H.CANOPY and i not in known: continue
                 parts = flat(shapely.simplify(less(g, gap), 0.3)); rest = max(parts, key=lambda p: p.area, default=None)
                 if rest is None or rest.area < g.area * 0.45 or rest.area < 14: continue
                 g = rest
@@ -138,11 +190,11 @@ class City:
         walls = whole([g for i, g in built if self.houses.kind[i] != H.CANOPY]); shapely.prepare(walls)
         near_c = np.hypot(x0 + 256, z0 + 256) < 1500
         pave = {2: 3.4, 3: 3.2, 4: 2.6 if near_c else 2, 5: 1.7 if near_c else 1.3, 6: 0.9}
-        walk = whole([strip(e.pts[i:j + 1], e.half + pave[e.number]) for e in paved if e.number in pave and not e.link for i, j in self.runs(e, False)])
+        walk, lawns = self.sides([e for e in paved if e.number in pave and not e.link], pave, near_c)
         if bays: walk = shapely.union(walk, less(whole(bays).buffer(1.7, join_style='mitre'), river))
         major = area([e for e in paved if e.number in (0, 1, 2, 3, 4)])
         between = major.buffer(9.5, quad_segs=2).buffer(-9.6, quad_segs=2)
-        verge = whole([p for p in flat(less(between, road, lot, plaza).buffer(-0.45).buffer(0.45)) if p.area > 26])
+        verge = whole([*(p for p in flat(less(between, road, lot, plaza).buffer(-0.45).buffer(0.45)) if p.area > 26), *flat(less(lawns, road.buffer(0.32), lot.buffer(0.3), plaza, walls.buffer(0.6)).buffer(-0.4).buffer(0.4))])
         # People who cross a boulevard walk through what grows in the middle, not over it.
         feet = area([e for e in near if e.number in (11, 12, 13, 14)])
         verge = less(grid(shapely.simplify(verge, 0.15)), hard, plaza, feet.buffer(0.5))
@@ -153,7 +205,7 @@ class City:
         path = shapely.union(feet, shapely.intersection(feet.buffer(0.5), between))
         path = less(grid(shapely.simplify(path, 0.15)), hard, plaza, walk, verge, river, walls)
         # Gardens, and the way in to each.
-        ways = whole([hard, walk, plaza, path, verge, river]).buffer(0.2); shapely.prepare(ways)
+        ways = whole([hard, walk, plaza, path, verge, river, aloft]).buffer(0.2); shapely.prepare(ways)
         plots = P.gardens(self.houses, wide, box, ways, walls)
         garden, drives = P.fences(self.houses, plots, box, ways, walls)
         if drives: path = less(grid(shapely.union(path, whole(drives))), hard, plaza, walk, verge, river, walls)
@@ -176,14 +228,49 @@ class City:
         parts = [(i, p) for i, g in mine for p in flat(shapely.orient_polygons(g))]
         w.vu(len(parts))
         for i, p in parts:
-            w.u8(hs.kind[i]); w.u8(hs.roof[i]); w.vu(round(hs.top[i] * 10)); w.u8(hs.seed[i]); w.vu(hs.mark.get(i, 0)); rings(p)
+            n = hs.sign.get(i, '') if p.area > 0.6 * hs.area[i] else ''
+            w.u8(hs.kind[i]); w.u8(int(hs.roof[i]) | int(hs.tint[i]) << 2 | bool(n) << 5); w.vu(round(hs.top[i] * 10)); w.u8(hs.seed[i]); w.vu(hs.mark.get(i, 0))
+            if n: w.text(n)
+            rings(p)
         # --- The lie of the land, one square of four metres at a time ---
-        w.raw(self.kinds(box, wide, x0, z0, squares, plots))
+        land = self.kinds(box, wide, x0, z0, squares, plots, aloft); w.raw(land)
         self.stripes(w, near, box, put, road, near_c)
-        self.stand(w, near, box, x0, z0, put, dict(road=road, hard=hard, walk=walk, plaza=plaza, verge=verge, walls=walls, river=river, lots=less(lots, road), path=path, lot=lot, nose=nose, shady=shady, garden=garden), near_c, built)
+        self.stand(w, near, box, x0, z0, put, dict(road=road, aloft=aloft, hard=hard, walk=walk, plaza=plaza, verge=verge, walls=walls, river=river, lots=less(lots, road), path=path, lot=lot, nose=nose, shady=shady, garden=garden, land=bytes(land)), near_c, built)
         return bytes(w.b), len(polys), len(parts)
 
-    def kinds(self, box, wide, x0, z0, squares, plots):
+    def sides(self, es, pave, near_c):
+        """Pavements, and the grass between them and the street. Where people walk on a way of their own there is only a kerb."""
+        walk, lawn = [], []
+        for e in es:
+            wide = pave[e.number]
+            for i, j in self.runs(e, False):
+                p = e.pts[i:j + 1]; line = shapely.LineString(p); walk.append(strip(p, e.half + 0.38))
+                if e.number > 5 or line.length < 24 or not self.seen: walk.append(strip(p, e.half + wide)); continue
+                n = max(2, round(line.length / 12)); at = np.linspace(0, line.length, n + 1); mid = (at[1:] + at[:-1]) / 2
+                a, b = (shapely.get_coordinates(shapely.line_interpolate_point(line, np.clip(mid + d, 0, line.length))) for d in (-1, 1))
+                t = b - a; t /= np.hypot(*t.T)[:, None] + 1e-9; m = (a + b) / 2; v = np.c_[-t[:, 1], t[:, 0]]
+                for side in (1, -1):
+                    out = m + v * side * (e.half + 7)
+                    # Is there a way along here already?
+                    probe = shapely.linestrings(np.stack([m + v * side * (e.half + 0.9), m + v * side * (e.half + 13)], 1))
+                    own = np.zeros(n, bool); q, k = self.beside.query(probe, predicate='intersects')
+                    for u, c in zip(q, k):
+                        g = self.beside.geometries[c]; s = g.project(shapely.Point(out[u])); f, h = (np.array(g.interpolate(w).coords[0]) for w in (max(0, s - 3), min(g.length, s + 3)))
+                        w = h - f; own[u] |= abs(w @ t[u]) > 0.88 * np.hypot(*w) and np.hypot(*w) > 2
+                    grass = self.seen.is_green(out[:, 0], out[:, 1]) > (0.36 if e.number < 5 else 0.5)
+                    if n > 2: own = nd.median_filter(own.astype(int), 3, mode='nearest') > 0; grass = nd.median_filter(grass.astype(int), 3, mode='nearest') > 0
+                    band = lambda k, lo, hi: shapely.polygons([np.vstack([(q := shapely.get_coordinates(shapely.ops.substring(line, at[k], at[k + 1]))) + (w := off(q)) * side * lo, (q + w * side * hi)[::-1]])])[0]
+                    def off(q):
+                        d = np.gradient(q, axis=0); d = d / (np.hypot(*d.T)[:, None] + 1e-9); return np.c_[-d[:, 1], d[:, 0]]
+                    for k in range(n):
+                        if e.number < 5 and grass[k]:
+                            lawn.append(band(k, e.half + 0.3, e.half + (3.2 if own[k] else 2.1)))
+                            if not own[k]: walk.append(band(k, e.half + 2.0, e.half + 2.0 + max(2.2, wide - 0.8)))
+                        elif not own[k]: walk.append(band(k, e.half, e.half + wide))
+                        elif not grass[k]: walk.append(band(k, e.half, e.half + min(wide, 1.6)))
+        return whole([q.buffer(0.02) for q in shapely.make_valid(np.array(walk, object))]) if walk else shapely.Polygon(), whole([q.buffer(0.05) for q in shapely.make_valid(np.array(lawn, object))]) if lawn else shapely.Polygon()
+
+    def kinds(self, box, wide, x0, z0, squares, plots, aloft):
         n = TILE // 4; X, Z = np.meshgrid(x0 + 2 + np.arange(n) * 4, z0 + 2 + np.arange(n) * 4); out = np.full(n * n, 255, np.uint8)
         x, z = X.ravel(), Z.ravel()
         def fill(gs, v, over=True):
@@ -210,8 +297,17 @@ class City:
             m = np.zeros(n * n, bool); g = whole([hs.geo[i].buffer(40, quad_segs=2) for i in ids]); shapely.prepare(g); m |= shapely.contains_xy(g, x, z)
             if plots: g = whole(list(plots.values())); shapely.prepare(g); m &= ~shapely.contains_xy(g, x, z)
             out[m & (out == YARD)] = BLOCK
+        if self.seen:
+            # Where it is grey from above, nothing grows, and where it is green, something does.
+            g = self.seen.is_green(x, z); town = np.isin(out, (YARD, BLOCK, COURT, CONCRETE, BARE, PARK))
+            out[town & (g < 0.27) & np.isin(out, (YARD, BLOCK, PARK))] = COURT
+            out[town & (g > 0.4) & np.isin(out, (COURT, CONCRETE, BARE))] = BLOCK
+            out[town & (g > 0.6) & (out != YARD)] = PARK
         # Behind the houses of the very middle there is asphalt more often than grass.
-        out[((out == YARD) | (out == BLOCK)) & (r < 900)] = COURT
+        else: out[((out == YARD) | (out == BLOCK)) & (r < 900)] = COURT
+        # No wood grows up through a street that lies above it.
+        if not aloft.is_empty:
+            g = aloft.buffer(3.5); shapely.prepare(g); out[shapely.contains_xy(g, x, z) & np.isin(out, (WOOD, SCRUB, ORCHARD, VINES, GRAVES))] = MEADOW
         return out
 
     def stripes(self, w, near, box, put, road, near_c):
@@ -266,18 +362,36 @@ class City:
         w.vu(len(out))
         for k, p in out: w.u8(k); w.line(p)
 
+    def halt(self, q, walls):
+        """Where the shelter of a stop goes: on the pavement of the street the bus comes along, looking at it."""
+        ids = [i for i in self.tree.query(q.buffer(22), predicate='intersects') if self.edges[i].number in (2, 3, 4, 5, 6) and not self.edges[i].link]
+        if not ids: return None
+        e = self.edges[min(ids, key=lambda i: self.edges[i].line.distance(q) - self.edges[i].half + (3 if self.edges[i].number > 4 else 0))]
+        s = np.clip(e.line.project(q), 1, max(1, e.s[-1] - 1)); at = lambda v: np.array([np.interp(v, e.s, e.pts[:, 0]), np.interp(v, e.s, e.pts[:, 1])])
+        if np.interp(s, e.s, e.deck.astype(float)) > 0: return None
+        m = at(s); t = at(min(s + 6, e.s[-1])) - at(max(s - 6, 0)); t /= np.hypot(*t); v = np.array([-t[1], t[0]]); lat = (np.array([q.x, q.y]) - m) @ v
+        side = 1 if lat > 0 or abs(lat) < 0.6 else -1
+        for out in (np.clip(abs(lat) - e.half, 1.7, 3.2), 1.6, 1.4):
+            p = m + v * side * (e.half + out)
+            seat = shapely.linestrings([p - t * 2.2, p + t * 2.2])
+            if any(self.edges[i].number < 10 and shapely.dwithin(self.edges[i].line, seat, self.edges[i].half + 0.9) for i in self.tree.query(shapely.buffer(seat, 12), predicate='intersects')): continue
+            if not shapely.dwithin(walls, seat, 0.6): return (*p, np.arctan2(-side * v[1], -side * v[0]))
+        return None
+
     def stand(self, w, near, box, x0, z0, put, a, near_c, built):
         """Trees, lamps, parked cars, benches and the like."""
         wide_box = box.buffer(50)
         cut_out = lambda g, *off: shapely.difference(shapely.intersection(g, box, grid_size=1e-3), whole(off), grid_size=1e-3)
         rng = np.random.default_rng(int(x0 * 7 + z0 * 13 + 1e6) % 2**32)
-        block = whole([a['hard'].buffer(0.45), a['walls'].buffer(1.3), a['river'].buffer(1)]); shapely.prepare(block)
-        trees, lamps, cars, props = list(a['shady']), [], [], []
-        kerb, face = a['hard'].buffer(0.25), a['walls'].buffer(0.3); shapely.prepare(kerb); shapely.prepare(face)
+        block = whole([a['hard'].buffer(0.45), a['aloft'].buffer(0.9), a['walls'].buffer(1.3), a['river'].buffer(1)]); shapely.prepare(block)
+        trees, lamps, cars, props = [], [], [], []
+        real = self.seen is not None
+        if not real: trees += a['shady']
+        kerb, face = whole([a['hard'], a['aloft']]).buffer(0.25), a['walls'].buffer(0.3); shapely.prepare(kerb); shapely.prepare(face)
         joints = [shapely.points(self.at[n]).buffer(self.join[n] + 5) for e in near for n in (e.a, e.b) if n in self.join]
         corner = whole(joints); shapely.prepare(corner)
-        solid = whole([a['walls'].buffer(0.55), a['river'].buffer(1.5)]); shapely.prepare(solid)
-        moving = whole([strip(e.pts, max(1.4, e.half - 1.3)) for e in near if e.number < 10]); shapely.prepare(moving)
+        solid = whole([a['walls'].buffer(0.55), a['aloft'], a['river'].buffer(1.5)]); shapely.prepare(solid)
+        moving = whole([strip(e.pts, max(1.3, e.half - 0.38)) for e in near if e.number < 10]); shapely.prepare(moving)
         X1_, Z1_ = x0 + TILE, z0 + TILE
         inside = lambda p: (p[:, 0] >= x0) & (p[:, 0] < X1_) & (p[:, 1] >= z0) & (p[:, 1] < Z1_)
         def row(e, start, step, lat):
@@ -297,7 +411,7 @@ class City:
                     p, yaw = row(e, 8 + (side < 0) * gap / 2, gap, side * (e.half + 0.75))
                     ok = inside(p) & ~shapely.contains_xy(kerb, p[:, 0], p[:, 1]) & ~shapely.contains_xy(face, p[:, 0], p[:, 1])
                     lamps += [(*q, y - side * np.pi / 2, 1 if big else 0 if near_c else 3) for q, y in zip(p[ok], yaw[ok])]
-            if e.number in (2, 3, 4) and luck[0] < 0.94 or e.number == 5 and luck[0] < (0.7 if near_c else 0.3):
+            if not real and (e.number in (2, 3, 4) and luck[0] < 0.94 or e.number == 5 and luck[0] < (0.7 if near_c else 0.3)):
                 for side in (1, -1):
                     p, yaw = row(e, 5 + luck[1] * 6, 8 + 2 * luck[2], side * (e.half + (2.3 if e.number < 4 else 1.7)))
                     ok = inside(p) & ~shapely.contains_xy(block, p[:, 0], p[:, 1]) & ~shapely.contains_xy(corner, p[:, 0], p[:, 1]) & (rng.random(len(p)) < 0.94)
@@ -309,12 +423,12 @@ class City:
                     trees += [(*q, 0 if luck[3] < 0.55 else 1, *rng.integers(120, 200, 1)) for q in p[ok]]
             if e.number in (5, 7) or e.number == 4 and near_c:
                 full = 0.72 if near_c else 0.46 if np.hypot(x0, z0) < 5000 else 0.2
-                p, yaw = row(e, 7 + luck[1] * 4, 5.7, (1 if luck[2] < 0.5 or e.oneway else -1) * (e.half + (0.15 if e.number == 5 else 0.5)))
+                p, yaw = row(e, 7 + luck[1] * 4, 5.7, (1 if luck[2] < 0.5 or e.oneway else -1) * (e.half + 0.5))
                 ok = inside(p) & (rng.random(len(p)) < full) & ~shapely.contains_xy(corner, p[:, 0], p[:, 1])
                 cars += list(zip(p[ok], yaw[ok] + np.pi * (rng.random(ok.sum()) < 0.4)))
                 # On the other side as well, half on the pavement, where there is room.
                 if e.number == 5 and not e.oneway:
-                    p, yaw = row(e, 9 + luck[3] * 4, 6.1, (-1 if luck[2] < 0.5 else 1) * (e.half + 0.4))
+                    p, yaw = row(e, 9 + luck[3] * 4, 6.1, (-1 if luck[2] < 0.5 else 1) * (e.half + 0.55))
                     ok = inside(p) & (rng.random(len(p)) < full * 0.4) & ~shapely.contains_xy(corner, p[:, 0], p[:, 1])
                     cars += list(zip(p[ok], yaw[ok] + np.pi * (rng.random(ok.sum()) < 0.5)))
         # Those nose to the kerb come first, and nobody parks behind them.
@@ -346,19 +460,25 @@ class City:
         else: hulls = shapely.Polygon()
         for i in self.land_tree.query(box, predicate='intersects'):
             c, g = self.land[i]
-            if c == 'tree': trees.append((g.x, g.y, rng.integers(0, 2), rng.integers(90, 180)))
+            if c == 'tree': trees.append((g.x, g.y, rng.integers(0, 2), rng.integers(40, 75)))
             elif c == 'tree_row' and g.geom_type == 'LineString':
-                for s in np.arange(0, g.length, 7): q = g.interpolate(s); trees.append((q.x, q.y, 1, rng.integers(110, 170)))
-        # Trees in the middle of boulevards.
-        roses = []
-        for g in flat(a['verge'].buffer(-1.1)):
-            if g.area < 8: continue
-            for ring in lines(shapely.boundary(g)):
-                for s in np.arange(4, ring.length / 2, 9): q = ring.interpolate(s); trees.append((q.x, q.y, 1, rng.integers(90, 150)))
-                # Roses along the other side.
-                for s in np.arange(ring.length / 2 + 2, ring.length - 1, 3.2): q = ring.interpolate(s); roses.append((q.x, q.y, 2, rng.integers(90, 150)))
+                for s in np.arange(0, g.length, 7): q = g.interpolate(s); trees.append((q.x, q.y, 1, rng.integers(50, 80)))
+        if real:
+            # Every one of them stands where it was seen from above, except in the woods, which the game grows by itself.
+            c = self.seen.crowns; k = self.seen.tree.query_ball_point((x0 + TILE / 2, z0 + TILE / 2), TILE * 0.72); c = c[np.sort(k)]
+            c = c[inside(c)] if len(c) else c
+            if len(c):
+                what = np.frombuffer(a['land'], np.uint8).reshape(TILE // 4, -1)[((c[:, 1] - z0) // 4).astype(int), ((c[:, 0] - x0) // 4).astype(int)]
+                c = c[~np.isin(what, (WOOD, SCRUB, ORCHARD, VINES)) & (self.seen.is_green(c[:, 0], c[:, 1]) > 0.24)]
+            # What stands half in a wall or on the edge of a road is moved off it, as nobody measures to the metre from up there.
+            trees += [(x, z, 1 if t > 7 else 0, int(np.clip(t * 9, 24, 255))) for x, z, t in c]
+        else:
+            for g in flat(a['verge'].buffer(-1.1)):
+                if g.area < 8: continue
+                for ring in lines(shapely.boundary(g)):
+                    for s in np.arange(4, ring.length / 2, 9): q = ring.interpolate(s); trees.append((q.x, q.y, 1, 60))
         # Poles, containers, posters and kiosks.
-        firm = whole([a['hard'], a['walls'].buffer(0.4), a['river'].buffer(1)]); shapely.prepare(firm)
+        firm = whole([a['hard'], a['aloft'], a['walls'].buffer(0.4), a['river'].buffer(1)]); shapely.prepare(firm)
         def free(p, r=0.0):
             p = np.atleast_2d(p)
             return ~shapely.contains_xy(firm, p[:, 0], p[:, 1]) if not r else ~shapely.dwithin(firm, shapely.points(p), r)
@@ -367,7 +487,8 @@ class City:
         for i in self.thing_tree.query(box, predicate='intersects'):
             c, _, g = self.things[i]
             if c != 'bus_stop': continue
-            q = g.centroid; m = self.edges[self.tree.nearest(q)].line; m = m.interpolate(m.project(q)); stops.append((q.x, q.y, np.arctan2(m.y - q.y, m.x - q.x)))
+            q = self.halt(g.centroid, a['walls'])
+            if q: stops.append(q)
         more, sights = P.clutter(self, near, box, free, stops)
         big = whole([shapely.Point(q[1], q[2]).buffer(1.6 if q[0] == P.CONTAINER else 3) for q in more] + [shapely.Point(q[0], q[1]).buffer(1.1) for q in masts])
         # Boards have to be seen from the road.
@@ -376,14 +497,18 @@ class City:
         hulls = whole([hulls.buffer(0.7), *views, *sights, big]); shapely.prepare(hulls)
         if trees:
             t = np.array(trees, float); p = t[:, :2]
+            if real:
+                on = shapely.contains_xy(block, p[:, 0], p[:, 1]); rim = shapely.boundary(block); q = shapely.points(p[on])
+                if on.any() and not rim.is_empty:
+                    way = shapely.get_coordinates(shapely.shortest_line(q, rim)).reshape(-1, 2, 2); d = way[:, 1] - way[:, 0]; l = np.hypot(*d.T)[:, None]
+                    p[on] = np.where(l < 1.9, way[:, 0] + d * (1 + 0.12 / (l + 1e-6)), p[on])
             ok = inside(p) & ~shapely.contains_xy(block, p[:, 0], p[:, 1]) & ~shapely.contains_xy(hulls, p[:, 0], p[:, 1]); t = t[ok]; kept = []
-            seen = {}
+            taken = {}
             for q in t:
                 key = (int(q[0] // 4), int(q[1] // 4))
-                if key in seen: continue
-                seen[key] = 1; kept.append(q)
+                if key in taken: continue
+                taken[key] = 1; kept.append(q)
             trees = kept
-        trees += [q for q in roses if inside(np.array([q[:2]]))[0]]
         if lamps:
             kept = list(masts)
             for q in lamps:
@@ -395,9 +520,14 @@ class City:
         for i in self.thing_tree.query(box, predicate='intersects'):
             c, n, g = self.things[i]
             if c not in KIND: continue
+            if c == 'bus_stop':
+                h = self.halt(g.centroid, a['walls'])
+                if h and inside(np.array([h[:2]]))[0]: props.append((KIND[c], *h, 0))
+                continue
             q = g.centroid; p = np.array([[q.x, q.y]])
             if not inside(p)[0]: continue
-            if shapely.contains_xy(a['hard'], q.x, q.y) and c != 'fountain': continue
+            if c in ('power_tower', 'silo', 'storage_tank', 'communication_tower') and shapely.dwithin(a['hard'], shapely.Point(q.x, q.y), 3.2): continue
+            if shapely.contains_xy(kerb, q.x, q.y) and c != 'fountain': continue
             k = self.tree.nearest(q); e = self.edges[k]; s = e.line.project(q); m = e.line.interpolate(s)
             r = min(255, round(np.sqrt(g.area / np.pi) * 4)) if g.geom_type.endswith('Polygon') else 0
             props.append((KIND[c], q.x, q.y, np.arctan2(m.y - q.y, m.x - q.x), r))
@@ -416,7 +546,7 @@ class City:
             c, _, g = self.things[i]
             if c not in WALL: continue
             g = shapely.boundary(g) if g.geom_type.endswith('Polygon') else g
-            g = shapely.simplify(cut_out(g, a['hard'].buffer(0.3), a['walls']), 0.3)
+            g = shapely.simplify(cut_out(g, a['hard'].buffer(0.3), a['aloft'], a['walls']), 0.3)
             fences += [(WALL[c], put(shapely.get_coordinates(q))) for q in lines(g) if q.length > 2]
         # Rails of steel along the motorway, on both sides of each way, but not across a slip road.
         for e in near:
@@ -426,7 +556,7 @@ class City:
                 if line.length < 20: continue
                 for side in (1, -1):
                     g = shapely.offset_curve(line, side * (e.half + 0.75), join_style='mitre')
-                    g = shapely.simplify(cut_out(g, a['hard'].buffer(0.35), a['walls'].buffer(0.4)), 0.15)
+                    g = shapely.simplify(cut_out(g, a['hard'].buffer(0.35), a['aloft'], a['walls'].buffer(0.4)), 0.15)
                     fences += [(GUARD, put(shapely.get_coordinates(q))) for q in lines(g) if q.length > 6]
         w.vu(len(fences))
         for k, p in fences: w.u8(k); w.line(p)

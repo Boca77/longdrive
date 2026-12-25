@@ -39,14 +39,22 @@ def carve(base, edges, water, deck_from=0.3):
         dd = shapely.distance(g, pts[sel]); tt = smooth(0, 13, dd)
         flat[sel] = np.where(dd < 13, (lv - 1.3) * (1 - tt) + np.maximum(flat[sel], lv + 0.3) * tt, flat[sel])
     # Then the streets, wherever they do not run on a bridge.
+    every = [(e.half, np.c_[np.interp(s, e.s, e.pts[:, 0]), np.interp(s, e.s, e.pts[:, 1])], np.interp(s, e.s, e.y)) for e in edges for s in [np.arange(0, e.s[-1] + 4, 4.0)]]
+    all_q, all_y, all_h = np.vstack([q for _, q, _ in every]), np.concatenate([y for *_, y in every]), np.concatenate([np.full(len(y), h) for h, _, y in every])
+    under = cKDTree(all_q)
+    def passes(q, y, half):
+        """Where there is something below that a bank of earth would bury."""
+        d, k = under.query(q, k=24, distance_upper_bound=18); ok = np.isfinite(d); k = np.where(ok, k, 0)
+        return (ok & (d < half + all_h[k] + 5) & (all_y[k] < y[:, None] - 2.6)).any(1)
     P, Y, H = [], [], []
     for e in edges:
         if e.number in (11, 12, 13, 14) : continue
         s = np.arange(0, e.s[-1], 4.0)
         q = np.c_[np.interp(s, e.s, e.pts[:, 0]), np.interp(s, e.s, e.pts[:, 1])]; y = np.interp(s, e.s, e.y)
-        up = np.interp(s, e.s, e.bridge.astype(float)) > 0.01
-        # What rises well over the land is a deck, and leaves the land alone.
-        up |= y - spline(base, q) > deck_from + 0.5
+        # What rises over the land lies on a bank of earth, as streets on hills do, unless it is a bridge, far up, or passes over something.
+        up = np.zeros(len(s), bool); span = np.interp(s, e.s, e.bridge.astype(float)) > 0.01
+        high = y - spline(base, q); tall = np.flatnonzero(high > deck_from + 0.5)
+        if len(tall): up[tall] = span[tall] | (high[tall] > 8) | passes(q[tall], y[tall], e.half) | shapely.contains_xy(big, q[tall, 0], q[tall, 1])
         P.append(q[~up]); Y.append(y[~up]); H.append(np.full((~up).sum(), e.half))
     P, Y, H = np.vstack(P), np.concatenate(Y), np.concatenate(H)
     d, k = cKDTree(P).query(nodes, k=6, distance_upper_bound=26, workers=-1)
@@ -54,7 +62,11 @@ def carve(base, edges, water, deck_from=0.3):
     edge = np.maximum(0, dd - H[k])
     w = np.exp(-(dd - dd[:, :1]) / 3.0) * ok; y = (Y[k] * w).sum(1) / w.sum(1)
     t = smooth(4, 17, edge.min(1))
-    ground = flat[some]; far = np.abs(y - ground) > 7
+    ground = flat[some]; far = np.abs(y - ground) > 14
     t = np.where(far, 1, t)
     flat[some] = y * (1 - t) + ground * t
+    # The surface over the grid is smoother than the streets are, so what it misses is made good, a little closer each time.
+    for _ in range(5):
+        off = np.clip(Y - spline(out, P), -1.5, 1.5)
+        flat[some] += (off[k] * w).sum(1) / w.sum(1) * (1 - t)
     return out

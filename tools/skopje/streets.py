@@ -1,6 +1,7 @@
 """The street network: edges between junctions, how wide they are, and how high they run."""
 from collections import defaultdict
 from dataclasses import dataclass, field
+from scipy.spatial import cKDTree
 import numpy as np, shapely
 from scipy import sparse
 from scipy.sparse.linalg import spsolve
@@ -141,6 +142,19 @@ def tidy(edges):
         out.append(e)
     return out
 
+def detach(edges, count):
+    """Where a street passes under or over the rails, the two share a point on paper only. Gives the rails one of their own."""
+    at = defaultdict(list)
+    for e in edges: at[e.a].append((e, 0)); at[e.b].append((e, -1))
+    for arms in at.values():
+        rails, rest = ([q for q in arms if (q[0].number == 15) == on] for on in (True, False))
+        if not rails or not rest or {e.level[k] for e, k in rails} == {e.level[k] for e, k in rest}: continue
+        for e, k in rails:
+            if k: e.b = count
+            else: e.a = count
+        count += 1
+    return count
+
 def resample(e, step=8.0):
     p = e.pts; s = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
     n = max(1, int(np.ceil(s[-1] / step))); t = np.unique(np.r_[s, np.linspace(0, s[-1], n + 1)])
@@ -152,14 +166,16 @@ def resample(e, step=8.0):
     e.pts = np.c_[np.interp(t, s, p[:, 0]), np.interp(t, s, p[:, 1])]
     e.s = t
 
-CLEAR = lambda up, low: 7.0 if low == 15 else 5.9 if up == 15 else 5.7 if up < 10 else 5.2
+# Over a quay with nobody but people on foot a bridge passes low, as all of them over the Vardar do.
+CLEAR = lambda up, low: 7.0 if low == 15 else 3.3 if 10 <= low < 15 and up != 15 else 5.9 if up == 15 else 5.7 if up < 10 else 5.2
 
 def crossings(edges):
     lines = [shapely.LineString(e.pts) for e in edges]; tree = STRtree(lines)
-    a, b = tree.query(lines, predicate='crosses'); out = []
+    a, b = tree.query(lines, predicate='intersects'); out = []
     for i, j in zip(a, b):
         if i >= j: continue
         e, f = edges[i], edges[j]
+        if {e.a, e.b} & {f.a, f.b}: continue
         x = shapely.get_coordinates(shapely.intersection(lines[i], lines[j]))
         for q in x[:4]:
             k = int(np.argmin(np.hypot(*(e.pts - q).T))); m = int(np.argmin(np.hypot(*(f.pts - q).T)))
@@ -169,6 +185,22 @@ def crossings(edges):
                 u, v = int(e.bridge[k]), int(f.bridge[m])
             out.append((i, k, j, m) if u > v else (j, m, i, k))
     return out
+
+def flush(edges, index):
+    """Each point of a street that lies on the asphalt of another one, and between which two points of that."""
+    cars = [m for m, e in enumerate(edges) if e.number <= 8]; lines = [shapely.LineString(edges[m].pts) for m in cars]
+    half = np.array([edges[m].width / 2 for m in cars]); tree = STRtree(lines); out = []
+    P = np.vstack([edges[m].pts for m in cars]); own = np.concatenate([np.full(len(edges[m].pts), c) for c, m in enumerate(cars)])
+    ids = np.concatenate([index[m] for m in cars]); pts = shapely.points(P)
+    a, b = tree.query(pts, predicate='dwithin', distance=half[own] + half.max() + 0.6)
+    ok = own[a] != b; a, b = a[ok], b[ok]; L = np.array(lines, dtype=object)[b]
+    ok = shapely.distance(pts[a], L) < half[own[a]] + half[b] + 0.6; a, b, L = a[ok], b[ok], L[ok]
+    for p, c, s in zip(a, b, shapely.line_locate_point(L, pts[a])):
+        e, ix = edges[cars[c]], index[cars[c]]; k = min(max(np.searchsorted(e.s, s, 'right') - 1, 0), len(e.s) - 2)
+        if ids[p] in (ix[k], ix[k + 1]): continue
+        out.append((ids[p], ix[k], ix[k + 1], np.clip((s - e.s[k]) / (e.s[k + 1] - e.s[k]), 0, 1), cars[own[p]], cars[c]))
+    i, j, k, t, e, f = (np.array(v) for v in zip(*out))
+    return i, j, k, t, e, f
 
 def heights(edges, count, ground, wet):
     """
@@ -209,10 +241,30 @@ def heights(edges, count, ground, wet):
     ends = [{e.a, e.b} for e in edges]
     cross = [(index[i][k], index[j][m], CLEAR(edges[i].number, edges[j].number))
              for i, k, j, m in crossings(edges) if not ends[i] & ends[j]]
+    # What crosses a river side by side lies on one bridge, and that is level from rail to rail.
+    P, D, I, O = [], [], [], []
+    for m, (e, ix) in enumerate(zip(edges, index)):
+        if e.number == 15 or not (e.bridge & wet(e.pts)).any(): continue
+        d = np.gradient(e.pts, axis=0); d /= np.hypot(*d.T)[:, None] + 1e-9; k = np.flatnonzero(e.bridge)
+        P.append(e.pts[k]); D.append(d[k]); I.append(ix[k]); O.append(np.full(len(k), m))
+    P, D, I, O = np.vstack(P), np.vstack(D), np.concatenate(I), np.concatenate(O)
+    for i, near in enumerate(cKDTree(P).query_ball_point(P, 27)):
+        best = {}
+        for j in near:
+            to = P[j] - P[i]
+            if O[j] > O[i] and I[i] != I[j] and abs(D[i] @ D[j]) > 0.96 and abs(to @ D[i]) < 6: best[O[j]] = min(best.get(O[j], (9e9, 0)), (abs(to @ D[i]), j))
+        for _, j in best.values(): term([I[i], I[j]], [1, -1], 0, 12)
     A = sparse.csr_matrix((V, (R, C)), (row, total)); b = np.array(B)
     AtA, Atb = (A.T @ A).tocsc(), A.T @ b
     ease = np.zeros(total); y = spsolve(AtA, Atb)
-    for turn in range(3):
+    beside, over = flush(edges, index), {(e, f) for i, k, j, m in crossings(edges) for e, f in ((i, j), (j, i))}
+    for turn in range(5):
+        # Streets that share their asphalt, side by side or where one leaves the other, are level there.
+        i, j0, j1, t, e, f = beside
+        gap = np.abs(y[i] - y[j0] * (1 - t) - y[j1] * t); far = np.array([(a, b) in over for a, b in zip(e, f)])
+        k = np.flatnonzero(gap < np.where(far, 1.6, 2.6)); n = np.arange(len(k))
+        T = sparse.csr_matrix((np.r_[np.ones(len(k)), t[k] - 1, -t[k]] * 14, (np.r_[n, n, n], np.r_[i[k], j0[k], j1[k]])), (len(k), total))
+        tie = (T.T @ T).tocsc() if turn else 0 * AtA
         # What passes over makes way for what passes under, and not the other way round.
         pull = np.zeros(total); goal = np.zeros(total)
         for u, l, c in cross:
@@ -224,6 +276,6 @@ def heights(edges, count, ground, wet):
             bad = np.flatnonzero(s > 0.105)
             ease[ix[bad]] = ease[ix[bad + 1]] = np.maximum(ease[ix[bad]], 0.93)
         slack = -hold * ease
-        y = spsolve(AtA + sparse.diags(pull + slack), Atb + pull * goal + slack * g)
+        y = spsolve((AtA + tie + sparse.diags(pull + slack)).tocsc(), Atb + pull * goal + slack * g)
     for e, ix in zip(edges, index): e.y = y[ix]
     return y, cross

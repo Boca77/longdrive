@@ -30,7 +30,9 @@ import {
   GLASS,
   DARK,
 } from './masonry';
+import { MALLS } from './malls';
 import { galleon } from './ships';
+import { signOn } from './signs';
 import { bezisten } from './sights';
 import { LEAD, type Plot, STONE, type Yard } from './raise';
 
@@ -50,6 +52,10 @@ function banded(y: Yard, rings: Plot['rings'], y0: number, y1: number, step = 0.
 interface Mosque {
   dome?: boolean;
   minaret: number;
+  /** Has it at the other corner, where a street goes by the first. */
+  left?: boolean;
+  /** By how much the hall ends before the plot does, where the street cuts a corner off that. */
+  short?: number;
   /** Domes over the porch, and the side of u it is on. */
   porch: number;
   side?: 1 | -1;
@@ -57,13 +63,13 @@ interface Mosque {
 
 /** A square hall under one roof, a porch, and a minaret by its corner. */
 const mosque =
-  ({ dome = true, minaret, porch, side = 1 }: Mosque): Builder =>
+  ({ dome = true, minaret, porch, side = 1, left = false, short = 0 }: Mosque): Builder =>
   (y, p) => {
     const [y0, wall] = [p.low - 0.5, p.top];
     const deep = Math.min(4.6, p.long * 0.4);
     const w = p.wide;
     // The hall, and what is in front of it.
-    const [a, b] = [-p.long * side, (p.long - deep) * side];
+    const [a, b] = [(short - p.long) * side, (p.long - deep) * side];
     const hall = rect(p, Math.min(a, b), -w, Math.max(a, b), w);
     if (dome) {
       banded(y, hall, y0, wall);
@@ -102,7 +108,7 @@ const mosque =
       const [px, pz] = from(p, front - 0.4 * side, -w + (i * 2 * w) / porch);
       y.block(px, pz, 0.4, 0.4, p.angle, y0 - 3, top);
     }
-    const [mx, mz] = from(p, b, -w - 1.2);
+    const [mx, mz] = from(p, b, left ? w + 1.2 : -w - 1.2);
     y.minaret(mx, y.lie.height(mx, mz), mz, minaret);
   };
 
@@ -466,16 +472,25 @@ const station: Builder = (y, p) => {
 /** The post office: a drum of concrete with ribs that open like a flower. */
 const post: Builder = (y, p) => {
   const y0 = p.low - 0.5;
-  const c = rgb(0xb9ae9f);
+  // As it was poured, and never painted.
+  const c = rgb(0xaaa69e);
+  // The petals reach to the edge of the plot.
+  const k0 = 1.42;
+  const k1 = 1.25;
   const { x, z, angle } = p;
-  y.block(x, z, 18, 18, angle, y0 - 3, y0 + 16);
-  y.block(x, z, 18, 18, angle + Math.PI / 4, y0 - 3, y0 + 16);
+  y.block(x, z, 25, 25, angle, y0 - 3, y0 + 20);
+  y.block(x, z, 25, 25, angle + Math.PI / 4, y0 - 3, y0 + 20);
   const g = y.solid;
-  mass(y, round(p, 0, 0, 19, 32), y0, y0 + 5, shade(c, 0.94), { style: 3, floors: 1, rim: 1.2, ledge: c });
-  mass(y, round(p, 0, 0, 14.5, 32), y0 + 5, y0 + 12, GLASS, { style: 0, floors: 2, rim: 0 });
-  y.dome(x, y0 + 12, z, 14.6, shade(c, 0.95), 0.3, 32);
-  g.cylinder(x, y0 + 15.5, z, 3, y0 + 18.6, 3.8, 12, c, { capColor: GLASS });
-  const n = 20;
+  mass(y, round(p, 0, 0, 19 * k0, 32), y0, y0 + 5 * k1, shade(c, 0.94), {
+    style: 3,
+    floors: 1,
+    rim: 1.2,
+    ledge: c,
+  });
+  mass(y, round(p, 0, 0, 14.5 * k0, 32), y0 + 5 * k1, y0 + 12 * k1, GLASS, { style: 0, floors: 2, rim: 0 });
+  y.dome(x, y0 + 12 * k1, z, 14.6 * k0, shade(c, 0.95), 0.3, 32);
+  g.cylinder(x, y0 + 19.5, z, 4, y0 + 23.6, 5.2, 12, c, { capColor: GLASS });
+  const n = 24;
   for (let i = 0; i < n; i++) {
     const a = angle + (i / n) * Math.PI * 2;
     g.at = frame(x, y0, z, a);
@@ -489,7 +504,8 @@ const post: Builder = (y, p) => {
       [9, 15.6, 0.7],
     ] as const;
     for (let k = 0; k + 1 < rib.length; k++) {
-      const [[ax, ay, at], [bx, by, bt]] = [rib[k]!, rib[k + 1]!];
+      const [ax, ay, at] = [rib[k]![0] * k0, rib[k]![1] * k1, rib[k]![2] * k0];
+      const [bx, by, bt] = [rib[k + 1]![0] * k0, rib[k + 1]![1] * k1, rib[k + 1]![2] * k0];
       const [w0, w1] = [at * 0.55, bt * 0.55];
       const [dx, dy] = [bx - ax, by - ay];
       const l = Math.hypot(dx, dy);
@@ -503,9 +519,16 @@ const post: Builder = (y, p) => {
     }
   }
   g.reset();
-  // The wing with the counters, and the tower with the mast behind.
-  mass(y, rect(p, -p.long * 1.02, -5, -14, 7), y0, y0 + 9, c, { style: 3, floors: 2 });
-  stop(y, p, -p.long, -5, -14, 7, y0 - 3, y0 + 9);
+  // The way in looks at the bridge.
+  for (const turn of [0, Math.PI / 2, Math.PI, -Math.PI / 2])
+    signOn(
+      g,
+      { x: x - Math.sin(turn) * 27.6, y: y0 + 4.2, z: z + Math.cos(turn) * 27.6, angle: turn, out: 0.5 },
+      'ПОШТА',
+      9,
+      2.2,
+      rgb(0xe8c23c),
+    );
 };
 
 /** The opera: slabs of white stone, tipped against each other like ice on a river. */
@@ -648,31 +671,6 @@ const government: Builder = (y, p) => {
     if (long > 20) pediment(g, -long * 0.3, long * 0.3, -2, 1.6, p.top + 0.6, long * 0.1, WHITE, LEAD);
   }
   y.solid.reset();
-};
-
-/** Four and a half hundred feet of flats with a crown on them. */
-const cevahir: Builder = (y, p) => {
-  const y0 = p.low - 0.5;
-  const c = rgb(0xe6d8c0);
-  const dark = rgb(0x9c6a50);
-  y.stop(p);
-  y.round(p.rings, y0, y0 + 7, 0, 1, SHOPS, 4, c);
-  y.round(p.rings, y0 + 7, p.top - 6, 2, 40, 2, p.house.mark, c);
-  y.round(p.rings, p.top - 6, p.top, 0, 2, 0, 3, dark);
-  y.cap(p.rings, p.top, shade(c, 0.8));
-  within(y, p, 0, (g) => {
-    // Ribs of brick red all the way up.
-    for (const u of [-0.98, -0.34, 0.34, 0.98])
-      for (const s of [-1, 1]) {
-        const v = s * p.wide * (Math.abs(u) > 0.9 ? 0.62 : 0.97);
-        g.box(u * p.long - 0.9, y0, v - 0.55, u * p.long + 0.9, p.top + 2, v + 0.55, dark);
-      }
-    g.box(-p.long * 0.42, p.top, -p.wide * 0.5, p.long * 0.42, p.top + 5.5, p.wide * 0.5, c, { top: dark });
-    g.box(-p.long * 0.48, p.top + 5.5, -p.wide * 0.6, p.long * 0.48, p.top + 6.4, p.wide * 0.6, dark, {
-      bottom: true,
-    });
-    g.beam([0, p.top + 6, 0], [0, p.top + 17, 0], 0.18, rgb(0xd9d5cc));
-  });
 };
 
 /** Universal Hall: a dome like a tent, faceted, over a ring of glass. */
@@ -893,10 +891,6 @@ const MARKS: Partial<Record<number, Builder>> = {
   16: inn(true),
   17: parliament,
   18: government,
-  19: cevahir,
-  20: cevahir,
-  21: cevahir,
-  22: cevahir,
   23: tower,
   24: transit,
   25: cubes(3),
@@ -906,7 +900,7 @@ const MARKS: Partial<Record<number, Builder>> = {
   29: prism(rgb(0x7c8f95)),
   30: struggle,
   32: mosque({ dome: false, minaret: 27, porch: 3 }),
-  33: mosque({ dome: false, minaret: 38, porch: 4 }),
+  33: mosque({ dome: false, minaret: 38, porch: 4, side: -1, left: true, short: 11 }),
   34: mosque({ dome: false, minaret: 48, porch: 5 }),
   36: mosque({ minaret: 24, porch: 3 }),
   37: universal,
@@ -935,9 +929,12 @@ const MARKS: Partial<Record<number, Builder>> = {
   62: bezisten,
 };
 
+/** Whether somebody has built this one by hand. */
+export const isMark = (n: number): boolean => n > 0 && !!(MARKS[n] ?? MALLS[n]);
+
 /** Puts up a landmark. Returns whether it is one that is known here. */
 export function build(y: Yard, p: Plot): boolean {
-  const one = MARKS[p.house.mark];
+  const one = MARKS[p.house.mark] ?? MALLS[p.house.mark];
   one?.(y, p);
   return !!one;
 }

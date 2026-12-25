@@ -7,6 +7,7 @@ import { across, crossing, Lane, type LaneKind } from '../life/lanes';
 import type { Guide, Leg, Place } from '../life/routes';
 import type { Streets, VehicleKind } from '../life/traffic';
 import { ROUND, type SignalPost } from '../world/signals';
+import { latin } from './latin';
 import { type Edge, type Lie, Way } from './lie';
 import type { SkopjeWorld } from './world';
 
@@ -379,6 +380,7 @@ export class CityStreets implements Streets, Guide {
         e.link ? Math.min(pace, 11) : pace,
       );
       lane.quiet = !this.open[arc];
+      lane.name = latin(e.name);
       lane.lead = () => this.cross(this.head(arc));
       this.lanes.push(lane);
       return lane;

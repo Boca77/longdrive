@@ -1,5 +1,6 @@
 /** Finding races and running them: start spots, the way there, the race itself and the records. */
 import { type Guide, trace } from '../life/routes';
+import { type Advice, advise, type Corner, cornersOf, toGo } from '../life/turns';
 import type { Beacon } from '../render/raceMarks';
 import { type Course, COURSES, type CourseId } from '../race/courses';
 import { Race, type Result } from '../race/race';
@@ -22,6 +23,14 @@ const SIGHT = 520;
 /** Somewhere to be led to, and how near is near enough. */
 export interface Goal extends Vec2 {
   r: number;
+  /** How high its road is, where one crosses over another. */
+  y?: number | undefined;
+}
+
+/** A place that the driver has marked on the map: on a road, and which way to face there. */
+export interface Waypoint extends Goal {
+  name: string;
+  pose: Pose;
 }
 
 interface Start extends Vec2 {
@@ -38,6 +47,8 @@ export class Racing {
   guided: number | null = null;
   /** The place the map leads to instead. */
   place: Goal | null = null;
+  /** Set while the place is one that the driver has marked. */
+  waypoint: Waypoint | null = null;
   /** Workshops, for the map. */
   garages: readonly Goal[] = [];
   /** The race picked on the map. */
@@ -51,6 +62,11 @@ export class Racing {
   private readonly ghosts = new Map<number, Ghost | null>();
   private readonly lines: Vec2[][];
   private way: Vec2[] = [];
+  /** Metres to go from each point of the way, and where to turn on it. */
+  private left: number[] = [];
+  private corners: Corner[] = [];
+  /** Whether a road leads there at all. */
+  byRoad = true;
   private wait = 0;
   private linger = 0;
   private over: Overlay = { way: [], track: [], gates: [], spots: [], rivals: [] };
@@ -79,8 +95,10 @@ export class Racing {
 
   guide(i: number | null, car: Car): void {
     this.guided = i;
-    this.place = null;
+    this.place = this.waypoint = null;
     this.way = [];
+    this.left = [];
+    this.corners = [];
     if (i !== null) this.findWay(car);
   }
 
@@ -91,13 +109,46 @@ export class Racing {
     this.findWay(car);
   }
 
+  /** Leads to a place that has just been marked. */
+  mark(point: Waypoint, car: Car): void {
+    this.guideTo(point, car);
+    this.waypoint = point;
+  }
+
+  /** Metres to go by road, or null if nobody is being led anywhere. */
+  get togo(): number | null {
+    return this.left[0] ?? null;
+  }
+
+  /** What to tell the driver about the way. */
+  advice(car: Car): Advice | null {
+    const { way, left, corners, place, guided, waypoint } = this;
+    if (this.race || way.length < 2 || (!place && guided === null)) return null;
+    // As far as along the line from here, not only from its nearest point.
+    const [a, b] = [way[0]!, way[1]!];
+    const long = Math.hypot(b.x - a.x, b.z - a.z) || 1;
+    const past = ((car.x - a.x) * (b.x - a.x) + (car.z - a.z) * (b.z - a.z)) / long;
+    const rest = Math.max(0, left[0]! - Math.max(-8, Math.min(long, past)));
+    const goal = waypoint?.name ?? (guided === null ? '' : this.courses[guided]!.name);
+    // Where no road leads, only how far it is can be told.
+    return this.byRoad
+      ? advise(corners, rest, goal)
+      : { bearing: 'there', name: goal, away: rest, left: rest };
+  }
+
   private findWay(car: Car): void {
     const { place } = this;
     const from = { x: car.x, z: car.z, y: car.y, yaw: car.yaw };
-    const legs = this.router.route([from, place ? { x: place.x, z: place.z } : this.starts[this.guided!]!]);
-    this.way = legs ? trace(legs, 8) : place ? [from] : [];
+    const level = place?.y === undefined ? {} : { y: place.y };
+    const goal = place ? { x: place.x, z: place.z, ...level } : this.starts[this.guided!]!;
+    const legs = this.router.route([from, goal]);
+    const path = legs ? trace(legs, 8) : [];
+    this.byRoad = legs !== null;
+    this.way = legs ? [...path] : place ? [from] : [];
     // The last bit may be off the road.
     if (place) this.way.push({ x: place.x, z: place.z });
+    this.left = toGo(this.way);
+    this.corners = legs ? cornersOf(legs, path, this.left) : [];
     this.wait = 1.5;
   }
 
@@ -168,7 +219,7 @@ export class Racing {
   }
 
   /** Once a frame while driving. Says so when the way has been followed to its end. */
-  update(dt: number, car: Car): 'arrived' | 'there' | null {
+  update(dt: number, car: Car): 'arrived' | 'there' | 'marked' | null {
     if (this.race) {
       this.here = null;
       return null;
@@ -183,8 +234,9 @@ export class Racing {
     const { place } = this;
     if (this.guided === null && !place) return null;
     if (place ? Math.hypot(place.x - car.x, place.z - car.z) < place.r : this.guided === on) {
+      const marked = this.waypoint !== null;
       this.guide(null, car);
-      return place ? 'there' : 'arrived';
+      return marked ? 'marked' : place ? 'there' : 'arrived';
     }
     this.wait -= dt;
     // Forget what has been driven, and think again once the driver has turned off.
@@ -194,7 +246,10 @@ export class Racing {
       const d = Math.hypot(this.way[i]!.x - car.x, this.way[i]!.z - car.z);
       if (d < least) [near, least] = [i, d];
     }
-    if (near > 0) this.way.splice(0, near);
+    if (near > 0) {
+      this.way.splice(0, near);
+      this.left.splice(0, near);
+    }
     if (least > 38 && this.wait <= 0) this.findWay(car);
     return null;
   }
@@ -216,6 +271,7 @@ export class Racing {
       over.way = [];
       over.spots = [];
       over.garages = [];
+      over.flag = null;
       over.track = race.phase === 'over' ? [] : line.slice(from, from + 75);
       const { gates } = race.track;
       over.gates = gates
@@ -231,6 +287,7 @@ export class Racing {
       spots: this.spots(this.guided),
       rivals: [],
       garages: this.garageSpots(),
+      flag: this.waypoint,
     };
     return this.over;
   }
@@ -247,6 +304,7 @@ export class Racing {
       spots: race ? [] : this.spots(this.picked ?? this.guided),
       rivals: race ? race.rivals.map((r) => r.car) : [],
       garages: race ? [] : this.garageSpots(),
+      flag: this.waypoint,
     };
   }
 
@@ -265,11 +323,17 @@ export class Racing {
         yaw: race.track.at(g.s + 26).yaw,
       }));
     }
-    return this.starts
+    const { waypoint } = this;
+    const mark: Beacon[] =
+      waypoint && Math.hypot(waypoint.x - x, waypoint.z - z) < SIGHT * 1.6
+        ? [{ x: waypoint.x, y: waypoint.y ?? 0, z: waypoint.z, radius: 4.2, kind: 'next', yaw: 0 }]
+        : [];
+    const spots = this.starts
       .map((s) => ({ s, d: Math.hypot(s.x - x, s.z - z) }))
       .filter(({ d }) => d < SIGHT)
       .sort((a, b) => a.d - b.d)
-      .slice(0, 3)
-      .map(({ s }) => ({ x: s.x, y: s.y, z: s.z, radius: 4.6, kind: 'spot', yaw: s.yaw }));
+      .slice(0, 3 - mark.length)
+      .map(({ s }): Beacon => ({ x: s.x, y: s.y, z: s.z, radius: 4.6, kind: 'spot', yaw: s.yaw }));
+    return [...mark, ...spots];
   }
 }

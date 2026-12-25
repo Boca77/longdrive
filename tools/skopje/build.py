@@ -9,7 +9,7 @@ from scipy import ndimage as nd
 from shapely.strtree import STRtree
 from common import *
 from ground import dem, bare
-from streets import read, merge, tidy, resample, heights
+from streets import read, merge, tidy, detach, resample, heights
 from water import Water
 from relief import carve, spline, KX_, KZ_
 from houses import Houses
@@ -25,7 +25,7 @@ def prepare():
     land = bare(raw, np.clip(nd.gaussian_filter(many, 4) * 2.2, 0, 1))
     ground = lambda xy: spline(land, np.asarray(xy), X0 - PAD, Z0 - PAD, 16)
     water = Water(ground); big = water.big; shapely.prepare(big)
-    edges, nodes = read(); edges = merge(tidy(edges), nodes)
+    edges, nodes = read(); edges = merge(tidy(edges), nodes); nodes = detach(edges, nodes)
     for e in edges: resample(e)
     heights(edges, nodes, ground, lambda p: shapely.contains_xy(big, p[:, 0], p[:, 1]))
     base = ground(np.c_[KX_.ravel(), KZ_.ravel()]).reshape(KX_.shape)

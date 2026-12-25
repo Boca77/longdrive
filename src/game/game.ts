@@ -18,6 +18,7 @@ import { RaceMarks } from '../render/raceMarks';
 import type { Rival } from '../race/rival';
 import { clockText, ORDINALS } from '../race/race';
 import { Atlas } from '../ui/atlas';
+import type { Plan } from '../ui/chart';
 import { Minimap } from '../ui/minimap';
 import { type Mode, type Offer, type RaceEntry, type Tab, Ui } from '../ui/ui';
 import { BURNING, Car, FIXED_DT } from '../vehicle/car';
@@ -127,6 +128,7 @@ export class Game {
   private readonly ui: Ui;
   private readonly minimap: Minimap;
   private readonly atlas: Atlas;
+  private readonly labels: Plan['labels'];
   private readonly racing: Racing;
   private readonly journey: Journey;
   private readonly stunts = new Stunts();
@@ -289,6 +291,26 @@ export class Game {
           this.setMode('drive');
           this.teleport = { pose: this.garagePose(i) };
         },
+        waypoint: {
+          drive: () => {
+            if (!this.settings.map) {
+              this.settings.map = true;
+              this.applySettings();
+            }
+            this.setMode('drive');
+          },
+          teleport: () => {
+            const { waypoint } = this.racing;
+            if (!waypoint) return;
+            this.racing.guide(null, this.car);
+            this.setMode('drive');
+            this.teleport = { pose: waypoint.pose };
+          },
+          remove: () => {
+            this.racing.guide(null, this.car);
+            this.listRaces();
+          },
+        },
         flight: () => this.takeOff(),
         leaveFlight: () => this.leaveFlight(),
         studio: () => this.openStudio(),
@@ -343,6 +365,8 @@ export class Game {
     this.atlas.works = world.works.pieces;
     this.atlas.onPick = (i) => this.pickRace(i);
     this.atlas.onPin = (i) => this.pickPlace(i);
+    this.labels = plan.labels;
+    this.atlas.onSpot = (at, slack) => this.markSpot(at.x, at.z, slack);
     this.atlas.onGarage = (i) => {
       this.tab = 'garages';
       this.pickGarage(i);
@@ -548,6 +572,7 @@ export class Game {
       else this.ui.navigate(b);
     } else if (mode === 'map') {
       if (b === 'menu' || b === 'b') this.setMode('drive');
+      else if (b === 'x') this.atlas.pickMiddle();
       else this.ui.navigate(b);
     } else if (mode === 'garage') {
       if (b === 'menu' || b === 'b') this.leaveGarage();
@@ -1023,6 +1048,42 @@ export class Game {
     this.ui.hint('Follow the blue line on the map', 4);
   }
 
+  /** Puts a waypoint on the road nearest to a place on the map, and shows the way there. */
+  private markSpot(x: number, z: number, slack: number): void {
+    const { racing, car, world, labels } = this;
+    if (racing.race) return;
+    const yaw = Math.atan2(z - car.z, x - car.x);
+    const place = world.onRoad(x, z, yaw, slack);
+    if (!place) {
+      this.ui.showWaypoint({ name: 'No road there', text: 'Pick a spot closer to a road', set: false });
+      return;
+    }
+    const { pose } = place;
+    // Roads without a name are told by what is near them.
+    const near = labels
+      .map((l) => ({ text: l.text, d: Math.hypot(l.x - pose.x, l.z - pose.z) }))
+      .reduce((a, b) => (b.d < a.d ? b : a), { text: '', d: 2500 });
+    const name = place.name || (near.text ? `Near ${near.text}` : 'Waypoint');
+    const y = pose.y === undefined ? undefined : pose.y - 1;
+    racing.mark({ x: pose.x, y, z: pose.z, r: 14, name, pose }, car);
+    racing.picked = this.pickedPlace = this.pickedGarage = null;
+    this.listRaces();
+    this.atlas.reveal(pose, this.ui.pointHeight);
+    this.sound.chime([7]);
+  }
+
+  private showWaypoint(): void {
+    const { waypoint, togo, byRoad, race } = this.racing;
+    if (race) this.ui.showWaypoint(null);
+    else if (waypoint)
+      this.ui.showWaypoint({
+        name: waypoint.name,
+        text: `${this.ui.far(togo ?? 0)} ${byRoad ? 'by road' : 'as the crow flies'}`,
+        set: true,
+      });
+    else this.ui.showWaypoint({ name: '', text: '', set: false });
+  }
+
   private pickGarage(i: number | null): void {
     if (this.racing.race) return;
     this.pickedGarage = i;
@@ -1070,6 +1131,7 @@ export class Game {
     this.pickedGarage = this.guidedIn(racing.garages);
     this.listRaces();
     this.setMode('map');
+    atlas.aim = this.input.device === 'pad';
     atlas.car = { x: car.x, z: car.z, yaw: car.yaw };
     atlas.open();
     const shown = race ? racing.tracks.indexOf(race.track) : racing.picked;
@@ -1102,6 +1164,7 @@ export class Game {
   }
 
   private listRaces(): void {
+    this.showWaypoint();
     const { racing, journey } = this;
     const { sights, log } = journey;
     this.ui.setTabs(this.tab, log.found.length, sights.length);
@@ -1272,7 +1335,13 @@ export class Game {
 
   private updateRace(dt: number): void {
     const { racing, ui, sound } = this;
-    if (racing.update(dt, this.car) === 'arrived') ui.hint('This is the start', 2.5);
+    const reached = racing.update(dt, this.car);
+    if (reached === 'arrived') ui.hint('This is the start', 2.5);
+    if (reached === 'marked') {
+      ui.hint('You’re there', 2.5);
+      sound.chime([3, 10]);
+    }
+    ui.showAdvice(this.teleport ? null : racing.advice(this.car));
     if (this.outcome && (this.outcome.left -= dt) <= 0) this.outcome = null;
     const { race } = racing;
     if (race && !this.teleport) {
@@ -2300,7 +2369,9 @@ export class Game {
     camera.updateMatrixWorld();
     const { x, z } = camera.position;
     this.props.cull(x, z);
-    this.region.update?.(camera.position, dt);
+    // In the dark, before somebody turns up far away, it is there that things have to be put up.
+    const away = this.teleport && pipeline.fade >= 1 ? this.teleport.pose : null;
+    this.region.update?.(away ? { x: away.x, y: away.y ?? 0, z: away.z } : camera.position, dt);
     this.scenery.cover.update(camera, target);
     const { terrain, roads, buildings, towers, suburbs, signals } = this.scenery;
     const { foliage, street, country } = this.scenery;

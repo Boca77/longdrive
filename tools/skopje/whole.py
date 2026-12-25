@@ -17,9 +17,14 @@ BY_HAND = {
     40: (511, 105), 41: (154, -125), 42: (251, 89), 43: (305, 120), 44: (439, 87),
     45: (79, 4), 46: (129, 51), 47: (164, 69), 48: (-227, 107), 49: (-76, 153), 50: (220, -54), 51: (-195, 360), 52: (-184, 164), 53: (-150, 183), 54: (-202, 410),
     55: (94, -156), 56: (114, -34), 57: (674, -56), 58: (-151, -110), 59: (102, 123), 60: (290, 200), 61: (337, -454), 62: (316, -489),
+    63: (1585, -68), 64: (-3421, -836), 65: (-490, 597), 66: (690, 453), 67: (-334, 737), 68: (2712, 1932), 69: (3241, 2492), 70: (2761, 1237), 71: (2688, 1340),
+    72: (513, -262), 73: (-1055, -196), 74: (-1131, 471), 75: (18, 663), 76: (2637, 408), 77: (998, -19), 78: (-4307, -973), 79: (-4258, -956), 80: (-4291, -1023),
+    81: (787, 342), 82: (-2086, -574), 83: (1440, 883), 84: (193, -2103), 85: (-2346, 7), 86: (-1398, 376), 87: (-2292, -1542), 88: (-546, -1058),
 }
 TALL = {1: 21, 3: 17, 4: 17, 5: 17, 6: 17, 7: 13, 8: 11, 9: 19, 10: 13, 11: 12, 12: 37, 17: 15, 18: 17, 19: 128, 20: 128, 21: 128, 22: 128, 23: 155,
-        25: 16, 26: 13, 27: 9, 28: 11, 29: 15, 30: 18, 37: 15, 38: 19, 41: 17, 42: 24, 43: 22, 44: 19, 45: 17, 46: 18, 47: 18, 48: 30, 49: 21, 50: 14, 51: 11, 52: 20, 53: 17, 54: 14, 55: 9, 56: 20, 57: 62}
+        25: 16, 26: 13, 27: 9, 28: 11, 29: 15, 30: 18, 37: 15, 38: 19, 41: 17, 42: 24, 43: 22, 44: 19, 45: 17, 46: 18, 47: 18, 48: 30, 49: 21, 50: 14, 51: 11, 52: 20, 53: 17, 54: 14, 55: 9, 56: 20, 57: 62,
+        63: 17, 64: 20, 65: 14, 66: 17, 67: 21, 68: 13, 69: 8, 70: 29, 71: 9, 72: 11, 73: 12, 74: 14, 75: 7, 76: 14, 77: 16, 78: 63, 79: 63, 80: 63,
+        81: 27, 82: 13, 83: 12, 84: 11, 85: 7, 86: 11, 87: 17, 88: 14}
 
 def name(hs):
     hs.mark = {}; tree = cKDTree(hs.xy)
@@ -29,6 +34,7 @@ def name(hs):
         k = max(i, key=lambda k: hs.area[k] - 25 * np.hypot(*(hs.xy[k] - at)))
         hs.mark[k] = n
         if n in TALL: hs.top[k] = TALL[n]
+        if n in (77, 81, 87, 88): hs.kind[k] = 3
     for i, r in enumerate(hs.rows):
         n = (r['names'] or {}).get('primary') or ''
         if 'џамија' in n.lower() and hs.area[i] > 60: hs.kind[i], hs.top[i] = 8, 8
@@ -61,7 +67,10 @@ def save(city, made, say):
     q = np.round((lv - 200) * 32).astype(int); last = 0
     for a in q: w.vs(a - last); last = a
     # --- Streets ---
-    box = shapely.box(X0, Z0, X1, Z1); es = [e for e in city.edges if e.line.intersects(box)]
+    # The ways through houses, and the car parks under them, are left out, as nobody can get in there.
+    walls = np.array([g.buffer(-0.4) for g in city.houses.geo], dtype=object); near = STRtree(walls)
+    shut = lambda e: e.number == 8 and shapely.length(shapely.intersection(e.line, walls[near.query(e.line, predicate='intersects')])).sum() > 1
+    box = shapely.box(X0, Z0, X1, Z1); es = [e for e in city.edges if e.line.intersects(box) and not shut(e)]
     names = sorted({e.name for e in es if e.name}); num = {n: i + 1 for i, n in enumerate(names)}
     w.vu(len(names)); [w.text(n) for n in names]
     used = sorted({n for e in es for n in (e.a, e.b)}, key=lambda n: (int((city.at[n][0] - X0) // 256), city.at[n][1])); new = {n: i for i, n in enumerate(used)}
@@ -78,7 +87,7 @@ def save(city, made, say):
         w.vu(round(e.width * 10)); w.u8(e.lanes[0] << 4 | e.lanes[1]); w.vu(num.get(e.name, 0))
         w.vs(new[e.a] - was); was = new[e.a]; w.vs(new[e.b] - was)
         keep = np.zeros(len(e.pts), bool); keep[[0, -1]] = True
-        near = e.deck | np.r_[e.deck[1:], False] | np.r_[False, e.deck[:-1]]; keep |= near
+        near = e.deck | (np.r_[e.deck[1:], False] | np.r_[False, e.deck[:-1]]) & ~e.barred; keep |= near
         i = 0
         while i < len(keep) - 1:
             j = i + 1

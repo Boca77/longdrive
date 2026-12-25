@@ -76,8 +76,8 @@ export const SIGHTS: readonly Sight[] = (
       'City Trade Centre',
       'Terraces of concrete, and nobody finds the exit',
       'By the river, next to the square',
-      95,
-      276,
+      130,
+      330,
       75,
     ],
     [

@@ -71,7 +71,7 @@ def fences(hs, plots, box, ways, walls):
         if not shapely.contains_xy(box, *hs.xy[i]): continue
         luck = np.random.default_rng(int(hs.seed[i]) * 7919 + int(abs(hs.xy[i, 0]) * 8)).random(4)
         if luck[0] < 0.07: continue
-        sort = RAIL if luck[0] < 0.46 else PLASTER if luck[0] < 0.8 else HEDGE
+        sort = RAIL if luck[0] < 0.5 else PLASTER if luck[0] < 0.965 else HEDGE
         front = [shapely.simplify(q, 0.3) for q in pieces(shapely.difference(only(shapely.intersection(rim, street, grid_size=1 / 16)), flats(about(house, plot)), grid_size=1 / 16))]
         if not front: continue
         front.sort(key=lambda q: -q.length); best = front[0]

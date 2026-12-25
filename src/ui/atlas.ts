@@ -9,6 +9,7 @@ import {
   drawLines,
   drawPin,
   drawSpot,
+  drawWaypoint,
   drawWorks,
   INK,
   type Overlay,
@@ -33,6 +34,10 @@ export class Atlas {
   onPick: (spot: number) => void = () => undefined;
   onPin: (pin: number) => void = () => undefined;
   onGarage: (i: number) => void = () => undefined;
+  /** Told of a tap where nothing is marked, and how many metres a finger covers there. */
+  onSpot: (at: Vec2, slack: number) => void = () => undefined;
+  /** Shows where the middle is, for whoever has no pointer. */
+  aim = false;
   private readonly ctx: CanvasRenderingContext2D;
   private readonly view = { x: 0, z: 0, scale: 0.2 };
   private goal = { x: 0, z: 0, scale: 0.2 };
@@ -196,8 +201,14 @@ export class Atlas {
       },
       { passive: false },
     );
+    canvas.addEventListener('pointerdown', () => {
+      if (this.aim) this.stale = true;
+      this.aim = false;
+    });
     const held = /^(Arrow(Up|Down|Left|Right)|Key[WASD]|Equal|Minus|NumpadAdd|NumpadSubtract)$/;
     window.addEventListener('keydown', (e) => {
+      if (canvas.offsetParent && e.code === 'KeyX' && !e.repeat && !e.ctrlKey && !e.metaKey)
+        this.pickMiddle();
       if (!canvas.offsetParent || !held.test(e.code) || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
       this.keys.add(e.code);
@@ -220,13 +231,36 @@ export class Atlas {
     over(this.over.spots, this.onPick);
     over(this.over.pins ?? [], this.onPin);
     over(this.over.garages ?? [], this.onGarage);
-    (act as (() => void) | null)?.();
+    if (act) (act as () => void)();
+    else this.onSpot(this.under(p), Math.min(300, (reach * 0.4) / this.view.scale));
+  }
+
+  /** Picks whatever is in the middle, as if it had been tapped. */
+  pickMiddle(): void {
+    const { x, y } = this.free;
+    this.pick({ x, y }, 18);
+  }
+
+  /** The place on the land that shows at a place on the screen. */
+  private under(p: { x: number; y: number }): Vec2 {
+    const { view } = this;
+    const f = this.free;
+    return { x: view.x + (p.x - f.x) / view.scale, z: view.z + (p.y - f.y) / view.scale };
   }
 
   private onScreen(p: Vec2): { x: number; y: number } {
     const { view } = this;
     const f = this.free;
     return { x: f.x + (p.x - view.x) * view.scale, y: f.y + (p.z - view.z) * view.scale };
+  }
+
+  /** Moves up until a place shows above whatever covers the foot of the map. */
+  reveal(p: Vec2, covered: number): void {
+    const { goal } = this;
+    const f = this.free;
+    const y = f.y + (p.z - goal.z) * goal.scale;
+    const most = f.h - covered - 16;
+    if (y > most) this.pan(0, y - most);
   }
 
   /** Something laid over the map has changed. */
@@ -240,6 +274,7 @@ export class Atlas {
     const key = (...codes: string[]): number => (codes.some((c) => keys.has(c)) ? 1 : 0);
     const dx = key('ArrowRight', 'KeyD') - key('ArrowLeft', 'KeyA') + stick.x;
     const dy = key('ArrowDown', 'KeyS') - key('ArrowUp', 'KeyW') + stick.y;
+    if ((dx || dy) && !this.aim) this.aim = this.stale = true;
     if (dx || dy) this.pan(dx * dt * 760, dy * dt * 760);
     const by = key('Equal', 'NumpadAdd') - key('Minus', 'NumpadSubtract') + squeeze;
     if (by) this.zoom(Math.exp(by * dt * 1.7));
@@ -301,5 +336,28 @@ export class Atlas {
     }
     const at = this.onScreen(car);
     drawCar(c, at.x, at.y, 0.8, car.yaw);
+    if (over.flag) {
+      const p = this.onScreen(over.flag);
+      drawWaypoint(c, p.x, p.y, k < 0.2 ? 0.95 : 1.15);
+    }
+    if (!this.aim) return;
+    for (const [color, wide] of [
+      [INK, 6],
+      [PAPER, 2.5],
+    ] as const) {
+      c.strokeStyle = color;
+      c.lineWidth = wide;
+      c.beginPath();
+      for (const [u, v] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1],
+      ] as const) {
+        c.moveTo(f.x + u * 6, f.y + v * 6);
+        c.lineTo(f.x + u * 17, f.y + v * 17);
+      }
+      c.stroke();
+    }
   }
 }

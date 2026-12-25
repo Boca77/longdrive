@@ -13,6 +13,10 @@ export interface House {
   seed: number;
   /** The number of the landmark it is, or 0. */
   mark: number;
+  /** The colour of its roof as seen from above, see `Tint`. */
+  tint: number;
+  /** What is written on it, if anything. */
+  name: string;
   rings: Rings;
 }
 
@@ -67,6 +71,8 @@ export const Kind = {
   Wall: 14,
 } as const;
 export const Roof = { Flat: 0, Hip: 1, Gable: 2, Shallow: 3 } as const;
+/** Colours of roofs, as far as they can be told from above; 0 is not known. */
+export const Tint = { None: 0, Red: 1, Brown: 2, White: 3, Pale: 4, Dark: 5, Green: 6, Blue: 7 } as const;
 export const Stripe = {
   Centre: 0,
   Dash: 1,
@@ -162,14 +168,13 @@ export function readTile(tx: number, tz: number, bytes: Uint8Array): Tile {
     });
   };
   const surfaces = list(() => ({ lay: r.u8(), rings: rings(r, x0, z0) })).filter((s) => s.rings.length);
-  const houses = list(() => ({
-    kind: r.u8(),
-    roof: r.u8(),
-    top: r.vu() / 10,
-    seed: r.u8(),
-    mark: r.vu(),
-    rings: rings(r, x0, z0),
-  })).filter((h) => h.rings.length);
+  const houses = list(() => {
+    const kind = r.u8();
+    const roof = r.u8();
+    const [top, seed, mark] = [r.vu() / 10, r.u8(), r.vu()];
+    const name = roof & 32 ? r.text() : '';
+    return { kind, roof: roof & 3, tint: (roof >> 2) & 7, top, seed, mark, name, rings: rings(r, x0, z0) };
+  }).filter((h) => h.rings.length);
   const land = r.raw(LAND_ROW * LAND_ROW);
   const lines = (): { kind: number; line: Float32Array }[] =>
     list(() => ({ kind: r.u8(), line: r.line(x0, z0, UNIT) })).filter((l) => l.line.length > 2);

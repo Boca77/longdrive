@@ -98,6 +98,14 @@
           <p id="race-time"></p>
           <p id="race-gate"></p>
         </div>
+        <div id="way" role="group" aria-label="The way" hidden>
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <path id="way-arrow" d="M24 42V8M12 20 24 8l12 12" />
+          </svg>
+          <p id="way-away"></p>
+          <p id="way-what"></p>
+          <p id="way-left"></p>
+        </div>
         <p id="count" aria-live="assertive"></p>
         <div id="offer" role="group" aria-labelledby="offer-title" hidden>
           <div>
@@ -375,8 +383,20 @@
             >,
             <a href="https://overturemaps.org/attribution" target="_blank" rel="noopener"
               >Overture Maps Foundation</a
-            >. Heights: Mapzen, SRTM courtesy of the U.S. Geological Survey.
+            >. Heights: Mapzen, SRTM courtesy of the U.S. Geological Survey. Trees:
+            <a href="https://registry.opendata.aws/dataforgood-fb-forests/" target="_blank" rel="noopener"
+              >Meta and World Resources Institute</a
+            >, CC BY 4.0. Colours: contains modified Copernicus Sentinel data 2023–2025.
           </p>
+        </div>
+        <div id="point" role="group" aria-label="Waypoint" hidden>
+          <div aria-live="polite">
+            <h3 id="point-name"></h3>
+            <p id="point-text"></p>
+          </div>
+          <button type="button" class="primary" id="point-go">Drive there</button>
+          <button type="button" id="point-jump">Teleport there</button>
+          <button type="button" id="point-off">Remove</button>
         </div>
         <div class="corner">
           <button type="button" class="round" id="atlas-in" aria-label="Zoom in">

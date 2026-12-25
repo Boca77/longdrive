@@ -24,7 +24,6 @@ export const MODELS = [
   'bollard',
   'bin',
   'container',
-  'rose',
 ] as const;
 export type ModelKind = (typeof MODELS)[number] | TreeKind;
 
@@ -57,6 +56,18 @@ interface Copy {
 }
 
 const UP = new Vector3(0, 1, 0);
+
+/** Metres for each whole of a tree's size, as the tools write it down. */
+const MEASURED = 128 / 9;
+/** How high the models are, in metres. */
+const HIGH: Partial<Record<TreeKind, number>> = {
+  round: 6.4,
+  oak: 9.2,
+  fir: 11.4,
+  poplar: 13,
+  almond: 4,
+  bush: 1.9,
+};
 
 /** Leaves are darker here than by the sea. */
 const DEEP = new Color(0.72, 0.82, 0.72);
@@ -104,38 +115,33 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
     });
   };
   for (const t of tile.trees) {
-    if (t.kind === 2) {
-      const [turn, y] = [
-        hash2(Math.round(t.x * 4), Math.round(t.z * 4), 5) * 6.3,
-        lie.height(t.x, t.z) + 0.15,
-      ];
-      q.setFromAxisAngle(UP, turn);
-      const at = new Matrix4().compose(
-        new Vector3(t.x, y, t.z),
-        q,
-        new Vector3(1, 1, 1).multiplyScalar(t.size),
-      );
-      add('rose', { matrix: at });
-      continue;
-    }
     const luck = hash2(Math.round(t.x * 4), Math.round(t.z * 4), 3);
-    // Planes and limes line the streets, with poplars and firs here and there.
-    const kind: TreeKind = t.kind
-      ? luck < 0.42
-        ? 'round'
-        : luck < 0.94
-          ? 'oak'
-          : 'poplar'
-      : luck < 0.46
-        ? 'round'
-        : luck < 0.76
-          ? 'oak'
-          : luck < 0.9
-            ? 'fir'
-            : luck < 0.97
-              ? 'poplar'
-              : 'almond';
-    tree(kind, t.x, t.z, t.size * (kind === 'oak' ? 0.82 : 1.12), (luck * 31) % 1);
+    // Written down as they were measured from above. The highest crowns there are often two in one.
+    const tall = Math.min(14, t.size * MEASURED);
+    // Limes and maples mostly, with firs and poplars where they are high enough for that.
+    const kind: TreeKind =
+      tall < 4.2
+        ? luck < 0.45
+          ? 'round'
+          : luck < 0.75
+            ? 'bush'
+            : luck < 0.9
+              ? 'almond'
+              : 'fir'
+        : tall < 8
+          ? luck < 0.72
+            ? 'round'
+            : luck < 0.86
+              ? 'fir'
+              : 'oak'
+          : luck < 0.42
+            ? 'round'
+            : luck < 0.7
+              ? 'oak'
+              : luck < 0.88
+                ? 'fir'
+                : 'poplar';
+    tree(kind, t.x, t.z, tall / HIGH[kind]!, (luck * 31) % 1);
   }
   grow(tile, on, tree);
 
@@ -162,7 +168,6 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
   }
   const NAMES: Partial<Record<number, ModelKind>> = {
     [ThingKind.Bench]: 'bench',
-    [ThingKind.BusStop]: 'stop',
     [ThingKind.Tap]: 'tap',
     [ThingKind.Bollard]: 'bollard',
     [ThingKind.Bin]: 'bin',
@@ -171,6 +176,9 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
   for (const t of tile.things) {
     const kind = NAMES[t.kind];
     if (kind) add(kind, { matrix: place(t.x, level(t.x, t.z), t.z, t.angle) });
+    // A shelter has its open side, along which the bench runs, to the street it looks at.
+    else if (t.kind === ThingKind.BusStop)
+      add('stop', { matrix: place(t.x, level(t.x, t.z), t.z, t.angle + Math.PI / 2) });
   }
   return [...kinds].map(([kind, copies]) => batch(kind, copies));
 }
@@ -210,7 +218,7 @@ function batch(kind: ModelKind, copies: Copy[]): Batch {
   return { kind, matrices, colors, cells };
 }
 
-/** Whatever grows without anybody having written it down, by what the land is like. */
+/** Whatever grows in woods, orchards and vineyards, where nobody has written down each tree. */
 function grow(
   tile: Tile,
   on: (x: number, z: number) => number,
@@ -233,40 +241,21 @@ function grow(
       const thick = 0.5 + 0.5 * noise2(x * 0.012, z * 0.012, 21);
       if (kind === Land.Wood) {
         // Pines planted on the slopes of Vodno, and oaks between them.
-        if (l > 0.42 + 0.35 * thick || !free(x, z, 1.8)) continue;
+        if (l > 0.4 + 0.3 * thick || !free(x, z, 1.8)) continue;
         const pines = noise2(x * 0.004, z * 0.004, 8) > -0.15;
         tree(
           pines ? (luck(5) < 0.8 ? 'fir' : 'oak') : luck(5) < 0.6 ? 'oak' : 'round',
           x,
           z,
-          size * 1.05,
+          size * 0.72,
           tint,
         );
-      } else if (kind === Land.Park) {
-        if (l > 0.12 + 0.3 * thick || !free(x, z, 2)) continue;
-        const p = luck(5);
-        tree(p < 0.45 ? 'round' : p < 0.7 ? 'oak' : p < 0.86 ? 'fir' : 'poplar', x, z, size * 1.1, tint);
-      } else if (kind === Land.Yard) {
-        if (l > 0.24 || !free(x, z, 1.7)) continue;
-        const p = luck(5);
-        tree(
-          p < 0.5 ? 'round' : p < 0.53 ? 'almond' : p < 0.66 ? 'fir' : p < 0.72 ? 'cypress' : 'bush',
-          x,
-          z,
-          size * (p < 0.5 ? 0.72 : 0.85),
-          tint,
-        );
-      } else if (kind === Land.Block) {
-        // Limes, planes and firs that have grown as high as the fourth floor.
-        if (l > 0.16 + 0.2 * thick || !free(x, z, 1.9)) continue;
-        const p = luck(5);
-        const sort = p < 0.36 ? 'round' : p < 0.68 ? 'oak' : p < 0.84 ? 'fir' : p < 0.92 ? 'poplar' : 'bush';
-        tree(sort, x, z, size * (sort === 'oak' ? 1.05 : 1.3), tint);
       } else if (kind === Land.Scrub) {
         if (l > 0.3 * thick + 0.05 || !free(x, z, 1.2)) continue;
         tree(luck(5) < 0.75 ? 'bush' : 'oak', x, z, size * (luck(5) < 0.75 ? 1.1 : 0.6), tint);
       } else if (kind === Land.Orchard) {
-        if (l < 0.85 && free(x, z, 1)) tree('round', (gx + 0.5) * STEP, (gz + 0.5) * STEP, 0.52, tint);
+        const [u, v] = [(gx + 0.5) * STEP, (gz + 0.5) * STEP];
+        if (l < 0.85 && free(u, v, 1)) tree('round', u, v, 0.52, tint);
       } else if (kind === Land.Graves) {
         if (l < 0.16 && free(x, z, 1)) tree('cypress', x, z, size * 0.85, tint);
       } else if (kind === Land.Vines) {
@@ -274,8 +263,6 @@ function grow(
           const [u, v] = [gx * STEP + 1.3 + k * 2.6, z];
           if (free(u, v, 0.8)) tree('vine', u, v, 1, tint);
         }
-      } else if ((kind === Land.Meadow || kind === Land.Field) && l < 0.012 && free(x, z, 1)) {
-        tree(luck(5) < 0.5 ? 'poplar' : 'round', x, z, size, tint);
       }
     }
   }

@@ -6,7 +6,7 @@ import { strip } from '../render/bake';
 import { GeoBuilder, type P3, type Rgb, rgb } from '../render/geo';
 import { GROWN, KERB, LINE, PAVED, PAVED_RGB, SLEEPER, STEEL } from './look';
 import { Lay, LIFT, type Lie, TILE } from './lie';
-import { LAID, LAND_ROW, type Rings, Stripe, ThingKind, type Tile } from './tile';
+import { LAID, LAND_ROW, type Rings, Stripe, type Tile } from './tile';
 
 /** How deep the edge of a square goes down, so that nobody sees between it and a coarser one. */
 const HEM = 7;
@@ -382,20 +382,7 @@ export class Drape {
 }
 
 const YELLOW = rgb(0xe0b23c);
-const RED_WHITE = [rgb(0xa8564a), rgb(0xe9e2d4)] as const;
-const YELLOW_BLACK = [rgb(0xd2aa48), rgb(0x55524f)] as const;
-
-/** How far an outline reaches from end to end. */
-function span(r: Float32Array): number {
-  let [x0, x1, z0, z1] = [Infinity, -Infinity, Infinity, -Infinity];
-  for (let i = 0; i < r.length; i += 2) {
-    x0 = Math.min(x0, r[i]!);
-    x1 = Math.max(x1, r[i]!);
-    z0 = Math.min(z0, r[i + 1]!);
-    z1 = Math.max(z1, r[i + 1]!);
-  }
-  return Math.max(x1 - x0, z1 - z0);
-}
+const STONES = [rgb(0xb5b1a9), rgb(0xaaa69e)] as const;
 
 const PATCHES = [rgb(0x63625f), rgb(0x6c6a67), rgb(0x868480)] as const;
 const IRON = rgb(0x55534f);
@@ -498,16 +485,6 @@ export function layStreets(
   // The edge of the square is no edge of the pavement.
   const keep = (x: number, z: number): boolean =>
     x > x0 + 0.05 && x < x0 + TILE - 0.05 && z > z0 + 0.05 && z < z0 + TILE - 0.05;
-  // Kerbs are painted red and white by crossings and stops, and yellow and black round islands.
-  const near: number[] = [];
-  for (const { kind, line } of tile.stripes)
-    if (kind === Stripe.Zebra) near.push((line[0]! + line[2]!) / 2, (line[1]! + line[3]!) / 2, 10);
-  for (const t of tile.things) if (t.kind === ThingKind.BusStop) near.push(t.x, t.z, 12);
-  const red = (x: number, z: number): readonly [Rgb, Rgb] | null => {
-    for (let i = 0; i < near.length; i += 3)
-      if (Math.hypot(x - near[i]!, z - near[i + 1]!) < near[i + 2]!) return RED_WHITE;
-    return null;
-  };
   for (const { lay, rings } of tile.surfaces) {
     if (lay === Lay.Water) {
       const outline = rings.map((r) =>
@@ -528,8 +505,8 @@ export function layStreets(
     if (lay === Lay.Walk || lay === Lay.Plaza || lay === Lay.Verge)
       rings.forEach((r, i) => {
         on.side(r, i > 0, lift, -0.06, KERB, keep);
-        const small = i === 0 && r.length > 8 && span(r) < 14;
-        if (lay !== Lay.Plaza) on.kerb(r, i > 0, lift, small ? () => YELLOW_BLACK : red, keep);
+        // Kerbstones of grey concrete, a little lighter where the last ones were put in.
+        if (lay !== Lay.Plaza) on.kerb(r, i > 0, lift, () => STONES, keep);
       });
   }
   const paint = new Drape(lie, painted);
