@@ -1,11 +1,8 @@
 /** The whole map on the whole screen: drag, zoom and pick a race. */
 import type { Piece } from '../world/works';
 import { clamp, damp } from '../core/math';
-import { DISTRICTS } from '../world/city';
 import type { Vec2 } from '../world/district';
-import { MAP, MAP_D, MAP_W } from '../world/nature';
 import {
-  type Chart,
   drawCar,
   drawGarage,
   drawGate,
@@ -16,41 +13,9 @@ import {
   INK,
   type Overlay,
   PAPER,
-  SHEET,
+  type Plan,
 } from './chart';
 import { stage } from './stage';
-
-const NAMES: Record<string, string> = {
-  town: 'Old Town',
-  centre: 'City Centre',
-  colle: 'Colle',
-  levante: 'Levante',
-  lido: 'Lido',
-};
-
-const LABELS: readonly (Vec2 & { text: string; big: boolean })[] = [
-  // Above each town, clear of its streets.
-  ...DISTRICTS.map((d) => ({
-    x: d.x,
-    z: Math.min(
-      ...[d.bounds.u0, d.bounds.u1].flatMap((u) => [
-        d.toWorld(u, d.bounds.v0).z,
-        d.toWorld(u, d.bounds.v1).z,
-      ]),
-    ),
-    text: NAMES[d.id] ?? d.id,
-    big: d.id === 'town' || d.id === 'centre',
-  })),
-  { x: -60, z: -1040, text: 'Mountain Pass', big: true },
-  { x: -960, z: -930, text: 'Nevola', big: true },
-  { x: 1000, z: -670, text: 'Forest Valley', big: true },
-  { x: 937, z: -540, text: 'Belvedere', big: false },
-  { x: -1560, z: 940, text: 'Long Straight', big: true },
-  { x: 620, z: 850, text: 'Airfield', big: true },
-  { x: 2120, z: 800, text: 'Island', big: true },
-  { x: -150, z: 520, text: 'Coast Road', big: false },
-  { x: 560, z: -60, text: 'River', big: false },
-];
 
 /** How far apart, in pixels, a tap may wander and still be a tap. */
 const SLOP = 9;
@@ -78,7 +43,7 @@ export class Atlas {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    private readonly chart: Chart,
+    private readonly plan: Plan,
     /** Which part of the canvas is not covered, in pixels from each side. */
     private readonly inset: () => { left: number; bottom: number },
   ) {
@@ -106,11 +71,12 @@ export class Atlas {
   /** The widest view: the land from one side to the other. */
   private get widest(): number {
     const { w, h } = this.free;
-    return Math.min(w / MAP_W, h / (MAP_D * 0.62));
+    const { area, whole } = this.plan;
+    return Math.min(w / (area.x1 - area.x0), h / ((area.z1 - area.z0) * whole.share));
   }
 
   private get least(): number {
-    return Math.max(this.free.w / MAP_W, this.widest * 0.8);
+    return Math.max(this.free.w / (this.plan.area.x1 - this.plan.area.x0), this.widest * 0.8);
   }
 
   /** Opens with everything in view. */
@@ -124,8 +90,9 @@ export class Atlas {
 
   overview(): void {
     const scale = this.widest;
-    const z = Math.max(-140, MAP.z0 + this.free.h / 2 / scale);
-    this.goal = this.bound({ x: MAP.x0 + MAP_W / 2, z, scale });
+    const { area, whole } = this.plan;
+    const z = Math.max(whole.z, area.z0 + this.free.h / 2 / scale);
+    this.goal = this.bound({ x: (area.x0 + area.x1) / 2, z, scale });
   }
 
   /** Moves to where all the points can be seen. */
@@ -168,9 +135,10 @@ export class Atlas {
     const { w, h } = this.free;
     // A little past the edge of the land, so that it can be dragged even with all of it in view.
     const [across, down] = [(w * (0.5 - SLACK)) / scale, (h * (0.5 - SLACK)) / scale];
-    const x = clamp(g.x, MAP.x0 + across, MAP.x1 - across);
-    const top = MAP.z0 + down;
-    return { x, z: clamp(g.z, top, Math.max(top, MAP.z1)), scale };
+    const { area } = this.plan;
+    const x = clamp(g.x, area.x0 + across, area.x1 - across);
+    const top = area.z0 + down;
+    return { x, z: clamp(g.z, top, Math.max(top, area.z1)), scale };
   }
 
   private bind(): void {
@@ -297,15 +265,8 @@ export class Atlas {
     c.fillRect(0, 0, canvas.width, canvas.height);
     const ox = (f.x - view.x * k) * ratio;
     const oy = (f.y - view.z * k) * ratio;
-    // The sea goes on to the south.
-    c.fillStyle = '#2c6a8a';
-    c.fillRect(ox + MAP.x0 * k * ratio, oy, MAP_W * k * ratio, Math.max(0, canvas.height - oy));
-    const s = (k * ratio) / SHEET;
-    c.imageSmoothingQuality = 'high';
-    c.setTransform(s, 0, 0, s, ox + MAP.x0 * k * ratio, oy + MAP.z0 * k * ratio);
-    c.drawImage(this.chart.sheet, 0, 0);
+    this.plan.wide(c, ox, oy, k, ratio);
     c.setTransform(k * ratio, 0, 0, k * ratio, ox, oy);
-    this.chart.drawRoads(c, 2.2 / k);
     drawWorks(c, this.works, 1 / k);
     drawLines(c, over, 1 / k);
 
@@ -313,8 +274,8 @@ export class Atlas {
     c.textAlign = 'center';
     c.textBaseline = 'middle';
     c.lineJoin = 'round';
-    for (const l of LABELS) {
-      if (!l.big && k < 0.24) continue;
+    for (const l of this.plan.labels) {
+      if (k < l.from) continue;
       const p = this.onScreen(l);
       p.y -= 14;
       c.font = `italic 600 ${l.big ? 24 : 19}px 'Barlow Condensed', 'Arial Narrow', sans-serif`;

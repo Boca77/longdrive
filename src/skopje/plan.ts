@@ -1,0 +1,165 @@
+/** Skopje on the maps: every street of it, over the city as it looks from above. */
+import { INK, PAPER, type Label, type Plan } from '../ui/chart';
+import type { City } from './city';
+import { AREA, type Lie, TILE, TILES_X, TILES_Z, Way } from './lie';
+
+/** Streets are kept by squares of this size, so that only those in view are drawn. */
+const CELL = 1024;
+/** Ground that nobody has drawn. */
+const BEYOND = '#a9a56a';
+
+const RANKS = [
+  { ways: [Way.Motorway, Way.Trunk], fill: '#ffd98a', from: 0, least: 3 },
+  { ways: [Way.Primary], fill: '#ffe7b0', from: 0, least: 2.4 },
+  { ways: [Way.Secondary], fill: '#fff3da', from: 0, least: 1.8 },
+  { ways: [Way.Tertiary], fill: PAPER, from: 0.05, least: 1.4 },
+  { ways: [Way.Residential, Way.Unclassified, Way.Living], fill: PAPER, from: 0.1, least: 1 },
+  { ways: [Way.Service], fill: '#efe0c4', from: 0.4, least: 0.8 },
+  { ways: [Way.Track], fill: '#c79a6b', from: 0.16, least: 0.8 },
+  { ways: [Way.Pedestrian, Way.Footway], fill: '#f2dcb4', from: 0.6, least: 0.6 },
+] as const;
+
+const big = (text: string, x: number, z: number): Label => ({ text, x, z, big: true, from: 0 });
+const small = (text: string, x: number, z: number): Label => ({ text, x, z, big: false, from: 0.13 });
+
+const LABELS: readonly Label[] = [
+  big('Centar', 150, 620),
+  big('Čair', 650, -1900),
+  big('Karpoš', -3150, -830),
+  big('Gjorče Petrov', -6500, -1110),
+  big('Aerodrom', 2890, 1220),
+  big('Kisela Voda', 570, 2100),
+  big('Gazi Baba', 2900, -1500),
+  big('Butel', 1150, -3780),
+  big('Šuto Orizari', -710, -4830),
+  big('Vodno', -2600, 2900),
+  small('Old Bazaar', 330, -520),
+  small('Debar Maalo', -1080, -330),
+  small('Kapištec', -1330, 890),
+  small('Taftalidže', -3600, -100),
+  small('Kozle', -3100, 480),
+  small('Vlae', -5010, -1280),
+  small('Novo Lisiče', 4540, 2000),
+  small('Avtokomanda', 2560, -440),
+  small('Čento', 6940, -2330),
+  small('Železara', 3710, -2440),
+  small('Madžari', 4700, -670),
+  small('Dračevo', 7270, 6300),
+  small('Pržino', -1500, 1900),
+  small('Crniče', -760, 1500),
+];
+
+interface Stroke {
+  line: Path2D;
+  width: number;
+}
+
+export class CityPlan implements Plan {
+  readonly area = AREA;
+  readonly labels = LABELS;
+  readonly whole = { z: 0, share: 1 };
+  /** By square, and then by rank. */
+  private readonly cells = new Map<number, Stroke[][]>();
+
+  constructor(
+    lie: Lie,
+    private readonly city: City,
+    /** All of it from above. */
+    private readonly picture: ImageBitmap | HTMLImageElement,
+  ) {
+    const lines = new Map<string, { line: Path2D; cell: number; rank: number; width: number }>();
+    for (const e of lie.edges) {
+      const rank = RANKS.findIndex((r) => (r.ways as readonly number[]).includes(e.way));
+      if (rank < 0) continue;
+      const l = e.line;
+      const mid = (l.length >> 2) * 2;
+      const cell = Math.floor((l[mid + 1]! - AREA.z0) / CELL) * 64 + Math.floor((l[mid]! - AREA.x0) / CELL);
+      const width = Math.round(e.width / 2) * 2;
+      const name = `${cell},${rank},${width}`;
+      let one = lines.get(name);
+      if (!one) lines.set(name, (one = { line: new Path2D(), cell, rank, width }));
+      one.line.moveTo(l[0]!, l[1]!);
+      for (let i = 2; i < l.length; i += 2) one.line.lineTo(l[i]!, l[i + 1]!);
+    }
+    for (const { line, cell, rank, width } of lines.values()) {
+      let ranks = this.cells.get(cell);
+      if (!ranks) this.cells.set(cell, (ranks = RANKS.map(() => [])));
+      ranks[rank]!.push({ line, width });
+    }
+  }
+
+  near(c: CanvasRenderingContext2D, x: number, z: number, k: number, w: number, h: number): void {
+    c.fillStyle = BEYOND;
+    c.fillRect(0, 0, w, h);
+    c.setTransform(k, 0, 0, k, w / 2 - x * k, h / 2 - z * k);
+    c.imageSmoothingQuality = 'high';
+    const [rx, rz] = [w / 2 / k, h / 2 / k];
+    const at = (v: number, from: number, most: number): number =>
+      Math.min(most, Math.max(0, Math.floor((v - from) / TILE)));
+    for (let tz = at(z - rz, AREA.z0, TILES_Z - 1); tz <= at(z + rz, AREA.z0, TILES_Z - 1); tz++) {
+      for (let tx = at(x - rx, AREA.x0, TILES_X - 1); tx <= at(x + rx, AREA.x0, TILES_X - 1); tx++) {
+        const sheet = this.city.sheet(tz * TILES_X + tx);
+        const [x0, z0] = [AREA.x0 + tx * TILE, AREA.z0 + tz * TILE];
+        // A little larger than it is, so that no gap shows between two.
+        if (sheet) c.drawImage(sheet, x0, z0, TILE + 0.6, TILE + 0.6);
+        else {
+          const per = this.picture.width / (AREA.x1 - AREA.x0);
+          c.drawImage(
+            this.picture,
+            (x0 - AREA.x0) * per,
+            (z0 - AREA.z0) * per,
+            TILE * per,
+            TILE * per,
+            x0,
+            z0,
+            TILE + 0.6,
+            TILE + 0.6,
+          );
+        }
+      }
+    }
+  }
+
+  wide(c: CanvasRenderingContext2D, ox: number, oy: number, k: number, ratio: number): void {
+    const s = k * ratio;
+    const { width: w, height: h } = c.canvas;
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.fillStyle = BEYOND;
+    c.fillRect(0, 0, w, h);
+    c.setTransform(s, 0, 0, s, ox, oy);
+    c.imageSmoothingQuality = 'high';
+    c.drawImage(this.picture, AREA.x0, AREA.z0, AREA.x1 - AREA.x0, AREA.z1 - AREA.z0);
+    // Paler, for the streets to stand out.
+    c.fillStyle = 'rgb(247 232 200 / 0.28)';
+    c.fillRect(AREA.x0, AREA.z0, AREA.x1 - AREA.x0, AREA.z1 - AREA.z0);
+    c.lineJoin = c.lineCap = 'round';
+    const cells = [...this.cells].filter(([cell]) => {
+      const x0 = AREA.x0 + (cell % 64) * CELL;
+      const z0 = AREA.z0 + Math.floor(cell / 64) * CELL;
+      // Streets reach out over the edge of their square.
+      const pad = CELL / 2;
+      return (
+        (x0 - pad) * s + ox < w &&
+        (x0 + CELL + pad) * s + ox > 0 &&
+        (z0 - pad) * s + oy < h &&
+        (z0 + CELL + pad) * s + oy > 0
+      );
+    });
+    const px = 1 / k;
+    for (let r = RANKS.length - 1; r >= 0; r--) {
+      const { from, least, fill } = RANKS[r]!;
+      if (k < from) continue;
+      for (const rim of k > 0.12 && r < 6 ? [true, false] : [false]) {
+        c.strokeStyle = rim ? INK : fill;
+        c.globalAlpha = rim ? 0.55 : 1;
+        for (const [, ranks] of cells) {
+          for (const { line, width } of ranks[r]!) {
+            c.lineWidth = Math.max(width, least * px) + (rim ? 1.6 * px : 0);
+            c.stroke(line);
+          }
+        }
+      }
+    }
+    c.globalAlpha = 1;
+  }
+}

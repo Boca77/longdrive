@@ -43,6 +43,8 @@ export class Journey {
   private time = 0;
   private unsaved = 0;
   private readonly said = new Map<string, number>();
+  /** Found on other maps. */
+  private readonly others: string[];
 
   constructor(readonly sights: readonly Sight[]) {
     let raw: unknown = null;
@@ -55,6 +57,15 @@ export class Journey {
       raw,
       sights.map((s) => s.id),
     );
+    const found: unknown = (raw as Partial<Log> | null)?.found;
+    this.others = (Array.isArray(found) ? found : [])
+      .filter((id): id is string => typeof id === 'string' && !sights.some((s) => s.id === id))
+      .slice(0, 500);
+  }
+
+  /** Everywhere there is to have been, on all maps. */
+  get places(): number {
+    return this.log.found.length + this.others.length;
   }
 
   has(sight: Sight): boolean {
@@ -95,7 +106,7 @@ export class Journey {
   save(): void {
     this.unsaved = 0;
     try {
-      localStorage.setItem(KEY, JSON.stringify(this.log));
+      localStorage.setItem(KEY, JSON.stringify({ ...this.log, found: [...this.log.found, ...this.others] }));
     } catch {
       // Storage may be full or blocked; the journey is then forgotten at the end of this visit.
     }

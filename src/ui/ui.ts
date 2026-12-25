@@ -23,6 +23,7 @@ import { CAR_IDS, type CarId, CARS, type Figures, type Rating, RATINGS, ratings 
 import { KNOB_IDS, KNOBS, type Part, readKnobs } from '../vehicle/tuning';
 import { clamp } from '../core/math';
 import { clockText, ORDINALS } from '../race/race';
+import { MAP_NAMES, type MapId, mapOf, MAPS, SPAWN_NAMES, SPAWNS } from '../world/which';
 import { bindInstall } from './install';
 import { isTouch, stage } from './stage';
 import { type StudioEvents, StudioPanel } from './studioPanel';
@@ -126,6 +127,8 @@ export interface UiEvents {
   leaveGarage(): void;
   /** Sounds the chosen horn, to hear what it is like. */
   tryHorn(): void;
+  /** Goes to another map. */
+  land(map: MapId): void;
   savePhoto(): void;
   sharePhoto(): void;
   photoBlur(amount: number): void;
@@ -574,6 +577,19 @@ export class Ui {
   }
 
   private buildTitle(): void {
+    const map = mapOf(this.settings.spawn);
+    el('pick-spawn').append(
+      ...SPAWNS.filter((id) => mapOf(id) === map).map((id) => new Option(SPAWN_NAMES[id], id)),
+    );
+    for (const id of MAPS) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.id = `map-${id}`;
+      b.textContent = MAP_NAMES[id];
+      b.setAttribute('aria-pressed', String(id === map));
+      b.addEventListener('click', () => id !== map && this.events.land(id));
+      el('maps').append(b);
+    }
     bindInstall(el('install'), (text) => this.notice(text));
     for (const [ids, names] of [
       [['pick-time', 'set-time'], TIME_NAMES],

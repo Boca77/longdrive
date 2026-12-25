@@ -2,7 +2,7 @@
 import type { Lane } from '../life/lanes';
 import { Router, trace } from '../life/routes';
 import type { Beacon } from '../render/raceMarks';
-import { COURSES, type CourseId } from '../race/courses';
+import { type Course, COURSES, type CourseId } from '../race/courses';
 import { Race, type Result } from '../race/race';
 import { type Ghost, Haunt, loadGhost, Recorder, saveGhost, type Stance } from '../race/ghost';
 import { improve, loadRecords, type Records, saveRecords } from '../race/records';
@@ -57,9 +57,12 @@ export class Racing {
   private linger = 0;
   private over: Overlay = { way: [], track: [], gates: [], spots: [], rivals: [] };
 
-  constructor(lanes: readonly Lane[]) {
+  constructor(
+    lanes: readonly Lane[],
+    private readonly courses: readonly (Course & { id: CourseId })[] = COURSES,
+  ) {
     this.router = new Router(lanes);
-    this.tracks = COURSES.map((c) => new Track(c, this.router));
+    this.tracks = courses.map((c) => new Track(c, this.router));
     this.starts = this.tracks.map((t) => t.at(SPOT_AT));
     this.lines = this.tracks.map((t) => {
       const n = Math.ceil((t.finish - LINE) / DOTS);
@@ -113,7 +116,7 @@ export class Racing {
   ghostOf(i: number): Ghost | null {
     let ghost = this.ghosts.get(i);
     if (ghost === undefined) {
-      ghost = loadGhost(COURSES[i]!.id, this.tracks[i]!.distance);
+      ghost = loadGhost(this.courses[i]!.id, this.tracks[i]!.distance);
       this.ghosts.set(i, ghost);
     }
     return ghost;
@@ -146,7 +149,7 @@ export class Racing {
     if (before !== null && time >= before) return { beaten: false, before };
     const ghost = this.recorder!.finish(car, time, race.track.distance);
     this.ghosts.set(i, ghost);
-    saveGhost(COURSES[i]!.id, ghost);
+    saveGhost(this.courses[i]!.id, ghost);
     return { beaten: true, before };
   }
 
@@ -164,7 +167,7 @@ export class Racing {
   }
 
   resultOf(i: number): Result | undefined {
-    return this.records[COURSES[i]!.id];
+    return this.records[this.courses[i]!.id];
   }
 
   /** Once a frame while driving. Says so when the way has been followed to its end. */

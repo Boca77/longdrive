@@ -5,7 +5,7 @@ import { breakable, fellable, fenceIndex } from './things';
 import { type District, type Street, surfaceLift } from './district';
 import { dress, type Dressing } from './dressing';
 import { SIGNAL_POSTS } from './signals';
-import { Land, landAt, type LandInfo } from './land';
+import { inMap, Land, landAt, type LandInfo } from './land';
 import { landmarkColliders } from './landmarks';
 import { BEYOND, MAP } from './nature';
 import { ICE, LAKE, shoreOf } from './neve';
@@ -14,6 +14,7 @@ import { River } from './river';
 import { GORE, GORE_END, type Road, type RoadHit, type RoadNetwork } from './roads';
 import { CHURCH, FOUNTAIN, generateScatter, type Scatter, settleFarms } from './scatter';
 import { Sites } from './sites';
+import type { SpawnId } from './which';
 import { Works } from './works';
 import { Surface } from './surfaces';
 import { GRID_H, Terrain } from './terrain';
@@ -71,18 +72,7 @@ export interface Nose {
   points: { x: number; y: number; z: number }[];
 }
 
-export type SpawnId =
-  | 'city'
-  | 'town'
-  | 'coast'
-  | 'fields'
-  | 'motorway'
-  | 'mountain'
-  | 'forest'
-  | 'straight'
-  | 'airfield'
-  | 'island'
-  | 'snow';
+export type { SpawnId };
 
 /** How high above the lower ground a bridge deck starts to count as "above you". */
 const DECK_CLEARANCE = 2.2;
@@ -232,9 +222,9 @@ export class World implements DrivingWorld {
   readonly noses: Nose[];
   readonly dressing: Dressing;
   smash: DrivingWorld['smash'] = null;
-  readonly colliders = new ColliderGrid();
+  readonly colliders: ColliderGrid;
   /** What the player has built. */
-  readonly works = new Works(this.colliders, (x, z, y) => this.footAt(x, z, y));
+  readonly works: Works;
   movers: readonly Mover[] = [];
   /** Where a tunnel is walled, and where a barrier divides the carriageways. */
   readonly medians: Span[];
@@ -242,21 +232,29 @@ export class World implements DrivingWorld {
   private readonly foot: GroundSample = { y: 0, surface: Surface.Asphalt };
   private readonly land: LandInfo = { land: Land.Meadow, edge: 0, fu: 0, fv: 0, id: 0 };
 
-  private constructor(
+  /** How far it goes. */
+  get area(): { x0: number; x1: number; z0: number; z1: number } {
+    return MAP;
+  }
+
+  protected constructor(
     roads: RoadNetwork,
     terrain: Terrain,
     paint: GroundPaint,
     readonly river: River,
     readonly sites: Sites,
     scatter: Scatter,
-    plans?: Pick<World, 'rails' | 'medians' | 'noses' | 'dressing'>,
+    plans?: Pick<World, 'rails' | 'medians' | 'noses' | 'dressing'> &
+      Partial<Pick<World, 'buildings' | 'towers' | 'colliders'>>,
   ) {
+    this.colliders = plans?.colliders ?? new ColliderGrid();
+    this.works = new Works(this.colliders, (x, z, y) => this.footAt(x, z, y));
     this.scatter = scatter;
     this.roads = roads;
     this.terrain = terrain;
     this.paint = paint;
-    this.buildings = generateBuildings();
-    this.towers = generateTowers();
+    this.buildings = plans?.buildings ?? generateBuildings();
+    this.towers = plans?.towers ?? generateTowers();
     if (plans) {
       this.medians = plans.medians;
       this.rails = plans.rails;
@@ -554,6 +552,16 @@ export class World implements DrivingWorld {
   outOfBounds(x: number, y: number, z: number): boolean {
     if (x > BEYOND.x - 24 && z < BEYOND.z) return true;
     return x < MAP.x0 + 24 || x > MAP.x1 - 24 || Math.abs(z) > MAP.z1 - 24 || y < -1.3;
+  }
+
+  /** Whether whatever has left the playable area went into the water. */
+  drowned(at: { x: number; y: number; z: number }): boolean {
+    return at.y < 1;
+  }
+
+  /** Whether there is dry land to put a car on. */
+  dry(x: number, z: number, y: number): boolean {
+    return inMap(x, z) && y >= 0.4 && y >= this.river.over(x, z);
   }
 
   private near(road: Road, p: { x: number; y: number; z: number }, gap: number): boolean {

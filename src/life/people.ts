@@ -138,7 +138,12 @@ export class People {
   private readonly cells = new Map<number, Person[]>();
   private readonly rng = new Rng(5150);
 
-  constructor(private readonly world: World) {
+  constructor(
+    private readonly world: World,
+    /** Leaves it to others to say who is where. */
+    empty = false,
+  ) {
+    if (empty) return;
     for (const d of [OLD_TOWN, CENTRE, ...SUBURBS]) this.fillPavements(d);
     this.fillPlaza();
     this.fillCity();

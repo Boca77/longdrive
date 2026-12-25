@@ -1,0 +1,36 @@
+/** What Skopje is painted with. The tools colour the far view of the city with the same, see `far.mjs`. */
+import { rgb, type Rgb } from '../render/geo';
+
+/** By what lies on the ground, see `Lay`. */
+export const PAVED = [
+  0xa9ac5c, 0x716a66, 0xcabfb1, 0xd9c8ae, 0x7d756e, 0xb89c78, 0x95a24c, 0xc2b196, 0x93857a, 0x5f7a66,
+] as const;
+export const PAVED_RGB: readonly Rgb[] = PAVED.map(rgb);
+
+/** By what the land is like, see `Land`: two tones that run into each other. */
+export const GROWN: readonly (readonly [number, number])[] = [
+  [0xb9ad72, 0xa3a558],
+  [0x92a24a, 0xa7ad55],
+  [0x6f8040, 0x7f8a47],
+  [0x9d9c52, 0xb5a968],
+  [0xd2b765, 0xb3ac55],
+  [0xa9ab54, 0xc2b162],
+  [0xbfa78c, 0xa8958a],
+  [0xb8aa98, 0xa79c8e],
+  [0x7fa056, 0x8daa5c],
+  [0x9aa35a, 0xb0ab6e],
+  [0x9fae55, 0xb7b064],
+  [0xb5aa9d, 0xa59b90],
+  [0xe2cb9c, 0xd6bd8c],
+  [0xb09a58, 0x9fa050],
+];
+
+export const KERB = rgb(0xe0d5c4);
+export const LINE = rgb(0xf4ecdc);
+export const STEEL = rgb(0x9a9794);
+export const SLEEPER = rgb(0x6e5f55);
+export const CONCRETE = rgb(0xc9bcaa);
+export const CONCRETE_DARK = rgb(0xa39688);
+
+/** Roofs as seen from far above: flat ones and pitched ones, see `far.mjs`. */
+export const ROOFS = { 255: 0xa79c91, 254: 0xb0694c } as const;

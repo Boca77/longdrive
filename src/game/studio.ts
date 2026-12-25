@@ -107,7 +107,7 @@ export class Studio {
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
 
   constructor(private readonly world: World) {
-    this.flight = new Flight((x, z, y) => world.footAt(x, z, y + 1));
+    this.flight = new Flight((x, z, y) => world.footAt(x, z, y + 1), world.area);
     this.flight.rush = ['l3'];
     this.flight.onWheel = (turn) => this.turn(turn * 7.5);
     this.flight.onTap = (x, y) => this.tap(x, y);

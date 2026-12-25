@@ -1,0 +1,413 @@
+/** The city round about: squares are fetched, built and put up as one gets near, and cleared away behind. */
+import {
+  type BufferGeometry,
+  DataTexture,
+  Group,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  type Material,
+  Mesh,
+  type MeshLambertMaterial,
+  SRGBColorSpace,
+} from 'three';
+import type { TierSpec } from '../game/quality';
+import { type Bare, dress } from '../render/bake';
+import { parkedCarGeometry } from '../render/carModel';
+import { facadeMaterial } from '../render/city/facade';
+import { leafMaterial, type Trees } from '../render/foliage';
+import { handOver } from '../render/lod';
+import { surfaceMaterial } from '../render/materials';
+import { TREE_KINDS, type TreeKind } from '../world/scatter';
+import type { Crew } from './crew';
+import { Crowd } from './crowd';
+import type { Distance } from './distance';
+import { AREA, SHEET, TILE, TILES_X, TILES_Z } from './lie';
+import { smallModels } from './models';
+import type { Batch } from './plant';
+import { Reader, unpack } from './read';
+import { waterMaterial } from './water';
+import { type Body, COARSE, FINE, inArea, PLAN, type Skin } from './work';
+import type { SkopjeWorld } from './world';
+
+export interface Square {
+  id: number;
+  tx: number;
+  tz: number;
+  x: number;
+  z: number;
+  body: Part | null;
+  skin: Part | null;
+  plants: readonly Batch[];
+  /** A piece of the map, once it has been asked for. */
+  plan: HTMLCanvasElement | Uint8ClampedArray<ArrayBuffer> | null;
+  busy: { body: boolean; skin: boolean };
+  /** How often it could not be built. */
+  failed: number;
+  changed: number;
+}
+
+/** Everything that was put up at once. */
+interface Part {
+  group: Group;
+  ground: Mesh;
+  paint: DataTexture;
+  casts: Mesh[];
+}
+
+const LOW: readonly TreeKind[] = ['bush', 'vine', 'oleander'];
+/** Metres past where it is wanted at which a square is cleared away. */
+const LINGER = 220;
+/** Fetched files kept for when one comes back. */
+const SHEETS = 48;
+
+/** Metres from a place to the edge of a square, 0 inside it. */
+const away = (s: { x: number; z: number }, x: number, z: number): number =>
+  Math.hypot(Math.max(0, Math.abs(s.x - x) - TILE / 2), Math.max(0, Math.abs(s.z - z) - TILE / 2));
+
+export class City {
+  readonly group = new Group();
+  readonly squares = new Map<number, Square>();
+  readonly crowd = new Crowd();
+  /** Goes up whenever a square comes or goes. */
+  version = 0;
+  private near = 220;
+  private far = 1100;
+  private shade = 190;
+  private readonly sheets = new Map<string, Promise<Uint8Array[]>>();
+  /** What has been built, and waits for its turn to be put up. */
+  private readonly due: (() => void)[] = [];
+  private running = 0;
+  private readonly eye = { x: Infinity, z: Infinity };
+  private wanted: { square: Square; task: 'body' | 'skin'; first: number }[] = [];
+  private readonly paints = {
+    panes: facadeMaterial(),
+    solid: surfaceMaterial({ mottle: 0.05 }),
+    paved: surfaceMaterial({
+      mottle: 0.05,
+      snow: 0.45,
+      sheen: true,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+      polygonOffsetUnits: -2,
+    }),
+    painted: surfaceMaterial({
+      mottle: 0.05,
+      snow: 0.45,
+      polygonOffset: true,
+      polygonOffsetFactor: -2,
+      polygonOffsetUnits: -4,
+    }),
+    water: waterMaterial(),
+  };
+  /** Grounds that are free to be painted anew. */
+  private readonly grounds: MeshLambertMaterial[] = [];
+
+  constructor(
+    private readonly world: SkopjeWorld,
+    private readonly crew: Crew,
+    private readonly distance: Distance,
+    trees: Trees,
+  ) {
+    this.group.matrixAutoUpdate = false;
+    this.group.add(this.crowd.group);
+    const leaf = leafMaterial();
+    for (const [kind, models] of Object.entries(trees) as [TreeKind, readonly Bare[]][]) {
+      this.crowd.define(
+        kind,
+        models.map((model, i) => ({ models: [{ geometry: dress(model), material: leaf }], casts: i < 2 })),
+        true,
+      );
+    }
+    const plain = surfaceMaterial({ mottle: 0.05 });
+    for (const [kind, models] of Object.entries(smallModels()) as [
+      keyof ReturnType<typeof smallModels>,
+      readonly BufferGeometry[],
+    ][]) {
+      this.crowd.define(
+        kind,
+        models.map((geometry, i) => ({ models: [{ geometry, material: plain }], casts: i === 0 })),
+        false,
+      );
+    }
+    const cars = [parkedCarGeometry(0.42), parkedCarGeometry(0.16)];
+    this.crowd.define(
+      'car',
+      cars.map(({ paint, trim }, i) => ({
+        models: [
+          { geometry: paint, material: plain },
+          { geometry: trim, material: plain, plain: true },
+        ],
+        casts: i === 0,
+      })),
+      true,
+    );
+  }
+
+  setTier(t: TierSpec): void {
+    this.near = t.reach < 100 ? 110 : t.reach < 250 ? 200 : 330;
+    this.far = t.horizon * 0.72;
+    this.shade = t.shadowDistance;
+    const { crowd } = this;
+    for (const kind of TREE_KINDS) {
+      const k = LOW.includes(kind) ? 0.6 : 1;
+      crowd.setLimits(
+        kind,
+        [...t.trees.map((d) => d * k), t.horizon * (k < 1 ? 0.3 : 0.8)],
+        t.treeShadows,
+        t.forest,
+      );
+    }
+    const { propDistance: fine, reach, smallShadows: s } = t;
+    crowd.setLimits('lamp', [fine, reach * 1.5], s);
+    crowd.setLimits('mast', [fine, reach * 2.4], s);
+    crowd.setLimits('car', [fine * 0.4, reach * 1.1], s);
+    crowd.setLimits('bench', [fine * 0.5, reach * 0.6], s);
+    crowd.setLimits('stop', [reach], s);
+    for (const kind of ['tap', 'bollard', 'bin'] as const) crowd.setLimits(kind, [fine], s);
+    this.eye.x = Infinity;
+  }
+
+  // --- Which squares there have to be --------------------------------------------------------
+
+  private square(tx: number, tz: number): Square {
+    const id = tz * TILES_X + tx;
+    let s = this.squares.get(id);
+    if (!s) {
+      s = {
+        id,
+        tx,
+        tz,
+        x: AREA.x0 + (tx + 0.5) * TILE,
+        z: AREA.z0 + (tz + 0.5) * TILE,
+        body: null,
+        skin: null,
+        plants: [],
+        plan: null,
+        busy: { body: false, skin: false },
+        failed: 0,
+        changed: 0,
+      };
+      this.squares.set(id, s);
+    }
+    return s;
+  }
+
+  /** Takes stock of what is missing about a place, and of what no longer has to be there. */
+  private survey(x: number, z: number): void {
+    const { far, near } = this;
+    this.wanted = [];
+    const reach = Math.ceil(far / TILE) + 1;
+    const [cx, cz] = [Math.floor((x - AREA.x0) / TILE), Math.floor((z - AREA.z0) / TILE)];
+    for (let tz = Math.max(0, cz - reach); tz <= Math.min(TILES_Z - 1, cz + reach); tz++) {
+      for (let tx = Math.max(0, cx - reach); tx <= Math.min(TILES_X - 1, cx + reach); tx++) {
+        if (!inArea(tx, tz)) continue;
+        const spot = { x: AREA.x0 + (tx + 0.5) * TILE, z: AREA.z0 + (tz + 0.5) * TILE };
+        const d = away(spot, x, z);
+        if (d > far) continue;
+        const s = this.square(tx, tz);
+        if (s.failed > 3) continue;
+        if (!s.body && !s.busy.body) this.wanted.push({ square: s, task: 'body', first: d });
+        // The ground under one's wheels comes before all else.
+        if (d < near && !s.skin && !s.busy.skin)
+          this.wanted.push({ square: s, task: 'skin', first: d < 40 ? d - 50 : d + 60 });
+      }
+    }
+    this.wanted.sort((a, b) => a.first - b.first);
+    for (const s of this.squares.values()) {
+      const d = away(s, x, z);
+      if (s.skin && d > near + LINGER) this.clear(s, 'skin');
+      if (s.body && d > far + LINGER) this.clear(s, 'body');
+      if (!s.body && !s.skin && !s.busy.body && !s.busy.skin && d > far + LINGER) this.squares.delete(s.id);
+    }
+  }
+
+  /** Whether nothing is on its way. */
+  get idle(): boolean {
+    return !this.running && !this.due.length && !this.wanted.length;
+  }
+
+  /** Whether everything stands within so many metres of a place. */
+  stands(x: number, z: number, reach: number, skin = Math.min(reach, 60)): boolean {
+    const [cx, cz] = [Math.floor((x - AREA.x0) / TILE), Math.floor((z - AREA.z0) / TILE)];
+    const n = Math.ceil(reach / TILE);
+    for (let tz = cz - n; tz <= cz + n; tz++) {
+      for (let tx = cx - n; tx <= cx + n; tx++) {
+        if (!inArea(tx, tz)) continue;
+        const d = away({ x: AREA.x0 + (tx + 0.5) * TILE, z: AREA.z0 + (tz + 0.5) * TILE }, x, z);
+        const s = this.squares.get(tz * TILES_X + tx);
+        if (s && s.failed > 3) continue;
+        if (d < reach && !s?.body) return false;
+        if (d < skin && !s?.skin) return false;
+      }
+    }
+    return true;
+  }
+
+  /** Sees to whatever is missing about a place. `most` limits what is put up at once. */
+  update(x: number, z: number, most = 1): void {
+    if (Math.hypot(x - this.eye.x, z - this.eye.z) > 24) {
+      Object.assign(this.eye, { x, z });
+      this.survey(x, z);
+      for (const s of this.squares.values()) this.dim(s);
+    }
+    for (let i = 0; i < most && this.due.length; i++) this.due.shift()!();
+    while (this.wanted.length && this.crew.free > 0 && this.due.length < 6) {
+      const { square, task } = this.wanted.shift()!;
+      void this.begin(square, task);
+      if (this.crew.alone) break;
+    }
+  }
+
+  /** Lets only what is close by cast a shadow. */
+  private dim(s: Square): void {
+    const on = away(s, this.eye.x, this.eye.z) < this.shade;
+    for (const part of [s.body, s.skin]) for (const m of part?.casts ?? []) m.castShadow = on;
+  }
+
+  private async begin(s: Square, task: 'body' | 'skin'): Promise<void> {
+    s.busy[task] = true;
+    this.running++;
+    const { tx, tz } = s;
+    try {
+      const made = await this.crew.ask(task, async () => ({ tx, tz, bytes: await this.bytes(tx, tz) }));
+      this.due.push(() => {
+        s.busy[task] = false;
+        // It may have been left behind meanwhile.
+        if (away(s, this.eye.x, this.eye.z) > (task === 'body' ? this.far : this.near) + LINGER) return;
+        if (task === 'body') this.raise(s, made as Body);
+        else this.pave(s, made as Skin);
+        this.version++;
+      });
+    } catch (error) {
+      console.warn(`Square ${tx},${tz} is not to be had:`, error);
+      s.busy[task] = false;
+      s.failed++;
+      this.eye.x = Infinity;
+    } finally {
+      this.running--;
+    }
+  }
+
+  private async bytes(tx: number, tz: number): Promise<Uint8Array> {
+    const n = SHEET / TILE;
+    const name = `${Math.floor(tx / n)}-${Math.floor(tz / n)}`;
+    let sheet = this.sheets.get(name);
+    if (sheet) this.sheets.delete(name);
+    else {
+      sheet = (async () => {
+        const answer = await fetch(`${import.meta.env.BASE_URL}skopje/${name}.sk`);
+        if (!answer.ok) throw new Error(`${answer.status} for ${name}`);
+        const r = new Reader(await unpack(await answer.arrayBuffer()));
+        return Array.from({ length: n * n }, () => r.raw(r.vu()).slice());
+      })();
+      sheet.catch(() => this.sheets.delete(name));
+    }
+    this.sheets.set(name, sheet);
+    if (this.sheets.size > SHEETS) this.sheets.delete(this.sheets.keys().next().value!);
+    return (await sheet)[(tz % n) * n + (tx % n)]!;
+  }
+
+  // --- Putting up and clearing away ----------------------------------------------------------
+
+  private mesh(part: Group, bare: Bare | null, material: Material, order = 0): Mesh | null {
+    if (!bare) return null;
+    const mesh = new Mesh(handOver(dress(bare)), material);
+    mesh.receiveShadow = true;
+    mesh.matrixAutoUpdate = false;
+    mesh.renderOrder = order;
+    part.add(mesh);
+    return mesh;
+  }
+
+  private ground(
+    part: Group,
+    bare: Bare,
+    dots: Uint8Array,
+    size: number,
+  ): { ground: Mesh; paint: DataTexture } {
+    const paint = new DataTexture(dots as Uint8Array<ArrayBuffer>, size, size);
+    paint.colorSpace = SRGBColorSpace;
+    paint.generateMipmaps = true;
+    paint.magFilter = LinearFilter;
+    paint.minFilter = LinearMipmapLinearFilter;
+    paint.anisotropy = 4;
+    paint.needsUpdate = true;
+    const material = this.grounds.pop() ?? surfaceMaterial({ mottle: 0.09, vertexColors: false, map: paint });
+    material.map = paint;
+    return { ground: this.mesh(part, bare, material)!, paint };
+  }
+
+  private raise(s: Square, b: Body): void {
+    const group = still(new Group());
+    const { ground, paint } = this.ground(group, b.ground, b.paint, COARSE);
+    const casts = [
+      this.mesh(group, b.panes, this.paints.panes),
+      this.mesh(group, b.solid, this.paints.solid),
+      this.mesh(group, b.decks, this.paints.solid),
+    ].filter((m) => m !== null);
+    this.mesh(group, b.water, this.paints.water);
+    ground.visible = !s.skin;
+    s.body = { group, ground, paint, casts };
+    s.plants = b.plants;
+    s.plan = b.plan;
+    this.group.add(group);
+    this.crowd.put(s.id, b.plants);
+    this.world.settle(s.id, b.hard, b.plants);
+    this.distance.show(s.id, true);
+    this.dim(s);
+  }
+
+  private pave(s: Square, k: Skin): void {
+    const group = still(new Group());
+    const { ground, paint } = this.ground(group, k.ground, k.paint, FINE);
+    this.mesh(group, k.paved, this.paints.paved, 1);
+    this.mesh(group, k.painted, this.paints.painted, 2);
+    this.mesh(group, k.marks, this.paints.painted, 2);
+    const trim = this.mesh(group, k.trim, this.paints.solid);
+    s.skin = { group, ground, paint, casts: trim ? [trim] : [] };
+    this.group.add(group);
+    if (s.body) s.body.ground.visible = false;
+    this.world.lay(s.id, k, k.hard);
+    this.distance.show(s.id, true);
+    this.dim(s);
+  }
+
+  private clear(s: Square, which: 'body' | 'skin'): void {
+    const part = s[which]!;
+    s[which] = null;
+    this.version++;
+    this.group.remove(part.group);
+    for (const o of part.group.children) (o as Mesh).geometry.dispose();
+    part.paint.dispose();
+    this.grounds.push(part.ground.material as MeshLambertMaterial);
+    if (which === 'skin') {
+      this.world.lift(s.id);
+      if (s.body) s.body.ground.visible = true;
+    } else {
+      this.world.unsettle(s.id);
+      this.crowd.drop(s.id);
+      s.plants = [];
+      s.plan = null;
+    }
+    if (!s.body && !s.skin) this.distance.show(s.id, false);
+  }
+
+  /** A square of the map, if there is one. */
+  sheet(id: number): HTMLCanvasElement | null {
+    const s = this.squares.get(id);
+    if (!s?.plan) return null;
+    if (!(s.plan instanceof HTMLCanvasElement)) {
+      const canvas = document.createElement('canvas');
+      canvas.width = canvas.height = PLAN;
+      canvas.getContext('2d')!.putImageData(new ImageData(s.plan, PLAN, PLAN), 0, 0);
+      s.plan = canvas;
+    }
+    return s.plan;
+  }
+}
+
+function still(g: Group): Group {
+  g.matrixAutoUpdate = false;
+  g.updateMatrixWorld = () => undefined;
+  return g;
+}

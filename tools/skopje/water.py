@@ -1,0 +1,58 @@
+"""Rivers, streams and lakes: where they are, and how high they stand."""
+import numpy as np, shapely
+from scipy import ndimage as nd
+from scipy.interpolate import interp1d
+from common import *
+
+# How far below its banks each river runs, in metres.
+DEEP = {'Вардар': 4.8, 'Треска': 3, 'Лепенец': 3, 'Серава': 1.6, 'Маркова Река': 1.6}
+
+def bodies():
+    """Areas of water, and lines of streams given a width."""
+    rows, geo = load('water', ['class', 'subtype', 'names'])
+    areas, lines = [], []
+    for r, g in zip(rows, geo):
+        name = ((r['names'] or {}).get('primary') or '')
+        c = r['class']
+        if g.geom_type in ('Polygon', 'MultiPolygon'):
+            if c in ('river', 'canal') or r['subtype'] == 'river': areas.append((name or 'river', 'river', g))
+            elif c in ('lake', 'pond', 'reservoir', 'water', 'basin') and g.area > 60: areas.append((name, 'still', g))
+            elif c == 'swimming_pool': areas.append((name, 'pool', g))
+        elif g.geom_type in ('LineString', 'MultiLineString') and c in ('river', 'stream', 'canal'):
+            lines.append((name, c, g))
+    return areas, lines
+
+def vardar(lines):
+    """The middle of the river from where it comes in to where it leaves."""
+    own = shapely.line_merge(shapely.union_all([g for n, c, g in lines if n in ('Вардар', 'Vardar') and c == 'river']))
+    parts = sorted(shapely.get_parts(own), key=lambda g: -g.length)
+    # Side channels are shorter than the river itself.
+    line = parts[0]
+    p = shapely.get_coordinates(line)
+    return shapely.LineString(p if p[0, 0] < p[-1, 0] else p[::-1])
+
+class Water:
+    def __init__(self, ground):
+        self.areas, self.lines = bodies()
+        line = self.river = vardar(self.lines)
+        rivers = [g for n, k, g in self.areas if k == 'river']
+        # Where nobody has drawn its banks, the river is about as wide as it is elsewhere.
+        extra = [g.buffer(w, cap_style='flat') for n, c, g in self.lines
+                 for w in [{'Треска': 9, 'Лепенец': 8, 'Маркова Река': 3}.get(n, 0)] if w]
+        big = shapely.union_all(rivers + extra)
+        self.big = big
+        s = np.arange(0, line.length, 60); p = shapely.get_coordinates(shapely.line_interpolate_point(line, s))
+        t = shapely.get_coordinates(shapely.line_interpolate_point(line, np.minimum(s + 5, line.length))) - p
+        n = np.c_[-t[:, 1], t[:, 0]] / (np.hypot(*t.T)[:, None] + 1e-9)
+        banks = np.array([ground(p + n * d) for d in (-140, -110, -85, -65, 65, 85, 110, 140)])
+        low = np.sort(banks, axis=0)[1:4].mean(axis=0)
+        low = nd.gaussian_filter1d(nd.median_filter(low, 21), 14)
+        level = (np.minimum.accumulate(low) + np.maximum.accumulate(low[::-1])[::-1]) / 2
+        self.s, self.at = s, level - DEEP['Вардар']
+        self.still = [(k, g, float(np.percentile(ground(shapely.get_coordinates(g.boundary)), 25)) - (0.5 if k == 'still' else 0))
+                      for n, k, g in self.areas if k != 'river']
+        self.ground = ground
+
+    def level(self, xy):
+        """Height of the river's surface nearest to a place."""
+        return np.interp(shapely.line_locate_point(self.river, shapely.points(xy)), self.s, self.at)

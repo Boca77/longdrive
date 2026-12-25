@@ -40,6 +40,65 @@ export interface Murmur {
   tune: number;
 }
 
+/** Something with a life of its own that takes no notice of anybody. */
+interface Extra {
+  group: Group;
+  update(dt: number): void;
+}
+
+/** Who and what there is on a map. */
+export interface Cast {
+  traffic: Traffic;
+  people: People;
+  animals: Animals;
+  plumes: readonly Plume[];
+  /** Where the fireworks go up at night. */
+  shows: { x: number; y: number; z: number }[];
+  /** High up, and further down. */
+  above: readonly Extra[];
+  below: readonly Extra[];
+}
+
+/** Everybody on the first map there was. */
+function rivieraCast(world: World): Cast {
+  const traffic = new Traffic(world);
+  const people = new People(world);
+  const animals = new Animals(world, people);
+  const plumes: Plume[] = [];
+  for (const p of world.sites.of('camp')) {
+    const w = toWorld(p, CAMP.fire.x, CAMP.fire.z);
+    plumes.push({ x: w.x, y: world.terrain.height(w.x, w.z) + 0.5, z: w.z, size: 1.2 });
+  }
+  for (const [i, p] of world.sites.of('chalet').entries()) {
+    const { chimney } = chaletPlan(p.seed);
+    if (i % 2 === 0)
+      plumes.push({ ...toWorld(p, chimney.x, chimney.z), y: p.y + chimney.y + 0.2, size: 1.1 });
+  }
+  // Steam from under the streets of the centre.
+  for (const s of CENTRE.streets) {
+    for (let t = -300, i = 0; t < 300; t += 97, i++) {
+      const w = s.axis === 'u' ? CENTRE.spot(s.at + s.half - 0.5, t) : CENTRE.spot(t, s.at - s.half + 0.5);
+      if (hash2(s.at, i, 7) < 0.3 && CENTRE.distance(w.x, w.z, { u: 0, v: 0 }) < -20) {
+        plumes.push({ x: w.x, y: w.y + 0.05, z: w.z, size: 0.62 });
+      }
+    }
+  }
+  const beach = world.spawn('coast');
+  const plaza = CENTRE.spot(OBELISK.u, OBELISK.v);
+  return {
+    traffic,
+    people,
+    animals,
+    plumes,
+    shows: [
+      { x: plaza.x, y: plaza.y + 150, z: plaza.z },
+      { x: beach.x, y: 95, z: beach.z + 230 },
+    ],
+    above: [new Airship(), new Airliner()],
+    below: [new Fleet(), new Biplane()],
+  };
+}
+
 export class Life {
   readonly group = new Group();
   readonly traffic: Traffic;
@@ -60,10 +119,7 @@ export class Life {
   private readonly vehicles = new VehicleModels();
   private readonly folk = new FolkModels();
   private readonly beasts: BeastModels;
-  private readonly fleet = new Fleet();
-  private readonly biplane = new Biplane();
-  private readonly airship = new Airship();
-  private readonly airliner = new Airliner();
+  private readonly extras: readonly Extra[];
   private readonly fireworks: Fireworks;
   private readonly riders = new WeakMap<Vehicle, Outfit>();
   private readonly rng = new Rng(616);
@@ -76,46 +132,21 @@ export class Life {
   /** Cars in a race, to be heard going by. */
   racers: readonly (Driver & { speed: number })[] = [];
 
-  constructor(world: World) {
-    this.traffic = new Traffic(world);
-    this.people = new People(world);
-    this.animals = new Animals(world, this.people);
+  constructor(world: World, cast = rivieraCast(world)) {
+    this.traffic = cast.traffic;
+    this.people = cast.people;
+    this.animals = cast.animals;
     this.beasts = new BeastModels(this.animals.all);
-    const plumes: Plume[] = [];
-    for (const p of world.sites.of('camp')) {
-      const w = toWorld(p, CAMP.fire.x, CAMP.fire.z);
-      plumes.push({ x: w.x, y: world.terrain.height(w.x, w.z) + 0.5, z: w.z, size: 1.2 });
-    }
-    for (const [i, p] of world.sites.of('chalet').entries()) {
-      const { chimney } = chaletPlan(p.seed);
-      if (i % 2 === 0)
-        plumes.push({ ...toWorld(p, chimney.x, chimney.z), y: p.y + chimney.y + 0.2, size: 1.1 });
-    }
-    // Steam from under the streets of the centre.
-    for (const s of CENTRE.streets) {
-      for (let t = -300, i = 0; t < 300; t += 97, i++) {
-        const w = s.axis === 'u' ? CENTRE.spot(s.at + s.half - 0.5, t) : CENTRE.spot(t, s.at - s.half + 0.5);
-        if (hash2(s.at, i, 7) < 0.3 && CENTRE.distance(w.x, w.z, { u: 0, v: 0 }) < -20) {
-          plumes.push({ x: w.x, y: w.y + 0.05, z: w.z, size: 0.62 });
-        }
-      }
-    }
-    const beach = world.spawn('coast');
-    const plaza = CENTRE.spot(OBELISK.u, OBELISK.v);
-    this.fireworks = new Fireworks([
-      { x: plaza.x, y: plaza.y + 150, z: plaza.z },
-      { x: beach.x, y: 95, z: beach.z + 230 },
-    ]);
+    this.fireworks = new Fireworks(cast.shows);
+    this.extras = [...cast.below, ...cast.above];
     this.group.add(
-      this.airship.group,
-      this.airliner.group,
+      ...cast.above.map((e) => e.group),
       this.fireworks.points,
       this.vehicles.group,
       this.folk.group,
       this.beasts.group,
-      this.fleet.group,
-      this.biplane.group,
-      createSmoke(plumes),
+      ...cast.below.map((e) => e.group),
+      createSmoke(cast.plumes),
     );
   }
 
@@ -171,10 +202,7 @@ export class Life {
       this.traffic.vehicles.filter((v) => v.loose),
     );
     this.animals.update(dt, car);
-    this.fleet.update(calm ? 0 : dt);
-    this.biplane.update(calm ? 0 : dt);
-    this.airship.update(calm ? 0 : dt);
-    this.airliner.update(calm ? 0 : dt);
+    for (const e of this.extras) e.update(calm ? 0 : dt);
     this.fireworks.update(dt, calm ? 0 : dark, car.x, car.z);
     this.listen(car);
   }

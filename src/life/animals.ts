@@ -81,7 +81,9 @@ export class Animals {
   constructor(
     private readonly world: World,
     people: People,
+    empty = false,
   ) {
+    if (empty) return;
     const { rng } = this;
     // Town dogs go where their people go.
     for (const p of people.all) {

@@ -210,6 +210,30 @@ body.pad :is(button, select, input):focus {
   font-size: clamp(19px, 2.3cqw, 28px);
 }
 
+#maps {
+  align-self: start;
+  display: flex;
+  margin: clamp(12px, 2.4cqh, 22px) 0 0 var(--safe-l);
+  overflow: hidden;
+  border-radius: var(--round);
+  background: var(--glass);
+  pointer-events: auto;
+}
+
+#maps button {
+  border-radius: var(--round);
+  background: none;
+}
+
+#maps button:hover {
+  background: rgb(255 243 223 / 0.14);
+}
+
+#maps [aria-pressed='true'] {
+  background: var(--paper);
+  color: var(--ink);
+}
+
 #title .corner button {
   background: var(--glass);
 }

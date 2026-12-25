@@ -21,12 +21,12 @@ import { MAP, MAP_D, MAP_W } from '../world/nature';
 import { TALL_LAMP } from '../world/scatter';
 import type { World } from '../world/world';
 import { AIR } from './light';
-import { LAMP_FLOOR, LAMP_RISE } from './openAir';
+import { LAMP_RISE } from './openAir';
 import { vehicleMatrix } from './props/vehicles';
 
 type Rgb = readonly [number, number, number];
 
-interface Bulb {
+export interface Bulb {
   x: number;
   y: number;
   z: number;
@@ -36,8 +36,8 @@ interface Bulb {
   color: Rgb;
 }
 
-const WARM: Rgb = [1, 0.62, 0.28];
-const PALE: Rgb = [1, 0.84, 0.6];
+export const WARM: Rgb = [1, 0.62, 0.28];
+export const PALE: Rgb = [1, 0.84, 0.6];
 const RED: Rgb = [1, 0.09, 0.05];
 
 /** Light on the ground round the foot of a lamp. */
@@ -51,7 +51,13 @@ export interface Pool {
 }
 
 /** Every lamp that stands still. */
-function bulbs(world: World): { bulbs: Bulb[]; pools: Pool[] } {
+export interface Lamps {
+  bulbs: Bulb[];
+  /** Those in the streets come first, in the order of their bulbs. */
+  pools: Pool[];
+}
+
+function lampsIn(world: World): Lamps {
   const out: Bulb[] = [];
   const pools: Pool[] = [];
   const raised = (x: number, y: number, z: number): boolean => y - world.terrain.height(x, z) > 3;
@@ -83,30 +89,41 @@ function bulbs(world: World): { bulbs: Bulb[]; pools: Pool[] } {
   return { bulbs: out, pools };
 }
 
+/** The stretch of land that the light on the ground is known for. */
+export interface Sheet {
+  x0: number;
+  z0: number;
+  w: number;
+  d: number;
+  across: number;
+  down: number;
+  floor: number;
+}
+
 /** About 2.8 m to a texel. */
-const MAP_ACROSS = 1856;
-const MAP_DOWN = 1024;
+const WHOLE: Sheet = { x0: MAP.x0, z0: MAP.z0, w: MAP_W, d: MAP_D, across: 1856, down: 1024, floor: -10 };
 
 /** Adds the light of one lamp to the map of them all, or takes it out again. */
-function shine(data: Uint8Array, pool: Pool, sign: 1 | -1, nearest?: Float32Array): void {
+function shine(data: Uint8Array, on: Sheet, pool: Pool, sign: 1 | -1, nearest?: Float32Array): void {
   const { x, z, y, r, raised } = pool;
-  const cx = MAP_W / MAP_ACROSS;
-  const cz = MAP_D / MAP_DOWN;
+  const { x0, z0, across, down } = on;
+  const cx = on.w / across;
+  const cz = on.d / down;
   // The height reaches a little further than the light, so that it is right up to the edge.
   const reach = r + cx * 2;
-  const i1 = Math.min(MAP_ACROSS - 1, Math.ceil((x + reach - MAP.x0) / cx));
-  const j1 = Math.min(MAP_DOWN - 1, Math.ceil((z + reach - MAP.z0) / cz));
-  for (let j = Math.max(0, Math.floor((z - reach - MAP.z0) / cz)); j <= j1; j++) {
-    for (let i = Math.max(0, Math.floor((x - reach - MAP.x0) / cx)); i <= i1; i++) {
-      const d = Math.hypot((i + 0.5) * cx + MAP.x0 - x, (j + 0.5) * cz + MAP.z0 - z);
+  const i1 = Math.min(across - 1, Math.ceil((x + reach - x0) / cx));
+  const j1 = Math.min(down - 1, Math.ceil((z + reach - z0) / cz));
+  for (let j = Math.max(0, Math.floor((z - reach - z0) / cz)); j <= j1; j++) {
+    for (let i = Math.max(0, Math.floor((x - reach - x0) / cx)); i <= i1; i++) {
+      const d = Math.hypot((i + 0.5) * cx + x0 - x, (j + 0.5) * cz + z0 - z);
       if (d > reach) continue;
-      const k = (j * MAP_ACROSS + i) * 2 + (raised ? 1 : 0);
+      const k = (j * across + i) * 2 + (raised ? 1 : 0);
       const t = Math.max(0, 1 - (d / r) ** 2);
       const more = t * t * (r > 14 ? 140 : 215);
       data[k * 2] = Math.max(0, Math.min(255, data[k * 2]! + sign * more));
       if (!nearest || d >= nearest[k]!) continue;
       nearest[k] = d;
-      data[k * 2 + 1] = Math.max(0, Math.min(255, ((y - LAMP_FLOOR) / LAMP_RISE) * 255));
+      data[k * 2 + 1] = Math.max(0, Math.min(255, ((y - on.floor) / LAMP_RISE) * 255));
     }
   }
 }
@@ -115,11 +132,11 @@ function shine(data: Uint8Array, pool: Pool, sign: 1 | -1, nearest?: Float32Arra
  * Lamplight on the ground, seen from above: strength in red, height of that ground in green. The same
  * for what is up on bridges in blue and alpha, as one road may well be lit right above another.
  */
-export function lampMap(pools: readonly Pool[]): DataTexture {
-  const data = new Uint8Array(MAP_ACROSS * MAP_DOWN * 4);
-  const nearest = new Float32Array(MAP_ACROSS * MAP_DOWN * 2).fill(Infinity);
-  for (const pool of pools) shine(data, pool, 1, nearest);
-  const t = new DataTexture(data, MAP_ACROSS, MAP_DOWN, RGBAFormat);
+export function lampMap(pools: readonly Pool[], on = WHOLE): DataTexture {
+  const data = new Uint8Array(on.across * on.down * 4);
+  const nearest = new Float32Array(on.across * on.down * 2).fill(Infinity);
+  for (const pool of pools) shine(data, on, pool, 1, nearest);
+  const t = new DataTexture(data, on.across, on.down, RGBAFormat);
   t.minFilter = t.magFilter = LinearFilter;
   t.needsUpdate = true;
   return t;
@@ -238,6 +255,11 @@ class Halos {
     this.at.needsUpdate = this.look.needsUpdate = true;
   }
 
+  dispose(): void {
+    this.geometry.dispose();
+    for (const m of [this.halos, this.streaks]) (m.material as ShaderMaterial).dispose();
+  }
+
   show(): void {
     this.halos.visible = this.count > 0;
     this.streaks.visible = this.count > 0 && AIR.uWet.value > 0;
@@ -269,31 +291,45 @@ export interface LitCar {
 
 export class Lamplight {
   readonly group = new Group();
-  private readonly fixed: Halos;
+  private fixed!: Halos;
   private readonly moving = new Halos(200);
   private readonly m = new Matrix4();
   private readonly p = new Vector3();
 
-  private readonly lit: Bulb[];
-  private readonly pools: Pool[];
-  private readonly map: DataTexture;
+  private lamps!: Lamps;
+  private sheet!: Sheet;
+  private map!: DataTexture;
   /** The light on the ground as it was before any lamp went out. */
   private whole: Uint8Array | null = null;
 
-  constructor(world: World) {
-    const { bulbs: lit, pools } = bulbs(world);
-    this.lit = lit;
-    this.pools = pools;
-    this.map = lampMap(pools);
+  constructor(world: World, lamps = lampsIn(world), sheet = WHOLE) {
+    this.group.add(this.moving.group);
+    this.lay(lamps, sheet);
+  }
+
+  /** Puts up another lot of lamps in place of those there are. */
+  lay(lamps: Lamps, sheet: Sheet): void {
+    Object.assign(this, { lamps, sheet });
+    this.whole = null;
+    this.map?.dispose();
+    this.map = lampMap(lamps.pools, sheet);
     AIR.uLampMap.value = this.map;
-    this.fixed = new Halos(lit.length);
+    AIR.uLampBox.value.set(sheet.x0, sheet.z0, sheet.w, sheet.d);
+    AIR.uLampFloor.value = sheet.floor;
+    if (!this.fixed || this.fixed.most < lamps.bulbs.length) {
+      if (this.fixed) {
+        this.group.remove(this.fixed.group);
+        this.fixed.dispose();
+      }
+      this.fixed = new Halos(lamps.bulbs.length);
+      this.group.add(this.fixed.group);
+    }
     this.light();
-    this.group.add(this.fixed.group, this.moving.group);
   }
 
   private light(): void {
     this.fixed.begin();
-    for (const b of this.lit) this.fixed.add(b.x, b.y, b.z, b.up, b.color, 1, b.size);
+    for (const b of this.lamps.bulbs) this.fixed.add(b.x, b.y, b.z, b.up, b.color, 1, b.size);
     this.fixed.end();
   }
 
@@ -302,7 +338,7 @@ export class Lamplight {
     const data = this.map.image.data as Uint8Array;
     this.whole ??= data.slice();
     this.fixed.douse(lamp);
-    shine(data, this.pools[lamp]!, -1);
+    shine(data, this.sheet, this.lamps.pools[lamp]!, -1);
     this.map.needsUpdate = true;
   }
 

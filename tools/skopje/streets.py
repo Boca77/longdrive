@@ -1,0 +1,221 @@
+"""The street network: edges between junctions, how wide they are, and how high they run."""
+from collections import defaultdict
+from dataclasses import dataclass, field
+import numpy as np, shapely
+from scipy import sparse
+from scipy.sparse.linalg import spsolve
+from shapely.strtree import STRtree
+from common import *
+
+# Class: (number, metres across if two-way, if one-way, lanes each way, one-way lanes, pavement)
+KINDS = {
+    'motorway': (0, 11, 10.4, 2, 2, 0), 'trunk': (1, 11, 9.4, 1, 2, 0), 'primary': (2, 13, 9.8, 2, 3, 3.2),
+    'secondary': (3, 12.6, 9.8, 2, 3, 3.2), 'tertiary': (4, 8.2, 6.8, 1, 2, 2.4),
+    'residential': (5, 6, 4.6, 1, 1, 1.5), 'unclassified': (6, 6.4, 5, 1, 1, 0.9),
+    'living_street': (7, 5, 4.4, 1, 1, 0), 'service': (8, 4.2, 3.8, 1, 1, 0), 'track': (9, 3, 3, 1, 1, 0),
+    'pedestrian': (10, 5.5, 5.5, 0, 0, 0), 'footway': (11, 2.2, 2.2, 0, 0, 0), 'path': (12, 1.5, 1.5, 0, 0, 0),
+    'cycleway': (13, 2.2, 2.2, 0, 0, 0), 'steps': (14, 2.4, 2.4, 0, 0, 0), 'rail': (15, 3.4, 3.4, 0, 0, 0),
+}
+DRIVEN = set(range(10))
+UNKNOWN = {'unknown': 'service', 'bridleway': 'path'}
+
+@dataclass
+class Edge:
+    kind: str; a: int; b: int; pts: np.ndarray
+    oneway: bool = False; link: bool = False; name: str = ''; level: np.ndarray = None
+    bridge: np.ndarray = None; surface: str = ''; speed: int = 0; width: float = 0
+    y: np.ndarray = None; deck: np.ndarray = None; lanes: tuple = (1, 1)
+    @property
+    def number(self): return KINDS[self.kind][0]
+    @property
+    def half(self): return self.width / 2
+
+def spans(rules, key='value'):
+    for r in rules or []:
+        lo, hi = r.get('between') or (0, 1)
+        yield (0 if lo is None else lo), (1 if hi is None else hi), r[key]
+
+def read():
+    rows, geo = load('segment', ['id', 'subtype', 'class', 'names', 'connectors', 'access_restrictions', 'level_rules',
+                                 'road_flags', 'width_rules', 'speed_limits', 'road_surface'])
+    pieces, nodes, use = [], {}, defaultdict(int)
+    box = shapely.box(X0 - PAD, Z0 - PAD, X1 + PAD, Z1 + PAD)
+    keep = []
+    for r, g in zip(rows, geo):
+        kind = r['class']
+        if r['subtype'] == 'rail':
+            if kind not in ('standard_gauge', 'narrow_gauge'): continue
+            kind = 'rail'
+        kind = UNKNOWN.get(kind, kind)
+        if kind not in KINDS or g.geom_type != 'LineString' or not g.intersects(box): continue
+        flags = [v for f in r['road_flags'] or [] for v in f['values']]
+        if {'is_under_construction', 'is_abandoned', 'is_indoor'} & set(flags): continue
+        keep.append((r, g, kind))
+        for c in r['connectors'] or []: use[c['connector_id']] += 1
+    for r, g, kind in keep:
+        cs = sorted({(c['at'], c['connector_id']) for c in r['connectors'] or []})
+        cuts = [c for i, c in enumerate(cs) if i in (0, len(cs) - 1) or use[c[1]] > 1]
+        p = shapely.get_coordinates(g); at = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+        long = at[-1]
+        if long < 0.5: continue
+        if len(cuts) < 2: cuts = [(0, r['id'] + 'a'), (1, r['id'] + 'b')]
+        oneway = any(a['access_type'] == 'denied' and (a['when'] or {}).get('heading') == 'backward'
+                     and not (a['when'] or {}).get('mode') for a in r['access_restrictions'] or [])
+        flags = [(lo, hi, v) for f in r['road_flags'] or [] for lo, hi, v in
+                 [((f.get('between') or (0, 1))[0] or 0, (f.get('between') or (0, 1))[1] or 1, x) for x in f['values']]]
+        levels = list(spans(r['level_rules']))
+        width = next((w for *_, w in spans(r['width_rules'])), 0) or 0
+        limits = [s['max_speed']['value'] for s in r['speed_limits'] or [] if s.get('max_speed')]
+        n = KINDS[kind]
+        link = any(v == 'is_link' for *_, v in flags)
+        surf = next((w for *_, w in spans(r['road_surface'])), '') or ''
+        name = ((r['names'] or {}).get('primary') or '').strip()
+        for (s0, c0), (s1, c1) in zip(cuts, cuts[1:]):
+            if (s1 - s0) * long < 0.4: continue
+            inner = (at > s0 * long + 0.05) & (at < s1 * long - 0.05)
+            s = np.r_[s0 * long, at[inner], s1 * long]
+            # Level and bridges change along the way, so there have to be points where they do.
+            for lo, hi, _ in levels + [f for f in flags if f[2] == 'is_bridge']:
+                for q in (lo * long, hi * long):
+                    if s[0] < q < s[-1]: s = np.sort(np.append(s, q))
+            s = s[np.r_[True, np.diff(s) > 0.05]]
+            q = np.c_[np.interp(s, at, p[:, 0]), np.interp(s, at, p[:, 1])]
+            f = s / long; e = 1e-4
+            br = np.zeros(len(s), bool); lv = np.zeros(len(s), int)
+            for lo, hi, v in flags:
+                if v == 'is_bridge': br |= (f >= lo - e) & (f <= hi + e)
+                if v == 'is_tunnel': lv = np.where((f > lo + e) & (f < hi - e) | (hi - lo > .999), np.minimum(lv, -1), lv)
+            lv = np.where(br & (lv == 0), 1, lv)
+            for lo, hi, v in levels: lv = np.where((f >= lo - e) & (f <= hi + e), v, lv)
+            ids = [nodes.setdefault(c, len(nodes)) for c in (c0, c1)]
+            w = (n[2] if oneway else n[1]) if not link else (5.4 if n[0] < 3 else 4.8)
+            if width and 2 < width < 30: w = width
+            lanes = (n[4], 0) if oneway else (n[3], n[3])
+            if link: lanes = (1, 0 if oneway else 1)
+            pieces.append(Edge(kind, *ids, q, oneway, link, name, lv, br, surf, limits[0] if limits else 0, w, lanes=lanes))
+    return pieces, len(nodes)
+
+def merge(edges, count):
+    """Joins what runs on unchanged where nothing else meets it."""
+    at = defaultdict(list)
+    for i, e in enumerate(edges):
+        at[e.a].append(i); at[e.b].append(i)
+    like = lambda e, f: (e.kind, e.oneway, e.link, e.name, e.width) == (f.kind, f.oneway, f.link, f.name, f.width)
+    alive = dict(enumerate(edges))
+    def flip(e):
+        e.a, e.b = e.b, e.a; e.pts = e.pts[::-1]; e.level = e.level[::-1]; e.bridge = e.bridge[::-1]
+    for n, ids in at.items():
+        ids = [i for i in ids if i in alive]
+        if len(ids) != 2 or ids[0] == ids[1]: continue
+        i, j = ids; e, f = alive[i], alive[j]
+        if not like(e, f) or e.a == e.b or f.a == f.b: continue
+        if e.b != n:
+            if e.oneway:
+                (i, e), (j, f) = (j, f), (i, e)
+                if e.b != n or f.a != n: continue
+            else: flip(e)
+        if f.a != n:
+            if f.oneway: continue
+            flip(f)
+        if e.a == f.b: continue
+        e.pts = np.vstack([e.pts, f.pts[1:]]); e.bridge = np.r_[e.bridge[:-1], e.bridge[-1] | f.bridge[0], f.bridge[1:]]
+        e.level = np.r_[e.level[:-1], max(e.level[-1], f.level[0], key=abs), f.level[1:]]
+        e.b = f.b; del alive[j]
+        at[f.b] = [i if k == j else k for k in at[f.b]]
+    return list(alive.values())
+
+def tidy(edges):
+    """Without what lies underground, or leads from one bit of nothing to another."""
+    out = []
+    for e in edges:
+        if (e.level < 0).mean() > 0.6 and e.number not in (0, 1, 2, 3, 4, 5, 6): continue
+        if e.number in (11, 12, 13, 14) and (e.level < 0).any(): continue
+        out.append(e)
+    return out
+
+def resample(e, step=8.0):
+    p = e.pts; s = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]
+    n = max(1, int(np.ceil(s[-1] / step))); t = np.unique(np.r_[s, np.linspace(0, s[-1], n + 1)])
+    t = t[np.r_[True, np.diff(t) > 0.4]]; t[-1] = s[-1]
+    if len(t) < 2: t = np.array([0, s[-1]])
+    seg = np.clip(np.searchsorted(s, t, 'right') - 1, 0, len(s) - 2)
+    e.bridge = np.array([(e.bridge[i] and e.bridge[i + 1]) or (abs(s[i] - q) < 1e-6 and e.bridge[i]) for i, q in zip(seg, t)])
+    e.level = np.array([e.level[i] if q - s[i] < s[i + 1] - q else e.level[i + 1] for i, q in zip(seg, t)])
+    e.pts = np.c_[np.interp(t, s, p[:, 0]), np.interp(t, s, p[:, 1])]
+    e.s = t
+
+CLEAR = lambda up, low: 7.0 if low == 15 else 5.9 if up == 15 else 5.7 if up < 10 else 5.2
+
+def crossings(edges):
+    lines = [shapely.LineString(e.pts) for e in edges]; tree = STRtree(lines)
+    a, b = tree.query(lines, predicate='crosses'); out = []
+    for i, j in zip(a, b):
+        if i >= j: continue
+        e, f = edges[i], edges[j]
+        x = shapely.get_coordinates(shapely.intersection(lines[i], lines[j]))
+        for q in x[:4]:
+            k = int(np.argmin(np.hypot(*(e.pts - q).T))); m = int(np.argmin(np.hypot(*(f.pts - q).T)))
+            u, v = e.level[k], f.level[m]
+            if u == v:
+                if e.bridge[k] == f.bridge[m]: continue
+                u, v = int(e.bridge[k]), int(f.bridge[m])
+            out.append((i, k, j, m) if u > v else (j, m, i, k))
+    return out
+
+def heights(edges, count, ground, wet):
+    """
+    How high everything runs: as the land lies, but evenly, straight across water, and well over
+    whatever it crosses. A beam on springs, more or less.
+    """
+    index, total = [], count
+    for e in edges:
+        n = len(e.pts); index.append(np.r_[e.a, np.arange(total, total + n - 2), e.b]); total += n - 2
+    pos = np.zeros((total, 2)); hold = np.zeros(total)
+    for e, ix in zip(edges, index):
+        pos[ix] = e.pts
+        free = e.bridge | wet(e.pts)
+        d = np.gradient(e.s) if len(e.s) > 1 else np.ones(1)
+        hold[ix] = np.maximum(hold[ix], np.where(free, 1e-5, np.minimum(d, 8)) * (3 if e.number == 15 else 1))
+    g = ground(pos)
+    R, C, V, B = [], [], [], []; row = 0
+    def term(cols, vals, rhs, w):
+        nonlocal row
+        R.extend([row] * len(cols)); C.extend(cols); V.extend(np.asarray(vals) * w); B.append(rhs * w); row += 1
+    for i in range(total):
+        term([i], [1], g[i], np.sqrt(max(hold[i], 1e-5)))
+    stiff = {15: 95, 0: 62, 1: 55}
+    def bend(i, j, k, h1, h2, L):
+        h1, h2 = max(h1, 2), max(h2, 2); w = L ** 2 * np.sqrt(2 / (h1 + h2))
+        term([i, j, k], [1 / h1 * 2 / (h1 + h2), -(1 / h1 + 1 / h2) * 2 / (h1 + h2), 1 / h2 * 2 / (h1 + h2)], 0, w * (h1 + h2) / 2)
+    at = defaultdict(list)
+    for m, (e, ix) in enumerate(zip(edges, index)):
+        L = stiff.get(e.number, 34 if e.number < 10 else 16); h = np.diff(e.s)
+        for k in range(1, len(ix) - 1): bend(ix[k - 1], ix[k], ix[k + 1], h[k - 1], h[k], L)
+        d0 = e.pts[1] - e.pts[0]; d1 = e.pts[-2] - e.pts[-1]
+        at[e.a].append((ix[1], h[0], d0 / (np.hypot(*d0) + 1e-9), L)); at[e.b].append((ix[-2], h[-1], d1 / (np.hypot(*d1) + 1e-9), L))
+    for n, arms in at.items():
+        for x in range(len(arms)):
+            for y in range(x + 1, len(arms)):
+                (i, h1, u, L1), (j, h2, v, L2) = arms[x], arms[y]
+                if i != j and u @ v < -0.8: bend(i, n, j, h1, h2, min(L1, L2))
+    ends = [{e.a, e.b} for e in edges]
+    cross = [(index[i][k], index[j][m], CLEAR(edges[i].number, edges[j].number))
+             for i, k, j, m in crossings(edges) if not ends[i] & ends[j]]
+    A = sparse.csr_matrix((V, (R, C)), (row, total)); b = np.array(B)
+    AtA, Atb = (A.T @ A).tocsc(), A.T @ b
+    ease = np.zeros(total); y = spsolve(AtA, Atb)
+    for turn in range(3):
+        # What passes over makes way for what passes under, and not the other way round.
+        pull = np.zeros(total); goal = np.zeros(total)
+        for u, l, c in cross:
+            if y[l] + c > goal[u] and (turn or y[u] - y[l] < c): pull[u], goal[u] = 3e3, y[l] + c
+        # Streets up a hill are cut into it rather than follow every bump.
+        for e, ix in zip(edges, index):
+            if e.number > 8: continue
+            s = np.abs(np.diff(y[ix])) / np.maximum(np.diff(e.s), 1)
+            bad = np.flatnonzero(s > 0.105)
+            ease[ix[bad]] = ease[ix[bad + 1]] = np.maximum(ease[ix[bad]], 0.93)
+        slack = -hold * ease
+        y = spsolve(AtA + sparse.diags(pull + slack), Atb + pull * goal + slack * g)
+    for e, ix in zip(edges, index): e.y = y[ix]
+    return y, cross

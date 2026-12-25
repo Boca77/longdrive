@@ -1,0 +1,251 @@
+/** What the helpers do for Skopje: from a square as it is written down to all there is to draw of it. */
+import type { Bare } from '../render/bake';
+import { layTrees, type Trees } from '../render/foliage';
+import { Decks, layDecks } from './deck';
+import { AREA, Lay, type Lie, TILE } from './lie';
+import { layGround, layStreets, picture, stepFor } from './pave';
+import { type Batch, crowded, erect, fence, plant, TAKEN } from './plant';
+import { raise, trim, Yard } from './raise';
+import { strip } from '../render/bake';
+import { lay, LAID, Land, LAND_ROW, readTile, type Tile } from './tile';
+
+/** The body of a square: how it looks from any distance but the furthest. */
+export interface Body {
+  ground: Bare;
+  /** Its ground from above, {@link COARSE} dots to the side. */
+  paint: Uint8Array;
+  panes: Bare | null;
+  solid: Bare | null;
+  decks: Bare | null;
+  water: Bare | null;
+  plants: Batch[];
+  /** See `Yard.hard`. */
+  hard: Float32Array;
+  /** For the map in the corner, {@link PLAN} dots to the side. */
+  plan: Uint8ClampedArray<ArrayBuffer>;
+}
+
+/** What only shows from close by, and what wheels need to know. */
+export interface Skin {
+  ground: Bare;
+  paint: Uint8Array;
+  paved: Bare;
+  painted: Bare | null;
+  marks: Bare | null;
+  trim: Bare | null;
+  /** What lies where, see `lay`. */
+  laid: Uint8Array;
+  land: Uint8Array;
+  hard: Float32Array;
+  places: Places;
+}
+
+/** Where people may walk and sit. */
+export interface Places {
+  /** Walks to and fro: x and z in turn. */
+  paths: Float32Array[];
+  benches: Float32Array;
+}
+
+export const COARSE = 256;
+export const FINE = 512;
+export const PLAN = 384;
+
+export interface Makes {
+  models: { order: null; made: Trees };
+  body: { order: Order; made: Body };
+  skin: { order: Order; made: Skin };
+}
+export type Task = keyof Makes;
+export interface Order {
+  tx: number;
+  tz: number;
+  bytes: Uint8Array;
+}
+
+export type Message =
+  { say: 'city'; bytes: Uint8Array } | { say: 'do'; id: number; task: Task; order: Makes[Task]['order'] };
+export type Reply = { id: number; made: Makes[Task]['made'] } | { id: number; failed: string };
+
+/** What a helper has to know before it can do anything. */
+export class Shop {
+  readonly decks: Decks;
+  private last: { key: string; tile: Tile; laid: Uint8Array } | null = null;
+
+  constructor(readonly lie: Lie) {
+    this.decks = new Decks(lie);
+  }
+
+  do<T extends Task>(task: T, order: Makes[T]['order']): Makes[T]['made'] {
+    if (task === 'models') return layTrees() as Makes[T]['made'];
+    const o = order as Order;
+    return (task === 'body' ? this.body(o) : this.skin(o)) as Makes[T]['made'];
+  }
+
+  private open({ tx, tz, bytes }: Order): { tile: Tile; laid: Uint8Array } {
+    const key = `${tx},${tz}`;
+    if (this.last?.key !== key) {
+      const tile = readTile(tx, tz, bytes);
+      this.last = { key, tile, laid: lay(tile) };
+    }
+    return this.last!;
+  }
+
+  private body(order: Order): Body {
+    const { lie } = this;
+    const { tile, laid } = this.open(order);
+    const { x0, z0 } = tile;
+    const shell = raise(lie, tile);
+    const old = new Yard(lie);
+    fence(lie, tile, old, true);
+    erect(lie, tile, old);
+    const on = (x: number, z: number): number =>
+      laid[
+        Math.min(LAID - 1, Math.max(0, Math.floor((z - z0) * 2))) * LAID +
+          Math.min(LAID - 1, Math.max(0, Math.floor((x - x0) * 2)))
+      ]!;
+    const decks = layDecks(lie, this.decks, x0, z0, (x, z) => {
+      const v = on(x, z);
+      return v === Lay.None || v === Lay.Verge || v === Lay.Water;
+    });
+    const wet = tile.surfaces.some((s) => s.lay === Lay.Water) ? pool(lie, tile) : null;
+    return {
+      ground: layGround(lie, x0, z0, 16, 9),
+      paint: picture(tile, laid, COARSE),
+      panes: shell.panes,
+      solid: shell.solid,
+      decks: joined([decks.mesh, old.solid.empty ? null : strip(old.solid.build())]),
+      water: wet,
+      plants: plant(lie, tile, laid),
+      hard: new Float32Array([...shell.hard, ...old.hard, ...decks.hard]),
+      plan: chart(tile, laid),
+    };
+  }
+
+  private skin(order: Order): Skin {
+    const { lie } = this;
+    const { tile, laid } = this.open(order);
+    const { x0, z0 } = tile;
+    const streets = layStreets(lie, tile);
+    const yard = new Yard(lie);
+    fence(lie, tile, yard, false);
+    const fine = [trim(lie, tile), yard.solid.empty ? null : strip(yard.solid.build())];
+    const decks = layDecks(lie, this.decks, x0, z0, () => false);
+    return {
+      ground: layGround(lie, x0, z0, stepFor(lie, x0, z0)),
+      paint: picture(tile, laid, FINE),
+      paved: streets.paved,
+      painted: streets.painted,
+      marks: decks.paint,
+      trim: joined(fine),
+      laid: laid.slice(),
+      land: tile.land.slice(),
+      hard: new Float32Array(yard.hard),
+      places: findPlaces(tile),
+    };
+  }
+}
+
+function pool(lie: Lie, tile: Tile): Bare | null {
+  return layStreets(lie, { ...tile, surfaces: tile.surfaces.filter((s) => s.lay === Lay.Water), stripes: [] })
+    .water;
+}
+
+/** Puts what a `GeoBuilder` has made into one. */
+export function joined(parts: readonly (Bare | null)[]): Bare | null {
+  const all = parts.filter((p) => p !== null);
+  if (all.length < 2) return all[0] ?? null;
+  const counts = all.map((p) => p.attributes[0]!.array.length / 3);
+  const points = counts.reduce((a, b) => a + b, 0);
+  const attributes = all[0]!.attributes.map((a, k) => {
+    const Kind = a.array.constructor as new (n: number) => typeof a.array;
+    const array = new Kind(points * a.size);
+    let at = 0;
+    for (const p of all) {
+      array.set(p.attributes[k]!.array, at);
+      at += p.attributes[k]!.array.length;
+    }
+    return { ...a, array };
+  });
+  const corners = all.reduce((n, p) => n + p.index!.length, 0);
+  const index = points > 65535 ? new Uint32Array(corners) : new Uint16Array(corners);
+  let [at, base] = [0, 0];
+  all.forEach((p, i) => {
+    for (const v of p.index!) index[at++] = v + base;
+    base += counts[i]!;
+  });
+  return { attributes, index, box: null, sphere: roundOf(attributes[0]!.array as Float32Array) };
+}
+
+function roundOf(pos: Float32Array): number[] {
+  const lo = [Infinity, Infinity, Infinity];
+  const hi = [-Infinity, -Infinity, -Infinity];
+  for (let i = 0; i < pos.length; i++) {
+    const v = pos[i]!;
+    const a = i % 3;
+    if (v < lo[a]!) lo[a] = v;
+    if (v > hi[a]!) hi[a] = v;
+  }
+  const r = Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) / 2;
+  return [...lo.map((v, a) => (v + hi[a]!) / 2), r];
+}
+
+/** Colours of the map: by what lies there, and by what the land is like. */
+const MAPPED = [
+  0, 0xfff3df, 0xead9bd, 0xf2dcb4, 0xe6d5b8, 0xc79a6b, 0xa9b65c, 0xe2cfa9, 0xb7a596, 0x4e9ea0,
+] as const;
+const LANDS: Partial<Record<number, number>> = {
+  [Land.Park]: 0x9fb050,
+  [Land.Wood]: 0x7f9145,
+  [Land.Scrub]: 0xb0ab58,
+  [Land.Field]: 0xd9c070,
+  [Land.Meadow]: 0xb9b862,
+  [Land.Pitch]: 0x8fb05a,
+  [Land.Orchard]: 0xa9b25a,
+  [Land.Graves]: 0xa8ad6c,
+  [Land.Vines]: 0xb59f5c,
+  [Land.Sand]: 0xeed9a8,
+};
+const PLOT = 0xd5c49c;
+const ROOF = 0xc98d70;
+const EAVES = 0x8f5f57;
+
+function chart(tile: Tile, laid: Uint8Array): Uint8ClampedArray<ArrayBuffer> {
+  const busy = crowded(tile, laid);
+  const out = new Uint8ClampedArray(PLAN * PLAN * 4);
+  const per = LAID / PLAN;
+  for (let j = 0; j < PLAN; j++) {
+    for (let i = 0; i < PLAN; i++) {
+      const at = Math.floor((j + 0.5) * per) * LAID + Math.floor((i + 0.5) * per);
+      const v = busy[at]!;
+      let c: number;
+      if (v === TAKEN) {
+        // Houses throw a thin line of shade to the south-east.
+        const beside =
+          busy[Math.min(busy.length - 1, at + 3)] !== TAKEN ||
+          busy[Math.min(busy.length - 1, at + 3 * LAID)] !== TAKEN;
+        c = beside ? EAVES : ROOF;
+      } else if (v) c = MAPPED[v]!;
+      else {
+        const land =
+          tile.land[Math.floor(((j + 0.5) * per) / 8) * LAND_ROW + Math.floor(((i + 0.5) * per) / 8)]!;
+        c = LANDS[land] ?? PLOT;
+      }
+      const o = (j * PLAN + i) * 4;
+      out[o] = c >> 16;
+      out[o + 1] = (c >> 8) & 255;
+      out[o + 2] = c & 255;
+      out[o + 3] = 255;
+    }
+  }
+  return out;
+}
+
+/** Walks along the middle of pavements and squares. */
+function findPlaces(tile: Tile): Places {
+  const benches = tile.things.filter((t) => t.kind === 1).flatMap((t) => [t.x, t.z, t.angle]);
+  return { paths: [], benches: new Float32Array(benches) };
+}
+
+export const inArea = (tx: number, tz: number): boolean =>
+  tx >= 0 && tz >= 0 && tx < (AREA.x1 - AREA.x0) / TILE && tz < (AREA.z1 - AREA.z0) / TILE;

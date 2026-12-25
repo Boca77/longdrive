@@ -1,6 +1,5 @@
 /** What weather and lamplight do to every lit surface: wet, snowed on, or in the beam of a headlight. */
 import type { Material, WebGLProgramParametersWithUniforms } from 'three';
-import { MAP, MAP_D, MAP_W } from '../world/nature';
 import { COLD, NEVE } from '../world/neve';
 import { AIR, SKY_GLSL, skyUniforms, uNoise } from './light';
 
@@ -14,8 +13,7 @@ export interface OpenAirOptions {
   glows?: boolean;
 }
 
-/** Heights in the lamp map run from here, in metres, with this much to a unit. */
-export const LAMP_FLOOR = -10;
+/** Heights in the lamp map go up this many metres from its floor. */
 export const LAMP_RISE = 260;
 
 const DECLARE = /* glsl */ `
@@ -23,6 +21,8 @@ uniform float uWet;
 uniform float uSnow;
 uniform float uLamps;
 uniform sampler2D uLampMap;
+uniform vec4 uLampBox;
+uniform float uLampFloor;
 uniform vec3 uBeamAt;
 uniform vec3 uBeamDir;
 // The high basin where winter stays, as coldAt has it, with a ragged edge to it.
@@ -37,9 +37,9 @@ float winter(vec3 at) {
 }
 // Lamplight at a point: pools under the street lamps, and the headlights of the car.
 vec3 lamplight(vec3 at, vec3 n, vec3 up) {
-  vec4 spot = texture2D(uLampMap, (at.xz - vec2(${MAP.x0.toFixed(1)}, ${MAP.z0.toFixed(1)})) / vec2(${MAP_W.toFixed(1)}, ${MAP_D.toFixed(1)}));
+  vec4 spot = texture2D(uLampMap, (at.xz - uLampBox.xy) / uLampBox.zw);
   // On the ground, and up on the bridges over it.
-  vec2 rise = at.y - (spot.ga * ${LAMP_RISE.toFixed(1)} + ${LAMP_FLOOR.toFixed(1)});
+  vec2 rise = at.y - (spot.ga * ${LAMP_RISE.toFixed(1)} + uLampFloor);
   vec2 lit = spot.rb * smoothstep(8.5, 2.5, rise) * smoothstep(-4.0, -2.0, rise);
   float pool = (lit.x + lit.y) * (0.62 + 0.38 * dot(n, up));
   vec3 light = vec3(1.0, 0.6, 0.27) * pool * 2.1;

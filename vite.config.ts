@@ -16,14 +16,20 @@ const site: Plugin = {
   },
 };
 
-/** Has the browser fetch the game itself along with the page, as `main.ts` only asks for it later. */
+/**
+ * Has the browser fetch the game itself along with the page, as `main.ts` only asks for it later.
+ * What only one of the maps needs is left for when it is wanted.
+ */
 const early: Plugin = {
   name: 'early-start',
   transformIndexHtml: {
     order: 'post',
     handler: (_, { bundle }) =>
       Object.values(bundle ?? {})
-        .filter((file) => file.type === 'chunk' && file.isDynamicEntry)
+        .filter(
+          (file) =>
+            file.type === 'chunk' && file.isDynamicEntry && !file.facadeModuleId?.includes('/skopje/'),
+        )
         .map((file) => ({
           tag: 'link',
           attrs: { rel: 'modulepreload', crossorigin: true, href: `./${file.fileName}` },

@@ -4,12 +4,10 @@ import { airfieldToWorld } from '../world/airfield';
 import { DISTRICTS } from '../world/city';
 import type { District, Vec2 } from '../world/district';
 import { dockOutlines } from '../world/docks';
-import { MAP } from '../world/nature';
+import { MAP, MAP_W } from '../world/nature';
 import { PAINT_H, PAINT_W } from '../world/paint';
 import type { World } from '../world/world';
 import { type Band, SHEET } from './sheet';
-
-export { SHEET };
 
 export const INK = '#2a1f33';
 export const PAPER = '#fff3df';
@@ -49,6 +47,61 @@ export interface Overlay {
   works?: readonly Piece[];
 }
 
+export interface Label extends Vec2 {
+  text: string;
+  big: boolean;
+  /** Only shown from this many pixels per metre. */
+  from: number;
+}
+
+/** What the maps of a place show underneath everything else. */
+export interface Plan {
+  readonly area: { x0: number; x1: number; z0: number; z1: number };
+  readonly labels: readonly Label[];
+  /** What a view of everything looks at: how far south at the least, and what share from north to south. */
+  readonly whole: { z: number; share: number };
+  /** Fills the small map: `k` pixels per metre, about a place in its middle. */
+  near(c: CanvasRenderingContext2D, x: number, z: number, k: number, w: number, h: number): void;
+  /** Fills the big map, on which 0, 0 lies at `ox`, `oy`. It has `k` pixels per metre, each of `ratio` dots. */
+  wide(c: CanvasRenderingContext2D, ox: number, oy: number, k: number, ratio: number): void;
+}
+
+const NAMES: Record<string, string> = {
+  town: 'Old Town',
+  centre: 'City Centre',
+  colle: 'Colle',
+  levante: 'Levante',
+  lido: 'Lido',
+};
+
+const LABELS: readonly Label[] = [
+  // Above each town, clear of its streets.
+  ...DISTRICTS.map((d) => ({
+    x: d.x,
+    z: Math.min(
+      ...[d.bounds.u0, d.bounds.u1].flatMap((u) => [
+        d.toWorld(u, d.bounds.v0).z,
+        d.toWorld(u, d.bounds.v1).z,
+      ]),
+    ),
+    text: NAMES[d.id] ?? d.id,
+    big: d.id === 'town' || d.id === 'centre',
+    from: d.id === 'town' || d.id === 'centre' ? 0 : 0.24,
+  })),
+  { x: -60, z: -1040, text: 'Mountain Pass', big: true, from: 0 },
+  { x: -960, z: -930, text: 'Nevola', big: true, from: 0 },
+  { x: 1000, z: -670, text: 'Forest Valley', big: true, from: 0 },
+  { x: 937, z: -540, text: 'Belvedere', big: false, from: 0.24 },
+  { x: -1560, z: 940, text: 'Long Straight', big: true, from: 0 },
+  { x: 620, z: 850, text: 'Airfield', big: true, from: 0 },
+  { x: 2120, z: 800, text: 'Island', big: true, from: 0 },
+  { x: -150, z: 520, text: 'Coast Road', big: false, from: 0.24 },
+  { x: 560, z: -60, text: 'River', big: false, from: 0.24 },
+];
+
+/** Roughly where the land ends in the south. */
+const SHORE = 492;
+
 interface Stretch {
   line: Path2D;
   width: number;
@@ -68,7 +121,10 @@ export function lineOf(points: readonly Vec2[], every = 1): Path2D {
   return p;
 }
 
-export class Chart {
+export class Chart implements Plan {
+  readonly area = MAP;
+  readonly labels = LABELS;
+  readonly whole = { z: -140, share: 0.62 };
   /** The world painted once, roads and all. */
   readonly sheet = document.createElement('canvas');
   private readonly roads: Stretch[] = [];
@@ -118,6 +174,31 @@ export class Chart {
       c.stroke(slab);
     }
     this.drawRoads(c, 0);
+  }
+
+  near(c: CanvasRenderingContext2D, x: number, z: number, k: number, w: number, h: number): void {
+    c.fillStyle = '#2c6a8a';
+    c.fillRect(0, 0, w, h);
+    // The mountains go on beyond the top and the sides of the sheet, down to the shore.
+    c.fillStyle = '#c2a384';
+    c.fillRect(0, 0, w, h / 2 - (z - MAP.z0) * k + 1);
+    const shore = h / 2 - (z - SHORE) * k;
+    c.fillRect(0, 0, w / 2 - (x - MAP.x0) * k + 1, shore);
+    c.fillRect(w / 2 - (x - MAP.x1) * k - 1, 0, w, shore);
+    c.setTransform(k / SHEET, 0, 0, k / SHEET, w / 2 - (x - MAP.x0) * k, h / 2 - (z - MAP.z0) * k);
+    c.drawImage(this.sheet, 0, 0);
+  }
+
+  wide(c: CanvasRenderingContext2D, ox: number, oy: number, k: number, ratio: number): void {
+    // The sea goes on to the south.
+    c.fillStyle = '#2c6a8a';
+    c.fillRect(ox + MAP.x0 * k * ratio, oy, MAP_W * k * ratio, Math.max(0, c.canvas.height - oy));
+    const s = (k * ratio) / SHEET;
+    c.imageSmoothingQuality = 'high';
+    c.setTransform(s, 0, 0, s, ox + MAP.x0 * k * ratio, oy + MAP.z0 * k * ratio);
+    c.drawImage(this.sheet, 0, 0);
+    c.setTransform(k * ratio, 0, 0, k * ratio, ox, oy);
+    this.drawRoads(c, 2.2 / k);
   }
 
   private paint(c: CanvasRenderingContext2D, bands: readonly Band[]): void {
@@ -177,7 +258,7 @@ export class Chart {
   }
 
   /** Draws in metres. No road gets thinner than `least`. */
-  drawRoads(c: CanvasRenderingContext2D, least: number): void {
+  private drawRoads(c: CanvasRenderingContext2D, least: number): void {
     c.lineJoin = c.lineCap = 'round';
     const grow = Math.min(7, Math.max(least * 1.4, 3));
     const rim = least ? grow : 7;

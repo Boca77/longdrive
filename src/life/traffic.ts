@@ -383,7 +383,6 @@ export interface Honk {
 }
 
 export class Traffic {
-  readonly lanes: Lane[];
   readonly vehicles: Vehicle[] = [];
   /** The most there may be at once. */
   limit = 30;
@@ -409,9 +408,9 @@ export class Traffic {
   constructor(
     private readonly world: World,
     seed = 7,
+    readonly lanes: readonly Lane[] = buildLanes(world),
   ) {
     this.rng = new Rng(seed);
-    this.lanes = buildLanes(world);
     for (const lane of this.lanes) {
       if (!SPACING[lane.kind] || lane.quiet) continue;
       for (let s = 6; s < lane.length - 6; s += SPOT) {

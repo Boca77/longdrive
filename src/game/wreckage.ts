@@ -50,12 +50,12 @@ interface Fallen {
 }
 
 export interface Breakages {
-  street: StreetFurniture;
-  country: Countryside;
-  foliage: Foliage;
+  street: Pick<StreetFurniture, 'take' | 'restore'>;
+  country: Pick<Countryside, 'takeFence' | 'restore'>;
+  foliage: Pick<Foliage, 'take' | 'restore'>;
   /** Painted faces, in the order of the signs. */
   signs: Group;
-  lamplight: Lamplight;
+  lamplight: Pick<Lamplight, 'douse' | 'restore'>;
 }
 
 export class Wreckage {

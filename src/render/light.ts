@@ -7,6 +7,7 @@ import {
   type Texture,
   Vector2,
   Vector3,
+  Vector4,
 } from 'three';
 
 /**
@@ -49,6 +50,10 @@ export const AIR = {
   uLamps: { value: 0 },
   /** Lamplight on the ground across the map: strength, and height of the ground it falls on. */
   uLampMap: { value: null as Texture | null },
+  /** What that covers: its north-western corner, and how far it goes from there. */
+  uLampBox: { value: new Vector4(0, 0, 1, 1) },
+  /** What the heights in it are counted from. */
+  uLampFloor: { value: -10 },
   /** Between the headlights of the car, and the way they point. */
   uBeamAt: { value: new Vector3() },
   uBeamDir: { value: new Vector3(1, 0, 0) },
