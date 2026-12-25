@@ -101,8 +101,26 @@ export function write(
       u += dot * 3;
       continue;
     }
+    const dark = (i: number, j: number): boolean =>
+      i >= 0 && i < 5 && j < 7 && !!(parseInt(rows[j]!, 32) & (16 >> i));
     for (let j = 0; j < 7; j++) {
       const bits = parseInt(rows[j]!, 32);
+      // Dots that only touch by a corner are drawn together, so that slanting strokes are straight.
+      for (let i = 0; i < 5; i++)
+        for (const s of [1, -1]) {
+          if (!dark(i, j) || !dark(i + s, j + 1) || dark(i + s, j) || dark(i, j + 1)) continue;
+          const [m, h] = [u + (s > 0 ? i + 1 : i) * dot, y + (6 - j) * dot];
+          const tri = (up: number, side: number): void => {
+            const [p, q]: [P3, P3] = [
+              [x, h, m + side * dot],
+              [x, h + up * dot, m],
+            ];
+            if (up * side > 0) g.tri([x, h, m], p, q, c);
+            else g.tri([x, h, m], q, p, c);
+          };
+          tri(1, s);
+          tri(-1, -s);
+        }
       for (let i = 0; i < 5; i++) {
         if (!(bits & (16 >> i))) continue;
         let k = i;

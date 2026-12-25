@@ -1,5 +1,6 @@
 /** One square of the city as it is written down: what lies on the ground, and what stands on it. */
 import type { Rgb } from '../render/geo';
+import { asSeen, type Look, openFronts } from './looks';
 import { Reader } from './read';
 import { AREA, Lay, TILE, UNIT } from './lie';
 
@@ -22,6 +23,8 @@ export interface House {
   shops?: boolean;
   /** The colour of its walls, once it has been measured; see `Tones`. */
   wall?: Rgb | null;
+  /** What its front is like, where somebody has looked; see `looks.ts`. */
+  look?: Look;
   rings: Rings;
 }
 
@@ -54,6 +57,18 @@ export interface Tile {
     half: number;
     rows: { turn: number; text: string }[];
   }[];
+  /** Names over the doors of shops: the middle of the board, the way of the wall, and how wide and high up it is. */
+  boards: (Spot & { angle: number; sort: number; wide: number; high: number; text: string })[];
+  /** Where people play: half its length and width, what is played, and on what ground. */
+  courts: (Spot & { angle: number; long: number; wide: number; sport: number; ground: number })[];
+  /** Roofs over petrol pumps, and the tall sign by the street. */
+  pumps: (Spot & {
+    angle: number;
+    long: number;
+    wide: number;
+    sign: Spot & { angle: number };
+    brand: string;
+  })[];
 }
 
 /** Sorts of building, in the order of the tools. */
@@ -150,7 +165,32 @@ export const Fence = {
 export const LampKind = { Bell: 0, Mast: 1, Pole: 2, Post: 3 } as const;
 export const LAND_ROW = TILE / 4;
 
+/** What is behind a door with a name over it, in the order of the tools. */
+export const Sort = {
+  Shop: 0,
+  Food: 1,
+  Bank: 2,
+  Pharmacy: 3,
+  School: 5,
+  Hospital: 6,
+  Office: 7,
+  Hotel: 8,
+  Public: 9,
+  Market: 10,
+  Mall: 11,
+} as const;
+export const Sport = {
+  Football: 0,
+  Basketball: 1,
+  Tennis: 2,
+  Volleyball: 3,
+  Handball: 4,
+  Many: 5,
+  Other: 6,
+} as const;
+
 const turn = (v: number): number => (v / 256) * Math.PI * 2;
+const fine = (v: number): number => (v / 4096) * Math.PI * 2;
 
 function rings(r: Reader, x0: number, z0: number): Rings {
   const out: Rings = [];
@@ -187,12 +227,16 @@ export function readTile(tx: number, tz: number, bytes: Uint8Array): Tile {
       rings: rings(r, x0, z0),
     };
     if (roof & 64) house.shops = !!(roof & 128);
+    asSeen(house);
     return house;
   }).filter((h) => h.rings.length);
   const land = r.raw(LAND_ROW * LAND_ROW);
   const lines = (): { kind: number; line: Float32Array }[] =>
     list(() => ({ kind: r.u8(), line: r.line(x0, z0, UNIT) })).filter((l) => l.line.length > 2);
-  return {
+  const place = (): Spot => ({ x: x0 + r.vs() / UNIT, z: z0 + r.vs() / UNIT });
+  /** Lists that came to be later than the rest. */
+  const more = <T>(one: () => T): T[] => (r.at < bytes.length ? list(one) : []);
+  const tile: Tile = {
     tx,
     tz,
     x0,
@@ -214,7 +258,33 @@ export function readTile(tx: number, tz: number, bytes: Uint8Array): Tile {
       half: r.u8() / 8,
       rows: list(() => ({ turn: r.u8(), text: r.text() })),
     })),
+    boards: more(() => ({
+      ...place(),
+      angle: fine(r.vu()),
+      sort: r.u8(),
+      wide: r.u8() / 10,
+      high: r.u8() / 20,
+      text: r.text(),
+    })),
+    courts: more(() => ({
+      ...place(),
+      angle: fine(r.vu()),
+      long: r.vu() / 10,
+      wide: r.vu() / 10,
+      sport: r.u8(),
+      ground: r.u8(),
+    })),
+    pumps: more(() => ({
+      ...place(),
+      angle: fine(r.vu()),
+      long: r.vu() / 10,
+      wide: r.vu() / 10,
+      sign: { ...place(), angle: fine(r.vu()) },
+      brand: r.text(),
+    })),
   };
+  openFronts(tile);
+  return tile;
 }
 
 /** Texels to the side of the picture of what lies where, two to a metre. */

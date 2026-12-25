@@ -3,6 +3,7 @@ import { clamp } from '../core/math';
 import { Quay } from './bank';
 import { Reader } from './read';
 import { Tones } from './tones';
+import { Viaduct } from './viaduct';
 
 /** The map, in metres from the middle of the Stone Bridge: x to the east, z to the south. */
 export const AREA = { x0: -9216, x1: 9216, z0: -6656, z1: 7680 } as const;
@@ -20,6 +21,8 @@ export const UNIT = 16;
 const FLOOR = 0;
 const FINE = 32;
 const WATER_STEP = 64;
+/** Metres past its shore that a lake still says how high the water is. */
+const SHORE = 12;
 const WX = (AREA.x1 - AREA.x0) / WATER_STEP + 1;
 const WZ = (AREA.z1 - AREA.z0) / WATER_STEP + 1;
 
@@ -78,6 +81,26 @@ export interface Edge {
   deck: Float32Array | null;
 }
 
+interface Still {
+  level: number;
+  /** x and z in turn, not closed. */
+  ring: Float32Array;
+  box: readonly [number, number, number, number];
+}
+
+/** Whether a place is in a ring, or no further from it than that. */
+function about(ring: Float32Array, x: number, z: number, far: number): boolean {
+  let within = false;
+  for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+    const [ax, az, bx, bz] = [ring[j]!, ring[j + 1]!, ring[i]!, ring[i + 1]!];
+    if (az > z !== bz > z && x < ax + ((bx - ax) * (z - az)) / (bz - az)) within = !within;
+    const [dx, dz] = [bx - ax, bz - az];
+    const t = clamp(((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+    if (Math.hypot(x - ax - t * dx, z - az - t * dz) < far) return true;
+  }
+  return within;
+}
+
 export class Lie {
   private readonly heights = new Int16Array(NX * NZ);
   private readonly water = new Float32Array(WX * WZ);
@@ -90,6 +113,11 @@ export class Lie {
   readonly quay: Quay | null = null;
   /** What colours its walls have, if the file says so. */
   readonly tones: Tones | null = null;
+  /** Lakes and ponds, each with a level of its own: the grid has only that of the rivers. */
+  private readonly still: Still[] = [];
+
+  /** What carries the railway through the middle of the city, and the platforms on it. */
+  readonly viaduct: Viaduct | null = null;
 
   constructor(readonly bytes: Uint8Array) {
     const r = new Reader(bytes);
@@ -150,6 +178,9 @@ export class Lie {
         (px, pz) => this.land(px, pz),
       );
     if (r.at < bytes.length) this.tones = new Tones(r, AREA.x0, AREA.z0);
+    if (r.at < bytes.length) this.readStill(r);
+    if (r.at < bytes.length)
+      this.viaduct = new Viaduct(r, { x0: AREA.x0, z0: AREA.z0, unit: UNIT, fine: FINE });
   }
 
   private readHeights(r: Reader): void {
@@ -167,6 +198,20 @@ export class Lie {
         const both = x && j ? h[i - NX - 1]! : 0;
         h[i] = off + west + north - both;
       }
+    }
+  }
+
+  private readStill(r: Reader): void {
+    for (let n = r.vu(); n > 0; n--) {
+      const level = FLOOR + r.vs() / FINE;
+      const ring = r.line(AREA.x0, AREA.z0, 1);
+      const box: [number, number, number, number] = [Infinity, Infinity, -Infinity, -Infinity];
+      for (let i = 0; i < ring.length; i++) {
+        const k = i % 2;
+        box[k] = Math.min(box[k]!, ring[i]! - SHORE);
+        box[k + 2] = Math.max(box[k + 2]!, ring[i]! + SHORE);
+      }
+      this.still.push({ level, ring, box });
     }
   }
 
@@ -213,6 +258,8 @@ export class Lie {
 
   /** How high water stands about a place, if there is any. */
   level(x: number, z: number): number {
+    for (const { level, ring, box } of this.still)
+      if (x > box[0] && z > box[1] && x < box[2] && z < box[3] && about(ring, x, z, SHORE)) return level;
     const u = clamp((x - AREA.x0) / WATER_STEP, 0, WX - 1.001);
     const v = clamp((z - AREA.z0) / WATER_STEP, 0, WZ - 1.001);
     const [i, j] = [Math.floor(u), Math.floor(v)];

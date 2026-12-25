@@ -10,7 +10,6 @@ import {
   teresa,
 } from './centre';
 import { archaeology, finance, foreign, struggle, theatre } from './classical';
-import { SHOPS } from '../render/city/facade';
 import { blend, frame, type P3, type Rgb, rgb, shade } from '../render/geo';
 import {
   arcade,
@@ -34,9 +33,9 @@ import { MALLS } from './malls';
 import { galleon } from './ships';
 import { signOn } from './signs';
 import { bezisten } from './sights';
+import { transit } from './station';
 import { LEAD, type Plot, STONE, type Yard } from './raise';
 
-const CONCRETE = rgb(0xc2b9ac);
 const BRICK = rgb(0xc9977a);
 const TILES = rgb(0xb0573b);
 
@@ -848,30 +847,6 @@ const spas: Builder = (y, p) => {
   g.cylinder(0, 8.6, 0, 3.1, 11, 0.05, 4, TILES, { cap: false });
   g.reset();
   y.block(x, z, 1.9, 1.9, p.angle, y0 - 2, y0 + 9);
-};
-
-/** The station of 1981: tracks high up between shells of concrete. */
-const transit: Builder = (y, p) => {
-  const y0 = p.low - 0.5;
-  y.stop(p);
-  y.round(p.rings, y0, y0 + 5, 0, 1, SHOPS, 4, CONCRETE);
-  mass(y, p.rings, y0 + 5, p.top, CONCRETE, { style: 3, floors: 2, rim: 1.2 });
-  within(y, p, p.top + 1.2, (g) => {
-    const n = 8;
-    for (let i = 0; i < 9; i++) {
-      const u0 = -p.long + (i * 2 * p.long) / 9;
-      const u1 = u0 + (2 * p.long) / 9 - 0.5;
-      for (let k = 0; k < n; k++) {
-        const at = (j: number, r: number): P3 => {
-          const a = Math.PI * (1 - j / n);
-          return [0, Math.sin(a) * 6.4 * r, Math.cos(a) * p.wide * r];
-        };
-        const [a, b] = [at(k, 1), at(k + 1, 1)];
-        g.quad([u1, a[1], a[2]], [u0, a[1], a[2]], [u0, b[1], b[2]], [u1, b[1], b[2]], shade(CONCRETE, 1.05));
-        g.quad([u0, a[1], a[2]], [u1, a[1], a[2]], [u1, b[1], b[2]], [u0, b[1], b[2]], shade(CONCRETE, 0.7));
-      }
-    }
-  });
 };
 
 /** By the numbers that `tools/skopje/whole.py` gives them. */

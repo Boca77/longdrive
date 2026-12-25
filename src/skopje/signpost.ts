@@ -2,7 +2,7 @@
 import { hash2 } from '../core/math';
 import { frame, type GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import type { Lie } from './lie';
-import { INKS, POSTERS } from './plant';
+import { INKS, poster } from './plant';
 import type { Yard } from './raise';
 import { long, write } from './signs';
 import { ThingKind, type Tile } from './tile';
@@ -162,9 +162,7 @@ function panel(y: Yard, x: number, h: number, z: number, angle: number): void {
     const at = (u: number, v: number, d: number): P3 => [-d, v, u];
     g.quad(at(-0.6, 0.6, 0.115), at(0.6, 0.6, 0.115), at(0.6, 2.4, 0.115), at(-0.6, 2.4, 0.115), ground);
     g.quad(at(-0.6, 0.6, 0.12), at(0.6, 0.6, 0.12), at(0.6, 1.05, 0.12), at(-0.6, 1.35, 0.12), more);
-    const word = POSTERS[Math.floor(luck(2 + back) * POSTERS.length)]!;
-    const dot = Math.min(0.045, 1.05 / long(word, 1));
-    write(g, word, -long(word, dot) / 2, 1.7, dot, -0.125, ink);
+    poster((u, v) => at(u * 0.6, 0.6 + v * 1.8, 0.125), g, luck(2 + back), ink, more);
   }
   g.reset();
   y.block(x, z, 0.12, 0.66, angle, h - 1, h + 2.5, false);

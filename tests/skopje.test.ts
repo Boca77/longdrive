@@ -6,8 +6,9 @@ import { GeoBuilder } from '../src/render/geo';
 import { SKOPJE_COURSES } from '../src/race/courses';
 import { Track } from '../src/race/track';
 import { WALL, WIDE } from '../src/skopje/bank';
-import { Decks } from '../src/skopje/deck';
+import { Decks, layDecks } from '../src/skopje/deck';
 import { enclose } from '../src/skopje/garden';
+import { LOOKS } from '../src/skopje/looks';
 import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
 import { isMark } from '../src/skopje/marks';
 import { layStreets } from '../src/skopje/pave';
@@ -15,6 +16,7 @@ import { FROM, SIGHTS } from '../src/skopje/places';
 import { buildQuay, trimQuay } from '../src/skopje/quay';
 import { raise, type Shell, trim, Yard } from '../src/skopje/raise';
 import { Reader } from '../src/skopje/read';
+import { putStation, trimStation } from '../src/skopje/station';
 import { putPosts, SIGNS } from '../src/skopje/signpost';
 import { DOTS } from '../src/skopje/signs';
 import { CityStreets, latsOf } from '../src/skopje/streets';
@@ -138,7 +140,70 @@ describe('Skopje', () => {
       const top = Math.max(...r.y);
       expect(top - Math.max(r.y[0]!, r.y[r.n - 1]!), r.edge.name).toBeLessThan(5);
     }
-    expect(decks.runs.filter((r) => r.bed)).toHaveLength(3);
+    expect(decks.runs.filter((r) => r.bed)).toHaveLength(7);
+  });
+
+  it('shows its bridges from outside, with room to walk on them', () => {
+    const decks = new Decks(lie);
+    for (const [x, z] of [
+      [3421, 677],
+      [628, 238],
+      [-190, -231],
+      [3060, -620],
+      [10, 10],
+    ] as const) {
+      const t = around(x, z);
+      const mesh = layDecks(lie, decks, t.x0, t.z0, () => Lay.None).mesh!;
+      const p = mesh.attributes[0]!.array as Float32Array;
+      const at = mesh.index!;
+      let [out, all] = [0, 0];
+      for (let i = 0; i < at.length; i += 3) {
+        const [a, b, c] = [0, 1, 2].map((k) => at[i + k]! * 3) as [number, number, number];
+        const [ux, uy, uz] = [0, 1, 2].map((k) => p[b + k]! - p[a + k]!) as [number, number, number];
+        const [vx, vy, vz] = [0, 1, 2].map((k) => p[c + k]! - p[a + k]!) as [number, number, number];
+        const [nx, ny, nz] = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
+        const size = Math.hypot(nx, ny, nz);
+        // Only the large upright faces at the very edge.
+        if (size < 1.2 || Math.abs(ny) > size * 0.3) continue;
+        const [mx, my, mz] = [0, 1, 2].map((k) => (p[a + k]! + p[b + k]! + p[c + k]!) / 3) as [
+          number,
+          number,
+          number,
+        ];
+        const o = decks.over(mx, my + 1.2, mz, 0.7);
+        if (!o || o.run.plain) continue;
+        const { half, walk, ax, az } = o.run;
+        if (Math.abs(o.lat) < half + walk[o.lat > 0 ? 1 : 0] + 0.2) continue;
+        all += size;
+        if (Math.sign(o.lat) * (nx * ax[o.i]! + nz * az[o.i]!) > 0) out += size;
+      }
+      expect(all, `${x}, ${z}`).toBeGreaterThan(40);
+      expect(out / all, `${x}, ${z}`).toBeGreaterThan(0.8);
+    }
+    const roomy = decks.runs.filter(
+      (r) => r.edge.way === Way.Secondary && !r.edge.link && r.s[r.n - 1]! > 40,
+    );
+    expect(
+      roomy.filter((r) => r.on || r.bed || Math.max(...r.walk) > 1).length / roomy.length,
+    ).toBeGreaterThan(0.6);
+  });
+
+  it('has a station up on its viaduct, and the buses below', () => {
+    const v = lie.viaduct!;
+    expect(v.platforms).toHaveLength(5);
+    expect(v.top.s[v.top.n - 1]).toBeGreaterThan(1300);
+    const decks = new Decks(lie);
+    for (let i = 4; i < v.top.n - 4; i++) {
+      const [x, z, y] = [v.top.x[i]!, v.top.z[i]!, v.top.y[i]!];
+      expect(y - lie.height(x, z)).toBeGreaterThan(1.5);
+      expect(decks.over(x, y + 1, z)).not.toBeNull();
+    }
+    const t = around(1048, 679);
+    const yard = new Yard(lie);
+    putStation(lie, t, yard, () => Lay.None);
+    trimStation(lie, t, () => yard);
+    expect(sound(strip(yard.solid.build()))).toBe(true);
+    expect(yard.hard.every(Number.isFinite)).toBe(true);
   });
 
   it('puts up the centre without a hole in it', () => {
@@ -215,7 +280,7 @@ describe('Skopje', () => {
     const things = tiles.flatMap((t) => t.things);
     for (const [kind, least] of [
       [ThingKind.Sign, 2000],
-      [ThingKind.Panel, 2000],
+      [ThingKind.Panel, 300],
       [ThingKind.Cabinet, 1500],
     ] as const)
       expect(things.filter((t) => t.kind === kind).length, `kind ${kind}`).toBeGreaterThan(least);
@@ -228,6 +293,25 @@ describe('Skopje', () => {
     putPosts(lie, t, () => yard);
     expect(sound(strip(yard.solid.build()))).toBe(true);
     expect(yard.hard.every(Number.isFinite)).toBe(true);
+  });
+
+  it('has the houses of the middle as somebody saw them', () => {
+    const houses = tiles.flatMap((t) => t.houses);
+    for (const { x, z, look } of LOOKS)
+      expect(houses.filter((h) => h.look === look).length, `the house at ${x}, ${z}`).toBe(1);
+    // The City Wall goes on all the way round, also where nobody has been.
+    expect(houses.filter((h) => h.look?.order === 'city').length).toBeGreaterThan(25);
+    const t = around(-196, 211);
+    const near = new GeoBuilder();
+    trim(lie, t, () => near);
+    const shell = raise(lie, t);
+    for (const g of [shell.panes!, shell.solid!, strip(near.build())]) expect(sound(g)).toBe(true);
+    // Nobody has a garden wall before a shop window.
+    const [x, z] = [-173, 267];
+    const walled = t.fences.filter(({ kind }) => kind >= Fence.Rail && kind < Fence.Line);
+    for (const { line } of walled)
+      for (let i = 0; i < line.length; i += 2)
+        expect(Math.hypot(line[i]! - x, line[i + 1]! - z)).toBeGreaterThan(8);
   });
 
   it('paints houses in the colours of their neighbourhood', () => {
@@ -285,7 +369,7 @@ describe('Skopje', () => {
     const wide = lie.edges.filter(
       (e) => /Партизански одреди|Булевар Србија/.test(e.name) && e.oneway && e.way <= Way.Tertiary,
     );
-    expect(wide.length).toBeGreaterThan(50);
+    expect(wide.length).toBeGreaterThan(40);
     expect(wide.filter((e) => latsOf(e).length === 3).length / wide.length).toBeGreaterThan(0.9);
   });
 

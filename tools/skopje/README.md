@@ -10,11 +10,12 @@ The Riviera is made up as the game starts. Skopje is not: its streets, houses, r
 - **Trees and how high they are:** [High Resolution Canopy Height Maps](https://registry.opendata.aws/dataforgood-fb-forests/) by Meta and World Resources Institute, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Heights:** [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen on AWS, tiles `N41E021` and `N42E021`: SRTM, courtesy of the U.S. Geological Survey.
 - **Streets that were missing:** OpenStreetMap as of December 2026, and [RoadDetections](https://github.com/microsoft/RoadDetections) by Microsoft, both under the ODbL.
+- **Names on shops, banks, schools and offices, courts, petrol stations and the main station:** OpenStreetMap as of December 2026, under the ODbL.
 - **What stands along the streets, and the colours of walls:** [Mapillary](https://www.mapillary.com), its map features and what could be measured from pictures by its contributors, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Only places and colours were taken from them.
 
 The game says so beside the big map, and that must stay.
 
-The landmarks are built by hand in `src/skopje`. The oldest of them were made after looking at photographs; the malls, Cevahir Sky City and Porta Vlae after their outlines and heights and what is commonly known of them. No photograph is part of the game.
+The landmarks are built by hand in `src/skopje`, and the houses in the middle of the city after what was seen of them in photographs, written down house by house in `looks.ts`. The oldest of them were made after looking at photographs; the malls, Cevahir Sky City and Porta Vlae after their outlines and heights and what is commonly known of them. No photograph is part of the game.
 
 ## Making it again
 
@@ -45,6 +46,10 @@ python tools/skopje/mend.py                  # streets that are missing, from mi
 python tools/skopje/quay.py                  # the quay of the Vardar
 MAPILLARY_TOKEN=... python tools/skopje/harvest.py $SKOPJE_DATA/seen
 python tools/skopje/mapped.py $SKOPJE_DATA/seen
+python tools/skopje/level.py                 # river banks, bridges for people, the city behind the quay
+python tools/skopje/places.py                # only to fetch the names again, from OpenStreetMap
+python tools/skopje/known.py                 # names on walls, courts to play on, petrol stations
+python tools/skopje/station.py               # the railway through the middle, back on its viaduct
 node tools/skopje/roads.mjs
 ```
 
@@ -72,6 +77,10 @@ node tools/skopje/roads.mjs
 | `harvest.py`   | Downloads what Mapillary knows of each square, and a few small pictures of it  |
 | `colours.py`   | Measures the colours of walls in those, and lists them in `colours.json`       |
 | `mapped.py`    | Lamps, poles, wires, signs, posters, bins and shops where they really are      |
+| `level.py`     | Puts right heights by the water and under bridges, which space cannot measure  |
+| `places.py`    | Fetches what has a name from OpenStreetMap, and lists it in `places.json`      |
+| `known.py`     | Puts those names on the walls, lays out courts and petrol stations             |
+| `station.py`   | The viaduct of the main station, its tracks and platforms, from `station.json` |
 | `roads.mjs`    | Drives every lane of the finished city and lists what stands in the way        |
 
 East is x, south is z, and the middle of the Stone Bridge is where both are 0. Heights are metres above the sea, less 200.

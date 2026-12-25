@@ -4,6 +4,7 @@ import { BLANK, PANELS } from '../render/city/facade';
 import { frame, type P3, type Rgb, rgb, shade } from '../render/geo';
 import { type Builder, CREAM, onWalls } from './masonry';
 import { type Plot, walls, type Yard } from './raise';
+import { cityMall, ramstore, vero } from './shopping';
 import { signOn } from './signs';
 import type { Rings } from './tile';
 
@@ -418,50 +419,9 @@ export const MALLS: Partial<Record<number, Builder>> = {
       [1722, -70],
     ],
   }),
-  64: mall({
-    skin: rgb(0xd9d8d3),
-    more: rgb(0xc4502f),
-    cover: 'panels',
-    sign: 'SKOPJE CITY MALL',
-    ink: WHITE,
-    board: rgb(0xb8402c),
-    wide: 34,
-    doors: [
-      [-3440, -750],
-      [-3515, -830],
-      [-3365, -800],
-    ],
-  }),
-  65: mall({
-    skin: rgb(0xe9e6de),
-    more: rgb(0xd98a2b),
-    cover: 'panels',
-    sign: 'RAMSTORE',
-    ink: WHITE,
-    board: RED,
-    wide: 26,
-    doors: [
-      [-560, 540],
-      [-470, 560],
-      [-420, 640],
-    ],
-  }),
-  66: mall({
-    skin: rgb(0xe8dfca),
-    more: RED,
-    cover: 'bands',
-    style: 3,
-    floors: 3,
-    sign: 'VERO CENTER',
-    ink: WHITE,
-    board: RED,
-    wide: 26,
-    doors: [
-      [660, 395],
-      [760, 440],
-      [640, 470],
-    ],
-  }),
+  64: cityMall,
+  65: ramstore,
+  66: vero,
   67: mall({
     skin: rgb(0x6f8fa2),
     more: rgb(0xc9dbe2),

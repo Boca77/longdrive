@@ -118,8 +118,10 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
       .multiplyScalar(0.88 + ((luck * 13.7) % 1) * 0.26)
       .multiply(DEEP);
     const y = lie.height(x, z) + (on(x, z) === Lay.Verge ? 0.15 : 0);
+    // A tree twice as high is not twice as wide, least of all its trunk.
+    const wide = scale > 1 ? scale ** 0.5 : scale;
     add(kind, {
-      matrix: new Matrix4().compose(new Vector3(x, y, z), q, new Vector3(scale, tall, scale)),
+      matrix: new Matrix4().compose(new Vector3(x, y, z), q, new Vector3(wide, tall, wide)),
       color,
     });
   };
@@ -127,30 +129,37 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
     const luck = hash2(Math.round(t.x * 4), Math.round(t.z * 4), 3);
     // Written down as they were measured from above. The highest crowns there are often two in one.
     const tall = Math.min(14, t.size * MEASURED);
-    // Limes and maples mostly, with firs and poplars where they are high enough for that.
+    // Along streets there are only limes, maples and planes; firs and poplars stand in the yards.
+    const street = [-5, 5].some((d) =>
+      [on(t.x + d, t.z), on(t.x, t.z + d)].some((v) => v === Lay.Road || v === Lay.Walk),
+    );
     const kind: TreeKind =
       PLANTS[t.kind] ??
-      (tall < 4.2
-        ? luck < 0.45
+      (street
+        ? luck < 0.62 || tall < 6
           ? 'round'
-          : luck < 0.75
-            ? 'bush'
-            : luck < 0.9
-              ? 'almond'
-              : 'fir'
-        : tall < 8
-          ? luck < 0.72
+          : 'oak'
+        : tall < 4.2
+          ? luck < 0.45
             ? 'round'
-            : luck < 0.86
-              ? 'fir'
-              : 'oak'
-          : luck < 0.42
-            ? 'round'
-            : luck < 0.7
-              ? 'oak'
-              : luck < 0.88
+            : luck < 0.75
+              ? 'bush'
+              : luck < 0.9
+                ? 'almond'
+                : 'fir'
+          : tall < 8
+            ? luck < 0.72
+              ? 'round'
+              : luck < 0.86
                 ? 'fir'
-                : 'poplar');
+                : 'oak'
+            : luck < 0.42
+              ? 'round'
+              : luck < 0.7
+                ? 'oak'
+                : luck < 0.88
+                  ? 'fir'
+                  : 'poplar');
     tree(kind, t.x, t.z, tall / HIGH[kind]!, (luck * 31) % 1);
   }
   grow(tile, on, tree);
@@ -437,19 +446,7 @@ export function erect(lie: Lie, tile: Tile, y: Yard): void {
   }
 }
 
-/** What there is to say on posters and over the windows of kiosks. */
-export const POSTERS = [
-  'СКОПЈЕ',
-  'АЈВАР',
-  'БУРЕК',
-  'КАФЕ',
-  'ПАЗАР',
-  'ЛЕТО',
-  'КИНО',
-  'ВОДНО',
-  'ВАРДАР',
-  'ОХРИД',
-] as const;
+/** Colours of posters: the ground, the picture, and what else there is. */
 export const INKS = [
   [0xb5322c, 0xf6efe2, 0xe0a52e],
   [0x25568f, 0xf6efe2, 0x7fb4cf],
@@ -457,6 +454,36 @@ export const INKS = [
   [0x2f7450, 0xf6efe2, 0xe0a52e],
   [0xefe8da, 0xb5322c, 0x2f5f9e],
 ].map((l) => l.map(rgb));
+
+/** A picture for a poster: hills under a sun, or a big disc over stripes. Across from -1 to 1, up from 0 to 1. */
+export function poster(
+  at: (u: number, v: number) => P3,
+  g: GeoBuilder,
+  luck: number,
+  ink: Rgb,
+  more: Rgb,
+): void {
+  const disc = (u: number, v: number, r: number, wide: number, c: Rgb): void => {
+    for (let k = 0; k < 14; k++) {
+      const [a, b] = [(k / 14) * Math.PI * 2, ((k + 1) / 14) * Math.PI * 2];
+      g.tri(
+        at(u, v),
+        at(u + Math.cos(a) * r * wide, v + Math.sin(a) * r),
+        at(u + Math.cos(b) * r * wide, v + Math.sin(b) * r),
+        c,
+      );
+    }
+  };
+  if (luck < 0.5) {
+    disc(0.45, 0.68, 0.14, 0.5, ink);
+    g.tri(at(-1, 0), at(0.35, 0), at(-0.4, 0.72), more);
+    g.tri(at(-0.2, 0), at(1, 0), at(0.4, 0.5), shade(more, 0.8));
+  } else {
+    disc(-0.35, 0.5, 0.3, 0.5, more);
+    for (const v of [0.3, 0.46, 0.62])
+      g.quad(at(0.1, v), at(0.8, v), at(0.8, v + 0.07), at(0.1, v + 0.07), ink);
+  }
+}
 
 /** A board as wide as a lorry on two legs, for those who drive by. */
 function billboard(y: Yard, x: number, h: number, z: number, angle: number): void {
@@ -477,16 +504,7 @@ function billboard(y: Yard, x: number, h: number, z: number, angle: number): voi
       at(-w + 0.1, hi - 0.1, -0.15),
       ground,
     );
-    const word = POSTERS[Math.floor(luck(2 + back) * POSTERS.length)]!;
-    const dot = Math.min(0.13, 4.3 / length(word, 1));
-    g.quad(
-      at(-w + 0.1, lo + 0.1, -0.16),
-      at(w - 0.1, lo + 0.1, -0.16),
-      at(w - 0.1, lo + 0.7, -0.16),
-      at(-w + 0.1, lo + 0.45, -0.16),
-      more,
-    );
-    write(g, word, -length(word, dot) / 2, lo + 1.05, dot, -0.17, ink);
+    poster((u, v) => at(u * (w - 0.1), lo + 0.1 + v * (hi - lo - 0.2), -0.16), g, luck(2 + back), ink, more);
   }
   g.at = frame(x, h, z, angle);
   g.box(-0.12, lo - 0.05, -w, 0.12, hi + 0.05, w, steel, { bottom: true });

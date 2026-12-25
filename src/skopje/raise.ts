@@ -4,11 +4,12 @@ import { hash2 } from '../core/math';
 import { type Bare, strip } from '../render/bake';
 import { BLANK, FacadeBuilder, PANELS, PLAIN, SHOPS } from '../render/city/facade';
 import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
+import { putSeen, trimSeen } from './fronts';
 import type { Lie } from './lie';
 import { LEAD, STONE } from './look';
 import { build as buildMark, isMark } from './marks';
 import { putMonuments } from './monuments';
-import { long as length, signOn, write } from './signs';
+import { signOn } from './signs';
 import { type House, Kind, type Rings, Roof, type Tile, Tint } from './tile';
 
 export { LEAD, STONE };
@@ -393,6 +394,7 @@ const LOCAL: ReadonlySet<number> = new Set([
 
 function dressOf(h: House, away: number): Dress {
   const look = usual(h, away);
+  if (h.look) return { ...look, storey: h.look.storey, shops: h.look.foot === 'shops', wall: h.look.wall };
   // A few are as one would expect, for where all pictures are of the same three houses.
   if (h.wall && LOCAL.has(h.kind) && look.style && !isBare(h) && hash2(h.seed, 3, 78) < 0.85)
     look.wall = h.wall;
@@ -569,6 +571,10 @@ function put(y: Yard, h: House, p: Plot): void {
     shrine(y, p, true);
     return;
   }
+  if (h.look) {
+    putSeen(y, h, p, h.look, footOf(p, look.shops));
+    return;
+  }
   y.stop(p);
   let from = p.low - 0.5;
   const foot = footOf(p, look.shops);
@@ -734,6 +740,11 @@ export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBu
     const p = measure(lie, h);
     const g = near(p.x, p.z);
     if (h.name) named(g, h, p);
+    if (h.look) {
+      trimSeen(g, h, p, h.look, footOf(p, h.look.foot === 'shops'));
+      if (h.look.foot === 'plain') entrances(g, h, p);
+      continue;
+    }
     const some = (n: number): number => hash2(h.seed * 7 + Math.round(p.x), n + Math.round(p.z), 31);
     if (h.kind === Kind.House && h.roof !== Roof.Flat && p.square) {
       g.at = frame(p.x, p.top, p.z, p.angle);
@@ -857,31 +868,7 @@ function entrances(g: GeoBuilder, h: House, p: Plot): void {
   });
 }
 
-/** What shops here call themselves, by what they sell. */
-const TRADES = [
-  ...['АПТЕКА', 'ПЕКАРА', 'МАРКЕТ', 'КАФЕ', 'БУРЕК', 'ФРИЗЕР', 'МЕСАРА', 'ЦВЕЌАРА', 'ОПТИКА', 'КНИГИ'],
-  ...['БУТИК', 'СЛАТКИ', 'ОБУВКИ', 'МЕНУВАЧ', 'БАНКА', 'АВТО', 'СКАРА', 'ВИНО', 'ПИЦА', 'ЗООЛОГ'],
-] as const;
-const CRAFTS = [
-  'ЌЕБАПИ',
-  'ЧАЈ',
-  'ЗЛАТАР',
-  'КАЗАНЏИЈА',
-  'ЌИЛИМИ',
-  'ОПИНЦИ',
-  'КАФАНА',
-  'ГРАВЧЕ',
-  'БАКЛАВА',
-] as const;
-
-/** The middle of a wall, at some height. */
-const stand = (w: ReturnType<typeof walls>[number], y: number): [number, number, number] => [
-  (w.a[0] + w.b[0]) / 2,
-  y,
-  (w.a[1] + w.b[1]) / 2,
-];
-
-/** Awnings and signs over the shops, each shopkeeper's as they please. */
+/** Awnings over the shops, each shopkeeper's as they please. */
 function shopfronts(g: GeoBuilder, h: House, p: Plot): void {
   const look = dressOf(h, Math.hypot(p.x, p.z));
   const from = footOf(p, look.shops);
@@ -932,38 +919,13 @@ function shopfronts(g: GeoBuilder, h: House, p: Plot): void {
           );
         }
       }
-      if (next < (old ? 0.4 : 0.62)) {
-        const c = pick(SIGNS, Math.floor(luck * 997));
-        const pale = c[0] + c[1] + c[2] > 1.05;
-        const e = u0 + (u1 - u0) * (0.08 + 0.2 * luck);
-        const f = u1 - (u1 - u0) * 0.12;
-        shelf(g, e, y + 0.06, f, y + 0.58, 0.14, c);
-        // What there is to be had, in dots.
-        const word = old ? pick(CRAFTS, Math.floor(luck * 7919)) : pick(TRADES, Math.floor(luck * 7919));
-        const dot = Math.min(0.045, (f - e - 0.3) / length(word, 1));
-        g.at = frame(...stand(w, from), Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]) - Math.PI / 2);
-        write(
-          g,
-          word,
-          (e + f) / 2 - length(word, dot) / 2,
-          y + 0.32 - dot * 3.5,
-          dot,
-          -0.15,
-          pale ? IRON : CREAM,
-        );
-        g.at = frame(...stand(w, from), Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]));
-        // Some hang out over the pavement as well.
-        if (luck > 0.8) {
-          g.box(u0 - 0.04, y - 0.1, 0.1, u0 + 0.04, y + 0.7, 1, c, { bottom: true });
-        }
-      }
     }
     g.reset();
   });
 }
 
 /** A box on a wall, without the side that nobody sees. */
-function shelf(
+export function shelf(
   g: GeoBuilder,
   u0: number,
   y0: number,
