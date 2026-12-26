@@ -160,6 +160,72 @@ export function clump(g: GeoBuilder, x: number, y: number, z: number, r: number,
     }
 }
 
+/** What a fence is made of: its posts, and what runs from one to the next. */
+export interface Rails {
+  /** How far apart the posts are, how high, and half as thick. */
+  every: number;
+  high: number;
+  half: number;
+  post: Rgb;
+  /** How high up something runs, and half as thick as that is. */
+  rails: readonly (readonly [number, number])[];
+  rail: Rgb;
+  /** Hangs down between the posts, as rope does. */
+  slack?: number;
+  /** Boards that stand side by side: how high, and how wide with the gap to the next. */
+  boards?: readonly [number, number, number];
+  board?: Rgb;
+}
+
+/** A fence along a line of places in the world, on whatever ground there is. */
+export function fenced(
+  g: GeoBuilder,
+  lie: Lie,
+  line: readonly (readonly [number, number])[],
+  f: Rails,
+): void {
+  g.reset();
+  for (let i = 1; i < line.length; i++) {
+    const [a, b] = [line[i - 1]!, line[i]!];
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (l < 0.05) continue;
+    const n = Math.max(1, Math.round(l / f.every));
+    const at = (t: number, up: number): P3 => {
+      const [x, z] = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      return [x, lie.height(x, z) + up, z];
+    };
+    for (let k = 0; k <= n; k++) {
+      if (k < n || i === line.length - 1) g.beam(at(k / n, -0.4), at(k / n, f.high), f.half, f.post);
+      if (k === n) break;
+      for (const [up, half] of f.rails) {
+        if (f.slack) {
+          const m = at((k + 0.5) / n, up - f.slack);
+          rod(g, at(k / n, up), m, half, f.rail);
+          rod(g, m, at((k + 1) / n, up), half, f.rail);
+        } else if (half < 0.03) rod(g, at(k / n, up), at((k + 1) / n, up), half, f.rail);
+        else g.beam(at(k / n, up), at((k + 1) / n, up), half, f.rail);
+      }
+    }
+    if (!f.boards) continue;
+    const [high, wide, gap] = f.boards;
+    const m = Math.max(1, Math.round(l / (wide + gap)));
+    const angle = Math.atan2(b[1] - a[1], b[0] - a[0]);
+    for (let k = 0; k < m; k++) {
+      const [x, y, z] = at((k + 0.5) / m, 0);
+      const luck = hash2(Math.round(x * 8), Math.round(z * 8), 31);
+      g.at = frame(x, y, z, angle);
+      const c = shade(f.board ?? f.rail, 0.88 + 0.24 * luck);
+      g.box(-wide / 2, 0.05, -0.025, wide / 2, high * (0.97 + 0.06 * luck), 0.025, c);
+    }
+    g.reset();
+  }
+}
+
+/** Something smooth and pale to lie about: a rock, wider than it is high. */
+export function rock(g: GeoBuilder, x: number, y: number, z: number, r: number, c: Rgb): void {
+  clump(g, x, y, z, r, shade(c, 1.18), 0.62);
+}
+
 /** Letters of tube, for names whose letters are not capitals: strokes across and up, as high as an `l` is 1. */
 const arc = (u: number, y: number, r: number, from: number, to: number, n = 12): [number, number][] =>
   Array.from({ length: n + 1 }, (_, i) => {

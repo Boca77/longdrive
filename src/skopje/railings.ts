@@ -2,13 +2,16 @@
 import { type GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { STEEL } from './look';
 
-export type Railing = 'yellow' | 'rails' | 'gold' | 'black' | 'guard' | 'steel';
+export type Railing = 'yellow' | 'rails' | 'gold' | 'black' | 'guard' | 'steel' | 'timber' | 'iron';
 
 const YELLOW = rgb(0xe9c044);
 const GOLD = rgb(0xcfab4a);
 const BLACK = rgb(0x2b2e33);
 const ZINC = rgb(0xaab0b2);
 const GLOW = rgb(0xf4e9c8);
+/** The wood of the footbridges in the park, painted, and the stone of the one by the pond. */
+export const PAINTED = rgb(0xd9cf9e);
+export const SANDSTONE = rgb(0xb98e60);
 
 const up = (p: P3, h: number): P3 => [p[0], p[1] + h, p[2]];
 const mix = (p: P3, q: P3, t: number): P3 => [
@@ -18,7 +21,16 @@ const mix = (p: P3, q: P3, t: number): P3 => [
 ];
 
 /** How far apart the posts are, by the sort of railing. */
-const POSTS: Record<Railing, number> = { yellow: 2.4, rails: 2.2, gold: 2.4, black: 3, guard: 2, steel: 2 };
+const POSTS: Record<Railing, number> = {
+  yellow: 2.4,
+  rails: 2.2,
+  gold: 2.4,
+  black: 3,
+  guard: 2,
+  steel: 2,
+  timber: 1.7,
+  iron: 3,
+};
 
 /**
  * A straight piece from `p` to `q`, which are on the deck. What is thin is left out if there is no `near`,
@@ -81,6 +93,20 @@ export function railing(kind: Railing, p: P3, q: P3, g: GeoBuilder, near: GeoBui
     post(0.05, 0.75, shade(ZINC, 0.85));
     rail(0.68, 0.075, ZINC);
     rail(0.52, 0.06, shade(ZINC, 0.9));
+  } else if (kind === 'timber') {
+    post(0.07, 1.14, PAINTED);
+    rail(1.1, 0.065, PAINTED);
+    rail(0.12, 0.055, shade(PAINTED, 0.92));
+    // A brace in every bay, by turns up and down.
+    for (let i = 0; i < n; i++) {
+      const [a, b] = [mix(p, q, i / n), mix(p, q, (i + 1) / n)];
+      g.beam(up(a, i % 2 ? 1.08 : 0.14), up(b, i % 2 ? 0.14 : 1.08), 0.04, shade(PAINTED, 0.95));
+    }
+  } else if (kind === 'iron') {
+    post(0.2, 1.05, SANDSTONE);
+    rail(0.12, 0.14, SANDSTONE);
+    rail(0.98, 0.13, shade(SANDSTONE, 1.1));
+    bars(0.22, 0.2, 0.9, 0.018, BLACK);
   } else {
     post(0.03, 1.05, STEEL);
     for (const h of [0.35, 0.7, 1.05]) rail(h, 0.025, STEEL);

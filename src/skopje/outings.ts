@@ -4,6 +4,8 @@
  */
 import { BLANK, SHOPS } from '../render/city/facade';
 import { type GeoBuilder, type P3, type Rgb, rgb, shade } from '../render/geo';
+import { perched, seaLion } from './animals';
+import { set } from './kit';
 import { type Builder, from, mass, onWalls, round, type Spot, stop, within } from './masonry';
 import { shelf, walls, type Yard } from './raise';
 import { long, signOn } from './signs';
@@ -19,7 +21,6 @@ const GREEN = rgb(0x4cae3a);
 const TAR = rgb(0x807c74);
 const WATER = rgb(0x3fb3cf);
 const TILE = rgb(0xe8eef0);
-const GREY = rgb(0x7e7b78);
 const WOOD = rgb(0x6d4a30);
 
 /** The wall that looks to the boulevard. */
@@ -167,38 +168,6 @@ function giraffe(y: Yard, p: Spot, h: number): void {
   stop(y, p, -2.8, -2.8, 2.8, 2.8, h - 1, h + 1.2);
 }
 
-/** Something on four legs: `long` from its chest to its tail. */
-function beast(g: GeoBuilder, x: number, z: number, turn: number, size: number, c: Rgb, trunk = true): void {
-  const [co, si] = [Math.cos(turn), Math.sin(turn)];
-  const at = (u: number, h: number, v: number): P3 => [
-    x + (u * co - v * si) * size,
-    h * size,
-    z + (u * si + v * co) * size,
-  ];
-  g.beam(at(-0.75, 1.15, 0), at(0.65, 1.2, 0), 0.48 * size, c);
-  g.beam(at(0.6, 1.4, 0), at(1.15, 1.5, 0), 0.34 * size, c);
-  for (const u of [-0.6, 0.5])
-    for (const v of [-0.3, 0.3]) g.beam(at(u, -0.2, v), at(u, 0.95, v), 0.16 * size, c);
-  g.beam(at(-0.78, 1.3, 0), at(-0.95, 0.6, 0), 0.04 * size, shade(c, 0.8));
-  if (!trunk) return;
-  g.beam(at(1.12, 1.4, 0), at(1.42, 0.9, 0), 0.13 * size, c);
-  g.beam(at(1.42, 0.92, 0), at(1.4, 0.3, 0), 0.09 * size, c);
-  for (const s of [1, -1])
-    g.beam(at(0.75, 1.5, s * 0.36), at(0.6, 1.2, s * 0.62), 0.17 * size, shade(c, 0.93));
-}
-
-/** Two elephants behind a fence of posts. */
-function elephants(y: Yard, p: Spot, h: number): void {
-  within(y, p, h, (g) => {
-    beast(g, 0, 0, 0.6, 1.75, GREY);
-    beast(g, -9, 6, 2.5, 1.35, shade(GREY, 1.08));
-    for (let i = -6; i <= 6; i++) {
-      g.cylinder(i * 2.4, -0.6, 13, 0.11, 1.5, 0.11, 6, WOOD);
-      if (i < 6) for (const t of [0.6, 1.2]) g.beam([i * 2.4, t, 13], [i * 2.4 + 2.4, t, 13], 0.05, WOOD);
-    }
-  });
-}
-
 /** A round pool with a rock in it, and the sea lions on that. */
 function seaLions(y: Yard, p: Spot, h: number): void {
   const rim = h + 1;
@@ -206,17 +175,23 @@ function seaLions(y: Yard, p: Spot, h: number): void {
   y.cap(round(p, 0, 0, 9.6, 28), rim - 0.3, WATER);
   within(y, p, 0, (g) => {
     g.cylinder(-3, h, -2, 3.2, h + 1.9, 1.7, 9, rgb(0x9d968a));
-    for (const [x, z, t] of [
-      [-3.4, -2, 0.4],
-      [-2.1, -1.2, 2.2],
-    ] as const) {
-      const [c, s] = [Math.cos(t), Math.sin(t)];
-      g.beam([x - c, h + 2.05, z - s], [x + c * 0.4, h + 2.3, z + s * 0.4], 0.27, DARK);
-      g.beam([x + c * 0.4, h + 2.3, z + s * 0.4], [x + c * 0.7, h + 3, z + s * 0.7], 0.19, DARK);
-    }
   });
   y.block(p.x, p.z, 7.6, 7.6, 0, h - 2, rim);
   y.block(p.x, p.z, 7.6, 7.6, Math.PI / 4, h - 2, rim);
+}
+
+/** The sea lions themselves: two on the rock, one on the rim, one with its head out of the water. */
+function swimmers(g: GeoBuilder, p: Spot, h: number): void {
+  for (const [x, up, z, turn] of [
+    [-3.4, 1.88, -2, 0.4],
+    [-2.4, 1.88, -1.4, 2.2],
+    [2.5, 0.35, 4, -0.8],
+    [4.6, 0.3, -3.6, 1.9],
+  ] as const) {
+    set(g, p.x + x, h + up, p.z + z, turn);
+    seaLion(g);
+  }
+  g.reset();
 }
 
 /** The great cage of the eagles: hoops up to a point, and the net on them. */
@@ -241,9 +216,20 @@ function eagles(y: Yard, p: Spot, h: number): void {
       }
     g.beam([0, -0.5, 0], [0.3, 4.2, 0.2], 0.2, WOOD);
     g.beam([0.2, 3.2, 0], [2.6, 4.8, 1], 0.1, WOOD);
-    g.beam([2.1, 4.6, 0.8], [2.3, 5.3, 0.9], 0.17, shade(WOOD, 0.7));
   });
   y.block(p.x, p.z, 6.4, 6.4, 0, h - 2, h + 4);
+}
+
+/** The eagles on their tree. */
+function roost(g: GeoBuilder, p: Spot, h: number): void {
+  for (const [x, up, z, turn] of [
+    [2.3, 4.85, 0.9, 1.2],
+    [0.2, 4.2, 0.2, 2.6],
+  ] as const) {
+    set(g, p.x + x, h + up, p.z + z, turn);
+    perched(g, 'eagle');
+  }
+  g.reset();
 }
 
 const BLUE = rgb(0x2f7fc4);
@@ -550,9 +536,8 @@ export const OUTINGS: Partial<Record<number, Builder>> = { 104: zoo, 105: museum
 /** What of it stands by itself, for `monuments.ts` to put up. */
 export const OUTSIDE = [
   { x: -1358, z: -972.1, angle: -0.3, clear: [-4, -4, 4, 4], build: giraffe },
-  { x: -1335, z: -1156, angle: 0.3, clear: [-15, -12, 15, 14], build: elephants },
-  { x: -1261.2, z: -990.8, angle: 0, clear: [-11, -11, 11, 11], build: seaLions },
-  { x: -1242.8, z: -1092.2, angle: 0, clear: [-9, -9, 9, 9], build: eagles },
+  { x: -1261.2, z: -990.8, angle: 0, clear: [-11, -11, 11, 11], build: seaLions, detail: swimmers },
+  { x: -1242.8, z: -1092.2, angle: 0, clear: [-9, -9, 9, 9], build: eagles, detail: roost },
   { x: -2400, z: -1556, angle: 0, clear: [-52, -38, 52, 36], build: waterPark },
   { x: -1045.5, z: 853.5, angle: 0.78, clear: [-6, -1.5, 6, 1.5], build: clinics },
 ] as const;

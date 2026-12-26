@@ -24,9 +24,11 @@ import { beggar, bull, cleaner, diver, shoppers } from './sights';
 import { wall } from './campus';
 import { OUTSIDE } from './outings';
 import { OUTSKIRTS } from './outskirts';
+import { PARK } from './park';
 import { PARTIZANSKA } from './partizanska';
 import { PIECES } from './square';
 import type { Tile } from './tile';
+import { ZOO } from './zoo';
 
 const deg = Math.PI / 180;
 
@@ -468,6 +470,8 @@ const ALL: readonly Monument[] = [
   ...OUTSKIRTS,
   ...AERODROM,
   ...PARTIZANSKA,
+  ...ZOO,
+  ...PARK,
 ];
 
 const here = (tile: Tile, p: Spot): boolean =>

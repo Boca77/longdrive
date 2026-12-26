@@ -13,6 +13,7 @@ import { LOOKS } from '../src/skopje/looks';
 import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
 import { isMark } from '../src/skopje/marks';
 import { layStreets } from '../src/skopje/pave';
+import { PARK } from '../src/skopje/park';
 import { FROM, SIGHTS } from '../src/skopje/places';
 import { buildQuay, trimQuay } from '../src/skopje/quay';
 import { raise, type Shell, trim, Yard } from '../src/skopje/raise';
@@ -36,6 +37,7 @@ import {
   type Tile,
 } from '../src/skopje/tile';
 import { SkopjeWorld } from '../src/skopje/world';
+import { PENS, ZOO } from '../src/skopje/zoo';
 import { mapOf, SKOPJE_SPAWNS } from '../src/world/which';
 import { Drape } from '../src/skopje/pave';
 import { inlay } from '../src/skopje/inlay';
@@ -92,6 +94,8 @@ describe('Skopje', () => {
       ...[19, 20, 21, 22, 63, 64, 65, 66, 67, 68, 70, 71, 72, 73, 74, 75, 78, 79, 80],
       ...[93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105],
       ...[106, 107, 108, 109, 110],
+      // The houses of the zoo, and in the park what is left of the Kermes and the stage called the fan.
+      ...[111, 112, 113, 114, 115],
     ]) {
       expect(marks.has(m), `landmark ${m}`).toBe(true);
       expect(isMark(m), `landmark ${m}`).toBe(true);
@@ -605,5 +609,43 @@ describe('Skopje', () => {
     const track = new Track(course, streets);
     expect(track.length).toBeGreaterThan(3000);
     expect([...track.bend].every(Number.isFinite)).toBe(true);
+  });
+
+  it('has the zoo and the city park, with their animals behind fences and their lakes below the grass', () => {
+    const within = (ring: readonly (readonly [number, number])[], x: number, z: number): boolean =>
+      ring.reduce((inside, [ax, az], i) => {
+        const [bx, bz] = ring[(i + 1) % ring.length]!;
+        return az > z !== bz > z && x < ax + ((bx - ax) * (z - az)) / (bz - az) ? !inside : inside;
+      }, false);
+    expect(PENS.length).toBe(30);
+    for (const p of PENS) {
+      expect(p.who.length).toBeGreaterThan(0);
+      for (const [[x, z]] of p.who) expect(within(p.ring, x, z), `animal at ${x}, ${z}`).toBe(true);
+    }
+    for (const m of [...ZOO, ...PARK]) {
+      const [yard, near] = [new Yard(lie), new GeoBuilder()];
+      const h = lie.height(m.x, m.z);
+      m.build(yard, m, h);
+      m.detail?.(near, m, h, lie);
+      for (const g of [yard.solid, near])
+        if (!g.empty) expect(sound(strip(g.build())), `${m.x}, ${m.z}`).toBe(true);
+    }
+    // A step down from the grass, and nothing grows in it.
+    for (const [x, z] of [
+      [-1221, -1338],
+      [-1459, -1549],
+      [-1135, -1264],
+    ] as const) {
+      expect(lie.level(x, z)).toBeGreaterThan(lie.height(x, z) + 0.8);
+      const t = around(x, z);
+      expect(lay(t)[Math.floor((z - t.z0) * 2) * LAID + Math.floor((x - t.x0) * 2)]).toBe(Lay.Water);
+      for (const q of t.trees)
+        if (Math.hypot(q.x - x, q.z - z) < 60)
+          expect(lie.height(q.x, q.z)).toBeGreaterThan(lie.level(x, z) - 0.6);
+    }
+    expect(lie.height(-1135, -1240) - lie.level(-1135, -1264)).toBeLessThan(3.2);
+    // The alley of planes is higher than any other trees.
+    const planes = around(-900, -930).trees.filter((q) => q.kind === PLANTED.Great);
+    expect(planes.length).toBeGreaterThan(30);
   });
 });

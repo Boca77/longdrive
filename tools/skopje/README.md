@@ -61,6 +61,7 @@ python tools/skopje/lanes.py main.json       # only to fetch the lanes again, se
 python tools/skopje/avenues.py               # main roads with the lanes they have
 python tools/skopje/boulevards.py            # lamps, hedges and posts along the boulevards
 python tools/skopje/corners.py               # the ground about places that are built by hand
+python tools/skopje/parks.py                 # the zoo and the city park, their yards, trees and lakes
 node tools/skopje/roads.mjs
 ```
 
@@ -102,6 +103,7 @@ node tools/skopje/roads.mjs
 | `avenues.py`    | Lays the main roads again, with as many lanes as they have, and paints them     |
 | `boulevards.py` | What stands in the middle of the boulevards, along their kerbs and the ring     |
 | `corners.py`    | Yards, bays, paint and trees round places that are built by hand                |
+| `parks.py`      | Yards and houses of the zoo, alleys of planes, and how high the lakes stand     |
 | `roads.mjs`     | Drives every lane of the finished city and lists what stands in the way         |
 
 East is x, south is z, and the middle of the Stone Bridge is where both are 0. Heights are metres above the sea, less 200.

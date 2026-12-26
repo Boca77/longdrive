@@ -3,7 +3,7 @@ import { type Bare, strip } from '../render/bake';
 import { frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { type Edge, Lay, LIFT, type Lie, TILE, Way } from './lie';
 import { CONCRETE, CONCRETE_DARK, LINE, PAVED_RGB } from './look';
-import { lanterns, mast, type Railing, railing } from './railings';
+import { lanterns, mast, PAINTED, type Railing, railing, SANDSTONE } from './railings';
 import type { Viaduct } from './viaduct';
 
 /** Where the ring road runs on a bank between houses, with walls of green and grey panels against its noise. */
@@ -193,6 +193,23 @@ export const isHung = (r: Run): boolean =>
   r.edge.way === Way.Footway &&
   r.s[r.n - 1]! > 60 &&
   HUNG.some(([x, z]) => Math.hypot(r.x[r.n >> 1]! - x, r.z[r.n >> 1]! - z) < 25);
+
+/** The footbridges in the city park: of painted wood with dark planks, and one of stone where the pond begins. */
+const PLANKS = rgb(0x6f5a48);
+const PARK = [
+  [-1302, -1454],
+  [-1329, -1340],
+  [-1068, -1324],
+  [-1351, -1301],
+  [-1496, -1318],
+  [-1822, -1490],
+  [-804, -864],
+] as const;
+const inPark = (r: Run): Railing | null => {
+  if (r.bed || r.edge.way < Way.Pedestrian || r.edge.way === Way.Rail) return null;
+  const k = PARK.findIndex(([x, z]) => Math.hypot(r.x[r.n >> 1]! - x, r.z[r.n >> 1]! - z) < 14);
+  return k < 0 ? null : k === PARK.length - 1 ? 'iron' : 'timber';
+};
 
 export class Decks {
   readonly runs: Run[] = [];
@@ -555,7 +572,16 @@ export function layDecks(
     if (!any) continue;
     const stone = isStone(r);
     const foot_ = r.edge.way >= Way.Pedestrian;
-    const top = stone ? COBBLE : r.bed ? (r.bed.pave ?? PAVED_RGB[Lay.Walk]!) : PAVED_RGB[layOf(r)]!;
+    const park = inPark(r);
+    const deep = park === 'timber' ? 0.45 : THICK;
+    const top =
+      park === 'timber'
+        ? PLANKS
+        : stone
+          ? COBBLE
+          : r.bed
+            ? (r.bed.pave ?? PAVED_RGB[Lay.Walk]!)
+            : PAVED_RGB[layOf(r)]!;
     /** From the middle to the rail, on that side. */
     const rim = (side: number): number => r.half + r.walk[side > 0 ? 1 : 0];
     const fine = isFine(r);
@@ -563,7 +589,9 @@ export function layDecks(
       ? [STONE, shade(STONE, 0.86)]
       : fine
         ? [PALE, shade(PALE, 0.8)]
-        : [CONCRETE, CONCRETE_DARK];
+        : park
+          ? [park === 'iron' ? SANDSTONE : PAINTED, shade(PLANKS, 0.7)]
+          : [CONCRETE, CONCRETE_DARK];
     if (fine) spans(g, lie, r, mine);
     const hung = isHung(r);
     if (hung) cables(g, lie, r, mine, hard);
@@ -651,10 +679,10 @@ export function layDecks(
       const open = high > OPEN || bridges;
       if (open && !stone && !r.bed && !r.on) {
         g.quad(
-          at(i, rim(1) + 0.28, -THICK),
-          at(i, -rim(-1) - 0.28, -THICK),
-          at(i + 1, -rim(-1) - 0.28, -THICK),
-          at(i + 1, rim(1) + 0.28, -THICK),
+          at(i, rim(1) + 0.28, -deep),
+          at(i, -rim(-1) - 0.28, -deep),
+          at(i + 1, -rim(-1) - 0.28, -deep),
+          at(i + 1, rim(1) + 0.28, -deep),
           dark,
         );
       }
@@ -686,7 +714,7 @@ export function layDecks(
         }
         const [p, q] = side > 0 ? [i + 1, i] : [i, i + 1];
         const low = (k: number): number =>
-          open ? r.y[k]! - THICK : Math.min(ground(k, lat) - 0.4, r.y[k]! - 0.1);
+          open ? r.y[k]! - deep : Math.min(ground(k, lat) - 0.4, r.y[k]! - 0.1);
         const face = (u: number, d0: (k: number) => number, d1: number, c: Rgb): void => {
           const [a, b] = [at(p, u, 0), at(q, u, 0)];
           // Seen from outside, whichever side it is on.
@@ -735,14 +763,15 @@ export function layDecks(
           const inner = side * brink;
           g.quad(at(p, inner, 0), at(q, inner, 0), at(q, inner, foot), at(p, inner, foot), wall);
           const kind: Railing =
-            r.edge.way === Way.Rail ||
+            park ??
+            (r.edge.way === Way.Rail ||
             (foot_ && (decks.over(mx, my + 0.8, mz, 5, r)?.run.edge.way ?? 99) > Way.Service)
               ? 'steel'
               : r.edge.way <= Way.Trunk
                 ? 'guard'
                 : barred(mx, mz)
                   ? 'rails'
-                  : 'yellow';
+                  : 'yellow');
           const l = side * (brink + 0.14);
           railing(kind, at(i, l, foot), at(i + 1, l, foot), g, close?.(mx, mz) ?? null);
         }

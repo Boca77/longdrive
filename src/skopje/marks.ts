@@ -34,11 +34,13 @@ import { galleon } from './ships';
 import { bankAndGallery, officers, telephones } from './frontage';
 import { signOn } from './signs';
 import { ODREDI } from './partizanska';
+import { HALLS } from './park';
 import { PORTA } from './porta';
 import { BRIGADE } from './aerodrom';
 import { AFAR } from './afar';
 import { CAMPUS } from './campus';
 import { OUTINGS } from './outings';
+import { HOUSES } from './zoo';
 import { bezisten } from './sights';
 import { transit } from './station';
 import { LEAD, type Plot, STONE, type Yard } from './raise';
@@ -919,6 +921,8 @@ const MARKS: Partial<Record<number, Builder>> = {
   ...OUTINGS,
   ...BRIGADE,
   ...ODREDI,
+  ...HOUSES,
+  ...HALLS,
 };
 
 /** Whether somebody has built this one by hand. */

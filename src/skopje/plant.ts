@@ -83,6 +83,7 @@ const PLANTS: Partial<Record<number, TreeKind>> = {
   [PLANTED.Blossom]: 'almond',
   [PLANTED.Column]: 'poplar',
   [PLANTED.Fir]: 'fir',
+  [PLANTED.Great]: 'oak',
 };
 
 /** Leaves are darker here than by the sea. */
@@ -132,7 +133,7 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
       .multiply(pink ? PALE : DEEP);
     const y = lie.height(x, z) + (on(x, z) === Lay.Verge ? 0.15 : 0);
     // A tree twice as high is not twice as wide, least of all its trunk.
-    const wide = scale > 1 ? scale ** 0.5 : scale;
+    const wide = scale > 1.6 ? 1.1 * scale ** 0.25 : scale > 1 ? scale ** 0.5 : scale;
     add(kind, {
       matrix: new Matrix4().compose(new Vector3(x, y, z), q, new Vector3(wide, tall, wide)),
       color,
@@ -140,8 +141,9 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
   };
   for (const t of tile.trees) {
     const luck = hash2(Math.round(t.x * 4), Math.round(t.z * 4), 3);
-    // Written down as they were measured from above. The highest crowns there are often two in one.
-    const tall = Math.min(14, t.size * MEASURED);
+    // Written down as they were measured from above. The highest crowns there are often two in one, but not those of
+    // the old planes in the park.
+    const tall = Math.min(t.kind === PLANTED.Great ? 28 : 14, t.size * MEASURED);
     // Along streets there are only limes, maples and planes; firs and poplars stand in the yards.
     const street = [-5, 5].some((d) =>
       [on(t.x + d, t.z), on(t.x, t.z + d)].some((v) => v === Lay.Road || v === Lay.Walk),
