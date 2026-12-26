@@ -4,16 +4,17 @@
  * carry troughs that water runs down, out of a basin ten metres wide; four dishes stand among them, one high and three
  * low, each with a globe of spray. About it are benches and planters of the same concrete, and two girls of bronze.
  */
-import { hash2 } from '../core/math';
+import { hash2, lerp } from '../core/math';
 import { bar, ellipsoid } from '../render/curves';
 import { frame, type GeoBuilder, type P3, type Rgb, rgb, shade } from '../render/geo';
 import { figure } from './figures';
 import { clump, curb } from './kit';
-import { type Spot, stop, within } from './masonry';
+import { from, type Spot, stop, within } from './masonry';
+import { arbour, bushes, junipers, racks, row, tub } from './benches';
 import type { Monument } from './monuments';
-import { FLIGHT, ofPlateau, TURN } from './plateau';
+import { FLIGHT, ofPlateau, SIDE, TURN } from './plateau';
 import type { Yard } from './raise';
-import { TILE } from './lie';
+import { Lay, TILE } from './lie';
 import { LampKind, LAND_ROW, Land, PLANTED, type Tile } from './tile';
 
 const TAU = Math.PI * 2;
@@ -25,9 +26,7 @@ const WATER = rgb(0x86a39c);
 const DEEP = rgb(0x6f8c84);
 const SPRAY = rgb(0xf1f8fa);
 const NOZZLE = rgb(0xa6a298);
-const SLATS = rgb(0x6d5847);
 const GRANITE = rgb(0xaaa8a2);
-const EARTH = rgb(0x4a3d30);
 const LEAVES = [0x55753a, 0x64843f, 0x4a6a35].map(rgb) as [Rgb, Rgb, Rgb];
 const BLOOMS = [0xc93b3f, 0xe6b23f, 0xe58aa6, 0xf0ece4].map(rgb) as [Rgb, Rgb, Rgb, Rgb];
 const GILT = rgb(0x8a6d3c);
@@ -259,143 +258,50 @@ function play(g: GeoBuilder, p: Spot, h: number): void {
 
 // ------------------------------------------------------------------------------------------------ the square
 
-/** The steps from the street, with a strip of the same stone beside them. */
-function flight(y: Yard, p: Spot): void {
-  const { half, steps, tread } = FLIGHT;
-  const [low, high] = [
-    y.lie.height(...ofPlateau(-steps * tread - 0.3, FLIGHT.w)),
-    y.lie.height(...ofPlateau(0.4, FLIGHT.w)),
-  ];
-  within(y, p, low, (g) => {
-    const rise = high + 0.13 - low;
-    for (const k of count(steps)) {
-      const top = rise * (1 - k / steps) + 0.005;
-      const [a, b] = [-(k + 1) * tread, -k * tread];
-      // The nosing stands out and is lighter, for it is walked on.
-      g.box(a, -0.5, -half, b + 0.02, top - 0.05, half, shade(GRANITE, 0.78));
-      g.box(a - 0.03, top - 0.05, -half, b + 0.02, top, half, k % 2 ? GRANITE : shade(GRANITE, 1.05), {
-        bottom: true,
-      });
-    }
-    g.box(-0.02, -0.4, -half, 0.45, rise + 0.004, half, GRANITE);
-    for (const s of [-1, 1])
-      for (const k of count(4)) {
-        const [a, b] = [-((k + 1) * steps * tread) / 4, -(k * steps * tread) / 4];
-        g.box(
-          a,
-          -0.5,
-          s * (half + 0.12) - 0.12,
-          b,
-          rise * (1 - k / 4) + 0.06,
-          s * (half + 0.12) + 0.12,
-          shade(WHITE, 0.92),
-        );
-      }
-  });
-}
-
-/** A bench as they stand on the square: a low wall of white concrete with a seat of slats before it. */
-const straight =
-  (long: number, wing: 0 | 1 | -1 = 0): Monument['build'] =>
-  (y, p, h) => {
-    const l = long / 2;
-    within(y, p, h, (g) => {
-      g.box(-l, -0.4, -0.95, l, 0.92, -0.62, WHITE);
-      for (const u of [-l + 0.15, 0, l - 0.15])
-        g.box(u - 0.15, -0.4, -0.62, u + 0.15, 0.4, 0, shade(WHITE, 0.93));
-      for (const i of count(4))
-        g.box(-l + 0.05, 0.42, -0.6 + i * 0.155, l - 0.05, 0.47, -0.47 + i * 0.155, SLATS, { bottom: true });
-      for (const t of [0.62, 0.77])
-        g.box(-l + 0.1, t, -0.63, l - 0.1, t + 0.09, -0.57, SLATS, { bottom: true });
-      if (!wing) return;
-      const e = wing * (l + 0.16);
-      g.box(e - 0.16, -0.4, -0.95, e + 0.16, 0.92, 1.3, WHITE);
-    });
-    stop(y, p, -l, -0.95, l, -0.05, h - 1, h + 0.92);
-    if (wing) stop(y, p, wing * l, -0.95, wing * (l + 0.32), 1.3, h - 1, h + 0.92);
-  };
-
-/** Benches in a bow, one beside the other, open to the square. */
-const bows =
-  (n: number): Monument['build'] =>
-  (y, p, h) => {
-    const [r, half] = [3.9, 0.66];
-    const wide = 2 * r * Math.sin(half);
-    within(y, p, h, (g) => {
-      for (const b of count(n)) {
-        const u = (b - (n - 1) / 2) * (wide + 0.36);
-        const m = 8;
-        const at = (i: number, q: number, t: number): P3 => {
-          const a = (i / m) * 2 * half - half;
-          return [u + Math.sin(a) * q, t, r * Math.cos(half) - Math.cos(a) * q];
-        };
-        /** A piece of a ring between two radii and two heights. */
-        const ring = (i: number, q0: number, q1: number, t0: number, t1: number, c: Rgb): void => {
-          g.quad(at(i, q0, t0), at(i + 1, q0, t0), at(i + 1, q0, t1), at(i, q0, t1), shade(c, 0.95));
-          g.quad(at(i + 1, q1, t0), at(i, q1, t0), at(i, q1, t1), at(i + 1, q1, t1), shade(c, 0.95));
-          g.quad(at(i, q0, t1), at(i + 1, q0, t1), at(i + 1, q1, t1), at(i, q1, t1), shade(c, 1.05));
-        };
-        for (const i of count(m)) {
-          ring(i, r, r + 0.36, -0.4, 0.92, WHITE);
-          ring(i, r - 0.42, r - 0.2, -0.4, 0.4, shade(WHITE, 0.9));
-          for (const k of count(4)) ring(i, r - 0.6 + k * 0.15, r - 0.48 + k * 0.15, 0.42, 0.47, SLATS);
-          for (const t of [0.6, 0.76]) ring(i, r - 0.05, r - 0.01, t, t + 0.1, SLATS);
-        }
-      }
-      // A pier where two of them meet, and at both ends.
-      for (const b of count(n + 1)) {
-        const u = (b - n / 2) * (wide + 0.36);
-        g.box(u - 0.24, -0.4, -0.38, u + 0.24, 0.98, 0.5, shade(WHITE, 1.03));
-      }
-    });
-    const l = (n * (wide + 0.36)) / 2;
-    stop(y, p, -l, -0.95, l, 0.2, h - 1, h + 0.95);
-  };
-
-/** A planter with walls that lean out, of as many corners as it has, in its own frame. */
-const planter =
-  (
-    ring: readonly (readonly [number, number])[],
-    high: number,
-    what: 'flowers' | 'shrubs',
-  ): Monument['build'] =>
-  (y, p, h) => {
-    const [cu, cv] = [0, 1].map((k) => ring.reduce((s, q) => s + q[k]!, 0) / ring.length) as [number, number];
-    const reach = Math.min(...ring.map(([u, v]) => Math.hypot(u - cu, v - cv)));
-    within(y, p, h, (g) => {
-      const at = (i: number, q: number, t: number): P3 => {
-        const [u, v] = ring[i % ring.length]!;
-        return [cu + (u - cu) * q, t, cv + (v - cv) * q];
-      };
-      for (const i of count(ring.length)) {
-        const j = i + 1;
-        g.quad(at(j, 0.9, -0.4), at(i, 0.9, -0.4), at(i, 1, high), at(j, 1, high), shade(WHITE, 0.95));
-        g.quad(at(j, 1, high), at(i, 1, high), at(i, 0.86, high), at(j, 0.86, high), shade(WHITE, 1.05));
-        g.quad(at(i, 0.86, high - 0.2), at(j, 0.86, high - 0.2), at(j, 0.86, high), at(i, 0.86, high), WHITE);
-        g.tri([cu, high - 0.1, cv], at(j, 0.86, high - 0.1), at(i, 0.86, high - 0.1), EARTH);
-      }
-      const n = what === 'flowers' ? 26 : 9;
+/** Steps up to the square, down along `u` from where they stand, with a low white wall that slopes down at both sides. */
+const flight =
+  ({ half, steps, tread }: { half: number; steps: number; tread: number }, foot = 0): Monument['build'] =>
+  (y, p) => {
+    const run = steps * tread;
+    // `foot` is how far the paving below stands above the land; on the square it is a hand.
+    const low = (v: number): number => y.lie.height(...from(p, -run - 0.3, v)) + foot;
+    const high = (v: number): number => y.lie.height(...from(p, 0.5, v)) + 0.13;
+    within(y, p, 0, (g) => {
+      // In pieces across, for the ground is not level from one end to the other.
+      const n = Math.ceil(half);
       for (const i of count(n)) {
-        const [a, q] = [i * 2.39996, Math.sqrt((i + 0.4) / n) * reach * 0.74];
-        const [u, v] = [cu + Math.cos(a) * q, cv + Math.sin(a) * q];
-        if (what === 'flowers') clump(g, u, high + 0.04, v, 0.2, i % 3 ? BLOOMS[i % 4]! : LEAVES[1], 0.8);
-        else {
-          const r = 0.42 + 0.3 * hash2(i, Math.round(p.x), 6);
-          clump(g, u, high + r * 0.5, v, r, LEAVES[i % 3]!, 0.9);
+        const [v0, v1] = [i, i + 1].map((q) => ((2 * q) / n - 1) * half) as [number, number];
+        const at = (k: number, v: number): number => lerp(high(v), low(v), k / steps) + 0.005;
+        for (const k of count(steps)) {
+          const [a, b] = [-(k + 1) * tread - 0.03, -k * tread + 0.02];
+          const c = k % 2 ? GRANITE : shade(GRANITE, 1.05);
+          const [p0, p1] = [at(k, v0), at(k, v1)];
+          g.quad([a, p0, v0], [a, p1, v1], [b, p1, v1], [b, p0, v0], c);
+          // The nosing stands out and is lighter, for it is walked on.
+          g.quad([a, p0 - 0.05, v0], [a, p1 - 0.05, v1], [a, p1, v1], [a, p0, v0], c);
+          g.quad(
+            [a + 0.03, p0 - 0.9, v0],
+            [a + 0.03, p1 - 0.9, v1],
+            [a + 0.03, p1 - 0.05, v1],
+            [a + 0.03, p0 - 0.05, v0],
+            shade(GRANITE, 0.72),
+          );
         }
+        const [p0, p1] = [at(0, v0), at(0, v1)];
+        g.quad([0, p0, v0], [0, p1, v1], [0.45, p1, v1], [0.45, p0, v0], GRANITE);
+      }
+      for (const s of [-1, 1]) {
+        const [i, o] = [half * s, (half + 0.24) * s];
+        const [v0, v1] = [Math.min(i, o), Math.max(i, o)];
+        const [knee, head, down] = [low(i) + 0.42, high(i) + 0.22, low(i) - 0.5];
+        const c = shade(WHITE, 0.95);
+        g.quad([-run, knee, v1], [0, head, v1], [0, head, v0], [-run, knee, v0], shade(WHITE, 1.05));
+        g.quad([-run, down, v1], [0, down, v1], [0, head, v1], [-run, knee, v1], c);
+        g.quad([0, down, v0], [-run, down, v0], [-run, knee, v0], [0, head, v0], c);
+        g.quad([-run, down, v0], [-run, down, v1], [-run, knee, v1], [-run, knee, v0], c);
+        g.box(0, down, v0, 1.7, head, v1, c, { top: shade(WHITE, 1.05) });
       }
     });
-    const [us, vs] = [ring.map((q) => q[0]), ring.map((q) => q[1])];
-    stop(
-      y,
-      p,
-      Math.min(...us) + 0.2,
-      Math.min(...vs) + 0.2,
-      Math.max(...us) - 0.2,
-      Math.max(...vs) - 0.2,
-      h - 1,
-      h + high,
-    );
   };
 
 /** Two girls of bronze out for a walk with a small dog; the skirt of one has been painted blue. */
@@ -446,57 +352,75 @@ const PATCH = [
   [2.4, 1.2],
   [-1.4, 1.7],
 ] as const;
+/** The ends of the rows are tubs in the shape of a wedge. */
+const WEDGE = [
+  [-1.3, -1.1],
+  [1, -1.35],
+  [1.3, 0.75],
+  [-1.2, 0.55],
+] as const;
+const LARGE = [
+  [-3.4, -1.6],
+  [2.6, -2.4],
+  [3.4, 0.6],
+  [0.4, 2.6],
+  [-3, 2.1],
+] as const;
+const flowers = (g: GeoBuilder, high: number): void => {
+  for (const i of count(26)) {
+    const [a, q] = [i * 2.39996, Math.sqrt((i + 0.4) / 26) * 1.2];
+    clump(g, Math.cos(a) * q, high + 0.04, Math.sin(a) * q, 0.2, i % 3 ? BLOOMS[i % 4]! : LEAVES[1], 0.8);
+  }
+};
+const at = (p: Spot, m: Pick<Monument, 'build' | 'detail'>, clear: number): Monument => ({
+  ...m,
+  ...p,
+  clear: about(clear),
+});
 
 export const LOTOS: readonly Monument[] = [
   // What had been taken for benches of wood and bins on the square goes, before anything is put there.
   { ...spot(24, -14), clear: [-24, -14, 28, 13], build: EMPTY },
   { ...spot(68, -17.5), clear: [-16, -10, 16, 9], build: EMPTY },
   { ...spot(20.7, -11.5), build: lotos, detail: play },
-  { ...spot(0, FLIGHT.w), clear: [-4, -4, 1, 4], build: flight },
-  // To the right of the steps: a planter with a clump of maples, and then one bench behind the other.
-  { ...spot(2.8, 1.3), clear: about(3), build: planter(PATCH, 0.85, 'shrubs') },
-  ...[9.6, 14.8, 20.3, 25.6].map((u) => ({
-    ...spot(u, 0.6, Math.PI),
-    clear: about(2),
-    build: straight(3, 1),
-  })),
-  // To the left of them the larger planter, askew, and benches with their backs to the street.
-  {
-    ...spot(3.2, -21.6, 0.35),
-    clear: about(4),
-    build: planter(
-      [
-        [-3.4, -1.6],
-        [2.6, -2.4],
-        [3.4, 0.6],
-        [0.4, 2.6],
-        [-3, 2.1],
-      ],
-      0.95,
-      'shrubs',
+  { ...spot(0, FLIGHT.w), clear: [-4, -4, 1, 4], build: flight(FLIGHT) },
+  { ...spot(SIDE.u, SIDE.w, Math.PI / 2), clear: [-5, -9, 1, 9], build: flight(SIDE, 0.135) },
+  // By the street: a tub with a clump of maples to the right of the steps, and to the left a row with its back to it.
+  at(spot(2.8, 1.3), tub(PATCH, 0.85, bushes(9, 1), 3), 3),
+  at(spot(2.2, -14.4, -Math.PI / 2), row(4.4, 2, 11), 4),
+  at(spot(4, -22, 0.35), tub(LARGE, 0.92, bushes(12, 1.5), 7), 4),
+  // Along the lane of the taxis, to the left of the wide steps: rows with their backs to it, and a tub with junipers.
+  at(spot(32, -25), row(4.7, 2, 21), 4.5),
+  at(
+    spot(39.4, -25.3, 0.12),
+    tub(
+      LARGE.map(([u, v]) => [u * 0.8, v * 0.6] as const),
+      0.9,
+      junipers,
+      14,
     ),
-  },
-  // Along the lane of the taxis: benches in pairs, and planters with flowers between them.
-  ...[12, 28.3, 32.5, 56.8, 63.2, 68.5, 75.5, 81.6].map((u, i) => ({
-    ...spot(u, -25.6),
-    clear: about(2),
-    build: straight(3.4, i % 2 ? 1 : -1),
-  })),
-  ...[20.4, 38.6, 50.2].map((u, i) => ({
-    ...spot(u, -25.2, i * 0.2),
-    clear: about(2.5),
-    build: planter(PATCH, 0.7, 'flowers'),
-  })),
-  // Where the way to Goce Delčev begins, three in bows that look back at the fountain, with flowers beside them.
-  { ...spot(49.8, -2, Math.PI / 2), clear: [-9, -2, 9, 4], build: bows(3) },
-  { ...spot(49.4, -11.6, 0.1), clear: about(2.5), build: planter(PATCH, 0.8, 'flowers') },
+    3,
+  ),
+  at(spot(47, -25), row(4.7, 2, 33), 4.5),
+  // On the side of the lawn: two rows that look at the fountain, one a little behind the other.
+  at(spot(7.6, 0.1, Math.PI), tub(WEDGE, 0.78, bushes(4, 0.5), 5), 2),
+  at(spot(13.2, 0.4, Math.PI), row(4.5, 2, 41), 4.5),
+  at(spot(23.6, 1.1, Math.PI), row(4.5, 2, 52), 4.5),
+  // Where the way to Goce Delčev begins, a row that looks back at the fountain, with tubs at its ends.
+  at(spot(50.6, -1.4, Math.PI / 2), row(4.6, 3, 63), 7),
+  at(spot(50, -10.4, 0.1), tub(PATCH, 0.8, flowers, 9), 2.5),
   // And further in, on the side of the lawn.
-  ...[56, 62.8, 71.1, 79.6].map((u) => ({
-    ...spot(u, -9.6, Math.PI),
-    clear: about(2),
-    build: straight(3.4, 1),
-  })),
+  at(spot(60.6, -9.4, Math.PI), row(4.7, 2, 74), 4.5),
+  at(spot(67.6, -9.6, Math.PI), tub(WEDGE, 0.78, bushes(4, 0.5), 8), 2),
+  at(spot(75, -9.4, Math.PI), row(4.7, 2, 85), 4.5),
   { ...spot(38.8, -4.6, Math.PI + 0.3), clear: about(2), build: girls },
+  // Hoops for bicycles below the wall, and two roofs over more of them where the lane ends.
+  ...[4.6, 31, 47].map((u) => ({ ...spot(u, -27.6), clear: about(1.6), build: racks(7) })),
+  ...[true, false].map((red, i) => ({
+    ...spot(73.4 - i * 4.6, -25.4),
+    clear: about(2.2),
+    build: arbour(red),
+  })),
 ];
 
 /** The green panel in the paving before Goce Delčev, within a kerb. */
@@ -540,22 +464,48 @@ export function furnishLotos(tile: Tile): void {
   for (const [u, w] of [
     [-6, -9.5],
     [-6.5, 5.5],
-    [6, -26.6],
-    [16.4, 2.4],
-    [24, -26.6],
+    [6.8, -25.2],
+    [18.4, 2.2],
+    [27, -25.6],
     [35, 1.6],
-    [44.6, -25.8],
+    [42.2, -26.6],
     [54, -9],
-    [72, -25.4],
+    [78, -25.4],
   ] as const)
     put(u, w, (x, z) => tile.lamps.push({ x, z, angle: TURN, kind: LampKind.Bell }));
+  // Grass between the wall of the benches and the lane, within a kerb; further on it is bare below a great plane.
+  const paving = tile.surfaces.find(
+    ({ lay, rings: [r] }) =>
+      lay === Lay.Plaza &&
+      count(r!.length / 2).some((i) => {
+        const [x, z] = ofPlateau(30.1, -30.3);
+        return Math.hypot(r![i * 2]! - x, r![i * 2 + 1]! - z) < 1;
+      }),
+  );
+  for (const [from, to, near] of [
+    [1, 8.6, -25],
+    [25.6, 52.4, -25],
+    [54, 66, -24.4],
+  ] as const) {
+    if (!paving) break;
+    const grass = [
+      ...ofPlateau(from, -28.4),
+      ...ofPlateau(to, -28.4),
+      ...ofPlateau(to, near),
+      ...ofPlateau(from, near),
+    ];
+    // Cut out of the paving, which would come through where the ground is steep.
+    paving.rings.push(new Float32Array(grass));
+    tile.surfaces.push({ lay: Lay.Verge, rings: [new Float32Array(grass)] });
+  }
+  tree(57.5, -26.2, PLANTED.Great, 15);
+  for (const i of count(9)) tree(59.6 + i * 0.75, -27.4, PLANTED.Bush, 0.85);
   // On both sides of the steps, and along the foot of the bank.
   for (const s of [-1, 1])
     for (const i of count(5)) tree(-0.5 - i * 0.75, FLIGHT.w + s * (FLIGHT.half + 0.95), PLANTED.Bush, 0.75);
   for (const w of [-18, -15.6, -12.4, 0.8, 2.6]) tree(-3.6, w, PLANTED.Bush, 0.9);
   tree(-3.2, 5, PLANTED.Column, 3.2);
-  tree(12.4, 2.2, PLANTED.Column, 2.2);
-  tree(27.8, 2.2, PLANTED.Column, 2.4);
+  for (const u of [9.4, 10.5, 28.8]) tree(u, 2.6, PLANTED.Column, 2.3);
   tree(4.4, -21.4, PLANTED.Bush, 2.6);
   for (const [u, w, tall] of [
     [2.4, 0.7, 5.6],

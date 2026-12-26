@@ -14,7 +14,7 @@ import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
 import { isMark } from '../src/skopje/marks';
 import { layStreets } from '../src/skopje/pave';
 import { PARK } from '../src/skopje/park';
-import { FLIGHT, ofPlateau, raised, RISE } from '../src/skopje/plateau';
+import { FLIGHT, ofPlateau, raised, RISE, SIDE } from '../src/skopje/plateau';
 import { FROM, SIGHTS } from '../src/skopje/places';
 import { buildQuay, trimQuay } from '../src/skopje/quay';
 import { raise, type Shell, trim, Yard } from '../src/skopje/raise';
@@ -39,7 +39,7 @@ import {
   type Tile,
 } from '../src/skopje/tile';
 import { SkopjeWorld } from '../src/skopje/world';
-import { PENS, ZOO } from '../src/skopje/zoo';
+import { GATES, PENS, WALLS, ZOO } from '../src/skopje/zoo';
 import { mapOf, SKOPJE_SPAWNS } from '../src/world/which';
 import { Drape } from '../src/skopje/pave';
 import { inlay } from '../src/skopje/inlay';
@@ -691,6 +691,83 @@ describe('Skopje', () => {
         expect(Math.hypot(x - hx, z - hz)).toBeGreaterThan(Math.min(wide, deep) + 1);
       }
     }
+    // And up the wide steps from the lane of the taxis, all the way across.
+    for (let u = SIDE.u - 6; u <= SIDE.u + 6; u += 1)
+      for (let w = SIDE.w - 5; w < SIDE.w + 5; w += 0.5) {
+        const [x, z] = ofPlateau(u, w);
+        for (let i = 0; i < yard.hard.length; i += 8) {
+          const [hx, hz, wide, deep] = yard.hard.slice(i, i + 4) as [number, number, number, number];
+          expect(Math.hypot(x - hx, z - hz)).toBeGreaterThan(Math.min(wide, deep) + 1);
+        }
+      }
+  });
+
+  it('lets cars into the zoo by its gates, and nowhere else through the wall', () => {
+    const yard = new Yard(lie);
+    for (const m of [...ZOO, ...PARK]) m.build(yard, m, lie.height(m.x, m.z));
+    const [x0, z0, step, wide, deep] = [-1600, -1340, 0.5, 1200, 1040];
+    const shut = new Uint8Array(wide * deep);
+    /** All that is closer to a box than half the width of a car. */
+    const bar = (x: number, z: number, hx: number, hz: number, angle: number): void => {
+      const [c, s, pad] = [Math.cos(angle), Math.sin(angle), 1.1];
+      const r = Math.hypot(hx, hz) + pad;
+      for (let j = Math.max(0, Math.ceil((z - r - z0) / step)); j < deep && z0 + j * step < z + r; j++)
+        for (let i = Math.max(0, Math.ceil((x - r - x0) / step)); i < wide && x0 + i * step < x + r; i++) {
+          const [dx, dz] = [x0 + i * step - x, z0 + j * step - z];
+          if (Math.abs(dx * c + dz * s) < hx + pad && Math.abs(dz * c - dx * s) < hz + pad)
+            shut[j * wide + i] = 1;
+        }
+    };
+    for (let i = 0; i < yard.hard.length; i += 8)
+      bar(...(yard.hard.slice(i, i + 5) as [number, number, number, number, number]));
+    const seen = new Set<Tile>();
+    for (const [x, z] of [
+      [-1590, -1300],
+      [-1590, -900],
+      [-1300, -1300],
+      [-1300, -900],
+      [-1010, -1300],
+      [-1010, -900],
+    ] as const)
+      seen.add(around(x, z));
+    for (const t of seen)
+      for (const h of t.houses)
+        for (const r of h.rings)
+          for (let i = 0; i < r.length; i += 2) {
+            const [ax, az, bx, bz] = [r[i]!, r[i + 1]!, r[(i + 2) % r.length]!, r[(i + 3) % r.length]!];
+            const l = Math.hypot(bx - ax, bz - az);
+            bar((ax + bx) / 2, (az + bz) / 2, l / 2, 0.2, Math.atan2(bz - az, bx - ax));
+          }
+    const cell = (x: number, z: number): number =>
+      Math.round((z - z0) / step) * wide + Math.round((x - x0) / step);
+    const reached = (from: number): Uint8Array => {
+      const got = new Uint8Array(wide * deep);
+      const todo = [from];
+      got[from] = 1;
+      while (todo.length) {
+        const at = todo.pop()!;
+        const i = at % wide;
+        for (const n of [i ? at - 1 : -1, i < wide - 1 ? at + 1 : -1, at - wide, at + wide])
+          if (n >= 0 && n < got.length && !got[n] && !shut[n]) {
+            got[n] = 1;
+            todo.push(n);
+          }
+      }
+      return got;
+    };
+    const place = (g: (typeof GATES)[number], v: number): number =>
+      cell(g.x - v * Math.sin(g.angle), g.z + v * Math.cos(g.angle));
+    const street = cell(-1240, -900);
+    // By the lake, by the giraffe, and by the lions.
+    const inside = [cell(-1310, -1040), cell(-1165, -1075), cell(-1222, -938)];
+    const open = reached(street);
+    for (const g of GATES) for (const v of [-3, 0, 3]) expect(shut[place(g, v)], `gate at ${g.x}`).toBe(0);
+    for (const at of inside) expect(open[at]).toBe(1);
+    // With the gates closed nobody gets in: the wall goes all the way round.
+    for (const g of GATES) bar(g.x, g.z, g.half, 0.15, g.angle);
+    const closed = reached(street);
+    for (const at of inside) expect(closed[at]).toBe(0);
+    expect(WALLS.length).toBeGreaterThan(8);
   });
 
   it('has building sites behind hoardings, and statues, none of them on a street', () => {

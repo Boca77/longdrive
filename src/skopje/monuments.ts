@@ -33,6 +33,7 @@ import { ZOO } from './zoo';
 
 /** From here, as the pieces need one another in this order. */
 export { furnishLotos } from './lotos';
+export { furnishZoo } from './zoo';
 
 const deg = Math.PI / 180;
 

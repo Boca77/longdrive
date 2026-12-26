@@ -6,7 +6,7 @@ import { AREA, Lay, type Lie, TILE } from './lie';
 import { enclose } from './garden';
 import { layGround, layStreets, picture, stepFor } from './pave';
 import { type Batch, crowded, erect, fence, plant, TAKEN } from './plant';
-import { clearMonuments, furnishLotos } from './monuments';
+import { clearMonuments, furnishLotos, furnishZoo } from './monuments';
 import { buildQuay, furnishQuay, trimQuay } from './quay';
 import { raise, trim, Yard } from './raise';
 import { fillRiver } from './river';
@@ -97,6 +97,7 @@ export class Shop {
       clearSites(tile);
       furnishQuay(this.lie, tile);
       furnishLotos(tile);
+      furnishZoo(tile);
       this.last = { key, tile, laid: lay(tile) };
     }
     return this.last!;
