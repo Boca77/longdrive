@@ -4,13 +4,18 @@ import { hash2 } from '../core/math';
 import { type Bare, strip } from '../render/bake';
 import { BLANK, FacadeBuilder, PANELS, PLAIN, SHOPS } from '../render/city/facade';
 import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
+import { CANVAS, inBazaar, WOODS } from './bazaar';
 import { greenhouse } from './farm';
 import { putSeen, trimSeen } from './fronts';
 import type { Lie } from './lie';
 import { LEAD, STONE } from './look';
 import { build as buildMark, isMark } from './marks';
 import { detailMonuments, putMonuments } from './monuments';
+import { bannerOn, hang } from './banner';
+import { sunned } from './looks';
+import { putSites } from './sites';
 import { signOn } from './signs';
+import { tag } from './tags';
 import { type House, Kind, type Rings, Roof, type Tile, Tint } from './tile';
 
 export { LEAD, STONE };
@@ -107,6 +112,21 @@ function cornered(
   return true;
 }
 
+/** What may stand in the bazaar without belonging to it. */
+const OLDEST: ReadonlySet<number> = new Set([Kind.House, Kind.Flats, Kind.Office, Kind.Shop, Kind.Bazaar]);
+
+/** Colours one remembers: ochre, brick, wine, salmon, moss and dusty blue. */
+const BOLD = hues(0xd1a04e, 0xb8653f, 0x8a3f3a, 0xd49a78, 0x8f9a6c, 0xc98a45, 0x8298a5, 0xdcc07a, 0xa8734f);
+
+/** Averages of whole pictures are paler and greyer than the plaster was that is in them. */
+function fresh(c: Rgb, seed: number): Rgb {
+  const grey = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+  const up = (v: number): number => Math.min(1, Math.max(0, (grey + (v - grey) * 1.7) * 0.8));
+  const own: Rgb = [up(c[0]), up(c[1]), up(c[2])];
+  const luck = hash2(seed, 41, 7);
+  return luck < 0.24 ? blend(pick(BOLD, Math.floor(luck * 997)), own, 0.25) : own;
+}
+
 export function measure(lie: Lie, house: House): Plot {
   const [ring] = house.rings as [Float32Array];
   let best = { size: Infinity, angle: 0, u0: 0, u1: 0, v0: 0, v1: 0 };
@@ -138,7 +158,17 @@ export function measure(lie: Lie, house: House): Plot {
     high = Math.max(high, h);
   }
   const turned = v1 - v0 > u1 - u0;
-  if (house.wall === undefined) house.wall = lie.tones?.at(u * c - v * s, u * s + v * c, house.seed) ?? null;
+  if (house.wall === undefined) {
+    const [x, z] = [u * c - v * s, u * s + v * c];
+    house.wall = lie.tones?.at(x, z, house.seed) ?? null;
+    if (house.wall) house.wall = fresh(house.wall, house.seed);
+    // Whatever it says on the map, houses in the lanes of the bazaar have one storey, or two.
+    if (OLDEST.has(house.kind) && !house.look && !house.mark && best.size < 800 && inBazaar(x, z)) {
+      house.kind = Kind.Bazaar;
+      house.top = Math.min(house.top, hash2(house.seed, Math.round(x), 17) < 0.62 ? 3.9 : 6);
+      if (house.roof === Roof.Flat) house.roof = Roof.Hip;
+    }
+  }
   return {
     house,
     rings: house.rings,
@@ -393,6 +423,8 @@ const LOCAL: ReadonlySet<number> = new Set([
   ...[Kind.House, Kind.Flats, Kind.Tower, Kind.Wall, Kind.Office, Kind.Public, Kind.School, Kind.Shop],
 ]);
 
+const PLASTERED: ReadonlySet<number> = new Set([Kind.House, Kind.Flats, Kind.Tower, Kind.Wall, Kind.School]);
+
 function dressOf(h: House, away: number): Dress {
   const look = usual(h, away);
   if (h.look) return { ...look, storey: h.look.storey, shops: h.look.foot === 'shops', wall: h.look.wall };
@@ -401,6 +433,7 @@ function dressOf(h: House, away: number): Dress {
     look.wall = h.wall;
   // Where somebody has looked, there are shops where they have seen one.
   if (h.shops !== undefined && h.kind !== Kind.Bazaar && h.kind !== Kind.Shop) look.shops = h.shops;
+  if (PLASTERED.has(h.kind)) look.wall = sunned(look.wall);
   return look;
 }
 
@@ -592,7 +625,8 @@ function put(y: Yard, h: House, p: Plot): void {
   const shop = look.shops && all > 3 ? Math.min(3.5, all) : 0;
   const roof = shade(roofOf(h, look.roof), 0.9 + 0.2 * hash2(h.seed, 5, 3));
   const wall = shade(look.wall, 0.94 + 0.1 * hash2(h.seed, 9, 3));
-  if (shop) y.round(p.rings, from, from + shop, 0, 1, SHOPS, h.seed, wall);
+  const front = h.kind === Kind.Bazaar ? pick(WOODS, h.seed) : wall;
+  if (shop) y.round(p.rings, from, from + shop, 0, 1, SHOPS, h.seed, front);
   const rest = all - shop;
   if (rest > 0.8) {
     const n = Math.max(1, Math.round(rest / look.storey));
@@ -799,8 +833,10 @@ export function raise(lie: Lie, tile: Tile): Shell {
     const p = measure(lie, h);
     if (h.mark && buildMark(y, p)) continue;
     put(y, h, p);
+    hang(y.solid, h, p, tile.houses);
   }
   putMonuments(lie, tile, y);
+  putSites(tile, y);
   return {
     panes: y.panes.empty ? null : strip(y.panes.build()),
     solid: y.solid.empty ? null : strip(y.solid.build()),
@@ -816,6 +852,7 @@ export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBu
     const p = measure(lie, h);
     const g = near(p.x, p.z);
     if (h.name) named(g, h, p);
+    sprayed(g, h, p);
     if (h.look) {
       trimSeen(g, h, p, h.look, footOf(p, h.look.foot === 'shops'));
       if (h.look.foot === 'plain') entrances(g, h, p);
@@ -847,12 +884,22 @@ export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBu
       if (some(6) < 0.5) g.beam([u, 2.4, 0], [u, 6.2, 0], 0.05, IRON);
       g.reset();
     }
-    if (flats) balconies(g, lie, h, p, some);
+    if (flats) balconies(g, lie, h, p, some, bannerOn(h, p, tile.houses));
     else if (h.kind === Kind.House && p.top - p.high > 4.6 && some(7) < 0.55) balconies(g, lie, h, p, some);
   }
 }
 
 const CREAM = rgb(0xe9dfcd);
+const SPRAYED: Partial<Record<number, number>> = {
+  [Kind.Flats]: 0.2,
+  [Kind.Tower]: 0.26,
+  [Kind.Wall]: 0.3,
+  [Kind.Shed]: 0.3,
+  [Kind.Works]: 0.12,
+  [Kind.School]: 0.12,
+  [Kind.Office]: 0.05,
+  [Kind.House]: 0.035,
+};
 const DOORS = hues(0x6a4630, 0x54382a, 0x8a8d8f, 0xe9e6df, 0x3f4a50);
 const COOLER = rgb(0xe9e6df);
 
@@ -905,6 +952,26 @@ function homely(g: GeoBuilder, h: House, p: Plot, some: (n: number) => number): 
       shelf(g, u - 0.85, -0.5, u + 0.85, 0, 1, rgb(0xa9a297));
     } else if (w.long > 4 && some(k + 60) < 0.4) {
       cooler(g, w.long * (some(k + 70) - 0.5) * 0.6, step * Math.min(n - 1, 1) + 1.9);
+    }
+    g.reset();
+  });
+}
+
+/** Tags at arm's height, most of them on flats and halls, and none in the bazaar. */
+function sprayed(g: GeoBuilder, h: House, p: Plot): void {
+  const often = SPRAYED[h.kind];
+  if (!often || p.top - p.high < 2.4) return;
+  const shop = h.look ? h.look.foot === 'shops' : dressOf(h, Math.hypot(p.x, p.z)).shops;
+  if (shop) return;
+  const from = footOf(p, false);
+  walls(p.rings).forEach((w, k) => {
+    if (w.long < 4) return;
+    face(g, w, from);
+    for (let i = 0; i < Math.min(4, w.long / 6); i++) {
+      const seed = h.seed * 64 + k * 8 + i + Math.round(p.x) * 7;
+      if (hash2(seed, 5, 93) > often) continue;
+      const u = -w.long / 2 + 0.5 + hash2(seed, 6, 93) * Math.max(0, w.long - 3.6);
+      tag(g, u, 0.55 + hash2(seed, 7, 93) * 0.75, seed);
     }
     g.reset();
   });
@@ -969,11 +1036,11 @@ function shopfronts(g: GeoBuilder, h: House, p: Plot): void {
       const [u0, u1] = [-w.long / 2 + i * wide + 0.15, -w.long / 2 + (i + 1) * wide - 0.15];
       const y = high - (old ? 0.75 : 0.62);
       if (luck < (old ? 0.6 : 0.15)) {
-        const c = pick(SHADES, Math.floor(next * 97));
+        const c = pick(old ? CANVAS : SHADES, Math.floor(next * 97));
         const d = old ? 1.7 : 1.35;
         const drop = 0.62;
         // Most are of one colour.
-        const striped = (luck * 29) % 1 < 0.35;
+        const striped = !old && (luck * 29) % 1 < 0.35;
         const m = striped ? 7 : 1;
         g.quad(
           [u1, y - drop, d],
@@ -1019,7 +1086,15 @@ export function shelf(
   g.quad([u0, y0, 0], [u1, y0, 0], [u1, y0, d], [u0, y0, d], shade(base, 0.8));
 }
 
-function balconies(g: GeoBuilder, lie: Lie, h: House, p: Plot, some: (n: number) => number): void {
+function balconies(
+  g: GeoBuilder,
+  lie: Lie,
+  h: House,
+  p: Plot,
+  some: (n: number) => number,
+  /** The wall that is hidden behind an advert. */
+  hidden = -1,
+): void {
   const look = dressOf(h, Math.hypot(p.x, p.z));
   const from = footOf(p, look.shops);
   const all = p.top - from;
@@ -1030,6 +1105,7 @@ function balconies(g: GeoBuilder, lie: Lie, h: House, p: Plot, some: (n: number)
   const rail = some(11) < 0.4 ? blend(wall, CREAM, 0.6) : some(11) < 0.7 ? shade(wall, 0.8) : IRON;
   const house = h.kind === Kind.House;
   walls(p.rings).forEach((w, k) => {
+    if (k === hidden) return;
     if (w.long < (house ? 5 : 8) || (house && some(k + 40) < 0.6) || (!house && some(k + 40) < 0.25)) return;
     const high = h.kind === Kind.Tower || h.kind === Kind.Wall;
     const bays = Math.max(1, Math.round(w.long / FLAT_WIDE));

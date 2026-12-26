@@ -62,6 +62,7 @@ python tools/skopje/avenues.py               # main roads with the lanes they ha
 python tools/skopje/boulevards.py            # lamps, hedges and posts along the boulevards
 python tools/skopje/corners.py               # the ground about places that are built by hand
 python tools/skopje/parks.py                 # the zoo and the city park, their yards, trees and lakes
+python tools/skopje/sites.py                 # only to fetch the building sites again, from OpenStreetMap
 node tools/skopje/roads.mjs
 ```
 

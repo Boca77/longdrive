@@ -215,6 +215,16 @@ float paneKeep = 0.0;
         paneAt *= 1.0 - full * near;
       }
     }
+    if (style > 0.5 && style < 4.5 && panels + plain > 0.5) {
+      // What runs down from the sills, dirt splashed up at the foot, and plaster that was mended in another tone.
+      float drip = step(r.x, f.x) * step(f.x, r.y) * smoothstep(-0.12, r.z, f.y) * (1.0 - step(r.z - 0.02, f.y));
+      float lines = texture2D(uBrush, vec2(vFace.x * 1.9 + seed, vFace.y * 0.05)).r;
+      wall *= 1.0 - drip * near * 0.34 * smoothstep(0.35, 0.75, lines);
+      wall *= 1.0 - 0.26 * exp(-max(vFace.y - 1.0, 0.0) * 5.0) * step(vFace.y, 2.0);
+      float patchy = hash12(floor(vFace.xy * vec2(0.9, 0.7) + seed * 3.0) + seed);
+      vec2 rim = abs(fract(vFace.xy * vec2(0.9, 0.7) + seed * 3.0) - 0.5);
+      wall *= 1.0 + near * step(0.93, patchy) * step(rim.x, 0.36) * step(rim.y, 0.3) * (patchy > 0.965 ? 0.14 : -0.16);
+    }
     // Rain has washed the walls in long streaks.
     float streak = texture2D(uBrush, vec2(vFace.y * 0.035 + seed, vFace.x * 0.42)).r - 0.5;
     wall *= 1.0 + streak * 0.22 * (style < 0.5 ? 0.3 : 1.0);

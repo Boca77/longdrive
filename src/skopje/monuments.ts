@@ -23,6 +23,7 @@ import { signOn } from './signs';
 import { beggar, bull, cleaner, diver, shoppers } from './sights';
 import { wall } from './campus';
 import { OUTSIDE } from './outings';
+import { STATUES } from './statues';
 import { OUTSKIRTS } from './outskirts';
 import { PARK } from './park';
 import { PARTIZANSKA } from './partizanska';
@@ -455,6 +456,8 @@ const ALL: readonly Monument[] = [
         });
     }),
   },
+  // Vasil Čakalarov, on the roundabout by the church of Saint Clement.
+  { x: -1220.8, z: 303.2, angle: -1.3, clear: about(4), build: horseman(2.4, 5.6, 0.5) },
   { x: -7, z: 43, angle: 0.8, build: diver },
   { x: -188, z: 214, angle: 1.9, clear: about(2), build: bull },
   { x: -176, z: 189, angle: 0.6, clear: about(2), build: beggar },
@@ -466,6 +469,7 @@ const ALL: readonly Monument[] = [
   { x: -104, z: -224, angle: 0, clear: about(4), build: beast },
   { x: -100, z: -255, angle: 0, clear: about(4), build: beast },
   { x: -3590, z: -160, angle: 0, build: wall },
+  ...STATUES,
   ...OUTSIDE,
   ...OUTSKIRTS,
   ...AERODROM,

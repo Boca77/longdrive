@@ -43,6 +43,8 @@ import { Drape } from '../src/skopje/pave';
 import { inlay } from '../src/skopje/inlay';
 import { PLANTED } from '../src/skopje/quay';
 import { PIECES, sun } from '../src/skopje/square';
+import { clearSites, onSite, putSites } from '../src/skopje/sites';
+import { STATUES } from '../src/skopje/statues';
 import { ofSquare } from '../src/skopje/terrace';
 
 const FILES = 'public/skopje/';
@@ -666,5 +668,44 @@ describe('Skopje', () => {
     // The alley of planes is higher than any other trees.
     const planes = around(-900, -930).trees.filter((q) => q.kind === PLANTED.Great);
     expect(planes.length).toBeGreaterThan(30);
+  });
+
+  it('has building sites behind hoardings, and statues, none of them on a street', () => {
+    const roads = new Set<number>([Lay.Road, Lay.Lot]);
+    const on = (t: Tile, laid: Uint8Array, x: number, z: number): number =>
+      laid[Math.floor((z - t.z0) * 2) * LAID + Math.floor((x - t.x0) * 2)]!;
+    let sites = 0;
+    for (const old of tiles) {
+      const tile = { ...old, land: old.land.slice() };
+      clearSites(tile);
+      const yard = new Yard(lie);
+      putSites(tile, yard);
+      if (yard.solid.empty) continue;
+      sites++;
+      expect(sound(strip(yard.solid.build()))).toBe(true);
+      const laid = lay(tile);
+      for (let i = 0; i < yard.hard.length; i += 8) {
+        const [x, z, hx, hz, angle] = yard.hard.slice(i, i + 5) as [number, number, number, number, number];
+        for (const u of [-1, 0, 1])
+          for (const v of [-1, 0, 1]) {
+            const [a, b] = [hx * u * 0.9, hz * v * 0.9];
+            const px = x + a * Math.cos(angle) - b * Math.sin(angle);
+            const pz = z + a * Math.sin(angle) + b * Math.cos(angle);
+            if (around(px, pz) !== old) continue;
+            expect(roads.has(on(tile, laid, px, pz)), `in the way at ${px}, ${pz}: ${hx} by ${hz}`).toBe(
+              false,
+            );
+          }
+      }
+      for (const q of tile.trees) expect(onSite(q.x, q.z)).toBe(false);
+    }
+    expect(sites).toBeGreaterThan(30);
+    for (const m of STATUES) {
+      const yard = new Yard(lie);
+      m.build(yard, m, lie.height(m.x, m.z));
+      expect(sound(strip(yard.solid.build())), `${m.x}, ${m.z}`).toBe(true);
+      const t = around(m.x, m.z);
+      expect(roads.has(on(t, lay(t), m.x, m.z)), `statue at ${m.x}, ${m.z}`).toBe(false);
+    }
   });
 });

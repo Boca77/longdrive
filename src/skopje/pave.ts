@@ -4,6 +4,7 @@ import { clamp, hash2, noise2 } from '../core/math';
 import type { Bare } from '../render/bake';
 import { strip } from '../render/bake';
 import { GeoBuilder, type P3, type Rgb, rgb, shade } from '../render/geo';
+import { inBazaar, SANDY } from './bazaar';
 import { GROWN, KERB, LINE, PAVED, PAVED_RGB, SLEEPER, STEEL } from './look';
 import { Lay, LIFT, type Lie, TILE } from './lie';
 import { COBBLES, inlaid, inlay, onSquare } from './inlay';
@@ -555,7 +556,8 @@ export function layStreets(
     }
     const lift = LIFT[lay]!;
     const [px, pz] = middleOf(rings[0]!);
-    on.shape(rings, lift, lay === Lay.Plaza && onSquare(px, pz) ? COBBLES : PAVED_RGB[lay]!);
+    const old = (lay === Lay.Plaza || lay === Lay.Walk || lay === Lay.Path) && inBazaar(px, pz);
+    on.shape(rings, lift, old ? SANDY : lay === Lay.Plaza && onSquare(px, pz) ? COBBLES : PAVED_RGB[lay]!);
     if (lay === Lay.Walk || lay === Lay.Plaza || lay === Lay.Verge)
       rings.forEach((r, i) => {
         on.side(r, i > 0, lift, -0.06, KERB, kerbed);

@@ -15,6 +15,7 @@ import { putCourts, trimCourts } from './courts';
 import { putStation, trimStation } from './station';
 import { putPumps } from './fuel';
 import { clearLots, putWorkshops } from './shops';
+import { clearSites } from './sites';
 import { putPosts } from './signpost';
 import { putSigns } from './signs';
 import { strip } from '../render/bake';
@@ -93,6 +94,7 @@ export class Shop {
       const tile = readTile(tx, tz, bytes);
       clearLots(this.lie, tile);
       clearMonuments(tile);
+      clearSites(tile);
       furnishQuay(this.lie, tile);
       this.last = { key, tile, laid: lay(tile) };
     }

@@ -4,6 +4,7 @@ import { hash2, noise2 } from '../core/math';
 import { frame, type GeoBuilder, type P3, type Rgb, rgb, shade } from '../render/geo';
 import { SPECIES } from '../render/foliage';
 import type { TreeKind } from '../world/scatter';
+import { figure } from './figures';
 import { Lay, LIFT, type Lie, TILE } from './lie';
 import { CONCRETE, STEEL } from './look';
 import { CARS } from './parked';
@@ -148,6 +149,8 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
     const street = [-5, 5].some((d) =>
       [on(t.x + d, t.z), on(t.x, t.z + d)].some((v) => v === Lay.Road || v === Lay.Walk),
     );
+    // Seen from above a crown is as high as its middle, not its top, and those along streets stand alone.
+    const high = street && PLANTS[t.kind] === undefined ? Math.min(14.5, Math.max(6.4, tall * 1.4)) : tall;
     const kind: TreeKind =
       PLANTS[t.kind] ??
       (street
@@ -175,7 +178,7 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
                 : luck < 0.88
                   ? 'fir'
                   : 'poplar');
-    tree(kind, t.x, t.z, tall / HIGH[kind]!, (luck * 31) % 1, t.kind === PLANTED.Blossom);
+    tree(kind, t.x, t.z, high / HIGH[kind]!, (luck * 31) % 1, t.kind === PLANTED.Blossom);
   }
   grow(tile, on, tree);
 
@@ -412,12 +415,9 @@ export function erect(lie: Lie, tile: Tile, y: Yard): void {
         const bronze = rgb(0x5c5140);
         g.at = frame(t.x, h, t.z, t.angle);
         g.box(-0.75, -0.3, -0.75, 0.75, 1.35, 0.75, rgb(0xd9d0c2), { base: rgb(0xbdb3a4) });
-        g.cylinder(-0.12, 1.35, 0.13, 0.16, 1.35 + tall * 0.5, 0.2, 7, bronze);
-        g.cylinder(0.12, 1.35, -0.13, 0.16, 1.35 + tall * 0.5, 0.2, 7, bronze);
-        g.cylinder(0, 1.35 + tall * 0.42, 0, 0.36, 1.35 + tall * 0.82, 0.27, 8, bronze);
-        g.cylinder(0, 1.35 + tall * 0.84, 0, 0.15, 1.35 + tall, 0.13, 8, bronze);
-        g.beam([0, 1.35 + tall * 0.8, 0.3], [0.45, 1.35 + tall * 0.62, 0.42], 0.08, bronze);
-        g.beam([0, 1.35 + tall * 0.8, -0.3], [0.1, 1.35 + tall * 0.45, -0.42], 0.08, bronze);
+        const luck = hash2(Math.round(t.x), Math.round(t.z), 5);
+        const arm = luck < 0.5 ? 'down' : luck < 0.7 ? 'point' : luck < 0.85 ? 'fist' : 'up';
+        figure(g, 0, 1.35, 0, tall, 0, bronze, { arm, robe: luck * 7 - Math.floor(luck * 7) < 0.2 });
         g.reset();
         y.block(t.x, t.z, 0.75, 0.75, t.angle, h - 1, h + 1.4, false);
         break;

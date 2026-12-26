@@ -1,6 +1,7 @@
 /** What stands between the streets and the houses: garden walls, gates and hedges, and the wires over the lanes. */
 import { hash2 } from '../core/math';
 import { frame, type GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
+import { hedge } from './kit';
 import type { Lie } from './lie';
 import { WIRES } from './models';
 import type { Yard } from './raise';
@@ -190,6 +191,14 @@ export function enclose(lie: Lie, tile: Tile, yard: (x: number, z: number) => Ya
               Math.max(0, b / n - 0.02 / half),
               Math.min(1, b / n + 0.02 / half),
             );
+        }
+        // Many a garden is hidden behind what grows through its fence.
+        if ((kind === Fence.Rail || kind === Fence.Side) && luck(9) < 0.4) {
+          const ends = [
+            [p[0], p[2]],
+            [q[0], q[2]],
+          ] as const;
+          hedge(g, lie, ends, tall + 0.1 + 0.5 * luck(10), 0.42, 0.13);
         }
         const [x, z] = [(p[0] + q[0]) / 2, (p[2] + q[2]) / 2];
         y.block(

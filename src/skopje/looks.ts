@@ -1062,7 +1062,7 @@ const HOUSES: Row[] = [
   [1550, 1358, 8, 'boxes', 0xcccac3, 0x7f7d78],
   [1648, 1426, 9, 'boxes', 0x8f6b55, 0xd5d3cc, { foot: 'plain' }],
   [2173, 1007, 4, 'boxes', 0xab6342, 0xcaba9c, { foot: 'plain' }],
-  [1522, 568, 4, 'bands', 0xe8c878, 0xa0b7c7, { foot: 'arches' }],
+  [1522, 568, 4, 'bands', 0xe8cc80, 0xe8cc80, { foot: 'arches' }],
   [1050, 935, 3, 'bare', 0xd0c0a2, 0xa7a59d, { foot: 'plain' }],
   // Aerodrom.
   [3598, 1790, 10, 'boxes', 0xe1d7bf, 0xcccac3, { foot: 'plain' }],
@@ -1580,7 +1580,14 @@ const styleOf = (order: Order): number => (order === 'bands' || order === 'schoo
 function aged(hex: number): Rgb {
   const c = rgb(hex);
   const grey = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
-  return blend(c, [grey, grey, grey], 0.3);
+  return sunned(blend(c, [grey, grey, grey], 0.3));
+}
+
+/** Plaster that was white once is the colour of dust by now, and never blue. */
+export function sunned(c: Rgb): Rgb {
+  const grey = c[0] * 0.3 + c[1] * 0.59 + c[2] * 0.11;
+  const k = Math.min(1, Math.max(0, (grey - 0.35) / 0.35));
+  return [c[0] * (1 - 0.1 * k), c[1] * (1 - 0.15 * k), c[2] * (1 - 0.26 * k)];
 }
 
 export const LOOKS = HOUSES.map(([x, z, floors, order, wall, second, more = {}]) => {
