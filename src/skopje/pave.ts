@@ -533,8 +533,7 @@ export function layStreets(
   const keep = (x: number, z: number): boolean =>
     x > x0 + 0.05 && x < x0 + TILE - 0.05 && z > z0 + 0.05 && z < z0 + TILE - 0.05;
   // Nor is the end of a street where a bridge takes over from it.
-  const kerbed = (x: number, z: number): boolean =>
-    keep(x, z) && !lie.cuttings?.lane(x, z, lie.paving(x, z));
+  const kerbed = (x: number, z: number): boolean => keep(x, z) && !lie.cuttings?.lane(x, z, lie.paving(x, z));
   const beside = (x: number, z: number): boolean => {
     const [i, j] = [Math.floor((x - x0) * 2), Math.floor((z - z0) * 2)];
     return !!laid && i >= 0 && j >= 0 && i < LAID && j < LAID && laid[j * LAID + i] === Lay.Road;
