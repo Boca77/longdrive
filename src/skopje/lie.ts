@@ -4,6 +4,7 @@ import { Quay } from './bank';
 import type { Cuttings } from './cutting';
 import { Landings } from './landing';
 import { Reader } from './read';
+import { raised } from './plateau';
 import { terrace } from './terrace';
 import { Tones } from './tones';
 import { Viaduct } from './viaduct';
@@ -260,7 +261,7 @@ export class Lie {
       const w = smoothstep(-8, -3, s) * (1 - smoothstep(2, 14, s)) * (1 - smoothstep(p.half, p.half + 3, t));
       if (w > 0) h = lerp(h, this.land(p.x + p.ux * s, p.z + p.uz * s), w);
     }
-    return h;
+    return h + raised(x, z);
   }
 
   /** As it was measured: a smooth surface over the heights, as the tools have it too. */

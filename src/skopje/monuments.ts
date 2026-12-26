@@ -25,11 +25,14 @@ import { wall } from './campus';
 import { OUTSIDE } from './outings';
 import { STATUES } from './statues';
 import { OUTSKIRTS } from './outskirts';
-import { PARK } from './park';
+import { EZERCE, PARK } from './park';
 import { PARTIZANSKA } from './partizanska';
 import { PIECES } from './square';
 import type { Tile } from './tile';
 import { ZOO } from './zoo';
+
+/** From here, as the pieces need one another in this order. */
+export { furnishLotos } from './lotos';
 
 const deg = Math.PI / 180;
 
@@ -501,9 +504,9 @@ export function clearMonuments(tile: Tile): void {
     tile.boards = tile.boards.filter((b) => !inside(b.x, b.z, 1));
     tile.pumps = tile.pumps.filter((q) => !inside(q.x, q.z, 1));
   }
-  // The waterworks are in the data as a house, and an odd one.
+  // The waterworks are in the data as a house, and an odd one, and so is the round pavilion by the pond in the park.
   tile.houses = tile.houses.filter(({ rings: [r] }) => {
-    for (const [x, z] of WATERWORKS)
+    for (const [x, z] of [...WATERWORKS, EZERCE])
       for (let i = 0; i < r!.length; i += 2) if (Math.hypot(r![i]! - x, r![i + 1]! - z) < 6) return false;
     return true;
   });

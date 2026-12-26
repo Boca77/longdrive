@@ -14,6 +14,7 @@ import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
 import { isMark } from '../src/skopje/marks';
 import { layStreets } from '../src/skopje/pave';
 import { PARK } from '../src/skopje/park';
+import { FLIGHT, ofPlateau, raised, RISE } from '../src/skopje/plateau';
 import { FROM, SIGHTS } from '../src/skopje/places';
 import { buildQuay, trimQuay } from '../src/skopje/quay';
 import { raise, type Shell, trim, Yard } from '../src/skopje/raise';
@@ -33,6 +34,7 @@ import {
   lay,
   readTile,
   Stripe,
+  PLANTED,
   ThingKind,
   type Tile,
 } from '../src/skopje/tile';
@@ -41,7 +43,6 @@ import { PENS, ZOO } from '../src/skopje/zoo';
 import { mapOf, SKOPJE_SPAWNS } from '../src/world/which';
 import { Drape } from '../src/skopje/pave';
 import { inlay } from '../src/skopje/inlay';
-import { PLANTED } from '../src/skopje/quay';
 import { PIECES, sun } from '../src/skopje/square';
 import { clearSites, onSite, putSites } from '../src/skopje/sites';
 import { STATUES } from '../src/skopje/statues';
@@ -668,6 +669,28 @@ describe('Skopje', () => {
     // The alley of planes is higher than any other trees.
     const planes = around(-900, -930).trees.filter((q) => q.kind === PLANTED.Great);
     expect(planes.length).toBeGreaterThan(30);
+  });
+
+  it('has the square with the fountain a flight of steps above the street, and nothing in the way up', () => {
+    expect(raised(...ofPlateau(20, -11))).toBeCloseTo(RISE, 5);
+    for (const w of [-30, -15, FLIGHT.w, 0, 10])
+      expect(raised(...ofPlateau(-10, w)), `street at ${w}`).toBeLessThan(0.1);
+    // A car gets up the steps, and nowhere is there a cliff.
+    for (let u = -12; u < 84; u += 0.5)
+      for (let w = -46; w < 28; w += 0.5) {
+        const h = raised(...ofPlateau(u, w));
+        for (const next of [ofPlateau(u + 0.5, w), ofPlateau(u, w + 0.5)])
+          expect(Math.abs(raised(...next) - h)).toBeLessThan(0.75);
+      }
+    const yard = new Yard(lie);
+    for (const m of PARK) m.build(yard, m, lie.height(m.x, m.z));
+    for (let u = -9; u < 6; u += 0.5) {
+      const [x, z] = ofPlateau(u, FLIGHT.w);
+      for (let i = 0; i < yard.hard.length; i += 8) {
+        const [hx, hz, wide, deep] = yard.hard.slice(i, i + 4) as [number, number, number, number];
+        expect(Math.hypot(x - hx, z - hz)).toBeGreaterThan(Math.min(wide, deep) + 1);
+      }
+    }
   });
 
   it('has building sites behind hoardings, and statues, none of them on a street', () => {

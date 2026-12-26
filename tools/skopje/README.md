@@ -16,7 +16,7 @@ The Riviera is made up as the game starts. Skopje is not: its streets, houses, r
 
 The game says so beside the big map, and that must stay.
 
-The landmarks are built by hand in `src/skopje`, and the houses in the middle of the city, and many schools, hospitals, banks and offices elsewhere, after what was seen of them in photographs, written down house by house in `looks.ts`. The oldest of them were made after looking at photographs; the malls and Cevahir Sky City after their outlines and heights and what is commonly known of them. No photograph is part of the game.
+The landmarks are built by hand in `src/skopje`, and the houses in the middle of the city, and many schools, hospitals, banks and offices elsewhere, after what was seen of them in photographs, written down house by house in `looks.ts`. The oldest of them were made after looking at photographs; the malls and Cevahir Sky City after their outlines and heights and what is commonly known of them. The entrance to the City Park, with the fountain Lotos, follows the dossier on it by [HERA](https://hera.org.mk/wp-content/uploads/2026/02/lotus-fountain.pdf), the [Museum of Public Art](https://museumofpublicart.com/en/umetnicki-dela/fontana-lotos/) and pictures of the park in [Rizovska Atanasovska et al.](https://doisrpska.nub.rs/index.php/GSFUBL/article/view/6626) No photograph is part of the game.
 
 ## Making it again
 

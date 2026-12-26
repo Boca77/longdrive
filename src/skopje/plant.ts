@@ -8,10 +8,9 @@ import { figure } from './figures';
 import { Lay, LIFT, type Lie, TILE } from './lie';
 import { CONCRETE, STEEL } from './look';
 import { CARS } from './parked';
-import { PLANTED } from './quay';
 import { STONE, type Yard } from './raise';
 import { long as length, write } from './signs';
-import { Fence, fill, LampKind, Land, LAID, LAND_ROW, ThingKind, type Tile } from './tile';
+import { Fence, fill, LampKind, Land, LAID, LAND_ROW, PLANTED, ThingKind, type Tile } from './tile';
 
 /** What there are models of. */
 export const MODELS = [

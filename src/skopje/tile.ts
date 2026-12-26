@@ -174,6 +174,17 @@ export const Fence = {
  * those along the main roads: at the side, in the middle of a boulevard, and there with two boards below.
  */
 export const LampKind = { Bell: 0, Mast: 1, Pole: 2, Post: 3, Arm: 4, Twin: 5, Sign: 6 } as const;
+/** What `Tile.trees` says of trees that somebody has planted here on purpose. */
+export const PLANTED = {
+  Plane: 10,
+  Palm: 11,
+  Bush: 12,
+  Blossom: 13,
+  Column: 14,
+  Fir: 15,
+  Great: 16,
+} as const;
+
 export const LAND_ROW = TILE / 4;
 
 /** What is behind a door with a name over it, in the order of the tools. */
