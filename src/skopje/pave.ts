@@ -422,6 +422,7 @@ export class Drape {
 }
 
 const YELLOW = rgb(0xe0b23c);
+const CROSSING = rgb(0xa5493d);
 const STONES = [rgb(0xb5b1a9), rgb(0xaaa69e)] as const;
 
 const PATCHES = [rgb(0x63625f), rgb(0x6c6a67), rgb(0x868480)] as const;
@@ -589,6 +590,21 @@ export function layStreets(
       buses(paint, line, over);
       continue;
     }
+    if (kind === Stripe.Bay) {
+      halt(paint, line, over);
+      continue;
+    }
+    if (kind === Stripe.Bikes) {
+      paint.stripe(line, 1.8, over - 0.004, CROSSING);
+      const [dx, dz] = [line[2]! - line[0]!, line[3]! - line[1]!];
+      const l = Math.hypot(dx, dz) || 1;
+      for (const o of l > 9 ? [] : [-0.98, 0.98]) {
+        const [ox, oz] = [(-dz / l) * o, (dx / l) * o];
+        const beside = new Float32Array([line[0]! + ox, line[1]! + oz, line[2]! + ox, line[3]! + oz]);
+        paint.stripe(beside, 0.22, over + 0.003, LINE, 0.5, 0.5);
+      }
+      continue;
+    }
     if (kind >= Stripe.Arrow) {
       point(paint, line, kind - Stripe.Arrow, over);
       continue;
@@ -635,6 +651,28 @@ function buses(on: Drape, line: Float32Array, lift: number): void {
       on.strip(p[0], p[1], q[0], q[1], across ? 0.14 : 0.07, lift, YELLOW);
     }
   });
+}
+
+/** All along a stop: BUS on both sides of a large X, to be read from the shelter, and a zigzag at either end. */
+function halt(on: Drape, line: Float32Array, lift: number): void {
+  const [ax, az, bx, bz] = [line[0]!, line[1]!, line[2]!, line[3]!];
+  const l = Math.hypot(bx - ax, bz - az) || 1;
+  const [ux, uz] = [(bx - ax) / l, (bz - az) / l];
+  const [mx, mz] = [(ax + bx) / 2, (az + bz) / 2];
+  // So far on from the middle, and so far out from the kerb.
+  const at = (s: number, v: number): [number, number] => [mx + ux * s + uz * v, mz + uz * s - ux * v];
+  const draw = (p: [number, number], q: [number, number], half = 0.08): void =>
+    on.strip(p[0], p[1], q[0], q[1], half, lift, YELLOW);
+  for (const s of [-5.8, 5.8])
+    BUS.forEach((path, i) => {
+      const p = (k: number): [number, number] =>
+        at(s + (i - 1) * 1.45 + (path[k]! - 0.5) * 1.05, (path[k + 1]! - 0.5) * 1.7);
+      for (let k = 0; k + 3 < path.length; k += 2) draw(p(k), p(k + 2));
+    });
+  draw(at(-2.4, -1), at(2.4, 1));
+  draw(at(-2.4, 1), at(2.4, -1));
+  for (const e of [-1, 1])
+    for (let s = 9.4, up = 1; s < l / 2 - 1; s += 1.9, up = -up) draw(at(e * s, up), at(e * (s + 1.9), -up));
 }
 
 /** An arrow in a lane, from its tail to where it ends ahead. */

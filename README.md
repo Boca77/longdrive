@@ -132,7 +132,7 @@ Then open the address it prints. The game needs WebGL 2.
 | Cruise control   | F                     | D-pad down  | Cruise         |
 | Cruise speed     | Q and E               | D-pad sides | − and +        |
 | Change camera    | C                     | Y           | Camera icon    |
-| Look around      |                       | Right stick |                |
+| Look around      | Drag with the mouse   | Right stick |                |
 | Look behind      | B                     | LB          |                |
 | Back to the road | R                     | X           | Pause menu     |
 | Start a race     | Enter                 | X           | Race           |

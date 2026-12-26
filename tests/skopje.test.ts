@@ -91,10 +91,33 @@ describe('Skopje', () => {
     for (const m of [
       ...[19, 20, 21, 22, 63, 64, 65, 66, 67, 68, 70, 71, 72, 73, 74, 75, 78, 79, 80],
       ...[93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105],
+      ...[106, 107, 108, 109, 110],
     ]) {
       expect(marks.has(m), `landmark ${m}`).toBe(true);
       expect(isMark(m), `landmark ${m}`).toBe(true);
     }
+  });
+
+  it('has the golden cross, Pabau, the large petrol station and Silbo where they are', () => {
+    // Somewhere within a few metres there is something that high, and nothing much higher.
+    for (const [name, x, z, high] of [
+      ['cross', 2596.4, 2155.3, 51],
+      ['Pabau', 2268.1, 2059, 8.6],
+      ['station', -2420.8, -589.7, 6.6],
+      ['Silbo', -1307.2, -341.8, 15.6],
+    ] as const) {
+      const at = raise(lie, around(x, z)).solid!.attributes[0]!.array as Float32Array;
+      let top = -Infinity;
+      for (let i = 0; i < at.length; i += 3)
+        if (Math.hypot(at[i]! - x, at[i + 2]! - z) < 4.5) top = Math.max(top, at[i + 1]!);
+      expect(top - lie.height(x, z), name).toBeGreaterThan(high - 1);
+      expect(top - lie.height(x, z), name).toBeLessThan(high + 4);
+    }
+    const paint = (x: number, z: number, kind: number): number =>
+      around(x, z).stripes.filter((s) => s.kind === kind && Math.hypot(s.line[0]! - x, s.line[1]! - z) < 60)
+        .length;
+    expect(paint(2300, 2030, Stripe.Bay)).toBe(2);
+    expect(paint(-1311, -312, Stripe.Bikes)).toBeGreaterThan(3);
   });
 
   it('has low houses with gardens from Kisela Voda to Aerodrom', () => {

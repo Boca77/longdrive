@@ -43,6 +43,8 @@ export class CameraRig {
   private swing = 0;
   private tip = 0;
   private climb = 0;
+  /** Looking around with the mouse: radians to the right and down, and seconds since it was let go. */
+  private readonly drag = { yaw: 0, pitch: 0, idle: 0, held: false };
   private readonly look = new Vector3();
 
   /** Orbit state used by the title and photo modes. */
@@ -69,6 +71,32 @@ export class CameraRig {
     this.shake = 0;
     this.distance = Infinity;
     this.swing = this.tip = 0;
+    this.drag.yaw = this.drag.pitch = 0;
+  }
+
+  /** Turns the view by hand, in radians to the right and down. */
+  turn(yaw: number, pitch: number): void {
+    const { drag } = this;
+    // All the way round, but counted so that it goes back the short way.
+    drag.yaw = angleDelta(0, drag.yaw + yaw);
+    drag.pitch = clamp(drag.pitch + pitch, -0.5, 1.1);
+    drag.idle = 0;
+  }
+
+  /** Whether a mouse button is down to look around. */
+  hold(on: boolean): void {
+    this.drag.held = on;
+    this.drag.idle = 0;
+  }
+
+  /** Behind the car again, a moment after the mouse was let go. At a standstill the view stays where it is. */
+  private settle(speed: number, dt: number): void {
+    const { drag } = this;
+    if (drag.held || speed < 3) return void (drag.idle = 0);
+    drag.idle += dt;
+    if (drag.idle < 1) return;
+    drag.yaw = damp(drag.yaw, 0, 3.2, dt);
+    drag.pitch = damp(drag.pitch, 0, 3.2, dt);
   }
 
   kick(amount: number): void {
@@ -100,6 +128,8 @@ export class CameraRig {
     this.time += dt;
     this.swing = damp(this.swing, look.x * 2.5, 7, dt);
     this.tip = damp(this.tip, look.y, 7, dt);
+    this.settle(t.speed, dt);
+    const { drag } = this;
     const cam = this.camera;
     const fast = smoothstep(8, 52, t.speed);
     this.shake = Math.max(0, this.shake - dt * 2.4);
@@ -112,13 +142,20 @@ export class CameraRig {
       const c = Math.cos(t.yaw);
       const s = Math.sin(t.yaw);
       const back = reverseLook ? -1 : 1;
-      const px = t.x + c * this.eye.x * back;
-      const pz = t.z + s * this.eye.x * back;
+      // Over the boot when turned all the way round.
+      const ahead = this.eye.x * back * Math.cos(drag.yaw);
+      const px = t.x + c * ahead;
+      const pz = t.z + s * ahead;
       cam.position.set(px, t.y + this.eye.y + Math.sin(t.pitch) * this.eye.x + n(1), pz);
-      const turned = t.yaw + this.swing * 0.55;
+      const turned = t.yaw + this.swing * 0.55 + drag.yaw;
       this.look.set(
         px + Math.cos(turned) * 10 * back,
-        cam.position.y - 0.5 + Math.sin(t.pitch) * 10 * back - this.tip * 2.5 + n(2) * 6,
+        cam.position.y -
+          0.5 +
+          Math.sin(t.pitch) * 10 * back * Math.cos(drag.yaw) -
+          this.tip * 2.5 -
+          Math.tan(drag.pitch) * 10 +
+          n(2) * 6,
         pz + Math.sin(turned) * 10 * back,
       );
       this.setFov(lerp(66, this.calm ? 66 : 76, fast), dt);
@@ -144,8 +181,8 @@ export class CameraRig {
     const want = (high ? lerp(15.5, 21, fast) : lerp(6.3, 7.3, fast) * this.size) * portrait;
     // Look over a tall car rather than at its back door.
     const tall = Math.max(0, this.size - 1) * 3;
-    const pitch = clamp((high ? 0.6 : lerp(0.185, 0.15, fast)) + this.tip * 0.4, 0.02, 1.2);
-    const yaw = this.yaw + this.swing + (this.lookBehind > 0.5 ? Math.PI : 0);
+    const pitch = clamp((high ? 0.6 : lerp(0.185, 0.15, fast)) + this.tip * 0.4 + drag.pitch, 0.02, 1.35);
+    const yaw = this.yaw + this.swing + drag.yaw + (this.lookBehind > 0.5 ? Math.PI : 0);
     const cp = Math.cos(pitch);
     const dx = -Math.cos(yaw) * cp;
     const dy = Math.sin(pitch);

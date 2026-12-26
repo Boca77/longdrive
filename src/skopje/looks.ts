@@ -767,7 +767,6 @@ const HOUSES: Row[] = [
   [-2025, -566, 5, 'bare', 0xaaa8a0, 0xd5d3cc, { foot: 'plain' }],
   [-2160, -574, 4, 'bare', 0xeae0c8, 0xe8c878, { foot: 'plain' }],
   [-2240, -552, 5, 'boxes', 0xcfcdc6, 0xaebd9b],
-  [-2311, -583, 14, 'boxes', 0xefece4, 0xb1c09e],
   [-2229, -640, 5, 'boxes', 0xeae0c8, 0xd5d3cc, { foot: 'plain' }],
   [-2291, -691, 5, 'boxes', 0xe4dac2, 0xd3c3a5, { foot: 'plain' }],
   [-2276, -770, 4, 'boxes', 0xcdbd9f, 0xd2d0c9, { foot: 'plain' }],
@@ -1177,7 +1176,6 @@ const HOUSES: Row[] = [
   [3507, 1974, 5, 'boxes', 0xab6342, 0xefece4],
   [3398, 2055, 8, 'boxes', 0xded4bc, 0xb0aea6, { foot: 'plain' }],
   [2670, 2300, 3, 'boxes', 0xa55d3c, 0x8c6852],
-  [2268, 2059, 2, 'bands', 0xe3e0d8, 0xaaa8a0, { foot: 'plain' }],
   [2146, 1872, 8, 'boxes', 0xded4bc, 0xefece4],
   [2120, 1831, 8, 'boxes', 0xece9e1, 0x85837e, { foot: 'plain' }],
   [2066, 1804, 5, 'boxes', 0xe9e6de, 0xcdbd9f, { foot: 'plain' }],
@@ -1544,6 +1542,8 @@ const HOUSES: Row[] = [
   [5510, 6283, 1, 'bands', 0xdadad6, 0xd08a3c],
   [5610, 6416, 1, 'bands', 0xe2e2e0, 0x7590a5],
   [6849, 6390, 1, 'bands', 0x4a4c50, 0x65686c],
+  // Beside Silbo: shops, windows of a gym over them, and four storeys under a white mansard.
+  [-1332, -338, 4, 'boxes', 0xdccfb6, 0xe9e0cd, { high: 6.2, mansard: 0xeceae4, base: 0x55585c }],
   // More that stands between the quarters.
   [3189, 3424, 2, 'bands', 0x7a8086, 0xc63a34],
   [3365, 3851, 2, 'bands', 0xe9dfc2, 0xcfc3a0, { foot: 'plain' }],

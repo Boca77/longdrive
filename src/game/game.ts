@@ -389,6 +389,7 @@ export class Game {
     this.input.onDevice = () => this.applyDevice();
     this.bindWindow();
     this.bindOrbit();
+    this.bindLook();
     this.tilt.onLive = () => this.applySteering();
     if (isTouch) this.tilt.start();
   }
@@ -481,7 +482,11 @@ export class Game {
       this.stunts.save();
     }
     this.canvas.style.cursor =
-      mode === 'photo' || mode === 'flight' ? 'grab' : mode === 'studio' ? 'crosshair' : '';
+      mode === 'photo' || mode === 'flight' || mode === 'drive'
+        ? 'grab'
+        : mode === 'studio'
+          ? 'crosshair'
+          : '';
     if (mode === 'photo') {
       const c = this.rig.camera.position;
       const o = this.rig.orbit;
@@ -1657,6 +1662,38 @@ export class Game {
         'The graphics card took a break',
         'Your browser reclaimed the graphics memory. Your settings are saved, so trying again is quick.',
       );
+    });
+  }
+
+  /** Looking around with the mouse while driving, with any of its buttons held. */
+  private bindLook(): void {
+    const { canvas, rig } = this;
+    let id = -1;
+    const last = { x: 0, y: 0 };
+    canvas.addEventListener('pointerdown', (e) => {
+      if (this.mode !== 'drive' || e.pointerType === 'touch') return;
+      canvas.setPointerCapture(e.pointerId);
+      id = e.pointerId;
+      Object.assign(last, { x: e.clientX, y: e.clientY });
+      rig.hold(true);
+      canvas.style.cursor = 'grabbing';
+    });
+    canvas.addEventListener('pointermove', (e) => {
+      if (e.pointerId !== id || this.mode !== 'drive') return;
+      const d = stage.local(e.clientX - last.x, e.clientY - last.y);
+      Object.assign(last, { x: e.clientX, y: e.clientY });
+      rig.turn(d.x * 0.0052, d.y * 0.0042);
+    });
+    const drop = (e: PointerEvent): void => {
+      if (e.pointerId !== id) return;
+      id = -1;
+      rig.hold(false);
+      if (this.mode === 'drive') canvas.style.cursor = 'grab';
+    };
+    canvas.addEventListener('pointerup', drop);
+    canvas.addEventListener('pointercancel', drop);
+    canvas.addEventListener('contextmenu', (e) => {
+      if (this.mode === 'drive') e.preventDefault();
     });
   }
 

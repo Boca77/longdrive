@@ -1,6 +1,7 @@
 /** What stands in Skopje that is not a house on a plot: statues, arches, the cross, and the GTC. */
 import { BLANK, SHOPS } from '../render/city/facade';
 import { type GeoBuilder, type P3, rgb, shade } from '../render/geo';
+import { AERODROM } from './aerodrom';
 import { BRONZE, figure, lion, MARBLE, rider } from './figures';
 import { AREA, type Edge, type Lie, TILE } from './lie';
 import {
@@ -23,15 +24,20 @@ import { beggar, bull, cleaner, diver, shoppers } from './sights';
 import { wall } from './campus';
 import { OUTSIDE } from './outings';
 import { OUTSKIRTS } from './outskirts';
+import { PARTIZANSKA } from './partizanska';
 import { PIECES } from './square';
 import type { Tile } from './tile';
 
 const deg = Math.PI / 180;
 
-interface Monument extends Spot {
+export interface Monument extends Spot {
   /** What has to go for it: a rectangle about it, `u` and `v` from its middle. */
   clear?: readonly [number, number, number, number];
+  /** Whether signs of shops and pumps go as well, for it has its own. */
+  bare?: boolean;
   build: (y: Yard, p: Spot, h: number) => void;
+  /** What of it only shows from close by. */
+  detail?: (g: GeoBuilder, p: Spot, h: number, lie: Lie) => void;
 }
 
 /** His father, over on the other bank with his fist in the air. */
@@ -460,6 +466,8 @@ const ALL: readonly Monument[] = [
   { x: -3590, z: -160, angle: 0, build: wall },
   ...OUTSIDE,
   ...OUTSKIRTS,
+  ...AERODROM,
+  ...PARTIZANSKA,
 ];
 
 const here = (tile: Tile, p: Spot): boolean =>
@@ -475,11 +483,15 @@ export function clearMonuments(tile: Tile): void {
     if (Math.abs(m.x - mx) > TILE / 2 + far || Math.abs(m.z - mz) > TILE / 2 + far) continue;
     const { x, z, angle } = m;
     const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
-    clear(tile, (px, pz, pad) => {
+    const inside = (px: number, pz: number, pad: number): boolean => {
       const u = (px - x) * cos + (pz - z) * sin;
       const v = (pz - z) * cos - (px - x) * sin;
       return u > u0 - pad && u < u1 + pad && v > v0 - pad && v < v1 + pad;
-    });
+    };
+    clear(tile, inside);
+    if (!m.bare) continue;
+    tile.boards = tile.boards.filter((b) => !inside(b.x, b.z, 1));
+    tile.pumps = tile.pumps.filter((q) => !inside(q.x, q.z, 1));
   }
   // The waterworks are in the data as a house, and an odd one.
   tile.houses = tile.houses.filter(({ rings: [r] }) => {
@@ -501,6 +513,16 @@ export function clear(tile: Tile, inside: (x: number, z: number, pad: number) =>
     for (let i = 0; i < line.length; i += 2) if (inside(line[i]!, line[i + 1]!, 1)) return false;
     return true;
   });
+}
+
+/** The small things about them. */
+export function detailMonuments(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBuilder): void {
+  for (const m of ALL)
+    if (m.detail && here(tile, m)) {
+      const g = near(m.x, m.z);
+      m.detail(g, m, lie.height(m.x, m.z), lie);
+      g.reset();
+    }
 }
 
 /** Puts up the monuments whose middle lies in a square. */

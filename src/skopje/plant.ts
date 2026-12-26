@@ -26,6 +26,7 @@ export const MODELS = [
   'stop',
   'tap',
   'bollard',
+  'greenpost',
   'bin',
   'container',
 ] as const;
@@ -205,7 +206,8 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
     [ThingKind.Container]: 'container',
   };
   for (const t of tile.things) {
-    const kind = NAMES[t.kind];
+    // Those along Partizanski Odredi are painted green.
+    const kind = t.kind === ThingKind.Bollard && t.r ? 'greenpost' : NAMES[t.kind];
     if (kind) add(kind, { matrix: place(t.x, level(t.x, t.z), t.z, t.angle) });
     // A shelter has its open side, along which the bench runs, to the street it looks at.
     else if (t.kind === ThingKind.BusStop)

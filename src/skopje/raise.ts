@@ -9,7 +9,7 @@ import { putSeen, trimSeen } from './fronts';
 import type { Lie } from './lie';
 import { LEAD, STONE } from './look';
 import { build as buildMark, isMark } from './marks';
-import { putMonuments } from './monuments';
+import { detailMonuments, putMonuments } from './monuments';
 import { signOn } from './signs';
 import { type House, Kind, type Rings, Roof, type Tile, Tint } from './tile';
 
@@ -810,6 +810,7 @@ export function raise(lie: Lie, tile: Tile): Shell {
 
 /** What only shows from close by: balconies, chimneys, what stands about on roofs. */
 export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBuilder): void {
+  detailMonuments(lie, tile, near);
   for (const h of tile.houses) {
     if (isMark(h.mark) || h.kind === Kind.Tunnel) continue;
     const p = measure(lie, h);

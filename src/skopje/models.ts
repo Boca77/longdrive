@@ -169,10 +169,10 @@ function tap(): BufferGeometry {
   return g.build();
 }
 
-function bollard(): BufferGeometry {
+function bollard(green = false): BufferGeometry {
   const g = new GeoBuilder();
-  g.cylinder(0, -0.2, 0, 0.09, 0.85, 0.08, 8, rgb(0x3f4147));
-  g.cylinder(0, 0.62, 0, 0.095, 0.72, 0.095, 8, rgb(0xe8e2d4), { cap: false });
+  g.cylinder(0, -0.2, 0, 0.09, 0.85, 0.08, 8, rgb(green ? 0x2f8a4c : 0x3f4147));
+  if (!green) g.cylinder(0, 0.62, 0, 0.095, 0.72, 0.095, 8, rgb(0xe8e2d4), { cap: false });
   return g.build();
 }
 
@@ -197,6 +197,7 @@ export const smallModels = (): Record<
   | 'stop'
   | 'tap'
   | 'bollard'
+  | 'greenpost'
   | 'bin',
   readonly BufferGeometry[]
 > => ({
@@ -212,5 +213,6 @@ export const smallModels = (): Record<
   stop: [stop()],
   tap: [tap()],
   bollard: [bollard()],
+  greenpost: [bollard(true)],
   bin: [bin()],
 });

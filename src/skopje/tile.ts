@@ -108,6 +108,8 @@ export const Stripe = {
   /** Beside a lane for buses. */ BusLane: 9,
   /** What is written in one, from the feet of the letters to three metres on. */ Buses: 10,
   /** On the pavement, between those on foot and those on bicycles. */ Track: 11,
+  /** Where buses stop, from end to end of what is painted there in yellow. */ Bay: 12,
+  /** Red across the road, for bicycles, beside where one crosses on foot. */ Bikes: 13,
   /** And more for each way that is allowed: 1 left, 2 ahead, 4 right. */ Arrow: 16,
 } as const;
 export const Land = {
