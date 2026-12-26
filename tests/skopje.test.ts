@@ -27,6 +27,7 @@ import {
   type House,
   Land,
   LAID,
+  Kind,
   LampKind,
   lay,
   readTile,
@@ -87,10 +88,24 @@ describe('Skopje', () => {
 
   it('has the malls, Cevahir Sky City, Porta Vlae and the post office, each built by hand', () => {
     const marks = new Set(tiles.flatMap((t) => t.houses.map((h) => h.mark)));
-    for (const m of [19, 20, 21, 22, 63, 64, 65, 66, 67, 68, 70, 71, 72, 73, 74, 75, 78, 79, 80]) {
+    for (const m of [
+      ...[19, 20, 21, 22, 63, 64, 65, 66, 67, 68, 70, 71, 72, 73, 74, 75, 78, 79, 80],
+      ...[93, 94, 95, 96, 97, 98, 99, 100],
+    ]) {
       expect(marks.has(m), `landmark ${m}`).toBe(true);
       expect(isMark(m), `landmark ${m}`).toBe(true);
     }
+  });
+
+  it('has low houses with gardens from Kisela Voda to Aerodrom', () => {
+    const tops = tiles
+      .flatMap((t) => t.houses)
+      .filter((h) => h.kind === Kind.House && !h.mark)
+      .filter(({ rings: [r] }) => r![0]! > 1300 && r![0]! < 3300 && r![1]! > 2300 && r![1]! < 3400)
+      .map((h) => h.top);
+    expect(tops.length).toBeGreaterThan(1500);
+    expect(Math.max(...tops)).toBeLessThan(10.5);
+    expect(tops.filter((v) => v < 7).length / tops.length).toBeGreaterThan(0.5);
   });
 
   it('puts up the malls and towers without a hole in them', () => {

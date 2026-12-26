@@ -33,6 +33,8 @@ import { MALLS } from './malls';
 import { galleon } from './ships';
 import { bankAndGallery, officers, telephones } from './frontage';
 import { signOn } from './signs';
+import { PORTA } from './porta';
+import { AFAR } from './afar';
 import { bezisten } from './sights';
 import { transit } from './station';
 import { LEAD, type Plot, STONE, type Yard } from './raise';
@@ -907,6 +909,8 @@ const MARKS: Partial<Record<number, Builder>> = {
   90: officers,
   91: officers,
   92: officers,
+  ...PORTA,
+  ...AFAR,
 };
 
 /** Whether somebody has built this one by hand. */

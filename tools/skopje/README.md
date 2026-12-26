@@ -15,7 +15,7 @@ The Riviera is made up as the game starts. Skopje is not: its streets, houses, r
 
 The game says so beside the big map, and that must stay.
 
-The landmarks are built by hand in `src/skopje`, and the houses in the middle of the city, and many schools, hospitals, banks and offices elsewhere, after what was seen of them in photographs, written down house by house in `looks.ts`. The oldest of them were made after looking at photographs; the malls, Cevahir Sky City and Porta Vlae after their outlines and heights and what is commonly known of them. No photograph is part of the game.
+The landmarks are built by hand in `src/skopje`, and the houses in the middle of the city, and many schools, hospitals, banks and offices elsewhere, after what was seen of them in photographs, written down house by house in `looks.ts`. The oldest of them were made after looking at photographs; the malls and Cevahir Sky City after their outlines and heights and what is commonly known of them. No photograph is part of the game.
 
 ## Making it again
 
@@ -51,6 +51,10 @@ python tools/skopje/places.py                # only to fetch the names again, fr
 python tools/skopje/known.py                 # names on walls, courts to play on, petrol stations
 python tools/skopje/station.py               # the railway through the middle, back on its viaduct
 python tools/skopje/square.py                # Macedonia Square: level ground, its trees, nothing that is not there
+python tools/skopje/vlae.py                  # Porta Vlae: its numbers and heights, cars and trees along it
+python tools/skopje/halls.py                 # level ground under large halls
+python tools/skopje/homes.py                 # family houses that were taken for flats
+python tools/skopje/marks.py                 # numbers for landmarks in src/skopje/afar.ts
 node tools/skopje/roads.mjs
 ```
 
@@ -83,6 +87,10 @@ node tools/skopje/roads.mjs
 | `known.py`     | Puts those names on the walls, lays out courts and petrol stations             |
 | `station.py`   | The viaduct of the main station, its tracks and platforms, from `station.json` |
 | `square.py`    | Levels Macedonia Square, plants its trees, clears what never stood there       |
+| `vlae.py`      | Gives the five halls of Porta Vlae their numbers, and dresses their street     |
+| `halls.py`     | Levels the ground where the roofs of large halls were taken for hills          |
+| `homes.py`     | Makes houses of what was taken for flats, from Kisela Voda to Aerodrom         |
+| `marks.py`     | Numbers the cathedral, the hotel and the house built by hand in `afar.ts`      |
 | `roads.mjs`    | Drives every lane of the finished city and lists what stands in the way        |
 
 East is x, south is z, and the middle of the Stone Bridge is where both are 0. Heights are metres above the sea, less 200.

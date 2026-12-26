@@ -502,7 +502,10 @@ const SEEN: Partial<Record<number, Rgb>> = {
   [Tint.Green]: rgb(0x6d8c78),
   [Tint.Blue]: rgb(0x617f99),
 };
-const roofOf = (h: House, else_: Rgb): Rgb => SEEN[h.tint] ?? else_;
+/** Sheets of iron that have gone brown, not tiles. */
+const RUST = rgb(0x8d6555);
+const roofOf = (h: House, else_: Rgb): Rgb =>
+  h.kind === Kind.Works && h.roof === Roof.Flat && h.tint === Tint.Red ? RUST : (SEEN[h.tint] ?? else_);
 
 /** The name of a house, over its door and round the corner. Shops have it on a board in their colours. */
 function named(g: GeoBuilder, h: House, p: Plot): void {
@@ -604,7 +607,61 @@ function put(y: Yard, h: House, p: Plot): void {
     // The wall goes on a little past the roof.
     y.round(p.rings, p.top, p.top + 0.45, 0, 1, BLANK, h.seed, shade(wall, 0.93));
     y.cap(p.rings, p.top + 0.45, roof);
+    if (h.kind === Kind.Works && p.wide > 18) lanterns(y, p, roof);
   }
+}
+
+/** Rows of glass on the roof of a large hall, that let in light and let out smoke. */
+function lanterns(y: Yard, p: Plot, roof: Rgb): void {
+  const g = y.solid;
+  const [c, s] = [Math.cos(p.angle), Math.sin(p.angle)];
+  const [ring] = p.rings as [Float32Array];
+  const holds = (u: number, v: number): boolean => {
+    const [x, z] = [p.x + u * c - v * s, p.z + u * s + v * c];
+    let odd = false;
+    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+      const [ax, az, bx, bz] = [ring[i]!, ring[i + 1]!, ring[j]!, ring[j + 1]!];
+      if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) odd = !odd;
+    }
+    return odd;
+  };
+  const rows = Math.max(1, Math.floor((p.wide * 2) / 26));
+  const each = (p.wide * 2) / rows;
+  const part = 12;
+  const tall = 2.3;
+  const glass = rgb(0x7d949c);
+  g.at = frame(p.x, p.top + 0.45, p.z, p.angle);
+  for (let i = 0; i < rows; i++) {
+    const v = -p.wide + (i + 0.5) * each;
+    let from: number | null = null;
+    for (let u = -p.long + 7; u < p.long - 7 + part; u += part) {
+      const on = u + part <= p.long - 5 && [u, u + part].every((e) => holds(e, v - 5) && holds(e, v + 5));
+      if (on) from ??= u;
+      else if (from !== null) {
+        const [a, b] = [from, u - 1.5];
+        g.quad([a, 0, v + 3], [b, 0, v + 3], [b, tall - 0.8, v + 3], [a, tall - 0.8, v + 3], glass);
+        g.quad([b, 0, v - 3], [a, 0, v - 3], [a, tall - 0.8, v - 3], [b, tall - 0.8, v - 3], glass);
+        const lit = shade(roof, 1.08);
+        g.quad([a, tall - 0.8, v + 3], [b, tall - 0.8, v + 3], [b, tall, v], [a, tall, v], roof, lit);
+        g.quad([b, tall - 0.8, v - 3], [a, tall - 0.8, v - 3], [a, tall, v], [b, tall, v], roof, lit);
+        for (const [e, k] of [
+          [b, 1],
+          [a, -1],
+        ] as const) {
+          g.quad(
+            [e, 0, v + 3 * k],
+            [e, 0, v - 3 * k],
+            [e, tall - 0.8, v - 3 * k],
+            [e, tall - 0.8, v + 3 * k],
+            glass,
+          );
+          g.tri([e, tall - 0.8, v + 3 * k], [e, tall - 0.8, v - 3 * k], [e, tall, v], roof);
+        }
+        from = null;
+      }
+    }
+  }
+  g.reset();
 }
 
 /** How far apart the walls between the flats are that show on the outside of towers. */

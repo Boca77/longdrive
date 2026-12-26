@@ -311,48 +311,6 @@ const cevahir: Builder = (y, p) => {
   g.reset();
 };
 
-/** Porta Vlae: dark towers with white balconies that go right round them. */
-const vlae: Builder = (y, p) => {
-  const foot = p.high + 0.1;
-  const dark = rgb(0x5d6166);
-  const warm = rgb(0xb98a5e);
-  y.stop(p);
-  y.round(p.rings, p.low - 0.6, foot, 0, 1, BLANK, 3, SLATE);
-  y.round(p.rings, foot, foot + 4.4, 1, 2, 0, 4, GLAZED);
-  y.round(p.rings, foot + 4.4, p.top, 1, 20, 3, p.house.mark, dark);
-  const step = (p.top - foot - 4.4) / 19;
-  onWalls(y, p.rings, 3, (g, long, k) => {
-    const e = long / 2;
-    for (let f = 0; f <= 19; f++) {
-      const h = foot + 4.4 + f * step;
-      // Every few floors they change sides.
-      const flip = (Math.floor(f / 3) + k) % 2 ? 1 : -1;
-      const [u0, u1] = f === 19 ? [-e - 0.9, e + 0.9] : flip > 0 ? [-e * 0.3, e + 0.9] : [-e - 0.9, e * 0.3];
-      g.box(u0, h - 0.28, 0, u1, h, 1.4, WHITE, { bottom: true });
-      if (f === 19) continue;
-      g.box(u0, h, 1.3, u1, h + 0.95, 1.4, (f + k) % 6 === 2 ? GLAZED : WHITE);
-      for (const u of [u0 + 0.05, u1 - 0.05]) g.box(u - 0.05, h, 0, u + 0.05, h + 0.95, 1.35, WHITE);
-      const s = flip > 0 ? -e * 0.65 : e * 0.65;
-      g.box(s - e * 0.12, h, 0, s + e * 0.12, h + step - 0.28, 0.12, warm);
-    }
-  });
-  y.cap(p.rings, p.top, ROOF);
-  const g = y.solid;
-  g.at = frame(p.x, p.top, p.z, p.angle);
-  g.box(-p.long * 0.45, 0, -p.wide * 0.45, p.long * 0.45, 4, p.wide * 0.45, dark, { top: ROOF });
-  g.reset();
-  const { w } = walls(p.rings).reduce((a, w) => (w.long > a.w.long ? { w } : a), { w: walls(p.rings)[0]! });
-  const angle = Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]);
-  signOn(
-    g,
-    { x: (w.a[0] + w.b[0]) / 2, y: foot + 2.6, z: (w.a[1] + w.b[1]) / 2, angle, out: 0.12 },
-    'ПОРТА ВЛАЕ',
-    w.long * 0.8,
-    1.8,
-    WHITE,
-  );
-};
-
 /** The green market: long roofs side by side, and all that grows in Skopje's fields under them. */
 const market: Builder = (y, p) => {
   const g = y.solid;
@@ -537,9 +495,6 @@ export const MALLS: Partial<Record<number, Builder>> = {
     ],
   }),
   75: market,
-  78: vlae,
-  79: vlae,
-  80: vlae,
   83: mall({
     skin: rgb(0xcfc8ba),
     more: rgb(0xa5533c),
