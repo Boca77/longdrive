@@ -1,145 +1,239 @@
 /**
- * Fair-weather clouds, painted once on a strip that wraps round the horizon.
- *
- * They are heaps of round puffs on flat bases. The strip keeps which way each spot faces rather than
- * its colour, so the same clouds are lit by the sun of any hour.
+ * Clouds of fair weather, with depth to them. Light is followed through them once for each place of the sun, and
+ * kept as a picture of the whole sky: how much sunlight and how much skylight comes from each spot, how near it
+ * is, and how much of the sky it covers. A few strips are worked out in each frame, so that nothing halts.
  */
 import {
-  DataTexture,
+  ClampToEdgeWrapping,
+  GLSL3,
+  HalfFloatType,
   LinearFilter,
   LinearMipmapLinearFilter,
+  Mesh,
+  NoBlending,
+  OrthographicCamera,
+  PlaneGeometry,
+  RawShaderMaterial,
   RepeatWrapping,
-  ClampToEdgeWrapping,
-  RGBAFormat,
-  UnsignedByteType,
+  type Texture,
+  Vector3,
+  WebGLRenderTarget,
+  type WebGLRenderer,
 } from 'three';
-import { lerp, noise2, Rng } from '../core/math';
 
-const WIDE = 3072;
-const HIGH = 512;
-/** Elevation at the top of the strip, radians. */
-export const CLOUD_TOP = 0.95;
-/** Pixels to a radian, across and upwards. */
-const ACROSS = WIDE / (Math.PI * 2);
-const UP = HIGH / CLOUD_TOP;
+/** The picture goes from the horizon up to this height, radians, with more room for what is low. */
+export const CLOUD_TOP = 1.45;
 
-export function paint(): Uint8Array {
-  const rng = new Rng(4711);
-  const data = new Uint8Array(WIDE * HIGH * 4);
+const VERT = /* glsl */ `
+in vec3 position;
+out vec2 vUv;
+void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
 
-  /** One round puff over whatever is there. Red and green: its slope. Blue: how high in the cloud. */
-  const puff = (cx: number, cy: number, r: number, base: number, top: number, seed: number): void => {
-    const x0 = Math.floor(cx - r * 1.2);
-    const x1 = Math.ceil(cx + r * 1.2);
-    const y0 = Math.max(0, Math.floor(cy - r * 1.2));
-    const y1 = Math.min(HIGH - 1, Math.ceil(cy + r * 1.2));
-    for (let y = y0; y <= y1; y++) {
-      // The base is flat, and a little ragged.
-      const foot = Math.min(1, Math.max(0, (y - base) / (3 + r * 0.16)));
-      if (!foot) continue;
-      for (let x = x0; x <= x1; x++) {
-        const dx = (x - cx) / r;
-        const dy = (y - cy) / r;
-        const ragged = noise2(x * 0.11, y * 0.11, seed) * 0.11 + noise2(x * 0.29, y * 0.29, seed + 1) * 0.06;
-        const d = Math.hypot(dx, dy) * (1 + ragged);
-        if (d >= 1) continue;
-        const cover = Math.min(1, (1 - d) * 4.2) * foot;
-        const i = (y * WIDE + (((x % WIDE) + WIDE) % WIDE)) * 4;
-        const was = data[i + 3]! / 255;
-        const now = cover + was * (1 - cover);
-        const mix = cover / now;
-        const nx = dx * 0.5 + 0.5;
-        const ny = dy * 0.5 + 0.5;
-        const h = Math.min(1, Math.max(0, (y - base) / (top - base)));
-        data[i] = lerp(data[i]!, nx * 255, mix);
-        data[i + 1] = lerp(data[i + 1]!, ny * 255, mix);
-        data[i + 2] = lerp(data[i + 2]!, h * 255, mix);
-        data[i + 3] = now * 255;
+const FRAG = /* glsl */ `
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform vec3 uSun;
+uniform int uSteps;
+const float ROUND = 6371000.0;
+const float LOW = 1500.0;
+const float DEEP = 1900.0;
+float hash13(vec3 p) {
+  p = fract(p * 0.1031);
+  p += dot(p, p.zyx + 31.32);
+  return fract((p.x + p.y) * p.z);
+}
+vec3 hash33(vec3 p) {
+  p = fract(p * vec3(0.1031, 0.1030, 0.0973));
+  p += dot(p, p.yxz + 33.33);
+  return fract((p.xxy + p.yxx) * p.zyx);
+}
+float hash12(vec2 p) {
+  vec3 q = fract(vec3(p.xyx) * 0.1031);
+  q += dot(q, q.yzx + 33.33);
+  return fract((q.x + q.y) * q.z);
+}
+float plane(vec2 p) {
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  f = f * f * (3.0 - 2.0 * f);
+  return mix(mix(hash12(i), hash12(i + vec2(1.0, 0.0)), f.x),
+             mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
+}
+// Round billows: 1 in the middle of one, 0 between them.
+float billow(vec3 p) {
+  vec3 i = floor(p);
+  vec3 f = p - i;
+  float d = 1.0;
+  for (int z = -1; z <= 1; z++)
+    for (int y = -1; y <= 1; y++)
+      for (int x = -1; x <= 1; x++) {
+        vec3 o = vec3(x, y, z);
+        vec3 r = o + hash33(i + o) - f;
+        d = min(d, dot(r, r));
       }
-    }
-  };
-
-  const heap = (azimuth: number, elevation: number, width: number, height: number): void => {
-    const cx = azimuth * ACROSS;
-    const base = elevation * UP;
-    const w = width * ACROSS;
-    const h = height * UP;
-    const seed = Math.floor(rng.range(0, 900));
-    // A few towers of different heights make up the outline.
-    const towers = Array.from({ length: 4 }, () => ({
-      at: rng.range(-0.62, 0.62),
-      high: rng.range(0.45, 1),
-      wide: rng.range(0.2, 0.42),
-    }));
-    const outline = (u: number): number =>
-      Math.max(
-        0.16 * (1 - u * u),
-        ...towers.map((t) => t.high * Math.max(0, 1 - ((u - t.at) / t.wide) ** 2)),
-      );
-    const puffs: [number, number, number][] = [];
-    const count = Math.round(46 + w * 0.3);
-    for (let i = 0; i < count; i++) {
-      const u = rng.range(-1, 1);
-      const full = outline(u);
-      const v = rng.next() ** 0.8;
-      const r = h * rng.range(0.13, 0.3) * (1.15 - 0.55 * v) * (1 - 0.45 * Math.abs(u));
-      puffs.push([cx + u * w * 0.5, base + Math.max(r * 0.35, full * h * v - r * 0.5), r]);
-    }
-    // Big ones behind, small ones in front and lower down.
-    puffs.sort((a, b) => b[1] + b[2] * 1.6 - (a[1] + a[2] * 1.6));
-    for (const [x, y, r] of puffs) puff(x, y, r, base, base + h, seed);
-  };
-
-  // From far to near: low and small along the horizon, large overhead.
-  for (let i = 0; i < 30; i++) {
-    heap(
-      (i + rng.range(-0.4, 0.4)) * 0.21,
-      rng.range(0.035, 0.075),
-      rng.range(0.1, 0.26),
-      rng.range(0.025, 0.06),
-    );
-  }
-  for (let i = 0; i < 13; i++) {
-    heap(
-      (i + rng.range(-0.35, 0.35)) * 0.483,
-      rng.range(0.1, 0.19),
-      rng.range(0.24, 0.5),
-      rng.range(0.08, 0.17),
-    );
-  }
-  for (let i = 0; i < 6; i++) {
-    heap(
-      (i + rng.range(-0.3, 0.3)) * 1.047,
-      rng.range(0.32, 0.5),
-      rng.range(0.45, 0.8),
-      rng.range(0.13, 0.24),
-    );
-  }
-
-  return data;
+  return 1.0 - sqrt(d);
 }
-
-function texture(data: Uint8Array): DataTexture {
-  const t = new DataTexture(data, WIDE, HIGH, RGBAFormat, UnsignedByteType);
-  t.wrapS = RepeatWrapping;
-  t.wrapT = ClampToEdgeWrapping;
-  t.magFilter = LinearFilter;
-  t.minFilter = LinearMipmapLinearFilter;
-  t.generateMipmaps = true;
-  t.needsUpdate = true;
-  return t;
+// How far up the cloud over a place reaches, 0 where there is none.
+float heap(vec2 p) {
+  p *= 0.00026;
+  float n = plane(p) * 0.52 + plane(p * 2.3 + 7.0) * 0.3 + plane(p * 5.1 + 3.0) * 0.18;
+  float where = plane(p * 0.23 + 21.0);
+  return clamp((n - mix(0.62, 0.47, where)) * 3.6, 0.0, 1.0);
 }
+float density(vec3 p, float h, bool fine) {
+  float tall = heap(p.xz);
+  if (tall <= 0.0) return 0.0;
+  float up = h / DEEP;
+  // Flat below, and round above.
+  float body = tall * smoothstep(0.0, 0.05, up) * (1.0 - smoothstep(0.35, 1.0, up / (0.12 + 0.88 * sqrt(tall))));
+  if (body <= 0.0) return 0.0;
+  vec3 q = p + vec3(0.0, h * 0.4, 0.0);
+  float puff = billow(q * 0.0019);
+  if (fine) puff = puff * 0.58 + billow(q * 0.0053) * 0.28 + billow(q * 0.0137) * 0.14;
+  else puff = puff * 0.8 + 0.07;
+  return clamp(body * 1.5 - (1.0 - puff) * 1.02 + 0.06, 0.0, 1.0);
+}
+float phase(float c, float g) {
+  return (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * c, 1.5) * 0.25;
+}
+void main() {
+  float turn = vUv.x * 6.2831853;
+  float over = vUv.y * vUv.y * ${CLOUD_TOP.toFixed(3)};
+  float s = sin(over);
+  float c = cos(over);
+  vec3 dir = vec3(cos(turn) * c, s, sin(turn) * c);
+  outColor = vec4(0.0);
+  // The air layer the clouds are in bends with the earth.
+  float t0 = -ROUND * s + sqrt(ROUND * ROUND * s * s + 2.0 * ROUND * LOW);
+  float t1 = -ROUND * s + sqrt(ROUND * ROUND * s * s + 2.0 * ROUND * (LOW + DEEP));
+  t1 = min(t1, t0 + 16000.0);
+  if (t0 > 70000.0) return;
+  float len = (t1 - t0) / float(uSteps);
+  float t = t0 + len * hash13(vec3(gl_FragCoord.xy, 3.0));
+  float through = 1.0;
+  vec3 sum = vec3(0.0);
+  float ahead = dot(dir, uSun);
+  float glow = mix(phase(ahead, 0.72), phase(ahead, -0.12), 0.62) * 1.7 + 0.42;
+  for (int i = 0; i < uSteps; i++) {
+    float h = t * s + t * t * c * c / (2.0 * ROUND) - LOW;
+    vec3 p = vec3(dir.x * t, h, dir.z * t);
+    float d = density(p, h, true);
+    if (d > 0.0) {
+      // How much cloud there is on the way to the sun.
+      float way = 0.0;
+      float step1 = 60.0;
+      vec3 q = p;
+      for (int k = 0; k < 5; k++) {
+        q += uSun * step1;
+        way += density(q, q.y, false) * step1;
+        step1 *= 1.75;
+      }
+      // Light that has bounced about inside gets further than light that came straight.
+      float sun = max(exp(-way * 0.011), exp(-way * 0.0028) * 0.42);
+      sun *= 0.55 + 0.45 * (1.0 - exp(-d * 9.0));
+      float up = clamp(h / DEEP, 0.0, 1.0);
+      float sky = 0.42 + 0.58 * sqrt(up);
+      float part = 1.0 - exp(-d * len * 0.016);
+      sum += through * part * vec3(sun * glow, sky, exp(-t * 0.00003));
+      through *= 1.0 - part;
+      if (through < 0.01) break;
+    }
+    t += len;
+  }
+  outColor = vec4(sum, 1.0 - through);
+}
+`;
 
-let made: DataTexture | null = null;
+/** How many strips the picture is worked out in. */
+const STRIPS = 32;
 
-/** Brings in the picture from wherever `paint` was called; without it, it is painted when first needed. */
-export const supply = (data: Uint8Array): void => {
-  made ??= texture(data);
-};
+export class Clouds {
+  /** The picture in use, the one before it, and how far one has given way to the other. */
+  static readonly now: { value: Texture | null } = { value: null };
+  static readonly before: { value: Texture | null } = { value: null };
+  static readonly blend = { value: 1 };
 
-/** For `uHeaps`. */
-export const uHeaps: { readonly value: DataTexture } = {
-  get value() {
-    return (made ??= texture(paint()));
-  },
-};
+  private readonly targets: WebGLRenderTarget[];
+  private readonly material: RawShaderMaterial;
+  private readonly quad: Mesh;
+  private readonly camera = new OrthographicCamera();
+  private readonly sun = new Vector3();
+  private at = STRIPS;
+  private next = 0;
+
+  constructor(
+    private readonly renderer: WebGLRenderer,
+    fine: boolean,
+  ) {
+    const [wide, high, steps] = fine ? [3072, 768, 56] : [1024, 256, 22];
+    this.targets = [0, 1].map(
+      () =>
+        new WebGLRenderTarget(wide, high, {
+          type: HalfFloatType,
+          depthBuffer: false,
+          minFilter: LinearMipmapLinearFilter,
+          magFilter: LinearFilter,
+          wrapS: RepeatWrapping,
+          wrapT: ClampToEdgeWrapping,
+          generateMipmaps: true,
+        }),
+    );
+    this.material = new RawShaderMaterial({
+      glslVersion: GLSL3,
+      vertexShader: VERT,
+      fragmentShader: FRAG,
+      uniforms: { uSun: { value: this.sun }, uSteps: { value: steps } },
+      depthTest: false,
+      depthWrite: false,
+      blending: NoBlending,
+    });
+    this.quad = new Mesh(new PlaneGeometry(2, 2), this.material);
+    this.quad.frustumCulled = false;
+  }
+
+  /** Lights them anew. `now` does it all at once. */
+  light(sun: Vector3, now: boolean): void {
+    if (this.sun.distanceTo(sun) > 0.004) {
+      this.sun.copy(sun);
+      this.at = 0;
+    }
+    while (now && this.at < STRIPS) this.strip();
+    if (now) Clouds.blend.value = 1;
+  }
+
+  /** Call in every frame. */
+  update(dt: number): void {
+    if (this.at < STRIPS) this.strip();
+    else if (Clouds.blend.value < 1) Clouds.blend.value = Math.min(1, Clouds.blend.value + dt * 1.2);
+  }
+
+  private strip(): void {
+    const { renderer, targets, next } = this;
+    const target = targets[next]!;
+    const high = target.height / STRIPS;
+    target.scissorTest = true;
+    target.scissor.set(0, this.at * high, target.width, high);
+    this.at++;
+    const last = this.at === STRIPS;
+    const was = renderer.getRenderTarget();
+    const clears = renderer.autoClear;
+    renderer.autoClear = false;
+    renderer.setRenderTarget(target);
+    renderer.render(this.quad, this.camera);
+    renderer.setRenderTarget(was);
+    renderer.autoClear = clears;
+    if (!last) return;
+    Clouds.before.value = Clouds.now.value ?? target.texture;
+    Clouds.now.value = target.texture;
+    Clouds.blend.value = 0;
+    this.next = 1 - next;
+  }
+
+  dispose(): void {
+    for (const t of this.targets) t.dispose();
+    this.material.dispose();
+    this.quad.geometry.dispose();
+  }
+}

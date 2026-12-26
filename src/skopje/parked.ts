@@ -1,12 +1,16 @@
-/** The cars that stand about in the streets of Skopje: hatchbacks, small ones, estates and vans, kept simple. */
+/**
+ * The cars that stand about in the streets of Skopje: hatchbacks, small ones, estates and vans, kept
+ * simple here for further off; close by they are as in `bodywork.ts`.
+ */
 import type { BufferGeometry } from 'three';
+import { bodywork } from './bodywork';
 import { GeoBuilder, type P3, rgb, shade } from '../render/geo';
 
 export const CARS = ['hatch', 'small', 'estate', 'van'] as const;
 export type CarKind = (typeof CARS)[number];
 export const isCar = (kind: string): kind is CarKind => (CARS as readonly string[]).includes(kind);
 
-interface Shape {
+export interface Shape {
   /** Half its length and width. */
   long: number;
   half: number;
@@ -94,7 +98,6 @@ const HUB = rgb(0x9da2a6);
 const PLASTIC = rgb(0x34373a);
 const LAMP = rgb(0xe9ecea);
 const RED = rgb(0xa3221d);
-const PLATE = rgb(0xf0efe9);
 const SILL = 0.3;
 
 export interface Parked {
@@ -104,6 +107,7 @@ export interface Parked {
 }
 
 export function parkedCar(kind: CarKind, fine: boolean): Parked {
+  if (fine) return bodywork(SHAPES[kind]);
   const { long, half, hull, cabin, roof, posts, axles, blind } = SHAPES[kind];
   const paint = new GeoBuilder();
   const rest = new GeoBuilder();
@@ -230,44 +234,8 @@ export function parkedCar(kind: CarKind, fine: boolean): Parked {
     const [c, d] = s > 0 ? [wt - 0.24, wt - 0.02] : [0.02 - wt, 0.24 - wt];
     rest.quad([bx, 0.6, c!], [bx, 0.6, d!], [bx, tail[1] - 0.03, d!], [bx, tail[1] - 0.03, c!], RED);
   }
-  if (fine) {
-    rest.quad(
-      [fx + 0.05, 0.34, 0.26],
-      [fx + 0.05, 0.34, -0.26],
-      [fx + 0.05, 0.45, -0.26],
-      [fx + 0.05, 0.45, 0.26],
-      PLATE,
-    );
-    rest.quad([bx, 0.62, -0.26], [bx, 0.62, 0.26], [bx, 0.73, 0.26], [bx, 0.73, -0.26], PLATE);
-    rest.quad([fx, 0.54, 0.36], [fx, 0.54, -0.36], [fx, 0.63, -0.36], [fx, 0.63, 0.36], PLASTIC);
-    // Mirrors, and the gaps round the doors.
-    for (const s of [1, -1]) {
-      const z = s * (half + 0.04);
-      paint.box(
-        f0 - 0.42,
-        shoulder(f0) + 0.02,
-        Math.min(z, z + s * 0.1),
-        f0 - 0.28,
-        shoulder(f0) + 0.15,
-        Math.max(z, z + s * 0.1),
-        WHITE,
-        { bottom: true },
-      );
-    }
-    for (const x of [f0 - 0.32, ...posts])
-      sides(
-        rest,
-        [
-          [x - 0.01, SILL + 0.08, half + 0.004],
-          [x + 0.01, SILL + 0.08, half + 0.004],
-          [x + 0.01, shoulder(x) - 0.02, half - 0.014],
-          [x - 0.01, shoulder(x) - 0.02, half - 0.014],
-        ],
-        PLASTIC,
-      );
-  }
   // Wheels, in dark arches.
-  const n = fine ? 12 : 6;
+  const n = 6;
   for (const x of axles) {
     for (const s of [1, -1] as const) {
       const disc = (r: number, z: number, c = TYRE, from = 0, to = n): void => {

@@ -12,6 +12,7 @@ import { clamp01, lerp, smoothstep } from '../core/math';
 import type { TimeOfDay, Weather } from '../game/settings';
 import { type Rgb, rgb } from './geo';
 import { AIR, LIGHT } from './light';
+import { Clouds } from './clouds';
 import { createSky } from './sky';
 import type { Sun } from './sun';
 
@@ -56,18 +57,18 @@ type Hour = Omit<Look, 'cover' | 'shade' | 'wet' | 'snow' | 'rain' | 'flakes' | 
 const HOURS: Record<TimeOfDay, Hour> = {
   morning: {
     sunDir: [0.86, 0.34, -0.4],
-    sun: k(0xffcfa8),
-    sunIntensity: 3.4,
-    skyFill: k(0x9db4f0),
-    groundFill: k(0xd4a596),
+    sun: k(0xffdcb4),
+    sunIntensity: 4.4,
+    skyFill: k(0x9fb8ec),
+    groundFill: k(0x8f8478),
     fillIntensity: 1.7,
-    zenith: k(0x4a8acc),
-    upper: k(0x9ec4e6),
-    horizon: k(0xffdcc6),
-    glow: k(0xffb894),
-    cloudLit: [1.25, 0.98, 0.86],
-    cloudDim: [0.9, 0.84, 0.92],
-    disc: [9, 6.2, 4.2],
+    zenith: k(0x3b6fb0),
+    upper: k(0x86b0dc),
+    horizon: k(0xdcdde0),
+    glow: k(0xffdcb0, 0.8),
+    cloudLit: [1.5, 1.27, 1.04],
+    cloudDim: [0.5, 0.57, 0.72],
+    disc: [30, 24, 16],
     discEdge: SUN_EDGE,
     stars: 0,
     haze: 1.7,
@@ -75,18 +76,18 @@ const HOURS: Record<TimeOfDay, Hour> = {
   },
   midday: {
     sunDir: [-0.3, 0.9, 0.32],
-    sun: k(0xfff0d8),
-    sunIntensity: 4.3,
-    skyFill: k(0x8fb8ff),
-    groundFill: k(0xcfb08c),
-    fillIntensity: 1.7,
-    zenith: k(0x1f6cc8),
-    upper: k(0x58a6e8),
-    horizon: k(0xd6ebf2),
-    glow: k(0xfff0cc, 0.45),
-    cloudLit: [1.2, 1.17, 1.1],
-    cloudDim: [0.95, 0.98, 1.04],
-    disc: [10, 9, 7],
+    sun: k(0xfff6ea),
+    sunIntensity: 5.6,
+    skyFill: k(0x9dbcf2),
+    groundFill: k(0xa09688),
+    fillIntensity: 1.8,
+    zenith: k(0x24569c),
+    upper: k(0x4d8bd0),
+    horizon: k(0xbcd3e8),
+    glow: k(0xfff6e4, 0.5),
+    cloudLit: [1.62, 1.58, 1.5],
+    cloudDim: [0.5, 0.6, 0.77],
+    disc: [40, 38, 34],
     discEdge: SUN_EDGE,
     stars: 0,
     haze: 0.75,
@@ -103,9 +104,9 @@ const HOURS: Record<TimeOfDay, Hour> = {
     upper: LIGHT.upper.toArray() as [number, number, number],
     horizon: LIGHT.horizon.toArray() as [number, number, number],
     glow: LIGHT.glow.toArray() as [number, number, number],
-    cloudLit: [1.25, 1.05, 0.82],
-    cloudDim: [0.95, 0.9, 0.92],
-    disc: [9, 6.4, 3.6],
+    cloudLit: [1.6, 1.46, 1.28],
+    cloudDim: [0.5, 0.58, 0.74],
+    disc: [36, 32, 25],
     discEdge: SUN_EDGE,
     stars: 0,
     haze: 1,
@@ -113,36 +114,36 @@ const HOURS: Record<TimeOfDay, Hour> = {
   },
   sunset: {
     sunDir: [-0.9, 0.23, 0.26],
-    sun: k(0xff9a58),
-    sunIntensity: 4.3,
-    skyFill: k(0x9ea4d6),
-    groundFill: k(0xc98a72),
-    fillIntensity: 1.5,
-    zenith: k(0x3a62a6),
-    upper: k(0xb096b4),
-    horizon: k(0xffb678),
-    glow: k(0xff7c40),
-    cloudLit: [1.5, 0.66, 0.36],
-    cloudDim: [0.72, 0.42, 0.56],
-    disc: [10, 4.6, 1.6],
+    sun: k(0xffa968),
+    sunIntensity: 4,
+    skyFill: k(0x98a4d4),
+    groundFill: k(0x8a7468),
+    fillIntensity: 1.35,
+    zenith: k(0x2c4f8c),
+    upper: k(0x8396bc),
+    horizon: k(0xf2bd8c),
+    glow: k(0xff9450, 0.9),
+    cloudLit: [1.75, 0.95, 0.52],
+    cloudDim: [0.36, 0.33, 0.46],
+    disc: [30, 15, 5],
     discEdge: SUN_EDGE,
-    stars: 0.12,
+    stars: 0.06,
     haze: 1.15,
     lamps: 0.55,
   },
   night: {
     sunDir: [-0.62, 0.5, -0.6],
-    sun: k(0x9dbcff),
-    sunIntensity: 1.05,
-    skyFill: k(0x5a78d0),
-    groundFill: k(0x4a4a78),
+    sun: k(0xaec4ff),
+    sunIntensity: 0.7,
+    skyFill: k(0x7084bc),
+    groundFill: k(0x6e6258),
     fillIntensity: 0.62,
-    zenith: k(0x081030),
-    upper: k(0x142350),
-    horizon: k(0x34457a),
-    glow: k(0x5a74b8, 0.35),
-    cloudLit: [0.14, 0.18, 0.32],
-    cloudDim: [0.05, 0.07, 0.14],
+    zenith: k(0x070c1e),
+    upper: k(0x101a38),
+    horizon: k(0x3a3c4e),
+    glow: k(0x5a74b8, 0.25),
+    cloudLit: [0.12, 0.14, 0.21],
+    cloudDim: [0.035, 0.042, 0.07],
     disc: [2.1, 2.2, 2.3],
     discEdge: [0.99918, 0.99928],
     stars: 1,
@@ -299,16 +300,20 @@ export class Atmosphere {
   private halfway = false;
   private readonly pmrem: PMREMGenerator;
   private readonly dome = new Scene();
+  private readonly clouds: Clouds;
 
   constructor(
     renderer: WebGLRenderer,
     private readonly scene: Scene,
     private readonly sun: Sun,
     private readonly fill: HemisphereLight,
+    /** Whether the graphics card has time for the better clouds. */
+    fine = true,
   ) {
     this.pmrem = new PMREMGenerator(renderer);
+    this.clouds = new Clouds(renderer, fine);
     this.dome.add(createSky());
-    scene.environmentIntensity = 0.55;
+    scene.environmentIntensity = 0.8;
     scene.background = LIGHT.horizon;
   }
 
@@ -325,12 +330,14 @@ export class Atmosphere {
     if (!sudden) return;
     this.now = this.to;
     this.write();
+    this.clouds.light(LIGHT.sunDir, true);
     this.reflect();
   }
 
   /** `live` is false while the world holds still; the light may still change then. */
   update(dt: number, live: boolean): void {
     let changed = false;
+    this.clouds.update(dt);
     if (this.t < 1) {
       this.t = Math.min(1, this.t + dt / CHANGE);
       this.now = this.t === 1 ? this.to : between(this.from, this.to, smoothstep(0, 1, this.t));
@@ -339,6 +346,7 @@ export class Atmosphere {
     if (live) changed = this.lightning(dt) || changed;
     if (!changed) return;
     this.write();
+    if (this.t === 1) this.clouds.light(LIGHT.sunDir, false);
     // Reflections are costly to work out, so they catch up in two steps.
     if (this.t === 1 ? this.halfway || this.reflected === null : this.t > 0.5 && !this.halfway) {
       this.halfway = this.t < 1;
@@ -382,6 +390,7 @@ export class Atmosphere {
     this.sun.position.copy(LIGHT.sunDir);
     this.sun.color.copy(LIGHT.sun);
     this.sun.intensity = n.sunIntensity;
+    AIR.uSunLight.value.copy(LIGHT.sun).multiplyScalar(n.sunIntensity);
     paint(this.fill.color, n.skyFill);
     paint(this.fill.groundColor, n.groundFill);
     this.fill.intensity = n.fillIntensity + flash * 1.8;
@@ -415,6 +424,7 @@ export class Atmosphere {
 
   dispose(): void {
     this.reflected?.dispose();
+    this.clouds.dispose();
     this.pmrem.dispose();
     (this.dome.children[0] as Mesh).geometry.dispose();
   }

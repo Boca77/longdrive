@@ -7,6 +7,7 @@ import { Sun } from '../render/sun';
 import { Atmosphere } from '../render/atmosphere';
 import { HORIZON } from '../render/lod';
 import { type Lamplight } from '../render/lamplight';
+import { drawGrain } from '../render/grain';
 import { AIR, LIGHT } from '../render/light';
 import { shared } from '../render/materials';
 import { Pipeline } from '../render/pipeline';
@@ -57,7 +58,7 @@ import { Wreckage } from './wreckage';
 import { Governor, guessTier, TIERS } from './quality';
 import { share, signed } from './share';
 import { type Deeds, earned, has, HORNS, madeUp, PAINTS, PLAIN, specOf, STICKERS, TUNING } from './garage';
-import { loadSettings, saveSettings, type Settings } from './settings';
+import { loadSettings, saveSettings, type Settings, type Tier } from './settings';
 import { type StuntNews, Stunts } from './stunts';
 
 /** What controller buttons do on the road. The pedals, handbrake and mirrors are held instead. */
@@ -103,6 +104,18 @@ const DEBRIS: Record<ThingKind, readonly [keyof typeof PALETTE, number, number]>
   stall: ['poppy', 30, 0.6],
   scooter: ['spark', 14, 0.9],
 };
+
+function gpuName(renderer: WebGLRenderer): string {
+  const gl = renderer.getContext();
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
+}
+
+/** The detail to begin with: as chosen, or what the graphics card looks good for. */
+const firstTier = (gpu: string, { quality }: Settings): Tier =>
+  quality === 'auto'
+    ? guessTier(gpu, window.matchMedia('(pointer: coarse)').matches, navigator.hardwareConcurrency || 4)
+    : quality;
 
 export class Game {
   private readonly world: World;
@@ -223,7 +236,7 @@ export class Game {
     this.scene.add(this.built.group);
     this.checkOut();
     this.model = this.take(settings.car);
-    const gpu = this.gpuName();
+    const gpu = gpuName(this.renderer);
     this.governor = this.createGovernor(gpu);
     this.ui = new Ui(
       settings,
@@ -426,7 +439,9 @@ export class Game {
 
     progress(0.9, 'Warming up the engine');
     await breathe();
-    const atmosphere = new Atmosphere(renderer, scene, sun, fill);
+    const fine = firstTier(gpuName(renderer), settings) !== 'low';
+    drawGrain(renderer, fine ? 1024 : 512);
+    const atmosphere = new Atmosphere(renderer, scene, sun, fill, fine);
     atmosphere.set(settings.time, settings.weather, true);
     const game = new Game(canvas, renderer, scene, region, settings, sun, atmosphere);
     game.applySettings();
@@ -444,18 +459,13 @@ export class Game {
     return game;
   }
 
-  private gpuName(): string {
-    const gl = this.renderer.getContext();
-    const info = gl.getExtension('WEBGL_debug_renderer_info');
-    return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER) ?? '');
-  }
-
-  private createGovernor(gpu = this.gpuName()): Governor {
-    const { quality } = this.settings;
-    const auto = quality === 'auto';
+  private createGovernor(gpu = gpuName(this.renderer)): Governor {
     const touch = window.matchMedia('(pointer: coarse)').matches;
-    const tier = auto ? guessTier(gpu, touch, navigator.hardwareConcurrency || 4) : quality;
-    return new Governor(tier, auto, touch ? 'low' : 'high');
+    return new Governor(
+      firstTier(gpu, this.settings),
+      this.settings.quality === 'auto',
+      touch ? 'low' : 'high',
+    );
   }
 
   /** Starts the frame loop and shows the title. */

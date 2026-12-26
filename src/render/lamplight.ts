@@ -1,7 +1,6 @@
 /** Light after dark: pools under the lamps, halos round every bulb, and their streaks on wet roads. */
 import {
   DoubleSide,
-  AdditiveBlending,
   DataTexture,
   DynamicDrawUsage,
   Group,
@@ -20,7 +19,7 @@ import { airfieldToWorld, fieldLamps } from '../world/airfield';
 import { MAP, MAP_D, MAP_W } from '../world/nature';
 import { TALL_LAMP } from '../world/scatter';
 import type { World } from '../world/world';
-import { AIR } from './light';
+import { AIR, GLOWING } from './light';
 import { LAMP_RISE } from './openAir';
 import { vehicleMatrix } from './props/vehicles';
 
@@ -176,7 +175,7 @@ class Halos {
         transparent: true,
         depthWrite: false,
         side: DoubleSide,
-        blending: AdditiveBlending,
+        ...GLOWING,
         uniforms: { uLamps: AIR.uLamps, uWet: AIR.uWet, uHaze: AIR.uHaze },
         vertexShader: /* glsl */ `
           attribute vec4 aAt;

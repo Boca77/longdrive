@@ -1,0 +1,218 @@
+/**
+ * What surfaces are like close up: tar with stones in it, plaster, turf and soil. Each is one layer of a
+ * tiling picture that holds which way every dot faces, how light it is and how high it lies. The graphics card
+ * draws them once when the game starts, so there are no picture files.
+ */
+import {
+  DataArrayTexture,
+  GLSL3,
+  LinearFilter,
+  LinearMipmapLinearFilter,
+  Mesh,
+  NoBlending,
+  OrthographicCamera,
+  PlaneGeometry,
+  RawShaderMaterial,
+  RepeatWrapping,
+  type Texture,
+  WebGLArrayRenderTarget,
+  type WebGLRenderer,
+} from 'three';
+
+/** The layers, and how many metres each goes on for before it starts again. */
+export const GRAINS = { tar: 0, wall: 1, turf: 2, soil: 3 } as const;
+export type Grain = keyof typeof GRAINS;
+export const SPAN: Record<Grain, number> = { tar: 2.2, wall: 3.1, turf: 1.3, soil: 2.7 };
+
+const VERT = /* glsl */ `
+in vec3 position;
+out vec2 vUv;
+void main() { vUv = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }
+`;
+
+const FRAG = /* glsl */ `
+precision highp float;
+in vec2 vUv;
+out vec4 outColor;
+uniform int uLayer;
+uniform float uTexel;
+vec2 hash22(vec2 p) {
+  vec3 p3 = fract(vec3(p.xyx) * vec3(0.1031, 0.1030, 0.0973));
+  p3 += dot(p3, p3.yzx + 33.33);
+  return fract((p3.xx + p3.yz) * p3.zy);
+}
+// Smooth noise that comes back to where it was after so many cells.
+float smoothed(vec2 uv, float cells) {
+  vec2 p = uv * cells;
+  vec2 i = floor(p);
+  vec2 f = p - i;
+  f = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
+  float a = hash22(mod(i, cells) + cells).x;
+  float b = hash22(mod(i + vec2(1.0, 0.0), cells) + cells).x;
+  float c = hash22(mod(i + vec2(0.0, 1.0), cells) + cells).x;
+  float d = hash22(mod(i + 1.0, cells) + cells).x;
+  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
+}
+float many(vec2 uv, float cells, int octaves) {
+  float v = 0.0;
+  float k = 0.5;
+  for (int i = 0; i < octaves; i++) {
+    v += k * smoothed(uv, cells);
+    cells *= 2.0;
+    k *= 0.5;
+  }
+  return v / (1.0 - k * 2.0 + k);
+}
+// Pebbles: how near the middle of the next one is, and a number of its own.
+vec2 pebbles(vec2 uv, float cells) {
+  vec2 p = uv * cells;
+  vec2 i = floor(p);
+  float best = 9.0;
+  float own = 0.0;
+  for (int y = -1; y <= 1; y++) {
+    for (int x = -1; x <= 1; x++) {
+      vec2 c = i + vec2(x, y);
+      vec2 h = hash22(mod(c, cells) + cells * 1.7);
+      float d = distance(p, c + 0.15 + 0.7 * h) / (0.75 + 0.5 * fract(h.x * 17.0));
+      if (d < best) { best = d; own = fract(h.y * 31.7 + h.x * 7.1); }
+    }
+  }
+  return vec2(best, own);
+}
+// Blades of grass that lie about: short strokes, one to a cell, every one its own way.
+vec2 blades(vec2 uv, float cells) {
+  vec2 p = uv * cells;
+  vec2 i = floor(p);
+  vec2 top = vec2(0.0);
+  for (int y = -2; y <= 2; y++) {
+    for (int x = -2; x <= 2; x++) {
+      vec2 c = i + vec2(x, y);
+      vec2 h = hash22(mod(c, cells) + cells * 2.3);
+      float a = 6.2832 * fract(h.x * 13.1 + h.y);
+      vec2 d = p - c - h;
+      vec2 q = vec2(d.x * cos(a) + d.y * sin(a), d.y * cos(a) - d.x * sin(a));
+      q.y += 0.12 * q.x * q.x;
+      float up = 0.5 + q.x / 3.4;
+      float wide = 0.17 * (1.05 - up);
+      float on = smoothstep(wide, wide * 0.35, abs(q.y)) * step(0.0, up) * step(up, 1.0);
+      float high = on * (0.25 + 0.75 * up) * (0.6 + 0.4 * h.y);
+      if (high > top.x) top = vec2(high, h.x);
+    }
+  }
+  return top;
+}
+// Height, and how light it is.
+vec2 surface(vec2 uv) {
+  if (uLayer == 0) {
+    vec2 big = pebbles(uv, 150.0);
+    vec2 small = pebbles(uv + 0.37, 290.0);
+    float stone = smoothstep(0.62, 0.2, big.x) * step(0.35, big.y);
+    float chip = smoothstep(0.6, 0.2, small.x);
+    float worn = many(uv, 6.0, 4);
+    float h = max(stone * (0.65 + 0.35 * big.y), chip * 0.55) * (0.75 + 0.5 * worn);
+    float tone = 0.36 + 0.24 * worn + stone * (big.y - 0.45) * 0.62 + chip * (small.y - 0.42) * 0.26;
+    return vec2(h * 0.55, tone);
+  }
+  if (uLayer == 1) {
+    float broad = many(uv, 5.0, 5);
+    float fine = many(uv, 70.0, 3);
+    float grit = smoothed(uv, 420.0);
+    vec2 pit = pebbles(uv, 46.0);
+    float hole = smoothstep(0.2, 0.08, pit.x) * step(0.72, pit.y);
+    return vec2(broad * 1.1 + fine * 0.42 + grit * 0.1 - hole * 0.35, 0.5 + (broad - 0.5) * 0.7 + (fine - 0.5) * 0.35 + (grit - 0.5) * 0.12 - hole * 0.22);
+  }
+  if (uLayer == 2) {
+    vec2 a = blades(uv, 34.0);
+    vec2 b = blades(uv + 0.41, 52.0);
+    float clump = many(uv, 7.0, 4);
+    float h = max(a.x, b.x * 0.8);
+    float own = a.x > b.x * 0.8 ? a.y : b.y;
+    return vec2(h * 1.5 + clump * 0.8, 0.3 + 0.4 * h + (own - 0.5) * 0.26 + (clump - 0.5) * 0.55);
+  }
+  vec2 big = pebbles(uv, 38.0);
+  vec2 small = pebbles(uv + 0.2, 120.0);
+  float stone = smoothstep(0.42, 0.18, big.x) * step(0.6, big.y);
+  float chip = smoothstep(0.55, 0.2, small.x) * step(0.3, small.y);
+  float dust = many(uv, 9.0, 6);
+  return vec2(stone * 0.9 + chip * 0.35 + dust * 1.3, 0.14 + dust * 0.66 + stone * (big.y - 0.6) * 0.7 + chip * (small.y - 0.5) * 0.3);
+}
+void main() {
+  vec2 s = surface(vUv);
+  float r = surface(vUv + vec2(uTexel, 0.0)).x;
+  float u = surface(vUv + vec2(0.0, uTexel)).x;
+  float by = uLayer == 0 ? 2.2 : uLayer == 1 ? 7.5 : uLayer == 2 ? 1.6 : 2.6;
+  vec2 lean = vec2(s.x - r, s.x - u) * by;
+  outColor = vec4(lean / sqrt(1.0 + dot(lean, lean)) * 0.5 + 0.5, clamp(s.y, 0.0, 1.0), clamp(s.x * 0.8, 0.0, 1.0));
+}
+`;
+
+/** For `uGrain`; plain until it has been drawn. */
+export const uGrain: { value: Texture } = { value: plain() };
+
+function plain(): Texture {
+  const t = new DataArrayTexture(
+    new Uint8Array(16).map((_, i) => (i % 4 === 3 ? 90 : 128)),
+    1,
+    1,
+    4,
+  );
+  t.wrapS = t.wrapT = RepeatWrapping;
+  t.needsUpdate = true;
+  return t;
+}
+
+/** Draws them all. `size` is the number of dots to the side. */
+export function drawGrain(renderer: WebGLRenderer, size: number): void {
+  const target = new WebGLArrayRenderTarget(size, size, 4, { depthBuffer: false });
+  const { texture } = target;
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  texture.magFilter = LinearFilter;
+  texture.minFilter = LinearMipmapLinearFilter;
+  texture.generateMipmaps = true;
+  texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+  const material = new RawShaderMaterial({
+    glslVersion: GLSL3,
+    vertexShader: VERT,
+    fragmentShader: FRAG,
+    uniforms: { uLayer: { value: 0 }, uTexel: { value: 1 / size } },
+    depthTest: false,
+    depthWrite: false,
+    blending: NoBlending,
+  });
+  const quad = new Mesh(new PlaneGeometry(2, 2), material);
+  quad.frustumCulled = false;
+  const camera = new OrthographicCamera();
+  for (let i = 0; i < 4; i++) {
+    material.uniforms['uLayer']!.value = i;
+    material.uniformsNeedUpdate = true;
+    renderer.setRenderTarget(target, i);
+    renderer.render(quad, camera);
+  }
+  renderer.setRenderTarget(null);
+  material.dispose();
+  quad.geometry.dispose();
+  uGrain.value = texture;
+}
+
+/**
+ * GLSL: takes a sample of a layer where a surface lies, along whichever way it faces most. Changes the normal,
+ * and gives back how light the spot is and how high it lies.
+ */
+export const GRAIN_GLSL = /* glsl */ `
+uniform mediump sampler2DArray uGrain;
+vec3 grainFacing(vec3 seen) { return normalize((vec4(seen, 0.0) * viewMatrix).xyz); }
+vec2 grain(vec3 at, vec3 dx, vec3 dy, vec3 facing, float layer, float per, float bump, float broad, inout vec3 seen) {
+  vec3 side = abs(facing);
+  vec2 uv; vec2 ux; vec2 uy; vec3 t; vec3 b;
+  if (side.y > max(side.x, side.z)) { uv = at.xz; ux = dx.xz; uy = dy.xz; t = vec3(1.0, 0.0, 0.0); b = vec3(0.0, 0.0, 1.0); }
+  else if (side.x > side.z) { uv = at.zy; ux = dx.zy; uy = dy.zy; t = vec3(0.0, 0.0, 1.0); b = vec3(0.0, 1.0, 0.0); }
+  else { uv = at.xy; ux = dx.xy; uy = dy.xy; t = vec3(1.0, 0.0, 0.0); b = vec3(0.0, 1.0, 0.0); }
+  vec4 near = textureGrad(uGrain, vec3(uv * per, layer), ux * per, uy * per);
+  // The same again, larger and turned, so that nobody sees it repeat.
+  mat2 turned = mat2(0.8, 0.6, -0.6, 0.8) * (per * 0.19);
+  vec4 wide = textureGrad(uGrain, vec3(turned * uv + 0.31, layer), turned * ux, turned * uy);
+  vec2 lean = (near.xy * 2.0 - 1.0 + (wide.xy * 2.0 - 1.0) * broad) * bump;
+  seen = normalize(seen + mat3(viewMatrix) * (t * lean.x + b * lean.y));
+  return vec2(near.z * 0.62 + wide.z * 0.38, near.w);
+}
+`;

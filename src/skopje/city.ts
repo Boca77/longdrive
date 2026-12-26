@@ -20,11 +20,12 @@ import { TREE_KINDS, type TreeKind } from '../world/scatter';
 import type { Crew } from './crew';
 import { Crowd } from './crowd';
 import type { Distance } from './distance';
-import { AREA, SHEET, TILE, TILES_X, TILES_Z } from './lie';
+import { AREA, Lay, SHEET, TILE, TILES_X, TILES_Z } from './lie';
 import { smallModels } from './models';
 import { CARS, parkedCar } from './parked';
 import type { Batch } from './plant';
 import { Reader, unpack } from './read';
+import { lengthOn } from './turf';
 import { waterMaterial } from './water';
 import { type Body, CELLS, COARSE, FINE, inArea, PLAN, type Skin } from './work';
 import type { SkopjeWorld } from './world';
@@ -56,6 +57,10 @@ interface Part {
   cells: { mesh: Mesh; x: number; z: number }[];
 }
 
+/** From colours as they are on a screen to amounts of light. */
+const FLAT = Float32Array.from({ length: 256 }, (_, i) =>
+  i < 11 ? i / 255 / 12.92 : ((i / 255 + 0.055) / 1.055) ** 2.4,
+);
 const LOW: readonly TreeKind[] = ['bush', 'vine', 'oleander'];
 /** Metres past where it is wanted at which a square is cleared away. */
 const LINGER = 220;
@@ -134,14 +139,16 @@ export class City {
         false,
       );
     }
+    const lacquer = surfaceMaterial({ mottle: 0.03, gloss: 'paint' });
+    const trim = surfaceMaterial({ mottle: 0.03, gloss: 'glass' });
     for (const kind of CARS) {
       const levels = [true, false].map((fine) => parkedCar(kind, fine));
       this.crowd.define(
         kind,
         levels.map(({ paint, rest }, i) => ({
           models: [
-            { geometry: paint, material: plain },
-            { geometry: rest, material: plain, plain: true },
+            { geometry: paint, material: lacquer },
+            { geometry: rest, material: trim, plain: true },
           ],
           casts: i === 0,
         })),
@@ -351,7 +358,9 @@ export class City {
     paint.minFilter = LinearMipmapLinearFilter;
     paint.anisotropy = 4;
     paint.needsUpdate = true;
-    const material = this.grounds.pop() ?? surfaceMaterial({ mottle: 0.09, vertexColors: false, map: paint });
+    const material =
+      this.grounds.pop() ??
+      surfaceMaterial({ mottle: 0.09, vertexColors: false, map: paint, grain: 'ground' });
     material.map = paint;
     return { ground: this.mesh(part, bare, material)!, paint };
   }
@@ -413,6 +422,24 @@ export class City {
       s.plan = null;
     }
     if (!s.body && !s.skin) this.distance.show(s.id, false);
+  }
+
+  /** The colour of the ground where grass grows, and how long it is there; nothing where none does. */
+  green(x: number, z: number, out: [number, number, number]): number | null {
+    const [tx, tz] = [Math.floor((x - AREA.x0) / TILE), Math.floor((z - AREA.z0) / TILE)];
+    const s = this.squares.get(tz * TILES_X + tx);
+    if (!s?.skin) return null;
+    const on = this.world.layAt(x, z);
+    if (on !== Lay.None && on !== Lay.Verge) return null;
+    const { data, width } = s.skin.paint.image as { data: Uint8Array; width: number };
+    const i = Math.floor(((x - AREA.x0) / TILE - tx) * width);
+    const j = Math.floor(((z - AREA.z0) / TILE - tz) * width);
+    const [r, g, b] = [0, 1, 2].map((k) => FLAT[data[(j * width + i) * 4 + k]!]!) as [number, number, number];
+    // As `naturalGreen` in the shaders has it, so that blades and ground are of one colour.
+    const l = r * 0.2126 + g * 0.7152 + b * 0.0722;
+    if ((g - b) / Math.max(g, 0.01) < 0.42 || g < r * 0.8) return null;
+    [r, g, b].forEach((v, k) => (out[k] = (l + (v - l) * 0.72) * [0.74, 0.72, 0.64][k]!));
+    return on === Lay.Verge ? 0.1 : lengthOn(this.world.landAt(x, z));
   }
 
   /** A square of the map, if there is one. */

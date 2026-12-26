@@ -5,7 +5,7 @@ import { Rng, TAU } from '../core/math';
 export type Spray = 'solid' | 'broad' | 'needle' | 'narrow' | 'small' | 'frond' | 'big' | 'tuft';
 
 const ORDER: readonly Spray[] = ['solid', 'broad', 'needle', 'narrow', 'small', 'frond', 'big', 'tuft'];
-const CELL = 256;
+const CELL = 512;
 const COLUMNS = 4;
 const ROWS = 2;
 
@@ -43,7 +43,7 @@ function leaf(
   c.quadraticCurveTo(-long * 0.1, wide * 1.5, -long, 0);
   c.fill();
   // One half a touch lighter, as if folded along the rib.
-  c.fillStyle = tone(light + 0.07);
+  c.fillStyle = tone(light + 0.09);
   c.beginPath();
   c.moveTo(-long, 0);
   c.quadraticCurveTo(-long * 0.1, -wide * 1.5, long, 0);
@@ -59,12 +59,29 @@ function draw(c: CanvasRenderingContext2D, spray: Spray, rng: Rng): void {
     for (let i = 0; i < count; i++) {
       const t = i / count;
       const a = i * 2.39996;
-      const r = Math.sqrt(1 - t) * reach * rng.range(0.8, 1.1);
+      const r = Math.sqrt(1 - t) * reach * rng.range(0.7, 1.08);
       const x = m + Math.cos(a) * r;
       const y = m + Math.sin(a) * r;
       const turn = a + rng.range(-1, 1) * (1.6 - outwards);
       const s = rng.range(0.8, 1.2);
-      leaf(c, x, y, turn, long * s, wide * s, 0.5 + 0.38 * t + rng.range(-0.1, 0.12));
+      leaf(c, x, y, turn, long * s, wide * s, 0.4 + 0.42 * t + rng.range(-0.16, 0.18));
+    }
+  };
+  /** Thin wood that shows where the leaves leave gaps. */
+  const twigs = (r: Rng, n: number): void => {
+    c.strokeStyle = tone(0.24);
+    for (let i = 0; i < n; i++) {
+      const a = (i / n) * TAU + r.range(-0.2, 0.2);
+      c.lineWidth = r.range(2, 4.5);
+      c.beginPath();
+      c.moveTo(m, m);
+      c.quadraticCurveTo(
+        m + Math.cos(a + 0.4) * 90,
+        m + Math.sin(a + 0.4) * 90,
+        m + Math.cos(a) * 200,
+        m + Math.sin(a) * 200,
+      );
+      c.stroke();
     }
   };
   switch (spray) {
@@ -73,60 +90,64 @@ function draw(c: CanvasRenderingContext2D, spray: Spray, rng: Rng): void {
       c.fillRect(0, 0, CELL, CELL);
       break;
     case 'broad':
-      scatter(78, 27, 11.5, 92, 0.7);
+      twigs(rng, 13);
+      scatter(300, 25, 12.5, 186, 0.7);
       break;
     case 'small':
-      scatter(120, 16, 9.5, 102, 0.3);
+      twigs(rng, 11);
+      scatter(420, 18, 10, 196, 0.3);
       break;
     case 'big':
-      scatter(44, 33, 17, 84, 0.6);
+      twigs(rng, 9);
+      scatter(150, 36, 19, 172, 0.6);
       break;
     case 'narrow':
-      scatter(130, 26, 4.6, 92, 1.1);
+      twigs(rng, 12);
+      scatter(430, 27, 5, 180, 1.1);
       break;
     case 'needle':
-      for (let i = 0; i < 17; i++) {
+      for (let i = 0; i < 46; i++) {
         const a = i * 2.39996;
-        const r = 78 * Math.sqrt(1 - i / 17);
+        const r = 166 * Math.sqrt(1 - i / 46);
         const [x, y] = [m + Math.cos(a) * r, m + Math.sin(a) * r];
         for (let k = 0; k < 22; k++) {
           const b = (k / 22) * TAU + rng.range(-0.12, 0.12);
           const l = rng.range(30, 48);
-          const light = 0.48 + (i / 17) * 0.36 + rng.range(-0.08, 0.1);
-          leaf(c, x + Math.cos(b) * l * 0.5, y + Math.sin(b) * l * 0.5, b, l * 0.55, 3.4, light);
+          const light = 0.48 + (i / 46) * 0.36 + rng.range(-0.08, 0.1);
+          leaf(c, x + Math.cos(b) * l * 0.5, y + Math.sin(b) * l * 0.5, b, l * 0.55, 2.6, light);
         }
       }
       break;
     case 'tuft':
       // Upright flames, for trees that grow close and tall.
-      for (let i = 0; i < 120; i++) {
-        const t = i / 120;
-        const x = m + rng.range(-1, 1) * 88 * (1 - 0.35 * t);
-        const y = CELL - 40 - t * 40 - rng.next() * 130;
+      for (let i = 0; i < 380; i++) {
+        const t = i / 380;
+        const x = m + rng.range(-1, 1) * 190 * (1 - 0.35 * t);
+        const y = CELL - 70 - t * 80 - rng.next() * 270;
         const s = rng.range(0.8, 1.25);
         leaf(
           c,
           x,
           y,
           -Math.PI / 2 + ((x - m) / m) * 0.55 + rng.range(-0.25, 0.25),
-          25 * s,
-          6 * s,
-          0.62 + 0.28 * t,
+          27 * s,
+          5.5 * s,
+          0.5 + 0.34 * t + rng.range(-0.12, 0.12),
         );
       }
       break;
     case 'frond':
       // Half of a feather leaf: the rib along the top edge, blades hanging off it.
       c.fillStyle = tone(0.8);
-      c.fillRect(0, 0, CELL, 14);
-      for (let i = 0; i < 30; i++) {
-        const x = ((i + 0.5) / 30) * CELL;
+      c.fillRect(0, 0, CELL, 22);
+      for (let i = 0; i < 44; i++) {
+        const x = ((i + 0.5) / 44) * CELL;
         c.fillStyle = tone(0.55 + 0.32 * ((i * 7) % 5) * 0.25);
         c.beginPath();
-        c.moveTo(x - 3.4, 0);
-        c.lineTo(x + 3.4, 0);
-        c.quadraticCurveTo(x + 11, CELL * 0.6, x + 24, CELL * rng.range(0.86, 0.97));
-        c.quadraticCurveTo(x + 5, CELL * 0.6, x - 3.4, 0);
+        c.moveTo(x - 5, 0);
+        c.lineTo(x + 5, 0);
+        c.quadraticCurveTo(x + 18, CELL * 0.6, x + 44, CELL * rng.range(0.86, 0.97));
+        c.quadraticCurveTo(x + 8, CELL * 0.6, x - 5, 0);
         c.fill();
       }
       break;

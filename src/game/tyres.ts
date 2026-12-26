@@ -154,7 +154,7 @@ export const CLOUD_MAKES: Record<Cloud, CloudMake> = {
     up: [0.5, 1.5],
     carry: 0.42,
     spread: 1.7,
-    strength: 0.5,
+    strength: 0.32,
     life: [1, 2.2],
   },
   haze: {
@@ -165,7 +165,7 @@ export const CLOUD_MAKES: Record<Cloud, CloudMake> = {
     up: [0.4, 1.1],
     carry: 0.44,
     spread: 1.5,
-    strength: 0.45,
+    strength: 0.32,
     life: [0.5, 1.1],
   },
   mist: {

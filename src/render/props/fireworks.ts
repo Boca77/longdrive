@@ -1,7 +1,8 @@
 /** Fireworks over the roofs on clear nights: a show every so often, and a dark sky in between. */
-import { AdditiveBlending, BufferAttribute, BufferGeometry, Points, ShaderMaterial, Vector4 } from 'three';
+import { BufferAttribute, BufferGeometry, Points, ShaderMaterial, Vector4 } from 'three';
 import { Rng, TAU } from '../../core/math';
 import { rgb } from '../geo';
+import { GLOWING } from '../light';
 
 const SHELLS = 6;
 const SPARKS = 220;
@@ -49,7 +50,7 @@ export class Fireworks {
     const material = new ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      blending: AdditiveBlending,
+      ...GLOWING,
       uniforms: { uShell: { value: this.shells }, uTint: { value: this.tints }, uClock: this.clock },
       vertexShader: /* glsl */ `
         attribute vec2 aInfo;

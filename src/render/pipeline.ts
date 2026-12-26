@@ -10,6 +10,7 @@ import {
   NoBlending,
   type InstancedMesh,
   Line,
+  Matrix4,
   Object3D,
   Points,
   Sprite,
@@ -25,7 +26,17 @@ import {
   type WebGLRenderer,
   WebGLRenderTarget,
 } from 'three';
-import { LIGHT, NOISE_GLSL, SKY_GLSL, skyUniforms } from './light';
+import {
+  AIR,
+  LIGHT,
+  NOISE_GLSL,
+  SKY_GLSL,
+  skyUniforms,
+  TEXTURE_NOISE_GLSL,
+  uNoise,
+  WAVES_GLSL,
+} from './light';
+import { shared } from './materials';
 
 const VERT = /* glsl */ `
 in vec3 position;
@@ -51,9 +62,74 @@ uniform float uHaze;
 uniform sampler2D tShade;
 #endif
 ${SKY_GLSL}
+#ifdef MIRROR
+uniform mat4 uOnto;
+uniform float uClock;
+#define texture2D texture
+${TEXTURE_NOISE_GLSL}
+${WAVES_GLSL}
+float depthAt(float d) { return uNear * uFar / (uFar - d * (uFar - uNear)); }
+/**
+ * What is seen in water and on wet roads, found by following the mirrored ray through the picture until it
+ * goes behind something. Where it leaves the picture only the sky is left to see.
+ */
+vec3 mirrored(vec3 at, vec3 dir, float away, bool water) {
+  vec3 n;
+  if (water) n = waves(at.xz, uClock, away);
+  else {
+    float a = vnoise(at.xz * 1.7) - 0.5;
+    float b = vnoise(at.zx * 1.9 + 17.0) - 0.5;
+    n = normalize(vec3(a * 0.035, 1.0, b * 0.035));
+  }
+  float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  vec3 r = reflect(dir, n);
+  r.y = max(abs(r.y), 0.004);
+  // Rough ground smears what it mirrors, most of all up and down.
+  if (!water) r = normalize(r + vec3(0.0, (grain - 0.35) * 0.07, 0.0));
+  vec3 sky = skyColor(r);
+  float before = 0.0;
+  float t = 0.25 + away * 0.012 + grain * 0.3;
+  for (int i = 0; i < 34; i++) {
+    vec4 q = uOnto * vec4(at + r * t, 1.0);
+    if (q.w < uNear) break;
+    vec2 uv = q.xy / q.w * 0.5 + 0.5;
+    if (uv.x < 0.0 || uv.x > 1.0 || uv.y < 0.0 || uv.y > 1.0) break;
+    float d = textureLod(tDepth, uv, 0.0).r;
+    float gap = q.w - depthAt(d);
+    if (gap > 0.0 && d < 0.999999 && gap < 1.2 + (t - before) * 1.6) {
+      float lo = before;
+      float hi = t;
+      for (int k = 0; k < 5; k++) {
+        float mid = (lo + hi) * 0.5;
+        q = uOnto * vec4(at + r * mid, 1.0);
+        uv = q.xy / q.w * 0.5 + 0.5;
+        if (q.w > depthAt(textureLod(tDepth, uv, 0.0).r)) hi = mid;
+        else lo = mid;
+      }
+      vec4 met = textureLod(tScene, uv, 0.0);
+      // A ray that skims the water far out seems to dip under it, but cannot meet it.
+      if (met.a > -0.01) {
+        vec2 rim = min(uv, 1.0 - uv);
+        return mix(sky, min(met.rgb, vec3(8.0)), smoothstep(0.0, 0.06, min(rim.x, rim.y)));
+      }
+    }
+    before = t;
+    t = t * (1.2 + 0.05 * grain) + 0.05;
+  }
+  // Nothing in the way: the clouds, where they are in the picture.
+  vec4 q = uOnto * vec4(r, 0.0);
+  vec2 uv = q.xy / max(q.w, 1e-4) * 0.5 + 0.5;
+  vec2 rim = min(uv, 1.0 - uv);
+  float seen = smoothstep(0.0, 0.12, min(rim.x, rim.y)) * step(0.0, q.w);
+  if (seen > 0.0 && textureLod(tDepth, uv, 0.0).r > 0.999999)
+    sky = mix(sky, min(textureLod(tScene, uv, 0.0).rgb, vec3(4.0)), seen);
+  return sky;
+}
+#endif
 // Scene colour behind the air in between, and how deep it lies.
 vec4 hazed() {
-  vec3 c = texture(tScene, vUv).rgb;
+  vec4 raw = texture(tScene, vUv);
+  vec3 c = raw.rgb;
   float d = texture(tDepth, vUv).r;
   vec3 ray = uRayBL + uRayX * vUv.x + uRayY * vUv.y;
   vec3 dir = normalize(ray);
@@ -62,15 +138,24 @@ vec4 hazed() {
   if (d < 0.999999) {
     #ifdef SHADED
       // Corners and undersides, a little warm as the light in them has bounced around.
-      vec2 cavity = texture(tShade, vUv).rg;
-      c *= mix(vec3(0.17, 0.13, 0.16), vec3(1.0), cavity.r) * (1.0 + cavity.g);
+      // Not on grass: blades are too thin for this to tell what is behind them.
+      vec2 cavity = mix(texture(tShade, vUv).rg, vec2(1.0, 0.0), clamp(raw.a - 1.0, 0.0, 1.0) * 0.8);
+      c *= mix(vec3(0.12, 0.11, 0.11), vec3(1.0), cavity.r) * (1.0 + cavity.g * 0.5);
+    #endif
+    #ifdef MIRROR
+      // Whatever mirrors has said how much of it in place of how solid it is.
+      if (raw.a < -0.01) {
+        bool water = raw.a < -0.5;
+        float much = water ? -raw.a * 2.0 - 1.0 : -raw.a * 2.0;
+        c += mirrored(uEye + dir * dist, dir, dist, water) * min(much, 1.0);
+      }
     #endif
     // Exponential haze that thins with altitude, taking on the colour of the sky behind it.
     float y = uEye.y + dir.y * dist * 0.5;
-    float density = 0.00098 * uHaze * exp(-max(y, 0.0) * 0.0085);
+    float density = 0.00062 * uHaze * exp(-max(y, 0.0) * 0.006);
     float f = 1.0 - exp(-pow(dist * density, 1.18));
     vec3 haze = skyColor(normalize(vec3(dir.x, abs(dir.y) * 0.35 + 0.015, dir.z)));
-    c = mix(c, haze * vec3(0.93, 0.97, 1.05), f * 0.94);
+    c = mix(c, haze * vec3(0.94, 0.98, 1.04), f * 0.94);
   }
   return vec4(min(c, vec3(24.0)), z);
 }
@@ -221,7 +306,7 @@ void main() {
   c += texture(tInput, vUv + uTexel * vec2(1.0, 1.0)).rgb;
   c *= 0.25;
   float l = max(c.r, max(c.g, c.b));
-  outColor = vec4(c * smoothstep(0.85, 1.9, l), 1.0);
+  outColor = vec4(c * smoothstep(1.6, 4.0, l), 1.0);
 }
 `;
 
@@ -243,38 +328,32 @@ uniform float uTime;
 uniform float uFade;
 uniform vec3 uFadeColor;
 ${NOISE_GLSL}
-// Hue-preserving shoulder: keeps the flat palette clean right up to the highlights.
-vec3 tonemap(vec3 c) {
-  float peak = max(c.r, max(c.g, c.b));
-  const float start = 0.68;
-  if (peak > start) {
-    float d = 1.0 - start;
-    float np = 1.0 - d * d / (peak + d - start);
-    c *= np / peak;
-    c = mix(c, vec3(np), 1.0 - 1.0 / (0.13 * (peak - np) + 1.0));
-  }
-  return c;
+// How film takes in light, after the AgX curve that Troy Sobotka made: strong light loses its colour bit by bit
+// and never clips, and the dark parts keep their detail.
+vec3 film(vec3 c) {
+  c = mat3(0.6274, 0.0691, 0.0164, 0.3293, 0.9195, 0.0880, 0.0433, 0.0113, 0.8956) * c;
+  c = mat3(0.856627, 0.137319, 0.111898, 0.095121, 0.761242, 0.076799, 0.048252, 0.101439, 0.811302) * c;
+  c = clamp((log2(max(c, 1e-10)) + 12.47393) / 16.5, 0.0, 1.0);
+  vec3 x2 = c * c;
+  vec3 x4 = x2 * x2;
+  c = 15.5 * x4 * x2 - 40.14 * x4 * c + 31.96 * x4 - 6.868 * x2 * c + 0.4298 * x2 + 0.1191 * c - 0.00232;
+  // Developed with more bite and more colour than the plain curve.
+  c = pow(max(c, 0.0), vec3(1.62));
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.34);
+  c = mat3(1.127101, -0.141330, -0.141330, -0.110607, 1.157824, -0.110607, -0.016494, -0.016494, 1.251936) * c;
+  c = pow(max(c, 0.0), vec3(2.2));
+  return clamp(mat3(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187) * c, 0.0, 1.0);
 }
+uniform float uExposure;
 vec4 graded(vec3 c) {
-  c *= 0.98;
-
-  // Grade: blue-green in the shade, honey in the light, colour rich but never shrill.
-  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
-  float most = max(c.r, max(c.g, c.b));
-  float dull = 1.0 - (most - min(c.r, min(c.g, c.b))) / max(most, 1e-4);
-  c = mix(vec3(l), c, 1.08 + 0.24 * dull);
-  c *= mix(vec3(0.97, 1.0, 1.02), vec3(1.05, 1.0, 0.92), smoothstep(0.03, 0.5, l));
-  // Some bite: darks go down, lights go up, the middle stays put.
-  vec3 g = max(c, 0.0);
-  c = g * mix(vec3(1.0), smoothstep(vec3(-0.26), vec3(0.32), g) * 1.13, 0.75);
-  c = tonemap(max(c, 0.0));
+  c = film(max(c, 0.0) * uExposure);
 
   vec2 q = (vUv - 0.5) * vec2(min(uResolution.x / uResolution.y, 1.9), 1.0);
-  c *= 1.0 - 0.24 * smoothstep(0.5, 1.2, length(q));
+  c *= 1.0 - 0.2 * smoothstep(0.55, 1.25, length(q));
 
   c = mix(c, uFadeColor, uFade);
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
-  c += (hash12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) * 0.017;
+  c += (hash12(gl_FragCoord.xy + fract(uTime) * 61.0) - 0.5) * 0.012;
   return vec4(c, 1.0);
 }
 `;
@@ -297,7 +376,7 @@ void main() {
                    + texture(tLens, vUv + t * vec2(-0.4, -1.0)) + texture(tLens, vUv + t * vec2(1.0, -0.4)));
     c = mix(c, l.rgb, smoothstep(0.05, 0.32, max(l.a, src.a)));
   }
-  if (uBloomOn > 0.0) c += texture(tBloom, vUv).rgb * 0.42;
+  if (uBloomOn > 0.0) c += texture(tBloom, vUv).rgb * 0.3;
   // Laid over like a screen, so that it glows without washing the picture out.
   if (uShafts.r > 0.0) c += uShafts * texture(tShafts, vUv).r / (1.0 + 0.8 * dot(c, vec3(0.33)));
   outColor = graded(c);
@@ -410,10 +489,14 @@ export class Pipeline {
       uEye: { value: new Vector3() },
       uNear: { value: 0.1 },
       uFar: { value: 1000 },
+      uOnto: { value: new Matrix4() },
+      uClock: shared.uTime,
+      uNoise,
     };
     const grade = {
       uResolution: { value: new Vector2(1, 1) },
       uTime: { value: 0 },
+      uExposure: { value: 2 },
       uFade: { value: 0 },
       uFadeColor: { value: this.fadeColor },
     };
@@ -492,8 +575,10 @@ export class Pipeline {
       this.shaftTarget = new WebGLRenderTarget(half(w, 4), half(h, 4), base);
     }
     const shaded = this.shadeA !== null;
+    // What mirrors has to know whether this will be seen to, or to make do with the sky.
+    AIR.uMirror.value = shaded ? 1 : 0;
     if ('SHADED' in this.haze.defines !== shaded) {
-      this.haze.defines = shaded ? { SHADED: '' } : {};
+      this.haze.defines = shaded ? { SHADED: '', MIRROR: '' } : {};
       this.haze.needsUpdate = true;
     }
     if (bloom) {
@@ -582,7 +667,7 @@ export class Pipeline {
     this.run(this.shafts, this.shaftTarget);
     f['tShafts']!.value = this.shaftTarget.texture;
     const strength = Math.min(1, (ahead - 0.12) * 3) * this.shine;
-    color.copy(LIGHT.glow).multiplyScalar(strength);
+    color.copy(LIGHT.glow).multiplyScalar(strength * 0.45);
   }
 
   render(scene: Scene, camera: PerspectiveCamera, time: number): void {
@@ -606,6 +691,7 @@ export class Pipeline {
     (u['uEye']!.value as Vector3).set(e[12]!, e[13]!, e[14]!);
     u['uNear']!.value = camera.near;
     u['uFar']!.value = camera.far;
+    (u['uOnto']!.value as Matrix4).multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const { lens } = this;
     const lensOn = this.lensTarget !== null && lens.strength > 0.01;
     u['uLens']!.value = [lens.focus, lens.far, lens.near, lensOn ? lens.strength : 0];
@@ -616,6 +702,10 @@ export class Pipeline {
     (f['uResolution']!.value as Vector2).set(this.width, this.height);
     f['uTime']!.value = time % 10;
     f['uFade']!.value = this.fade;
+    // As eyes do, it opens up as it gets darker, but never so far that night looks like day.
+    const { r: dr, g: dg, b: db } = AIR.uDay.value;
+    const day = Math.max(0.02, dr * 0.21 + dg * 0.72 + db * 0.07);
+    f['uExposure']!.value = 1.95 * Math.min(2.3, Math.max(0.95, day ** -0.36));
     if (!this.hazeTarget) {
       this.run(this.direct, null);
       return;

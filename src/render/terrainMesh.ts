@@ -21,8 +21,9 @@ import { FIELD_ANGLE, ROW_SPACING } from '../world/land';
 import { type Bare, dress, strip } from './bake';
 import { uBrush } from './brush';
 import { openAir } from './openAir';
+import { GRAIN_GLSL, uGrain } from './grain';
 import { AIR, NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
-import { shared } from './materials';
+import { GRAIN, NATURAL, shared } from './materials';
 
 export interface GroundTextures {
   color: DataTexture;
@@ -65,18 +66,13 @@ const GROUND_GLSL = /* glsl */ `#include <map_fragment>
 {
   float eye = length(vViewPosition);
   float far = smoothstep(30.0, 260.0, eye);
-  // Washes of colour over the land, then the strokes they were put on with, at two sizes.
+  // Drier here and lusher there, over hundreds of metres and over a few.
   float wash = texture2D(uBrush, vGround.xz * 0.0071).a - 0.5;
-  float broad = texture2D(uBrush, vGround.xz * 0.034 + 0.3).r - 0.5;
-  float fine = (texture2D(uBrush, vGround.zx * 0.19).r - 0.5) * (1.0 - 0.8 * far);
-  diffuseColor.rgb *= 1.0 + vec3(1.15, 1.0, 0.62) * (wash * 0.75 + broad * 0.42 + fine * 0.5);
-
-  // Crumbs of soil and matted stems underfoot.
-  float close = 1.0 - smoothstep(6.0, 42.0, eye);
-  if (close > 0.0) {
-    float grit = texture2D(uBrush, vGround.xz * 0.61).g - 0.5;
-    diffuseColor.rgb *= 1.0 + grit * 0.4 * close;
-  }
+  float broad = texture2D(uBrush, vGround.xz * 0.034 + 0.3).a - 0.5;
+  float fine = (texture2D(uBrush, vGround.zx * 0.19).a - 0.5) * (1.0 - 0.8 * far);
+  diffuseColor.rgb = naturalGreen(diffuseColor.rgb);
+  diffuseColor.rgb *= 1.0 + vec3(1.15, 1.0, 0.7) * (wash * 0.7 + broad * 0.45 + fine * 0.3);
+  grainLayer = (diffuseColor.g - diffuseColor.b) / max(diffuseColor.g, 0.01) > 0.42 && diffuseColor.g > diffuseColor.r * 0.9 ? 2.0 : 3.0;
 
   // Drilled rows and, through the wheat, the sprayer's paired wheelings.
   float rows = sampledDiffuseColor.a;
@@ -126,6 +122,7 @@ export class TerrainMesh {
     material.onBeforeCompile = (shader) => {
       shader.uniforms['uNoise'] = uNoise;
       shader.uniforms['uBrush'] = uBrush;
+      shader.uniforms['uGrain'] = uGrain;
       shader.uniforms['uTime'] = shared.uTime;
       shader.uniforms['uShade'] = AIR.uShade;
       shader.vertexShader = shader.vertexShader
@@ -140,9 +137,10 @@ export class TerrainMesh {
       shader.fragmentShader = shader.fragmentShader
         .replace(
           '#include <common>',
-          `#include <common>\nvarying vec3 vGround;\nvarying vec3 vSlope;\nvarying float vCloud;\nuniform sampler2D uBrush;\n${TEXTURE_NOISE_GLSL}`,
+          `#include <common>\nvarying vec3 vGround;\nvarying vec3 vSlope;\nvarying float vCloud;\n#define vSurfacePos vGround\nfloat grainLayer = 3.0;\nfloat grainAt = 1.0;\nuniform sampler2D uBrush;\n${TEXTURE_NOISE_GLSL}\n${NATURAL}\n${GRAIN_GLSL}`,
         )
-        .replace('#include <map_fragment>', GROUND_GLSL);
+        .replace('#include <map_fragment>', GROUND_GLSL)
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${GRAIN}`);
     };
     openAir(material);
 

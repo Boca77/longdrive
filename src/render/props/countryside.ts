@@ -59,7 +59,7 @@ export class Countryside {
   private readonly tilt = new Quaternion();
   private readonly v = new Vector3();
   private readonly s = new Vector3();
-  private readonly loose = surfaceMaterial({ mottle: 0.08 });
+  private readonly loose = surfaceMaterial({ mottle: 0.08, grain: null });
   private time = 0;
 
   constructor(private readonly world: World) {

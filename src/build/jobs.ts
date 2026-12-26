@@ -12,7 +12,6 @@ import { paint as paintBrush } from '../render/brush';
 import { layBuildings } from '../render/buildingMesh';
 import { laySuburbs } from '../render/city/homes';
 import { layTowers } from '../render/city/towers';
-import { paint as paintClouds } from '../render/clouds';
 import { layTrees, type Trees } from '../render/foliage';
 import { layCountryside } from '../render/props/countryside';
 import { layStreets } from '../render/props/street';
@@ -48,7 +47,6 @@ interface Work {
   country: [Part, ReturnType<typeof layCountryside>];
   backdrop: [{ far: boolean }, Bare];
   brush: [null, Uint8Array];
-  clouds: [null, Uint8Array];
 }
 
 export type Task = keyof Work;
@@ -115,7 +113,6 @@ const DO: { [T in Task]: (place: Place, order: Order<T>) => Yield<T> } = {
   country: ({ world }, part) => layCountryside(world!, part),
   backdrop: (_, { far }) => layBackdrop(far),
   brush: () => paintBrush(),
-  clouds: () => paintClouds(),
 };
 
 export const perform = <T extends Task>(place: Place, task: T, order: Order<T>): Yield<T> =>

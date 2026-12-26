@@ -49,7 +49,7 @@ export class Distance {
     map.magFilter = LinearFilter;
     map.minFilter = LinearMipmapLinearFilter;
     map.needsUpdate = true;
-    const material = this.cut(surfaceMaterial({ mottle: 0.06, vertexColors: false, map }));
+    const material = this.cut(surfaceMaterial({ mottle: 0.06, vertexColors: false, map, grain: 'ground' }));
     for (let j = 0; j < DOWN; j++) for (let i = 0; i < ACROSS; i++) this.add(plate(lie, i, j), material);
     this.add(mountains(around, lie), surfaceMaterial({ mottle: 0.12 }));
     // The cross is seen from everywhere.

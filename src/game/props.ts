@@ -62,7 +62,7 @@ export class Props {
   private readonly sample: GroundSample = { y: 0, surface: Surface.Asphalt };
 
   constructor(private readonly world: World) {
-    const material = surfaceMaterial({ mottle: 0.05 });
+    const material = surfaceMaterial({ mottle: 0.05, grain: null });
     for (const kind of PROP_KINDS) {
       const spots = world.scatter.props.filter((p) => p.kind === kind);
       if (!spots.length) continue;

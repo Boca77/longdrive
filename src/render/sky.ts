@@ -1,15 +1,23 @@
 import { BackSide, Mesh, ShaderMaterial, SphereGeometry } from 'three';
-import { CLOUD_TOP, uHeaps } from './clouds';
+import { CLOUD_TOP, Clouds } from './clouds';
 import { AIR } from './light';
 import { shared } from './materials';
 import { SKY_GLSL, skyUniforms, TEXTURE_NOISE_GLSL, uNoise } from './light';
 
-/** Gradient sky with brushed wisps high up and heaped clouds below them. Follows the camera. */
+/** The sky: thin ice clouds high up, and heaped ones below them, see `clouds.ts`. Follows the camera. */
 export function createSky(): Mesh {
   const material = new ShaderMaterial({
     side: BackSide,
     depthWrite: false,
-    uniforms: { ...skyUniforms(), uTime: shared.uTime, uHaze: AIR.uHaze, uNoise, uHeaps },
+    uniforms: {
+      ...skyUniforms(),
+      uTime: shared.uTime,
+      uHaze: AIR.uHaze,
+      uNoise,
+      uHeaps: Clouds.now,
+      uBefore: Clouds.before,
+      uBlend: Clouds.blend,
+    },
     vertexShader: /* glsl */ `
       varying vec3 vDir;
       void main() {
@@ -28,6 +36,8 @@ export function createSky(): Mesh {
       uniform vec3 uDisc;
       uniform vec2 uDiscEdge;
       uniform sampler2D uHeaps;
+      uniform sampler2D uBefore;
+      uniform float uBlend;
       ${SKY_GLSL}
       ${TEXTURE_NOISE_GLSL}
       float brushed(vec2 p) {
@@ -62,45 +72,36 @@ export function createSky(): Mesh {
         }
         c += uDisc * disc;
         if (dir.y > 0.01) {
-          vec2 p = dir.xz / (dir.y + 0.22);
-          // Long streaks, as if pulled out with a dry brush.
-          p = mat2(0.86, 0.5, -0.5, 0.86) * p * vec2(0.62, 2.0) + vec2(uTime * 0.0022, 0.0);
-          float n = brushed(p * 1.5 + brushed(p * 0.7) * 1.1);
-          float cloud = smoothstep(0.56 - 0.5 * uCover, 0.95 - 0.35 * uCover, n);
-          cloud *= smoothstep(0.015, mix(0.2, 0.09, uCover), dir.y) * mix(0.62, 0.94, uCover);
-          vec3 lit = mix(uCloudDim, uCloudLit, 0.25 + 0.75 * pow(max(s, 0.0), 3.0));
+          vec2 p = dir.xz / (dir.y + 0.16);
+          // Ice drawn out by the wind high up, or the underside of closed cloud.
+          vec2 q = mat2(0.86, 0.5, -0.5, 0.86) * p * mix(vec2(0.42, 1.5), vec2(0.9, 1.1), uCover) + vec2(uTime * 0.0022, 0.0);
+          float n = brushed(q * 1.5 + brushed(q * 0.7) * 1.1);
+          float cloud = smoothstep(0.6 - 0.56 * uCover, 1.1 - 0.5 * uCover, n);
+          cloud *= smoothstep(0.015, mix(0.35, 0.09, uCover), dir.y) * mix(0.34, 0.96, uCover);
+          vec3 lit = mix(uCloudDim, uCloudLit, mix(0.75, 0.3, uCover) + 0.25 * pow(max(s, 0.0), 6.0));
           // Under closed cloud, the thick parts are the dark ones.
-          lit *= 1.0 - 0.3 * uCover * smoothstep(0.35, 0.8, n);
-          c = mix(c, lit, cloud * mix(0.7, 1.0, uCover));
+          float thick = brushed(q * 2.3 + 11.0) * 0.6 + n * 0.4;
+          lit *= 1.0 - 0.42 * uCover * smoothstep(0.35, 0.72, thick);
+          c = mix(c, lit, cloud);
         }
-        // Heaped clouds of fair weather, drifting round the horizon. Fog hides them.
+        // Heaped clouds of fair weather. Fog hides them.
         float fair = (1.0 - smoothstep(0.1, 0.8, uCover)) * (1.0 - smoothstep(3.0, 7.0, uHaze));
         if (fair > 0.0 && dir.y > 0.0) {
-          vec2 at = vec2(atan(dir.z, dir.x) / 6.28319, asin(dir.y) / ${CLOUD_TOP.toFixed(3)});
+          vec2 at = vec2(atan(dir.z, dir.x) / 6.28319, sqrt(asin(min(dir.y, 1.0)) / ${CLOUD_TOP.toFixed(3)}));
           // The strip closes on itself behind the seam, so mind the jump there.
           vec2 dx = dFdx(at);
           vec2 dy = dFdy(at);
           dx.x -= floor(dx.x + 0.5);
           dy.x -= floor(dy.x + 0.5);
           at.x += uTime * 0.00022;
-          at += (vec2(vnoise(at * vec2(420.0, 60.0)), vnoise(at * vec2(420.0, 60.0) + 40.0)) - 0.5) * vec2(0.0016, 0.007);
           vec4 heap = textureGrad(uHeaps, at, dx, dy);
-          float body = heap.a * fair * step(at.y, 1.0) * smoothstep(0.0, 0.035, dir.y);
-          if (body > 0.0) {
-            vec3 right = normalize(vec3(-dir.z, 0.0, dir.x));
-            vec3 over = cross(right, dir);
-            vec2 f = heap.rg * 2.0 - 1.0;
-            vec3 n = normalize(right * f.x + over * f.y - dir * sqrt(max(1.0 - dot(f, f), 0.05)));
-            float day = dot(n, uSunDir) * 0.5 + 0.5;
-            // Painted in few tones: lit crowns, soft shade, and dusk gathered under the base.
-            float tone = smoothstep(0.22, 0.92, day * 0.78 + heap.b * 0.3);
-            vec3 shade = mix(uCloudDim * 0.74, uUpper * 0.95, 0.3) * mix(0.8, 1.05, heap.b);
-            vec3 paint = mix(shade, uCloudLit * 1.02, tone);
-            // The light comes through thin edges near the sun.
-            paint += uGlow * pow(max(s, 0.0), 10.0) * (1.0 - heap.a * 0.75) * 1.6;
-            // Those low down fade into the air.
-            paint = mix(skyColor(dir), paint, smoothstep(-0.02, 0.2, dir.y) * 0.72 + 0.24);
-            c = mix(c, paint, body);
+          if (uBlend < 1.0) heap = mix(textureGrad(uBefore, at, dx, dy), heap, uBlend);
+          heap *= fair * step(at.y, 1.0);
+          if (heap.a > 0.001) {
+            // How much of the air in between lies before them.
+            float near = clamp(heap.b / heap.a, 0.0, 1.0);
+            vec3 paint = uCloudLit * heap.r * 1.15 + uCloudDim * heap.g;
+            c = c * (1.0 - heap.a) + mix(skyColor(dir) * heap.a, paint, near * near);
           }
         }
         gl_FragColor = vec4(c, 1.0);

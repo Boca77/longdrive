@@ -27,7 +27,7 @@ describe('time of day and weather', () => {
   it('leaves a clear afternoon as it was', () => {
     const l = look('afternoon', 'clear');
     expect(l).toMatchObject({ haze: 1, cover: 0, lamps: 0, wet: 0, snow: 0, wind: 1, grip: 1, shade: 0.3 });
-    expect(l.sunIntensity).toBe(4.1);
+    expect(l.sunIntensity).toBe(5.4);
   });
 
   it('lights the lamps at night and in the gloom of a storm, but not at midday', () => {

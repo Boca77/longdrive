@@ -412,7 +412,7 @@ export class Fleet {
   private time = 0;
 
   constructor() {
-    const material = surfaceMaterial({ mottle: 0.05 });
+    const material = surfaceMaterial({ mottle: 0.05, grain: null });
     const rng = new Rng(17);
     const sails = HULLS.map((_, i) => sailingBoat(i).build());
     const trawler = fishingBoat().build();

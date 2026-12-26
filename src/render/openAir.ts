@@ -9,6 +9,8 @@ export interface OpenAirOptions {
   soak?: number;
   /** Puddles that mirror the sky. For roads. */
   sheen?: boolean;
+  /** Smooth enough to mirror what is round it: paint, or only the glass among the rest. */
+  gloss?: 'paint' | 'glass' | null;
   /** Whether vertex colours say what glows at night, see GeoBuilder. */
   glows?: boolean;
 }
@@ -25,6 +27,10 @@ uniform vec4 uLampBox;
 uniform float uLampFloor;
 uniform vec3 uBeamAt;
 uniform vec3 uBeamDir;
+uniform vec3 uSunLight;
+uniform float uMirror;
+// What of a mirror it is; see Pipeline.
+float airMirror = 0.0;
 // The high basin where winter stays, as coldAt has it, with a ragged edge to it.
 float winter(vec3 at) {
   float away = distance(at.xz, vec2(${NEVE.x.toFixed(1)}, ${NEVE.z.toFixed(1)}));
@@ -42,7 +48,7 @@ vec3 lamplight(vec3 at, vec3 n, vec3 up) {
   vec2 rise = at.y - (spot.ga * ${LAMP_RISE.toFixed(1)} + uLampFloor);
   vec2 lit = spot.rb * smoothstep(8.5, 2.5, rise) * smoothstep(-4.0, -2.0, rise);
   float pool = (lit.x + lit.y) * (0.62 + 0.38 * dot(n, up));
-  vec3 light = vec3(1.0, 0.6, 0.27) * pool * 2.1;
+  vec3 light = vec3(1.0, 0.62, 0.3) * pool * 1.6;
   vec3 d = at - uBeamAt;
   float ahead = dot(d, uBeamDir);
   if (ahead > 0.0 && ahead < 95.0) {
@@ -83,21 +89,55 @@ const surface = (snow: number, soak: number): string => /* glsl */ `
   }
 `;
 
+/** Before lamplight is added: how much of the sun gets here. */
+const SUNLIT = /* glsl */ `
+  float airOpen = clamp(dot(reflectedLight.directDiffuse, vec3(1.0)) * 3.1416
+                        / max(dot(diffuseColor.rgb * uSunLight, vec3(1.0)), 0.01), 0.0, 1.0);`;
+
 const SHEEN = /* glsl */ `
   {
     vec3 look = normalize(airAt - cameraPosition);
-    float graze = pow(1.0 - max(-look.y, 0.0), 4.0);
+    float graze = pow(1.0 - max(-look.y, 0.0), 5.0);
     vec3 mirror = normalize(vec3(look.x, abs(look.y) + 0.04, look.z));
     // Dry tar still shines when looked along, most of all towards the sun.
-    float still = 0.2 * graze * smoothstep(0.7, 0.95, airFlat);
+    float flat_ = smoothstep(0.7, 0.95, airFlat);
+    float still = 0.14 * graze * flat_;
+    float rough = 0.52;
     if (uWet > 0.0) {
       float puddle = smoothstep(0.42, 0.66, texture2D(uNoise, airAt.xz * 0.0017).r * 0.65
                                           + texture2D(uNoise, airAt.xz * 0.0075).r * 0.35);
-      still = mix(still, (0.04 + 0.66 * graze) * mix(0.32, 0.92, puddle) * smoothstep(0.7, 0.95, airFlat), uWet);
+      still = mix(still, (0.04 + 0.72 * graze) * mix(0.3, 0.95, puddle) * flat_, uWet);
+      rough = mix(rough, mix(0.34, 0.1, puddle), uWet);
     }
+    // The glint of the sun on what is polished.
+    vec3 toSun = (viewMatrix * vec4(uSunDir, 0.0)).xyz;
+    vec3 toEye = normalize(vViewPosition);
+    vec3 between_ = normalize(toSun + toEye);
+    float a2 = rough * rough * rough * rough;
+    float nh = max(dot(normal, between_), 0.0);
+    float lobe = a2 / (3.1416 * pow(nh * nh * (a2 - 1.0) + 1.0, 2.0));
+    float fresnel = 0.04 + 0.96 * pow(1.0 - max(dot(toEye, between_), 0.0), 5.0);
+    totalEmissiveRadiance += min(uSunLight * lobe * fresnel * airOpen * 0.3, vec3(12.0));
     reflectedLight.directDiffuse *= 1.0 - 0.6 * still;
     reflectedLight.indirectDiffuse *= 1.0 - 0.6 * still;
-    totalEmissiveRadiance += skyColor(mirror) * still * 0.72;
+    if (uMirror > 0.5) airMirror = still;
+    else totalEmissiveRadiance += skyColor(mirror) * still * 0.8;
+  }
+`;
+
+const GLOSS = (only: boolean): string => /* glsl */ `
+  {
+    vec3 look = normalize(airAt - cameraPosition);
+    vec3 out_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    vec3 mirror = reflect(look, out_);
+    float edge = pow(1.0 - max(dot(-look, out_), 0.0), 5.0);
+    float shine = ${only ? '(0.09 + 0.8 * edge) * smoothstep(1.3, 1.7, vColor.b / max(vColor.r, 0.002)) * step(vColor.b, 0.2)' : '0.055 + 0.75 * edge'};
+    // The sky above, and the street and the houses along it below.
+    vec3 seen = skyColor(normalize(vec3(mirror.x, max(mirror.y, 0.0) + 0.02, mirror.z)));
+    vec3 street = vec3(0.2, 0.19, 0.18) * uDay * (0.6 + 0.4 * smoothstep(-0.6, 0.1, mirror.y));
+    float over = mirror.y + 0.16 * (texture2D(uNoise, mirror.xz * 0.02 + airAt.xz * 0.0008).r - 0.5);
+    totalEmissiveRadiance += mix(street, seen, smoothstep(0.04, 0.2, over)) * shine;
+    totalEmissiveRadiance += uSunLight * pow(max(dot(mirror, uSunDir), 0.0), 700.0) * (${only ? 'shine * 14.0' : '1.6'}) * airOpen;
   }
 `;
 
@@ -105,18 +145,21 @@ const SOAK = 0.34;
 
 /** Puts a lit material out in the weather. Call after setting its own `onBeforeCompile`. */
 export function openAir<T extends Material>(material: T, options: OpenAirOptions = {}): T {
-  const { snow = 1, soak = SOAK, sheen = false, glows = false } = options;
+  const { snow = 1, sheen = false, soak = sheen ? 0.5 : SOAK, gloss = null, glows = false } = options;
   const own = material.onBeforeCompile.bind(material);
   // Asked for now, while it still tells this material's own changes from another's.
   const key = material.customProgramCacheKey();
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer) => {
     own(shader, renderer);
-    Object.assign(shader.uniforms, sheen ? skyUniforms() : AIR, { uNoise });
+    Object.assign(shader.uniforms, sheen || gloss ? skyUniforms() : AIR, { uNoise });
     const noise = shader.fragmentShader.includes('uniform sampler2D uNoise')
       ? ''
       : 'uniform sampler2D uNoise;\n';
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `${noise}${DECLARE}${sheen ? SKY_GLSL : ''}\nvoid main() {`)
+      .replace(
+        'void main() {',
+        `${noise}${DECLARE}${gloss ? 'uniform vec3 uDay;\n' : ''}${sheen || gloss ? SKY_GLSL : ''}\nvoid main() {`,
+      )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
@@ -132,12 +175,18 @@ export function openAir<T extends Material>(material: T, options: OpenAirOptions
       .replace(
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
+        ${sheen || gloss ? SUNLIT : ''}
         if (uLamps > 0.0) {
           reflectedLight.directDiffuse += diffuseColor.rgb * lamplight(airAt, normal, airUp);
         }
-        ${sheen ? SHEEN : ''}`,
+        ${sheen ? SHEEN : ''}${gloss ? GLOSS(gloss === 'glass') : ''}`,
+      )
+      .replace(
+        '#include <dithering_fragment>',
+        `#include <dithering_fragment>
+        ${sheen ? 'if (airMirror > 0.01) gl_FragColor.a = -0.5 * airMirror;' : ''}`,
       );
   };
-  material.customProgramCacheKey = () => `${key}|air-${snow}-${soak}-${sheen}-${glows}`;
+  material.customProgramCacheKey = () => `${key}|air-${snow}-${soak}-${sheen}-${gloss}-${glows}`;
   return material;
 }

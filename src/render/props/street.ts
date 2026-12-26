@@ -98,7 +98,7 @@ export class StreetFurniture {
   private readonly rides: Stock[] = [];
   /** Which model each planter is, and which of its kind. */
   private readonly tubs: { stock: Stock; k: number }[] = [];
-  private readonly loose = surfaceMaterial({ mottle: 0.06 });
+  private readonly loose = surfaceMaterial({ mottle: 0.06, grain: null });
 
   constructor(
     private readonly world: World,

@@ -1,13 +1,17 @@
 import {
   Color,
+  CustomBlending,
   DataTexture,
   LinearFilter,
+  OneFactor,
   RedFormat,
   RepeatWrapping,
+  SrcAlphaFactor,
   type Texture,
   Vector2,
   Vector3,
   Vector4,
+  ZeroFactor,
 } from 'three';
 
 /**
@@ -17,15 +21,15 @@ import {
 export const LIGHT = {
   /** Towards the sun: low in the south-west. */
   sunDir: new Vector3(-0.79, 0.6, 0.31).normalize(),
-  sun: new Color(0xffd6a0),
-  sunIntensity: 4.1,
-  skyFill: new Color(0xb0c0e4),
-  groundFill: new Color(0xd9a07a),
-  fillIntensity: 1.9,
-  zenith: new Color(0x2f78c4),
-  upper: new Color(0x6bade0),
-  horizon: new Color(0xf6dcb6),
-  glow: new Color(0xffc27a),
+  sun: new Color(0xffe0b8),
+  sunIntensity: 5.4,
+  skyFill: new Color(0xb3c4e4),
+  groundFill: new Color(0xb09c84),
+  fillIntensity: 2.1,
+  zenith: new Color(0x2c62a8),
+  upper: new Color(0x5f97d2),
+  horizon: new Color(0xc4d6e6),
+  glow: new Color(0xfff0d8).multiplyScalar(0.62),
 };
 
 /** The state of the air, as uniforms that every shader shares. */
@@ -44,6 +48,10 @@ export const AIR = {
   uDiscEdge: { value: new Vector2(0.99935, 0.99965) },
   /** Daylight on whatever brings its own colours, such as the sea and smoke. */
   uDay: { value: new Color(1, 1, 1) },
+  /** What the sun sends, for the glint on whatever is smooth. */
+  uSunLight: { value: new Color(1, 1, 1) },
+  /** Whether what mirrors leaves that to the pass that can see the whole picture, see `Pipeline`. */
+  uMirror: { value: 0 },
   uWet: { value: 0 },
   uSnow: { value: 0 },
   /** Street lamps, windows and headlights, 0 off to 1 at night. */
@@ -59,6 +67,15 @@ export const AIR = {
   uBeamDir: { value: new Vector3(1, 0, 0) },
 };
 
+/** Blending for what only adds light. It leaves alone what says how much of a mirror lies behind it, see `Pipeline`. */
+export const GLOWING = {
+  blending: CustomBlending,
+  blendSrc: SrcAlphaFactor,
+  blendDst: OneFactor,
+  blendSrcAlpha: ZeroFactor,
+  blendDstAlpha: OneFactor,
+} as const;
+
 /** GLSL: sky radiance for a view direction. Shared by the dome, the haze and the water. */
 export const SKY_GLSL = /* glsl */ `
 uniform vec3 uSunDir;
@@ -69,9 +86,10 @@ uniform vec3 uGlow;
 vec3 skyColor(vec3 dir) {
   float h = max(dir.y, 0.0);
   float s = max(dot(dir, uSunDir), 0.0);
-  vec3 c = mix(uUpper, uZenith, smoothstep(0.12, 0.75, h));
-  c = mix(uHorizon, c, 1.0 - exp(-h * 7.5));
-  c += uGlow * (0.24 * pow(s, 5.0) + 0.5 * pow(s, 48.0)) * (1.0 - 0.45 * h);
+  vec3 c = mix(uUpper, uZenith, smoothstep(0.08, 0.8, h));
+  c = mix(uHorizon, c, 1.0 - exp(-h * 5.6));
+  // Dust in the air is bright towards the sun, most of all right beside it.
+  c += uGlow * (0.16 * pow(s, 4.0) + 0.3 * pow(s, 24.0) + 0.9 * pow(s, 320.0)) * (1.0 - 0.3 * h);
   return c;
 }
 `;
@@ -113,6 +131,23 @@ float vnoise(vec2 p) {
              mix(hash12(i + vec2(0.0, 1.0)), hash12(i + vec2(1.0, 1.0)), f.x), f.y);
 }
 ${CLOUD_GLSL}`;
+
+/** GLSL: which way the skin of a river faces, by the place, the time and how far off the eye is. Needs `vnoise`. */
+export const WAVES_GLSL = /* glsl */ `
+float ripples(vec2 p, float t, float fine) {
+  float a = vnoise(p * vec2(0.17, 0.42) + t * vec2(-0.34, 0.05));
+  float b = vnoise(mat2(0.8, 0.6, -0.6, 0.8) * p * vec2(0.62, 0.9) + t * vec2(-0.5, 0.21) + 9.0);
+  float c = vnoise(mat2(0.6, -0.8, 0.8, 0.6) * p * 2.3 + t * vec2(0.9, -0.7) + 31.0);
+  return a * 1.1 + b * 0.42 + c * 0.13 * fine;
+}
+vec3 waves(vec2 p, float t, float away) {
+  float e = 0.12 + away * 0.004;
+  float fine = 1.0 - smoothstep(20.0, 90.0, away);
+  float h = ripples(p, t, fine);
+  vec2 lean = vec2(h - ripples(p + vec2(e, 0.0), t, fine), h - ripples(p + vec2(0.0, e), t, fine)) / e;
+  return normalize(vec3(lean.x * 0.11, 1.0, lean.y * 0.11));
+}
+`;
 
 const NOISE_SIZE = 256;
 

@@ -1,8 +1,8 @@
 /**
- * The paint everything is finished with: one small tiling texture, worked out at the start, that
+ * The wear on everything: one small tiling texture, worked out at the start, that
  * every surface reads at its own scale.
  *
- * Red holds broad overlapping brush strokes, green the grain of stone and tar, blue a web of cracks
+ * Red holds blotches and streaks, green the grain of stone and tar, blue a web of cracks
  * and alpha big soft blotches. All but the cracks average one half.
  */
 import {
@@ -29,52 +29,20 @@ function level(layer: Float32Array, spread: number): void {
   for (let i = 0; i < layer.length; i++) layer[i] = Math.min(1, Math.max(0, 0.5 + (layer[i]! - mean) * k));
 }
 
-/** Dabs of a flat brush, most of them lying roughly the same way, each with its own bristles. */
-function strokes(rng: Rng): Float32Array {
-  const out = new Float32Array(SIZE * SIZE).fill(0.5);
-  for (let n = 0; n < 2300; n++) {
-    const cx = rng.range(0, SIZE);
-    const cy = rng.range(0, SIZE);
-    const angle = rng.range(-0.5, 0.5) + (rng.chance(0.2) ? 1.3 : 0);
-    const long = rng.range(20, 52);
-    const wide = rng.range(4, 10);
-    const tone = rng.next();
-    const c = Math.cos(angle);
-    const s = Math.sin(angle);
-    const bow = rng.range(-0.006, 0.006);
-    const hair = Array.from({ length: 24 }, () => rng.range(-0.16, 0.16));
-    const reach = Math.ceil(long + wide);
-    for (let y = -reach; y <= reach; y++) {
-      for (let x = -reach; x <= reach; x++) {
-        const a = x * c + y * s;
-        const b = -x * s + y * c + bow * a * a;
-        const u = Math.abs(a) / long;
-        const v = Math.abs(b) / wide;
-        if (u >= 1 || v >= 1) continue;
-        const i = ((cy + y) & MASK) * SIZE + ((cx + x) & MASK);
-        const cover = Math.min(1, (1 - v * v) * 2.2) * Math.min(1, (1 - u) * 3.4) * 0.72;
-        out[i]! += (tone + hair[Math.floor((b / wide + 1) * 11.9)]! - out[i]!) * cover;
-      }
-    }
-  }
-  level(out, 0.17);
-  return out;
-}
-
-/** Tiling value noise with a number of cells to the side. */
-function lattice(rng: Rng, cells: number): (x: number, y: number) => number {
-  const at = Float32Array.from({ length: cells * cells }, () => rng.next());
+/** Tiling value noise with so many cells across, and so many down. */
+function lattice(rng: Rng, cells: number, rows = cells): (x: number, y: number) => number {
+  const at = Float32Array.from({ length: cells * rows }, () => rng.next());
   const smooth = (t: number): number => t * t * (3 - 2 * t);
   return (x, y) => {
     const u = (x / SIZE) * cells;
-    const v = (y / SIZE) * cells;
+    const v = (y / SIZE) * rows;
     const i = Math.floor(u);
     const j = Math.floor(v);
     const fu = smooth(u - i);
     const fv = smooth(v - j);
     const i1 = (i + 1) % cells;
-    const j0 = (j % cells) * cells;
-    const j1 = ((j + 1) % cells) * cells;
+    const j0 = (j % rows) * cells;
+    const j1 = ((j + 1) % rows) * cells;
     const top = at[j0 + (i % cells)]! * (1 - fu) + at[j0 + i1]! * fu;
     const low = at[j1 + (i % cells)]! * (1 - fu) + at[j1 + i1]! * fu;
     return top * (1 - fv) + low * fv;
@@ -115,9 +83,29 @@ function cracks(rng: Rng): Float32Array {
   return out;
 }
 
+/** Blotches drawn out one way: what rain and years leave on walls and roads. */
+function streaks(rng: Rng): Float32Array {
+  const layers = (
+    [
+      [3, 11],
+      [7, 27],
+      [16, 60],
+      [36, 128],
+    ] as const
+  ).map(([wide, high]) => lattice(rng, wide, high));
+  const out = new Float32Array(SIZE * SIZE);
+  for (let y = 0; y < SIZE; y++) {
+    for (let x = 0; x < SIZE; x++) {
+      let k = 1;
+      for (const l of layers) out[y * SIZE + x]! += l(x, y) * (k *= 0.68);
+    }
+  }
+  level(out, 0.16);
+  return out;
+}
+
 export function paint(): Uint8Array {
   const rng = new Rng(1874);
-  const red = strokes(rng);
   const green = Float32Array.from({ length: SIZE * SIZE }, () => rng.next());
   // Pebbles in the tar: some of the grains are bigger than the rest.
   for (let n = 0; n < 9000; n++) {
@@ -150,6 +138,7 @@ export function paint(): Uint8Array {
   level(alpha, 0.2);
 
   const data = new Uint8Array(SIZE * SIZE * 4);
+  const red = streaks(rng);
   [red, green, blue, alpha].forEach((layer, k) => {
     for (let i = 0; i < layer.length; i++) data[i * 4 + k] = Math.round(layer[i]! * 255);
   });

@@ -87,7 +87,7 @@ class Puffs {
           float light = 0.6 + 0.58 * smoothstep(-0.15, 0.85, dot(n, normalize(vSun)));
           // Fire is as bright by night, and brightest in the middle.
           float fire = step(1.0, vLook.r);
-          vec3 tint = vLook.rgb * mix(light * uDay, vec3(0.55 + 0.75 * a * a, 0.3 + 1.1 * a * a, 0.3 + 0.9 * a * a), fire);
+          vec3 tint = vLook.rgb * mix(light * uDay * vec3(0.8, 0.79, 0.78), vec3(0.55 + 0.75 * a * a, 0.3 + 1.1 * a * a, 0.3 + 0.9 * a * a), fire);
           gl_FragColor = vec4(tint, vLook.a * smoothstep(0.0, 0.75, a) * smoothstep(0.0, 1.0, vHigh));
         }`,
     });

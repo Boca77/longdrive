@@ -97,6 +97,7 @@ float paneAt = 0.0;
 float paneLit = 0.0;
 vec3 paneGlow = vec3(1.0, 0.66, 0.34);
 vec3 paneShop = vec3(0.0);
+float paneKeep = 0.0;
 {
   // Whole numbers, so that no two pixels of a room disagree.
   float style = floor(vFace.z + 0.5);
@@ -134,25 +135,20 @@ vec3 paneShop = vec3(0.0);
   vec3 wall = diffuseColor.rgb;
   if (style < 5.5) {
     vec2 g = (f - r.xz) / max(r.yw - r.xz, vec2(0.01));
-    vec3 glass = style < 0.5 ? wall * mix(0.42, 0.95, g.y) : mix(vec3(0.045, 0.085, 0.12), vec3(0.15, 0.25, 0.31), g.y);
+    vec3 glass = style < 0.5 ? wall * mix(0.42, 0.95, g.y) : mix(vec3(0.022, 0.027, 0.03), vec3(0.06, 0.07, 0.074), g.y);
     glass *= mix(1.0, 0.72 + 0.56 * h, near);
-    // Two slanting glints, as a sign painter would put on glass.
-    float slant = fract(g.x * 0.62 + g.y * 0.5 + k * 0.8);
-    float glint = max(smoothstep(0.1, 0.13, slant) * (1.0 - smoothstep(0.27, 0.3, slant)),
-                      smoothstep(0.34, 0.36, slant) * (1.0 - smoothstep(0.4, 0.42, slant)) * 0.8);
-    if (style < 4.5) glass += vec3(0.09, 0.12, 0.13) * glint * near * step(0.3, h);
     // Curtains drawn to the sides.
     if (style > 0.5 && style < 4.5 && h > 0.45) {
-      float hem = 0.2 + 0.05 * sin(g.y * 9.0 + k * 20.0);
+      float hem = 0.17 + 0.07 * k + 0.012 * sin(g.y * 9.0 + k * 20.0);
       float drape = max(1.0 - smoothstep(hem - 0.02, hem, g.x), smoothstep(1.0 - hem, 1.02 - hem, g.x));
-      glass = mix(glass, mix(vec3(0.62, 0.55, 0.45), vec3(0.5, 0.2, 0.15), step(0.8, k)) * (0.7 + 0.2 * sin(g.x * 90.0)), drape * near * 0.8);
+      glass = mix(glass, mix(vec3(0.62, 0.55, 0.45), vec3(0.34, 0.27, 0.22), step(0.8, k)) * (0.7 + 0.2 * sin(g.x * 90.0)), drape * near * 0.8);
     }
     // Shops: a warm room, two shelves of goods, and lamps hung from the ceiling.
     float goods = 0.0;
     float lamps = 0.0;
     if (style > 4.5) {
       float shop = hash12(vec2(room.x, seed * 9.0));
-      vec3 inside = mix(vec3(0.42, 0.24, 0.12), vec3(0.2, 0.3, 0.28), step(0.62, shop)) * (0.45 + 0.75 * g.y);
+      vec3 inside = mix(vec3(0.2, 0.17, 0.14), vec3(0.15, 0.17, 0.17), step(0.62, shop)) * (0.3 + 0.75 * g.y);
       for (int i = 0; i < 2; i++) {
         float base = i == 0 ? 0.02 : 0.36;
         // Each shop has its own sort of goods: how many, how tall, and how round.
@@ -161,14 +157,14 @@ vec3 paneShop = vec3(0.0);
         vec2 key = vec2(floor(g.x * many), room.x + seed * 9.0 + float(i) * 13.0);
         float tall = mix(0.07, 0.2, sort) * (0.65 + 0.6 * hash12(key));
         vec2 o = vec2(abs(fract(g.x * many) - 0.5) / (0.26 + 0.2 * hash12(key + 3.0)), (g.y - base) / tall);
-        // Necked like bottles, rounded like loaves or square like books.
-        float side = sort > 0.66 ? mix(1.0, 0.32, smoothstep(0.5, 0.72, o.y)) : sort > 0.33 ? sqrt(max(1.0 - o.y * o.y, 0.0)) : 1.0;
+        // Boxes, books and folded things, some of them rounder.
+        float side = sort > 0.72 ? sqrt(max(1.0 - 0.6 * o.y * o.y, 0.0)) : 1.0;
         float shape = step(o.x, side) * step(0.0, o.y) * step(o.y, 1.0) * step(0.22, hash12(key + 7.0));
         float hue = hash12(key + 1.0);
         vec3 tint = mix(vec3(0.62, 0.3, 0.12), vec3(0.75, 0.62, 0.42), hue);
         tint = mix(tint, vec3(0.45, 0.1, 0.07), step(0.62, hue) * 0.8);
         tint = mix(tint, vec3(0.12, 0.3, 0.27), step(0.82, hue));
-        inside = mix(inside, tint * (0.55 + 0.45 * o.y), shape * near);
+        inside = mix(inside, mix(vec3(dot(tint, vec3(0.33))), tint, 0.5) * (0.35 + 0.4 * o.y), shape * near);
         goods = max(goods, shape * near);
         inside *= 1.0 - 0.45 * near * step(abs(g.y - base + 0.012), 0.014);
       }
@@ -176,7 +172,6 @@ vec3 paneShop = vec3(0.0);
       lamps = exp(-dot(drop2, drop2) * 420.0) + 0.3 * exp(-dot(drop2, drop2) * 45.0);
       inside += vec3(1.0, 0.72, 0.38) * lamps * near * 0.55;
       glass = mix(vec3(0.19, 0.17, 0.14), inside, 0.25 + 0.75 * near);
-      glass += vec3(0.07, 0.09, 0.09) * glint * near;
     }
     // Blinds, part way down.
     float drop = k > 0.62 && style > 0.5 && style < 4.5 ? 1.0 - (k - 0.62) * 1.9 : 2.0;
@@ -224,8 +219,11 @@ vec3 paneShop = vec3(0.0);
     float streak = texture2D(uBrush, vec2(vFace.y * 0.035 + seed, vFace.x * 0.42)).r - 0.5;
     wall *= 1.0 + streak * 0.22 * (style < 0.5 ? 0.3 : 1.0);
     diffuseColor.rgb = mix(wall, glass, paneAt);
+    // Glass and frames are smooth, and are not dulled by the weather.
+    grainAt = 1.0 - paneAt;
+    paneKeep = paneAt;
     // The goods in a lit window can be seen by day as well.
-    if (style > 4.5) paneShop = glass * paneAt * 0.55;
+    if (style > 4.5) paneShop = glass * paneAt * 0.3;
     paneAt *= 1.0 - blind * 0.8 * near;
     // Lights: whole floors at work in the glass towers, a room here and there in the flats.
     float awake = style > 4.5 ? 0.86 : style < 0.5 || (style > 2.5 && style < 4.5)
@@ -233,7 +231,7 @@ vec3 paneShop = vec3(0.0);
     float on = mix(awake, step(1.0 - awake, h), near);
     paneLit = on * mix(share, pane * (1.0 - bars * 0.7), near) * mix(0.75, 0.55 + 0.6 * k, near);
     if (style > 4.5) paneLit *= mix(0.75, (0.5 + 0.4 * g.y) * (1.0 - 0.6 * goods), near);
-    paneGlow = mix(vec3(1.0, 0.58, 0.26), style < 0.5 ? vec3(0.85, 0.86, 0.8) : vec3(1.0, 0.76, 0.46), k);
+    paneGlow = mix(vec3(1.0, 0.58, 0.26), style < 0.5 ? vec3(0.85, 0.86, 0.8) : vec3(1.0, 0.78, 0.5), k);
   }
 }`;
 
@@ -246,14 +244,18 @@ const GLOW = /* glsl */ `
   vec3 out_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
   vec3 mirror = reflect(look, out_);
   float graze = pow(1.0 - max(dot(-look, out_), 0.0), 3.0);
-  float strength = paneAt * mix(vFace.z < 0.5 ? 0.5 : vFace.z > 4.5 ? 0.08 : 0.26, vFace.z > 4.5 ? 0.6 : 0.88, graze);
+  float strength = paneAt * mix(vFace.z < 0.5 ? 0.5 : vFace.z > 4.5 ? 0.22 : 0.26, vFace.z > 4.5 ? 0.8 : 0.88, graze);
   totalEmissiveRadiance += paneShop;
   // What is reflected from below the horizon is only the street.
+  // Low down there are the houses across the street, each pane tilted a little its own way.
+  float tilt = hash12(floor(vFace.xy) + floor(vFace.w)) - 0.5;
+  mirror = normalize(mirror + vec3(tilt * 0.05, tilt * 0.03, -tilt * 0.05));
   vec3 seen = skyColor(normalize(vec3(mirror.x, max(mirror.y, 0.0) + 0.02, mirror.z)));
-  seen *= mix(0.45, 1.0, smoothstep(-0.25, 0.05, mirror.y));
+  float over = mirror.y + 0.12 * (texture2D(uNoise, mirror.xz * 0.05 + vFace.w * 0.013).r - 0.5);
+  seen = mix(vec3(0.17, 0.16, 0.15) * uDay * mix(0.5, 1.0, smoothstep(-0.3, 0.05, mirror.y)), seen, smoothstep(0.12, 0.3, over));
   diffuseColor.rgb *= 1.0 - strength * 0.8;
-  totalEmissiveRadiance += seen * strength * 0.62;
-  totalEmissiveRadiance += paneGlow * paneLit * uLamps * 0.95;
+  totalEmissiveRadiance += seen * strength * 0.85;
+  totalEmissiveRadiance += paneGlow * paneLit * uLamps * 0.42 * (0.45 + 1.1 * hash12(floor(vFace.xy) * 1.31 + floor(vFace.w) * 0.17));
 }`;
 
 /** Material for the geometry of a FacadeBuilder. */
@@ -268,7 +270,7 @@ export function facadeMaterial(): MeshLambertMaterial {
       .replace('#include <common>', '#include <common>\nattribute vec4 aFace;\nvarying vec4 vFace;')
       .replace('#include <begin_vertex>', '#include <begin_vertex>\nvFace = aFace;');
     shader.fragmentShader = shader.fragmentShader
-      .replace('void main() {', `varying vec4 vFace;\n${SKY_GLSL}\nvoid main() {`)
+      .replace('void main() {', `varying vec4 vFace;\nuniform vec3 uDay;\n${SKY_GLSL}\nvoid main() {`)
       .replace('#include <color_fragment>', WINDOWS)
       .replace('#include <emissivemap_fragment>', GLOW);
   };

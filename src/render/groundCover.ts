@@ -21,7 +21,7 @@ import { type GroundPaint, PAINT_H, PAINT_W } from '../world/paint';
 import { GRID_H, GRID_W, GRID_STEP, type Terrain } from '../world/terrain';
 import { AIR, LIGHT, NOISE_GLSL } from './light';
 import { openAir } from './openAir';
-import { shared, UNFLIPPED_NORMALS } from './materials';
+import { NATURAL, shared, UNFLIPPED_NORMALS } from './materials';
 import type { GroundTextures } from './terrainMesh';
 
 /** Geometry with a per-vertex shade in `aShade` (0 root .. 1 tip) and flower flag in `aBloom`. */
@@ -570,6 +570,7 @@ export class GroundCover {
           uniform sampler2D uTint;
           varying vec3 vTint;
           ${NOISE_GLSL}
+          ${NATURAL}
           const float TILE = ${TILE.toFixed(1)};
           const vec4 MAP = vec4(${MAP.x0.toFixed(1)}, ${MAP.z0.toFixed(1)}, ${MAP_W.toFixed(1)}, ${MAP_D.toFixed(1)});`,
         )
@@ -638,12 +639,14 @@ ${
           vTint *= mix(vec3(1.0), vec3(0.96, 1.17, 0.8), tip * step(soil.b, soil.g));
           vTint += vec3(0.05, 0.038, 0.0) * gust * aShade * 0.5 * soil.r;
           ${spec.paint ?? ''}
-          vTint *= cloudShade(plant, uTime);`,
+          vTint = naturalGreen(vTint) * cloudShade(plant, uTime);`,
         );
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vTint;')
         .replace('#include <color_fragment>', 'diffuseColor.rgb = vTint;')
-        .replace('#include <normal_fragment_begin>', UNFLIPPED_NORMALS);
+        .replace('#include <normal_fragment_begin>', UNFLIPPED_NORMALS)
+        // Two says that it is grass, which hardly darkens in its own corners. See Pipeline.
+        .replace('#include <dithering_fragment>', '#include <dithering_fragment>\ngl_FragColor.a = 2.0;');
     };
     material.customProgramCacheKey = () => `cover-${spec.map}-${spec.channel}`;
     openAir(material, { snow: 0.7 });

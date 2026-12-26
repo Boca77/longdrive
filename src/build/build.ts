@@ -1,6 +1,5 @@
 /** Builds the world with a crew, in the order that lets the game begin soonest. */
 import { supply as supplyBrush } from '../render/brush';
-import { supply as supplyClouds } from '../render/clouds';
 import type { Part } from '../render/geo';
 import type { Band } from '../ui/sheet';
 import { GroundPaint, PAINT_H } from '../world/paint';
@@ -70,7 +69,7 @@ export async function buildWorld(
   const heights = stretches(GRID_H, HEIGHT_ROWS).map(async (rows) => {
     terrain.heights.set(await ask('heights', rows), rows.from * GRID_W);
   });
-  const looks = [ask('brush', null).then(supplyBrush), ask('clouds', null).then(supplyClouds)];
+  const looks = [ask('brush', null).then(supplyBrush)];
   await crew.help(place, Promise.all([...heights, ...looks]), () =>
     progress((0.2 * made) / asked, 'Shaping the hills'),
   );

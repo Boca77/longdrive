@@ -103,7 +103,7 @@ export class Airship {
   private time = 21;
 
   constructor() {
-    const material = surfaceMaterial({ mottle: 0.05, snow: 0.6 });
+    const material = surfaceMaterial({ mottle: 0.05, snow: 0.6, grain: null });
     this.group.add(new Mesh(hull().build(), material));
     const name = new Neon();
     for (const angle of [0, Math.PI]) name.roof(frame(0, 0, 0, angle), -6.6, 6.6, -1.5, 2.6, FAT + 0.34, 0);

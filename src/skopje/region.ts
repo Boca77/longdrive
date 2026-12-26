@@ -1,5 +1,5 @@
 /** Skopje as the game wants it: the world to drive in, and all there is to see and hear of it. */
-import { Group, PerspectiveCamera } from 'three';
+import { Frustum, Group, Matrix4, PerspectiveCamera } from 'three';
 import { breathe } from '../build/crew';
 import { smoothstep } from '../core/math';
 import { Life } from '../game/life';
@@ -17,10 +17,11 @@ import { Crew } from './crew';
 import { Distance } from './distance';
 import { CityLamps } from './lamps';
 import { CityFolk } from './folk';
-import { Lay, Lie } from './lie';
+import { Lay, Lie, LIFT } from './lie';
 import { SIGHTS } from './places';
 import { CityPlan } from './plan';
 import { unpack } from './read';
+import { Turf } from './turf';
 import { Land } from './tile';
 import { CityStreets } from './streets';
 import { Shop } from './work';
@@ -103,6 +104,13 @@ export async function raiseSkopje(site: Site): Promise<Region> {
   warm(renderer, city.group, scene, eye);
   warm(renderer, distance.group, scene, eye);
 
+  const turf = new Turf({
+    green: (x, z, out) => city.green(x, z, out),
+    height: (x, z) => lie.height(x, z) + (world.layAt(x, z) === Lay.Verge ? LIFT[Lay.Verge] : 0),
+  });
+  scene.add(turf.group);
+  const [seen, onto] = [new Frustum(), new Matrix4()];
+
   const still = { update: () => undefined, setDistances: () => undefined };
   const quiet = { update: () => 0, scare: () => undefined, group: new Group() };
   const take = (id: number): Group => {
@@ -118,7 +126,16 @@ export async function raiseSkopje(site: Site): Promise<Region> {
     suburbs: still,
     signals,
     foliage: { setDistances: () => undefined, update: (camera) => city.crowd.update(camera), take, restore },
-    cover: { update: () => undefined, setDensity: () => undefined },
+    cover: {
+      update(camera, car) {
+        turf.uCar.value.set(car.x, car.z, Math.cos(car.yaw), Math.sin(car.yaw));
+        seen.setFromProjectionMatrix(
+          onto.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+        );
+        turf.update(camera.position, seen, city.version);
+      },
+      setDensity: (share, spread) => turf.set(spread < 0.5 ? 0 : spread < 1 ? 18 : 28, share < 1 ? 0.6 : 1),
+    },
     street: { ...still, take: (_, id) => take(id), restore: () => undefined },
     signs: new Group(),
     balloons: { update: () => undefined, group: new Group() },

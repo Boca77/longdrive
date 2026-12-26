@@ -6,6 +6,7 @@ import {
 } from 'three';
 import { uBrush } from './brush';
 import { openAir } from './openAir';
+import { GRAIN_GLSL, GRAINS, SPAN, uGrain } from './grain';
 import { AIR, LIGHT, NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
 
 /** Uniforms advanced once per frame and shared by every animated material. */
@@ -32,16 +33,14 @@ const ROAD = /* glsl */ `
           if (tar > 0.0) {
             vec2 p = vSurfacePos.xz;
             vec4 worn = texture2D(uBrush, p * vec2(0.047, 0.043));
-            float stones = texture2D(uBrush, p * 0.83).g - 0.5;
-            float grit = texture2D(uBrush, p * 0.21 + 0.5).g - 0.5;
             float old = smoothstep(0.42, 0.7, worn.a);
-            vec3 look = 1.0 + vec3(1.05, 1.0, 0.92) * (stones * 0.62 * (1.0 - smoothstep(5.0, 26.0, eyes))
-                      + grit * 0.36 * (1.0 - smoothstep(24.0, 90.0, eyes)));
-            // Old tar has gone pale; where it is newest it is nearly black.
-            look *= mix(vec3(0.86, 0.86, 0.89), vec3(1.28, 1.24, 1.16), smoothstep(0.24, 0.76, worn.a));
+            // Old tar has gone pale; where it is newest it is nearly black. Tyres have polished it in between.
+            vec3 look = mix(vec3(0.74, 0.75, 0.78), vec3(1.16, 1.14, 1.1), smoothstep(0.2, 0.8, worn.a));
+            look *= 1.0 + (texture2D(uBrush, p * 0.0113 + 0.7).a - 0.5) * 0.5;
             float crack = texture2D(uBrush, p * 0.13 + 0.2).b;
-            look *= 1.0 - 0.34 * crack * old * (1.0 - smoothstep(35.0, 120.0, eyes));
-            diffuseColor.rgb *= mix(vec3(1.0), look * vec3(1.07, 1.02, 0.94), tar);
+            look *= 1.0 - 0.42 * crack * old * (1.0 - smoothstep(35.0, 120.0, eyes));
+            diffuseColor.rgb *= mix(vec3(1.0), look * vec3(0.8, 0.82, 0.85), tar);
+            grainLayer = tar > 0.5 ? 0.0 : 1.0;
           }
           float paved = smoothstep(0.34, 0.42, light) * (1.0 - smoothstep(0.69, 0.73, light))
                       * step(vColor.g, vColor.r) * step(vColor.r * 0.44, vColor.b) * (1.0 - smoothstep(30.0, 75.0, eyes));
@@ -59,9 +58,10 @@ const ROAD = /* glsl */ `
 `;
 
 /** The same with small square pavers, and with tar that the sun has bleached grey. */
-const TOWN = ROAD.replace('vec2(0.92, 0.62)', 'vec2(0.42, 0.42)')
-  .replace('smoothstep(0.17, 0.23, light)', 'smoothstep(0.23, 0.29, light)')
-  .replace('vec3(1.07, 1.02, 0.94)', 'vec3(1.02, 1.01, 0.99)');
+const TOWN = ROAD.replace('vec2(0.92, 0.62)', 'vec2(0.42, 0.42)').replace(
+  'smoothstep(0.17, 0.23, light)',
+  'smoothstep(0.23, 0.29, light)',
+);
 
 export interface SurfaceOptions extends MeshLambertMaterialParameters {
   /** Strength of the soft, large-scale painted variation. */
@@ -73,13 +73,43 @@ export interface SurfaceOptions extends MeshLambertMaterialParameters {
   /** See OpenAirOptions. */
   snow?: number;
   sheen?: boolean;
+  gloss?: 'paint' | 'glass' | null;
   /** Pavements of small square pavers instead of slabs. */
   pavers?: boolean;
+  /** What it is like close up: rough like a wall, grown over like the ground, or smooth. Never on what moves. */
+  grain?: 'wall' | 'ground' | null;
 }
 
+/** Colours are picked by eye on a screen; out in the sun, paint and leaves are duller and darker than that. */
+export const NATURAL = /* glsl */ `
+vec3 natural(vec3 c) {
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  c = mix(vec3(l), c, 0.84);
+  // Nothing outdoors is as light as paper.
+  return c * (0.9 - 0.16 * smoothstep(0.35, 0.95, l));
+}
+vec3 naturalGreen(vec3 c) {
+  float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+  float green = smoothstep(0.0, 0.25, (c.g - max(c.r * 0.86, c.b)) / max(c.g, 0.02));
+  return mix(natural(c), mix(vec3(l), c, 0.72) * vec3(0.74, 0.72, 0.64), green);
+}`;
+
+/** Bumps and dots of whatever it is made of, once the normal is known. */
+export const GRAIN = /* glsl */ `
+  if (grainAt > 0.01) {
+    vec3 facing = grainFacing(normal);
+    vec3 dx = dFdx(vSurfacePos);
+    vec3 dy = dFdy(vSurfacePos);
+    float per = grainLayer < 0.5 ? ${(1 / SPAN.tar).toFixed(4)} : grainLayer < 1.5 ? ${(1 / SPAN.wall).toFixed(4)} : grainLayer < 2.5 ? ${(1 / SPAN.turf).toFixed(4)} : ${(1 / SPAN.soil).toFixed(4)};
+    float bump = grainLayer < 0.5 ? 0.6 : grainLayer < 1.5 ? 0.5 : grainLayer < 2.5 ? 0.55 : 0.8;
+    vec2 rough = grain(vSurfacePos, dx, dy, facing, grainLayer, per, bump * grainAt, grainLayer < 0.5 ? 0.06 : 0.45, normal);
+    float much = grainLayer < 0.5 ? 1.5 : grainLayer < 1.5 ? 0.62 : grainLayer < 2.5 ? 1.35 : 1.0;
+    diffuseColor.rgb *= max(1.0 + (rough.x - 0.5) * much * grainAt, 0.05);
+  }`;
+
 /**
- * The one surface look of the game: matte, vertex-coloured, with a hint of hand-painted
- * variation so big planes never read as flat CGI.
+ * The one surface look of the game: matte and vertex-coloured, with the wear, the grain and the unevenness of
+ * the real thing, so that big planes never read as flat.
  */
 export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMaterial {
   const {
@@ -88,13 +118,16 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
     unflipped = false,
     snow = 1,
     sheen = false,
+    gloss = null,
     pavers = false,
+    grain = mottle >= 0.05 && !sway ? 'wall' : null,
     ...params
   } = options;
   const material = new MeshLambertMaterial({ vertexColors: true, ...params });
   material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms) => {
     shader.uniforms['uNoise'] = uNoise;
     shader.uniforms['uBrush'] = uBrush;
+    if (grain) shader.uniforms['uGrain'] = uGrain;
     shader.uniforms['uShade'] = AIR.uShade;
     shader.uniforms['uTime'] = shared.uTime;
     shader.uniforms['uWind'] = shared.uWind;
@@ -132,7 +165,7 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
     shader.fragmentShader = shader.fragmentShader
       .replace(
         '#include <common>',
-        `#include <common>\nvarying vec3 vSurfacePos;\nvarying float vCloud;\nuniform sampler2D uBrush;\n${TEXTURE_NOISE_GLSL}`,
+        `#include <common>\nvarying vec3 vSurfacePos;\nvarying float vCloud;\nuniform sampler2D uBrush;\n${TEXTURE_NOISE_GLSL}\n${NATURAL}\n${grain ? GRAIN_GLSL : ''}`,
       )
       .replace(
         '#include <color_fragment>',
@@ -145,7 +178,7 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
           if (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) >= near) discard;
           #ifdef USE_MAP
             // Leaves far off would thin out as their picture shrinks.
-            vec2 texel = vMapUv * vec2(1024.0, 512.0);
+            vec2 texel = vMapUv * vec2(2048.0, 1024.0);
             float shrunk = 0.5 * log2(max(dot(dFdx(texel), dFdx(texel)), dot(dFdy(texel), dFdy(texel))));
             diffuseColor.a *= 1.0 + 0.32 * clamp(shrunk, 0.0, 5.0);
           #endif
@@ -153,17 +186,46 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
             : ''
         }
         {
-          // Laid on by hand: broad strokes over big uneven washes, warmer where they are lighter.
+          // Nothing is the same all over: sun, rain and dirt see to that.
           vec2 q = vSurfacePos.xz + vSurfacePos.y * vec2(0.71, -0.53);
-          vec4 brushed = texture2D(uBrush, q * 0.17);
           float wash = texture2D(uBrush, q * 0.021 + 0.37).a - 0.5;
-          float stroke = brushed.r - 0.5;
-          float tone = (wash * 1.5 + stroke) * ${(mottle * 2.6).toFixed(3)};
-          diffuseColor.rgb *= (1.0 + tone * vec3(1.12, 1.0, 0.8)) * vCloud;
+          float stain = texture2D(uBrush, q * 0.17).a - 0.5;
+          float tone = (wash * 1.4 + stain * 0.7) * ${(mottle * 2.6).toFixed(3)};
+          diffuseColor.rgb = ${sway > 0 || grain === 'ground' ? 'naturalGreen' : 'natural'}(diffuseColor.rgb) * (1.0 + tone) * vCloud;
           ${sheen ? (pavers ? TOWN : ROAD) : ''}
+          ${
+            grain === 'wall'
+              ? `// Hedges, and whatever else is green the way leaves are.
+          if (vColor.g > vColor.b * 1.9 && vColor.r > vColor.g * 0.36 && vColor.r < vColor.g * 0.97) {
+            grainLayer = 2.0;
+            diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.21, 0.72, 0.07))), diffuseColor.rgb, 0.72) * 0.72;
+          }`
+              : ''
+          }
+          ${grain === 'ground' ? 'grainLayer = (diffuseColor.g - diffuseColor.b) / max(diffuseColor.g, 0.01) > 0.36 ? 2.0 : 3.0;' : ''}
         }`,
+      )
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${grain ? GRAIN : ''}`)
+      .replace(
+        'void main() {',
+        `float grainLayer = ${GRAINS.wall.toFixed(1)};\nfloat grainAt = 1.0;\nvoid main() {`,
       );
     if (sway > 0) {
+      // Bark: on the part of the sheet that has no leaves on it.
+      shader.uniforms['uGrain'] = uGrain;
+      shader.fragmentShader = shader.fragmentShader
+        .replace('void main() {', `${GRAIN_GLSL}\nvoid main() {`)
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+          #ifdef USE_MAP
+          if (vMapUv.x < 0.25 && vMapUv.y < 0.5 && vColor.r > vColor.g && vColor.g > vColor.b) {
+            vec3 at = vSurfacePos * vec3(1.0, 0.35, 1.0);
+            vec2 bark = grain(at, dFdx(at), dFdy(at), grainFacing(normal), 3.0, 0.7, 0.9, 0.45, normal);
+            diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.45) * (0.72 + bark.x * 0.9);
+          }
+          #endif`,
+        );
       // Leaves between us and the sun light up from behind.
       shader.uniforms['uSunDir'] = { value: LIGHT.sunDir };
       shader.fragmentShader = shader.fragmentShader
@@ -183,6 +245,6 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
     }
   };
   material.customProgramCacheKey = () =>
-    `surface-${mottle}-${sway}-${unflipped}-${sheen}${pavers ? '-pavers' : ''}-${params.map ? 1 : 0}`;
-  return openAir(material, { snow, sheen, glows: true });
+    `surface-${mottle}-${sway}-${unflipped}-${sheen}${pavers ? '-pavers' : ''}-${grain}-${params.map ? 1 : 0}`;
+  return openAir(material, { snow, sheen, gloss, glows: true });
 }

@@ -944,7 +944,8 @@ export class VehicleModels {
   private readonly steady = new Color(1, 1, 1);
 
   constructor(kinds: readonly VehicleKind[] = VEHICLE_KINDS, limit = 48) {
-    const material = (this.material = surfaceMaterial({ mottle: 0.03 }));
+    const lacquer = (this.material = surfaceMaterial({ mottle: 0.03, gloss: 'paint' }));
+    const material = surfaceMaterial({ mottle: 0.03, gloss: 'glass' });
     const glow = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide });
     const add = (key: string, geometry: BufferGeometry, m: Material, size: number, casts: boolean): void => {
       const pool = new Pool(geometry, m, size, casts);
@@ -955,7 +956,7 @@ export class VehicleModels {
       for (const fine of [true, false]) {
         const g = vehicleGeometry(kind, fine);
         const tag = `${kind}${fine ? '+' : '-'}`;
-        add(`${tag}paint`, g.paint, material, limit, true);
+        add(`${tag}paint`, g.paint, lacquer, limit, true);
         add(`${tag}trim`, g.trim, material, limit, true);
         if (!fine) continue;
         add(`${kind}lamps`, g.lamps, glow, limit, false);

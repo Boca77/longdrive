@@ -346,7 +346,7 @@ function plain(g: BufferGeometry): BufferGeometry {
 /** The dark inside of the crown, that shows between the leaves; or, for `bare`, all there is of it. */
 function core(s: Species, detail: number, bare: boolean): BufferGeometry[] {
   const cy = s.blobs.reduce((a, b) => a + b.y, 0) / s.blobs.length;
-  const deep = bare ? 1.15 : 0.72;
+  const deep = bare ? 1.15 : 0.62;
   return s.blobs.map((b, n) => {
     const g = new IcosahedronGeometry(1, detail);
     g.deleteAttribute('uv');
@@ -391,13 +391,13 @@ function sprays(kind: TreeKind, cut: Cut): BufferGeometry {
   const size = s.size * cut.grow;
   s.blobs.forEach((b, bi) => {
     const area = (4 * Math.PI * (b.rx * b.rz + b.rx * b.ry + b.ry * b.rz)) / 3;
-    const count = Math.max(4, Math.round(((area / (4 * s.size * s.size)) * 1.9 + 3) * cut.share));
+    const count = Math.max(4, Math.round(((area / (4 * s.size * s.size)) * 2.3 + 4) * cut.share));
     for (let k = 0; k < count; k++) {
       const y = 1 - 2 * ((k + 0.5) / count);
       const r = Math.sqrt(1 - y * y);
       const a = k * 2.39996 + bi;
       n.set(Math.cos(a) * r, y, Math.sin(a) * r);
-      const [cx, cyy, cz] = onBlob(b, n.x, n.y, n.z, rng.range(0.88, 1.02));
+      const [cx, cyy, cz] = onBlob(b, n.x, n.y, n.z, rng.range(0.8, 1.12));
       // Leaves inside a neighbouring blob are never seen.
       const buried = s.blobs.some(
         (o) =>
