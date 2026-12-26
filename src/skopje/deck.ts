@@ -164,8 +164,10 @@ const REACH = 1.3;
 /** From here up it stands on pillars, and below there is a wall down to the ground. */
 const OPEN = 2.7;
 export const THICK = 0.95;
-const STONE = rgb(0xcdbb9d);
-const COBBLE = rgb(0xb7a68f);
+const STONE = rgb(0xc4bca9);
+const COBBLE = rgb(0xb3a994);
+/** What the smallest arches of the old bridge are lined with, by the banks. */
+const LINING = rgb(0xa8604a);
 
 /** The old bridge of stone in the middle of it all. */
 export const isStone = (r: Run): boolean =>
@@ -624,7 +626,15 @@ export function layDecks(
       const carried = r.edge.way === Way.Rail && !!lie.viaduct?.find(mx, mz, 1);
       if (r.edge.way === Way.Rail) track(g, close?.(mx, mz) ?? null, at, i, long);
       if (carried) continue;
-      const high = my - lie.height(mx, mz);
+      // Beside the old bridge stairs go down on both sides of where it lies on the ground.
+      const high =
+        my -
+        Math.min(
+          lie.height(mx, mz),
+          ...(stone
+            ? [out, -out].map((l) => lie.height(mx + r.ax[i]! * (l + 0.6), mz + r.az[i]! * (l + 0.6)))
+            : []),
+        );
       // Over a street it is open below as well, however little of the piece that is.
       const bridges =
         high > 1.6 &&
@@ -1172,7 +1182,13 @@ function arches(g: GeoBuilder, lie: Lie, r: Run, i: number, side: number, out: n
     // The vault underneath, from one side to the other.
     const [n, o] = [spot(a, -out), spot(b, -out)];
     if (p.low > p.foot + 0.05 || q.low > q.foot + 0.05)
-      g.quad([p.x, p.low, p.z], [n.x, p.low, n.z], [o.x, q.low, o.z], [q.x, q.low, q.z], shade(c, 0.6));
+      g.quad(
+        [p.x, p.low, p.z],
+        [n.x, p.low, n.z],
+        [o.x, q.low, o.z],
+        [q.x, q.low, q.z],
+        Math.abs(a / all - 0.5) > 0.34 ? shade(LINING, 0.75) : shade(c, 0.6),
+      );
   }
   // What parts the water before each pier, with a roof of stone on it.
   let from = 0;

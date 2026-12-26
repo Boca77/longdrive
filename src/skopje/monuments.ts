@@ -19,7 +19,8 @@ import {
 } from './masonry';
 import { STONE, type Yard } from './raise';
 import { signOn } from './signs';
-import { beggar, bull, carousel, cleaner, diver, shoppers } from './sights';
+import { beggar, bull, cleaner, diver, shoppers } from './sights';
+import { PIECES } from './square';
 import type { Tile } from './tile';
 
 const deg = Math.PI / 180;
@@ -28,41 +29,6 @@ interface Monument extends Spot {
   /** What has to go for it: a rectangle about it, `u` and `v` from its middle. */
   clear?: readonly [number, number, number, number];
   build: (y: Yard, p: Spot, h: number) => void;
-}
-
-/** Alexander, whom it is safer to call a warrior on a horse. */
-function warrior(y: Yard, p: Spot, h: number): void {
-  within(y, p, h, (g) => {
-    g.cylinder(0, -1, 0, 7.4, 0.7, 7.2, 8, shade(MARBLE, 0.94));
-    g.cylinder(0, 0.7, 0, 5.6, 1.6, 5.4, 8, MARBLE);
-    g.cylinder(0, 1.6, 0, 2.9, 2.6, 2.6, 20, shade(MARBLE, 0.92));
-    g.cylinder(0, 2.6, 0, 2.2, 10.2, 2, 20, MARBLE, { cap: false });
-    for (const [a, b] of [
-      [3.6, 4.7],
-      [6, 7.1],
-      [8.4, 9.4],
-    ] as const)
-      g.cylinder(0, a, 0, 2.32, b, 2.28, 20, BRONZE);
-    g.cylinder(0, 10.2, 0, 2.1, 11, 3.4, 20, MARBLE, { cap: false });
-    g.box(-4.2, 11, -2.6, 4.2, 11.8, 2.6, MARBLE, { bottom: true });
-    // Fourteen metres and a half of bronze, on ten of stone.
-    rider(g, -0.9, 11.8, 0, 7.6, 0.5, 0, BRONZE);
-    for (let i = 0; i < 8; i++) {
-      const a = ((i + 0.5) / 8) * Math.PI * 2;
-      figure(g, Math.cos(a) * 4.5, 1.6, Math.sin(a) * 4.5, 3, a, BRONZE, { shield: true, sword: true });
-      lion(g, Math.cos(a + 0.39) * 9.4, 0.5, Math.sin(a + 0.39) * 9.4, 1.9, a + 0.39, BRONZE, i % 2 > 0);
-      g.box(
-        Math.cos(a + 0.39) * 9.4 - 1.5,
-        -1,
-        Math.sin(a + 0.39) * 9.4 - 1.5,
-        Math.cos(a + 0.39) * 9.4 + 1.5,
-        0.5,
-        Math.sin(a + 0.39) * 9.4 + 1.5,
-        MARBLE,
-      );
-    }
-  });
-  y.block(p.x, p.z, 6.4, 6.4, 0, h - 2, h + 12);
 }
 
 /** His father, over on the other bank with his fist in the air. */
@@ -452,7 +418,7 @@ const pair = (tall: number): Monument['build'] =>
 const about = (r: number): Monument['clear'] => [-r, -r, r, r];
 
 const ALL: readonly Monument[] = [
-  { x: -145, z: 128, angle: -0.75, clear: about(8), build: warrior },
+  ...PIECES,
   { x: 144.5, z: -152.5, angle: 2.3, clear: about(7), build: philip },
   { x: -65.1, z: 291, angle: -25 * deg, clear: [-12, -8, 12, 8], build: porta },
   { x: 95, z: 276, angle: 22 * deg, clear: [-128, -52, 146, 61], build: trade },
@@ -478,7 +444,6 @@ const ALL: readonly Monument[] = [
         });
     }),
   },
-  { x: -94, z: 62, angle: 0, clear: about(7), build: carousel },
   { x: -7, z: 43, angle: 0.8, build: diver },
   { x: -188, z: 214, angle: 1.9, clear: about(2), build: bull },
   { x: -176, z: 189, angle: 0.6, clear: about(2), build: beggar },

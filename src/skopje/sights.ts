@@ -1,85 +1,12 @@
-/** The smaller things that everybody has a picture of: the carousel, and bronzes that sit in the street. */
+/** The smaller things that everybody has a picture of: the covered market, and bronzes that sit in the street. */
 import { type GeoBuilder, type P3, rgb, shade } from '../render/geo';
 import { BRONZE, figure, MARBLE } from './figures';
-import { type Builder, CREAM, GOLD, mass, onWalls, type Spot, within, WHITE } from './masonry';
+import { type Builder, CREAM, mass, onWalls, type Spot, within } from './masonry';
 import type { Yard } from './raise';
 
 type Put = (y: Yard, p: Spot, h: number) => void;
 
-const PINK = rgb(0xc9505a);
 const TILES = rgb(0xb4553a);
-
-/** A carousel as in the old days, by the river. */
-export const carousel: Put = (y, p, h) => {
-  within(y, p, h, (g) => {
-    const [r, n] = [5.6, 16];
-    g.cylinder(0, -0.6, 0, r + 0.5, 0.3, r + 0.5, 24, shade(MARBLE, 0.85));
-    g.cylinder(0, 0.3, 0, r, 0.55, r, 24, rgb(0x9a5a3c));
-    g.cylinder(0, 0.55, 0, 1.5, 4.6, 1.3, 12, CREAM);
-    for (let i = 0; i < 12; i++) {
-      const a = (i / 12) * Math.PI * 2;
-      g.beam(
-        [Math.cos(a) * 1.56, 0.9, Math.sin(a) * 1.56],
-        [Math.cos(a) * 1.4, 4.4, Math.sin(a) * 1.4],
-        0.09,
-        GOLD,
-      );
-    }
-    // A roof of stripes with a rim of boards and lights.
-    for (let i = 0; i < n; i++) {
-      const [a, b] = [(i / n) * Math.PI * 2, ((i + 1) / n) * Math.PI * 2];
-      const at = (t: number, rad: number, up: number): P3 => [Math.cos(t) * rad, up, Math.sin(t) * rad];
-      const c = i % 2 ? CREAM : PINK;
-      g.tri(at(b, r + 0.35, 4.7), at(a, r + 0.35, 4.7), [0, 7.2, 0], c);
-      g.tri(at(a, r + 0.35, 4.7), at(b, r + 0.35, 4.7), [0, 4.72, 0], shade(CREAM, 0.7));
-      g.quad(
-        at(b, r + 0.4, 4.05),
-        at(a, r + 0.4, 4.05),
-        at(a, r + 0.4, 4.85),
-        at(b, r + 0.4, 4.85),
-        i % 2 ? PINK : CREAM,
-      );
-      g.quad(
-        at(a, r + 0.34, 4.05),
-        at(b, r + 0.34, 4.05),
-        at(b, r + 0.34, 4.85),
-        at(a, r + 0.34, 4.85),
-        shade(CREAM, 0.8),
-      );
-      const [x, , z] = at(a, r + 0.42, 0);
-      g.box(x - 0.1, 4.38, z - 0.1, x + 0.1, 4.58, z + 0.1, rgb(0xfff0b8), { bottom: true });
-    }
-    g.cylinder(0, 7, 0, 0.35, 7.7, 0.2, 10, GOLD);
-    g.cylinder(0, 7.7, 0, 0.08, 9, 0.03, 6, GOLD);
-    // Horses on poles, in two rows.
-    for (const [rad, k] of [
-      [4.6, 10],
-      [3, 7],
-    ] as const)
-      for (let i = 0; i < k; i++) {
-        const a = ((i + (rad > 4 ? 0 : 0.5)) / k) * Math.PI * 2;
-        const [x, z] = [Math.cos(a) * rad, Math.sin(a) * rad];
-        g.beam([x, 0.55, z], [x, 4.6, z], 0.035, GOLD);
-        horse(g, x, 1 + 0.45 * ((i * 5) % 3) * 0.6, z, a + Math.PI / 2, i % 3 ? WHITE : rgb(0x7b4a33));
-      }
-  });
-  y.block(p.x, p.z, 4.9, 4.9, 0, h - 1, h + 5);
-};
-
-/** A small horse at the gallop. */
-function horse(g: GeoBuilder, x: number, y: number, z: number, turn: number, c = WHITE): void {
-  const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
-  const at = (u: number, up: number, v: number): P3 => [x + u * cos - v * sin, y + up, z + u * sin + v * cos];
-  g.beam(at(-0.5, 0.62, 0), at(0.45, 0.68, 0), 0.23, c);
-  g.beam(at(0.4, 0.72, 0), at(0.75, 1.25, 0), 0.14, c);
-  g.beam(at(0.72, 1.24, 0), at(1.05, 1.08, 0), 0.1, c);
-  g.beam(at(-0.52, 0.72, 0), at(-0.85, 0.3, 0), 0.06, shade(c, 0.6));
-  for (const v of [-0.13, 0.13]) {
-    g.beam(at(0.38, 0.55, v), at(0.72, 0.22, v), 0.055, c);
-    g.beam(at(-0.42, 0.55, v), at(-0.72, 0.1, v), 0.055, c);
-  }
-  g.beam(at(-0.18, 0.86, 0), at(0.2, 0.86, 0), 0.15, PINK);
-}
 
 /** The bull on Macedonia Street, rubbed bright by everyone who sat on it. */
 export const bull: Put = (y, p, h) => {

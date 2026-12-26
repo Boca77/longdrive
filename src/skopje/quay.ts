@@ -13,7 +13,7 @@ import type { Yard } from './raise';
 import { LampKind, ThingKind, type Tile } from './tile';
 
 /** What `Tile.trees` says of trees that somebody has planted here on purpose. */
-export const PLANTED = { Plane: 10, Palm: 11, Bush: 12 } as const;
+export const PLANTED = { Plane: 10, Palm: 11, Bush: 12, Blossom: 13 } as const;
 
 const MASONRY = rgb(0x9a9284);
 const RUBBLE = rgb(0x8d8474);
@@ -65,7 +65,7 @@ export function buildQuay(lie: Lie, tile: Tile, y: Yard): void {
     // Lamps with globes like grapes, as all over the new centre.
     for (let s = 12; s < (b.n - 1) * b.step; s += 26) {
       const [x, z] = b.at(s, TOP + 1.3);
-      if (b.mix(b.wall, s) < 1 || !mine(x, z) || b.bridged(s, 3) || b.stair(s, 1)) continue;
+      if (b.mix(b.wall, s) < 1 || !mine(x, z) || b.bridged(s, 3) || b.stair(s, 1) || !b.toOpen(s)) continue;
       const h = b.mix(b.high, s) + 0.13;
       candelabra(g, x, h, z, WHITE);
       y.block(x, z, 0.5, 0.5, 0, h - 1, h + 4, false);
@@ -169,6 +169,11 @@ function piece(lie: Lie, y: Yard, b: Bank, k: number, i: number): void {
         shade(GRASS, 0.92 + luck(r) * 0.16),
       );
     if (from > GREEN) flat(s0, s1, GREEN, from, 0, SLAB);
+    return;
+  }
+  if (b.toOpen(m) === 0) {
+    // Here the square itself comes down to the walk.
+    flat(s0, s1, FOOT + 0.3, WALL + 0.3, -0.02, SLAB);
     return;
   }
   const high = (s: number): number => b.mix(b.high, s);
@@ -322,9 +327,9 @@ export function trimQuay(lie: Lie, tile: Tile, near: (x: number, z: number) => Y
       if (mx < tile.x0 || mx >= tile.x0 + TILE || mz < tile.z0 || mz >= tile.z0 + TILE) continue;
       if (b.fade[i]! < 1 || b.fade[i + 1]! < 1) continue;
       const g = near(mx, mz).solid;
-      const wall = b.wall[i]! === 1 && b.wall[i + 1]! === 1;
+      const wall = b.wall[i]! === 1 && b.wall[i + 1]! === 1 && b.toOpen((s0 + s1) / 2) > 0;
       const bands: [number, number, number, number, Rgb][] = [
-        [FOOT + 0.4, wall ? WALL - 0.1 : GREEN - 0.05, 4, 0.208, SLAB],
+        [FOOT + 0.4, b.wall[i]! === 1 ? WALL - 0.1 : GREEN - 0.05, 4, 0.208, SLAB],
       ];
       if (wall) bands.push([TOP + 0.35, EDGE - 0.05, b.north ? 4 : 8, 0.165, b.north ? GREY : PAVER]);
       for (const [d0, d1, across, up, c] of bands) {
@@ -374,6 +379,7 @@ export function furnishQuay(lie: Lie, tile: Tile): void {
         if (b.mix(b.fade, s) < 1 || b.bridged(s, 2.5)) continue;
         const wall = b.mix(b.wall, s);
         if ((where === 'wall' && wall < 1) || (where === 'green' && wall > 0)) continue;
+        if (where === 'wall' && b.toOpen(s) < 2) continue;
         if (wall === 1 && d > WALL - WIDE - 0.6 && d < TOP + 1.6 && b.stair(s, 1.5)) continue;
         const at = b.at(s, d);
         if (mine(at)) put(...at, Math.atan2(-b.mix(b.nz, s), -b.mix(b.nx, s)), s);

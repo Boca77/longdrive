@@ -6,6 +6,7 @@ import { strip } from '../render/bake';
 import { GeoBuilder, type P3, type Rgb, rgb, shade } from '../render/geo';
 import { GROWN, KERB, LINE, PAVED, PAVED_RGB, SLEEPER, STEEL } from './look';
 import { Lay, LIFT, type Lie, TILE } from './lie';
+import { COBBLES, inlaid, inlay, onSquare } from './inlay';
 import { LAID, LAND_ROW, type Rings, Stripe, type Tile } from './tile';
 
 /** How deep the edge of a square goes down, so that nobody sees between it and a coarser one. */
@@ -99,6 +100,7 @@ export function picture(
   const metres = TILE / size;
   const some = Math.min(per, 8);
   const jump = per / some;
+  const white = inlaid(tile.x0, tile.z0, TILE);
   for (let j = 0; j < size; j++) {
     for (let i = 0; i < size; i++) {
       const x = tile.x0 + (i + 0.5) * metres;
@@ -116,7 +118,7 @@ export function picture(
           const on =
             laid[Math.floor(j * per + (v + 0.5) * jump) * LAID + Math.floor(i * per + (u + 0.5) * jump)]!;
           if (on) {
-            const c = PAVED[on] ?? more[on]!;
+            const c = white && on === Lay.Plaza && onSquare(x, z) ? 0xc6c2b9 : (PAVED[on] ?? more[on]!);
             r += c >> 16;
             g += (c >> 8) & 255;
             bl += c & 255;
@@ -508,6 +510,13 @@ function mend(tile: Tile, laid: Uint8Array, tar: Drape, paint: Drape): void {
   }
 }
 
+/** The middle of the corners of an outline. */
+function middleOf(r: Float32Array): [number, number] {
+  let [x, z] = [0, 0];
+  for (let i = 0; i < r.length; i += 2) [x, z] = [x + r[i]!, z + r[i + 1]!];
+  return [(x * 2) / r.length, (z * 2) / r.length];
+}
+
 /** Everything that lies on the ground of a square, and the paint on it. */
 export function layStreets(
   lie: Lie,
@@ -543,7 +552,8 @@ export function layStreets(
       continue;
     }
     const lift = LIFT[lay]!;
-    on.shape(rings, lift, PAVED_RGB[lay]!);
+    const [px, pz] = middleOf(rings[0]!);
+    on.shape(rings, lift, lay === Lay.Plaza && onSquare(px, pz) ? COBBLES : PAVED_RGB[lay]!);
     if (lay === Lay.Walk || lay === Lay.Plaza || lay === Lay.Verge)
       rings.forEach((r, i) => {
         on.side(r, i > 0, lift, -0.06, KERB, keep);
@@ -554,6 +564,7 @@ export function layStreets(
   }
   const paint = new Drape(lie, painted);
   if (laid) mend(tile, laid, on, paint);
+  if (inlaid(x0, z0, TILE)) inlay(paint, LIFT[Lay.Plaza]! + 0.045);
   const over = LIFT[Lay.Road]! + 0.012;
   for (const { kind, line } of tile.stripes) {
     if (kind === Stripe.Rails) {

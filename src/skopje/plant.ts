@@ -76,10 +76,14 @@ const PLANTS: Partial<Record<number, TreeKind>> = {
   [PLANTED.Plane]: 'oak',
   [PLANTED.Palm]: 'palm',
   [PLANTED.Bush]: 'bush',
+  [PLANTED.Blossom]: 'almond',
 };
 
 /** Leaves are darker here than by the sea. */
 const DEEP = new Color(0.72, 0.82, 0.72);
+/** But the cherries on the square blossom. */
+const PINK = [0xf0b4cc, 0xe79dbd] as const;
+const PALE = new Color(1, 1, 1);
 
 /** Sorts of car by how often one sees their colour. */
 const PAINTS = [
@@ -109,14 +113,14 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
         Math.min(LAID - 1, Math.max(0, Math.floor((x - x0) * 2)))
     ]!;
   const other = new Color();
-  const tree = (kind: TreeKind, x: number, z: number, scale: number, luck: number): void => {
-    const [lo, hi] = SPECIES[kind].tints;
+  const tree = (kind: TreeKind, x: number, z: number, scale: number, luck: number, pink = false): void => {
+    const [lo, hi] = pink ? PINK : SPECIES[kind].tints;
     q.setFromAxisAngle(UP, luck * 40);
     const tall = scale * (0.92 + ((luck * 7.3) % 1) * 0.2);
     const color = new Color(lo)
       .lerp(other.setHex(hi), luck)
       .multiplyScalar(0.88 + ((luck * 13.7) % 1) * 0.26)
-      .multiply(DEEP);
+      .multiply(pink ? PALE : DEEP);
     const y = lie.height(x, z) + (on(x, z) === Lay.Verge ? 0.15 : 0);
     // A tree twice as high is not twice as wide, least of all its trunk.
     const wide = scale > 1 ? scale ** 0.5 : scale;
@@ -160,7 +164,7 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
                 : luck < 0.88
                   ? 'fir'
                   : 'poplar');
-    tree(kind, t.x, t.z, tall / HIGH[kind]!, (luck * 31) % 1);
+    tree(kind, t.x, t.z, tall / HIGH[kind]!, (luck * 31) % 1, t.kind === PLANTED.Blossom);
   }
   grow(tile, on, tree);
 

@@ -52,7 +52,6 @@ const HOUSES: Row[] = [
   [-141, 192, 5, 'classical', 0xe0c4b6, 0xf0e4da, { foot: 'arches', high: 7.4, base: 0xb48c78 }],
   [-186, 179, 5, 'classical', 0xb5764a, 0xd8c3a4, { high: 4.4, mansard: 0x6a4a42 }],
   [-201, 167, 5, 'classical', 0xa96a48, 0xd5bfa2, { high: 4.4, sign: 'EVN' }],
-  [-172, 65, 5, 'classical', STONE, 0xf1ebdf, { foot: 'arches', high: 7.4, mansard: 0x5d5a5c }],
   [-110, 282, 6, 'boxes', 0xc2c4b8, 0xa9aca2],
   [-117, 337, 6, 'boxes', 0xb9beb1, 0xa3a89c, { base: 0xb4302c }],
   [-110, 410, 6, 'boxes', 0xbdbfb4, 0xa7a99e],

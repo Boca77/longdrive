@@ -1,6 +1,7 @@
 /** Where the banks of the Vardar run in the city, and how high the quay lies there. What it is built of is in `quay.ts`. */
 import { clamp, lerp, smoothstep } from '../core/math';
 import type { Reader } from './read';
+import { builtOver, inSquare, SHORE } from './terrace';
 
 /** Metres from the water: to where the stones end, to the wall, over it, and to the end of the promenade. */
 export const FOOT = 2.4;
@@ -38,6 +39,8 @@ export class Bank {
   readonly high: Float32Array;
   readonly bridges: [number, number][];
   readonly stairs: Stair[] = [];
+  /** From and to where there is no wall, as the square comes down to the water there; see `terrace.ts`. */
+  open: readonly [number, number] = [0, 0];
   /** Metres from one station to the next. */
   readonly step: number;
 
@@ -85,6 +88,12 @@ export class Bank {
     return [this.mix(this.x, s) + this.mix(this.nx, s) * d, this.mix(this.z, s) + this.mix(this.nz, s) * d];
   }
 
+  /** How far it is along the bank to where the wall is missing. */
+  toOpen(s: number): number {
+    const [a, b] = this.open;
+    return b > a ? Math.max(a - s, s - b, 0) : Infinity;
+  }
+
   bridged(s: number, pad = 0): boolean {
     return this.bridges.some(([a, b]) => s > a - pad && s < b + pad);
   }
@@ -123,6 +132,17 @@ export class Quay {
         b.low[i] = level(b.x[i]!, b.z[i]!) + RISE;
         raw[i] = land(b.x[i]! + b.nx[i]! * 17, b.z[i]! + b.nz[i]! * 17);
       }
+      let [from, to] = [Infinity, -Infinity];
+      for (let i = 0; i < b.n; i++) {
+        const [a, v] = inSquare(b.x[i]!, b.z[i]!);
+        if (b.north || a < SHORE - 12 || v > 49.5 || v < -48.2) continue;
+        from = Math.min(from, i * b.step);
+        to = Math.max(to, i * b.step);
+      }
+      if (to > from) {
+        b.open = [from, to];
+        b.stairs.splice(0, Infinity, ...b.stairs.filter((t) => b.toOpen(t.from) > 12));
+      }
       for (let i = 0; i < b.n; i++) {
         // The city lies as high as it does further back, evened out along the river.
         let [sum, all] = [0, 0];
@@ -131,7 +151,10 @@ export class Quay {
           sum += raw[j]! * w;
           all += w;
         }
-        b.high[i] = Math.max(sum / all, b.low[i]! + (b.wall[i]! > 0.5 ? 2.7 : 0.5));
+        b.high[i] = Math.max(
+          sum / all,
+          b.low[i]! + (b.wall[i]! > 0.5 ? lerp(1.8, 2.7, clamp(b.toOpen(i * b.step) / 50, 0, 1)) : 0.5),
+        );
       }
       for (const t of b.stairs) t.to = t.from + (b.mix(b.high, t.from) - b.mix(b.low, t.from)) * 2.7;
       for (let i = 0; i < b.n - 1; i++) {
@@ -215,6 +238,7 @@ export class Quay {
 
   /** Whether a triangle of the bare land is better left out, as it would show through what is built here. */
   hides(p: readonly number[]): boolean {
+    if (builtOver(p)) return true;
     let [lo, hi, top] = [Infinity, -Infinity, 0];
     for (let i = 0; i < p.length; i += 2) {
       if (!this.probe(p[i]!, p[i + 1]!)) return false;

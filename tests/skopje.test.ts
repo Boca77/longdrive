@@ -34,6 +34,11 @@ import {
 } from '../src/skopje/tile';
 import { SkopjeWorld } from '../src/skopje/world';
 import { mapOf, SKOPJE_SPAWNS } from '../src/world/which';
+import { Drape } from '../src/skopje/pave';
+import { inlay } from '../src/skopje/inlay';
+import { PLANTED } from '../src/skopje/quay';
+import { PIECES, sun } from '../src/skopje/square';
+import { ofSquare } from '../src/skopje/terrace';
 
 const FILES = 'public/skopje/';
 const load = (name: string): Uint8Array => new Uint8Array(gunzipSync(readFileSync(FILES + name)));
@@ -343,8 +348,10 @@ describe('Skopje', () => {
     for (const b of quay.banks) {
       expect(b.stairs.length).toBeGreaterThan(5);
       let walled = 0;
-      for (let s = 40; s < (b.n - 2) * b.step; s += 23) {
+      for (let s = 40; s < (b.n - 2) * b.step; s += 17) {
         if (b.mix(b.wall, s) < 1 || b.mix(b.fade, s) < 1 || b.bridged(s, 12) || b.stair(s, 6)) continue;
+        // Before the main square there are stairs instead, and the wall next to them is lower.
+        if (b.toOpen(s) < 60) continue;
         const h = (d: number): number => lie.height(...b.at(s, d));
         const water = lie.level(...b.at(s, 0));
         expect(h(5) - water).toBeGreaterThan(1);
@@ -369,6 +376,45 @@ describe('Skopje', () => {
     trimQuay(lie, t, () => yard);
     expect(yard.solid.empty).toBe(false);
     expect(sound(strip(yard.solid.build()))).toBe(true);
+  });
+
+  it('lays out Macedonia Square, with stairs down to the river on both sides of the bridge', () => {
+    const at = (a: number, v: number): number => lie.height(...ofSquare(a, v));
+    // Level enough to walk over, fountains and all.
+    for (let v = -20; v <= 20; v += 5)
+      for (let a = -40; a < 60; a += 2) expect(Math.abs(at(a + 2, v) - at(a, v))).toBeLessThan(0.12);
+    for (const v of [-20, 20]) {
+      expect(at(-46, v) - at(-80, v)).toBeGreaterThan(1.4);
+      expect(at(-82, v) - lie.level(...ofSquare(-100, v))).toBeGreaterThan(1);
+      for (let a = -40; a > -82; a -= 0.5) expect(Math.abs(at(a, v) - at(a - 0.5, v))).toBeLessThan(0.25);
+    }
+    // The bridge comes in over them.
+    expect(at(-65, -1.2) - at(-65, 10)).toBeGreaterThan(2);
+
+    const t = around(-110, 96);
+    // The avenue under the trees is free from end to end.
+    const { hard } = raise(lie, t);
+    for (let a = -30; a < 25; a += 1) {
+      const [x, z] = ofSquare(a, 29.6);
+      for (let i = 0; i < hard.length; i += 8)
+        expect(Math.hypot(hard[i]! - x, hard[i + 1]! - z)).toBeGreaterThan(Math.min(hard[i + 2]!, 1));
+    }
+    expect(t.trees.filter((q) => q.kind === PLANTED.Blossom)).toHaveLength(32);
+    const yard = new Yard(lie);
+    for (const p of PIECES) p.build(yard, p, lie.height(p.x, p.z));
+    expect(sound(strip(yard.solid.build()))).toBe(true);
+    const paint = new GeoBuilder();
+    inlay(new Drape(lie, paint), 0.17);
+    expect(sound(strip(paint.build()))).toBe(true);
+    // A sun with eight rays.
+    expect(sun(0, 0)).toBe(true);
+    expect(sun(0.31, 0)).toBe(false);
+    for (let i = 0; i < 8; i++) {
+      const [c, s] = [Math.cos((i * Math.PI) / 4), Math.sin((i * Math.PI) / 4)];
+      expect(sun(c * 0.8, s * 0.8)).toBe(true);
+      const [e, f] = [Math.cos(((i + 0.5) * Math.PI) / 4), Math.sin(((i + 0.5) * Math.PI) / 4)];
+      expect(sun(e * 0.8, f * 0.8)).toBe(false);
+    }
   });
 
   it('gives the boulevards the lanes they have', () => {

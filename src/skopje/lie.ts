@@ -1,7 +1,9 @@
 /** The lie of the land in and around Skopje, and what is known of the whole city from the start. */
-import { clamp } from '../core/math';
+import { clamp, lerp, smoothstep } from '../core/math';
 import { Quay } from './bank';
+import { Landings } from './landing';
 import { Reader } from './read';
+import { terrace } from './terrace';
 import { Tones } from './tones';
 import { Viaduct } from './viaduct';
 
@@ -116,6 +118,8 @@ export class Lie {
   /** Lakes and ponds, each with a level of its own: the grid has only that of the rivers. */
   private readonly still: Still[] = [];
 
+  private readonly landings: Landings;
+
   /** What carries the railway through the middle of the city, and the platforms on it. */
   readonly viaduct: Viaduct | null = null;
 
@@ -170,6 +174,7 @@ export class Lie {
         deck,
       });
     }
+    this.landings = new Landings(this.edges);
     if (r.at < bytes.length)
       this.quay = new Quay(
         r,
@@ -222,14 +227,32 @@ export class Lie {
 
   /** Height of the land, with the quay cut into it. */
   height(x: number, z: number): number {
-    const raw = this.land(x, z);
+    const built = terrace(x, z);
+    if (built !== null) return built;
+    const raw = this.landed(x, z);
     return this.quay ? this.quay.height(x, z, raw) : raw;
   }
 
   /** The same without the stairs of the quay, for the paving that runs on below them. */
   paving(x: number, z: number): number {
-    const raw = this.land(x, z);
+    const built = terrace(x, z);
+    if (built !== null) return built;
+    const raw = this.landed(x, z);
     return this.quay ? this.quay.height(x, z, raw, false) : raw;
+  }
+
+  /** The land, but level from side to side where a street comes down from a bridge, as the bridge is. */
+  private landed(x: number, z: number): number {
+    let h = this.land(x, z);
+    for (const p of this.landings.near(x, z)) {
+      const [dx, dz] = [x - p.x, z - p.z];
+      const s = dx * p.ux + dz * p.uz;
+      const t = Math.abs(dz * p.ux - dx * p.uz);
+      if (s < -8 || s > 14 || t > p.half + 5) continue;
+      const w = smoothstep(-8, -3, s) * (1 - smoothstep(2, 14, s)) * (1 - smoothstep(p.half, p.half + 5, t));
+      if (w > 0) h = lerp(h, this.land(p.x + p.ux * s, p.z + p.uz * s), w);
+    }
+    return h;
   }
 
   /** As it was measured: a smooth surface over the heights, as the tools have it too. */

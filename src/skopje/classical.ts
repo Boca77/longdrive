@@ -167,7 +167,7 @@ export const finance: Builder = (y, p) => {
 
 /** Foreign affairs: the colour of sand, dark windows as high as three floors, and gold on the ledge. */
 export const foreign =
-  (c: Rgb, side: 1 | -1, floors = 3): Builder =>
+  (c: Rgb, side: 1 | -1, floors = 3, domed = true): Builder =>
   (y, p) => {
     const y0 = p.low - 0.5;
     const foot = p.high + 4.8;
@@ -198,6 +198,7 @@ export const foreign =
         balusters(g, -pw - 0.7, pw + 0.7, 2.3, foot, shade(c, 1.06));
       }
     });
+    if (!domed) return;
     const [x, z] = from(p, 0, p.wide * 0.1 * side);
     const r = Math.min(p.wide * 0.62, 6);
     y.solid.cylinder(x, top, z, r + 0.3, top + 3, r, 24, c, { cap: false });

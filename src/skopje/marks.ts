@@ -31,6 +31,7 @@ import {
 } from './masonry';
 import { MALLS } from './malls';
 import { galleon } from './ships';
+import { bankAndGallery, officers, telephones } from './frontage';
 import { signOn } from './signs';
 import { bezisten } from './sights';
 import { transit } from './station';
@@ -874,6 +875,7 @@ const MARKS: Partial<Record<number, Builder>> = {
   28: cubes(2, rgb(0xe4dccd)),
   29: prism(rgb(0x7c8f95)),
   30: struggle,
+  31: telephones,
   32: mosque({ dome: false, minaret: 27, porch: 3 }),
   33: mosque({ dome: false, minaret: 38, porch: 4, side: -1, left: true, short: 11 }),
   34: mosque({ dome: false, minaret: 48, porch: 5 }),
@@ -888,7 +890,7 @@ const MARKS: Partial<Record<number, Builder>> = {
   46: archaeology(false, 0, 1, rgb(0xf3eee4)),
   47: foreign(rgb(0xf6f3ec), 1),
   48: marriott,
-  49: gallery,
+  49: bankAndGallery,
   50: philharmonic,
   51: teresa,
   52: ristic,
@@ -902,6 +904,9 @@ const MARKS: Partial<Record<number, Builder>> = {
   60: galleon,
   61: hamam,
   62: bezisten,
+  90: officers,
+  91: officers,
+  92: officers,
 };
 
 /** Whether somebody has built this one by hand. */

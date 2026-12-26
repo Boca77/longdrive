@@ -123,7 +123,7 @@ export function sweep(from: number, to: number): { found: Trouble[]; metres: num
     const all = s[n - 1]!;
     const lats = e.way === Way.Service || e.width < 4.4 ? [0] : latsOf(e);
     for (const lat of e.oneway || lats[0] === 0 ? lats : [...lats, ...lats.map((v) => -v)]) {
-      let was = NaN;
+      let [was, wasLow, px, pz] = [NaN, 0, 0, 0];
       let last: Trouble | null = null;
       // Where streets meet there are corners to be cut, which are not looked at here.
       const rim = Math.min(all / 3, lat ? e.width / 2 + 2 : 1);
@@ -152,8 +152,13 @@ export function sweep(from: number, to: number): { found: Trouble[]; metres: num
         const low = lie.height(x, z);
         world.bare(x, y + 0.6, z, ground);
         if (Math.abs(ground.y - y) > 0.45) say('gap', Math.abs(ground.y - y));
-        else if (Math.abs(ground.y - was) > KERB + STEP * 0.12) say('kerb', Math.abs(ground.y - was));
-        was = ground.y;
+        else {
+          // In a bend one lane goes further than the middle of the street does, and up or down a hill with it.
+          const far = Math.max(1, Math.hypot(x - px, z - pz) / STEP);
+          const jolt = Math.min(Math.abs(ground.y - was - (low - wasLow)), Math.abs(ground.y - was) / far);
+          if (jolt > KERB + STEP * 0.12) say('kerb', jolt);
+        }
+        [was, wasLow, px, pz] = [ground.y, low, x, z];
         // Paving, grass and gardens have no place in a lane.
         const decked =
           world.decks.over(x, y + 0.6, z, 0.25)?.y === ground.y || Math.abs(ground.y - low) > 0.25;

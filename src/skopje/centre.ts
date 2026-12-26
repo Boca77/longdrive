@@ -23,6 +23,7 @@ import {
   type Builder,
   type Spot,
 } from './masonry';
+import { signOn } from './signs';
 import { LEAD, STONE, type Yard, type Plot } from './raise';
 
 /** Which corner of a plot is closest to a place, as signs of u and v. */
@@ -147,8 +148,26 @@ export const ristic: Builder = (y, p) => {
   const g = y.solid;
   g.cylinder(x, foot - 0.3, z, r + 0.35, foot + 0.25, r + 0.35, 20, WHITE);
   g.cylinder(x, top + 2.3, z, r + 0.7, top + 2.9, r + 0.7, 20, WHITE);
-  y.dome(x, top + 2.9, z, r + 0.2, DOME, 1.05, 18);
-  g.cylinder(x, top + 6.2, z, 0.35, top + 8.2, 0.03, 8, GOLD, { cap: false });
+  if (p.house.mark === 52) {
+    // No dome on this one, but the two boards that are in every picture of the square.
+    balustrade(y, p.rings, top + 0.8, WHITE);
+    const turn = Math.atan2(SQUARE[1] - p.z, SQUARE[0] - p.x) - Math.PI / 2;
+    const [bx, bz] = [x - Math.cos(turn + Math.PI / 2) * 4, z - Math.sin(turn + Math.PI / 2) * 4];
+    for (const [off, wide, high, text, board, ink] of [
+      [0, 11, 3.4, 'СКОПСКО', rgb(0x2f7a55), WHITE],
+      [-9.5, 6, 3, 'EVN', rgb(0xe9ecec), rgb(0xc62f35)],
+    ] as const) {
+      const at = { x: bx + Math.cos(turn) * off, z: bz + Math.sin(turn) * off, angle: turn };
+      within(y, at, top + 0.8, (g) => {
+        for (const u of [-0.35, 0, 0.35]) g.box(u * wide - 0.08, 0, -0.1, u * wide + 0.08, 3, 0.1, DARK);
+        g.box(-wide / 2, 3, -0.2, wide / 2, 3 + high, 0.2, board, { bottom: true });
+      });
+      signOn(g, { ...at, y: top + 4.2, out: 0.27 }, text, wide * 0.84, high - 0.8, ink);
+    }
+  } else {
+    y.dome(x, top + 2.9, z, r + 0.2, DOME, 1.05, 18);
+    g.cylinder(x, top + 6.2, z, 0.35, top + 8.2, 0.03, 8, GOLD, { cap: false });
+  }
   // A little gable over the middle, and balconies of wrought iron.
   onWalls(y, p.rings, 11, (g, l) => {
     g.box(-2.6, top + 0.6, -0.4, 2.6, top + 2.2, 0.2, c);
@@ -172,7 +191,7 @@ export const ristic: Builder = (y, p) => {
 
 /** Cream, five floors, with white pillars from the second one up. */
 export const gallery: Builder = (y, p) => {
-  foreign(p.house.mark === 49 ? rgb(0xe6d8b8) : rgb(0xead9bd), 1, 4)(y, p);
+  foreign(rgb(0xead9bd), 1, 4)(y, p);
 };
 
 /** The concert hall: white slabs like the lids of grand pianos, one over the other, on glass. */

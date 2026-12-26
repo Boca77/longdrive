@@ -50,6 +50,7 @@ python tools/skopje/level.py                 # river banks, bridges for people, 
 python tools/skopje/places.py                # only to fetch the names again, from OpenStreetMap
 python tools/skopje/known.py                 # names on walls, courts to play on, petrol stations
 python tools/skopje/station.py               # the railway through the middle, back on its viaduct
+python tools/skopje/square.py                # Macedonia Square: level ground, its trees, nothing that is not there
 node tools/skopje/roads.mjs
 ```
 
@@ -81,6 +82,7 @@ node tools/skopje/roads.mjs
 | `places.py`    | Fetches what has a name from OpenStreetMap, and lists it in `places.json`      |
 | `known.py`     | Puts those names on the walls, lays out courts and petrol stations             |
 | `station.py`   | The viaduct of the main station, its tracks and platforms, from `station.json` |
+| `square.py`    | Levels Macedonia Square, plants its trees, clears what never stood there       |
 | `roads.mjs`    | Drives every lane of the finished city and lists what stands in the way        |
 
 East is x, south is z, and the middle of the Stone Bridge is where both are 0. Heights are metres above the sea, less 200.

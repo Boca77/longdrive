@@ -158,6 +158,8 @@ export function rider(
   tip: number,
   turn: number,
   c: Rgb,
+  /** Whether a sword is held up, or both hands the reins. */
+  sword = true,
 ): void {
   const s = size / 1.6;
   // It turns about its hind hooves.
@@ -250,11 +252,17 @@ export function rider(
       5,
     ],
     [
-      [
-        [[0.03, 2.24, 0.2], 0.08],
-        [[0.12, 2.42, 0.42], 0.065],
-        [[0.22, 2.74, 0.46], 0.05],
-      ],
+      sword
+        ? [
+            [[0.03, 2.24, 0.2], 0.08],
+            [[0.12, 2.42, 0.42], 0.065],
+            [[0.22, 2.74, 0.46], 0.05],
+          ]
+        : [
+            [[0.03, 2.24, 0.2], 0.08],
+            [[0.22, 1.98, 0.27], 0.065],
+            [[0.48, 1.9, 0.12], 0.05],
+          ],
       5,
     ],
     // His cloak in the wind.
@@ -269,13 +277,76 @@ export function rider(
   );
   for (const [points, sides] of parts) limb(g, at, s, c, points, sides);
   ellipsoid(g, at([0.08, 2.52, 0]), [0.13 * s, 0.16 * s, 0.13 * s], c, 7, 5);
-  g.beam(at([0.22, 2.74, 0.46]), at([0.5, 3.45, 0.46]), 0.022 * s, shade(c, 1.25));
+  if (sword) g.beam(at([0.22, 2.74, 0.46]), at([0.5, 3.45, 0.46]), 0.022 * s, shade(c, 1.25));
 }
 
 const sway = (a: number, b: number, tip: number): [number, number] => [
   a * Math.cos(tip) - b * Math.sin(tip) - 0.75,
   a * Math.sin(tip) + b * Math.cos(tip),
 ];
+
+/** Somebody of rank, sitting on a throne in a long robe and looking along x; `tall` is from the feet to the crown. */
+export function throned(
+  g: GeoBuilder,
+  x: number,
+  y: number,
+  z: number,
+  tall: number,
+  turn: number,
+  c: Rgb,
+): void {
+  const s = tall / 1.75;
+  const at = placed(x, y, z, s, turn);
+  // The throne: a seat, arms, and a back with a round top.
+  const block = (a: P3, b: P3): void => {
+    const p = (i: number): P3 => at([i & 1 ? b[0] : a[0], i & 2 ? b[1] : a[1], i & 4 ? b[2] : a[2]]);
+    const tone = shade(c, 0.93);
+    g.quad(p(4), p(5), p(7), p(6), tone);
+    g.quad(p(1), p(0), p(2), p(3), tone);
+    g.quad(p(5), p(1), p(3), p(7), tone);
+    g.quad(p(0), p(4), p(6), p(2), tone);
+    g.quad(p(6), p(7), p(3), p(2), c);
+  };
+  block([-0.5, 0, -0.45], [0.2, 0.55, 0.45]);
+  block([-0.52, 0.55, -0.42], [-0.34, 1.45, 0.42]);
+  for (const e of [-1, 1]) block([-0.45, 0.55, e > 0 ? 0.33 : -0.47], [0.2, 0.85, e > 0 ? 0.47 : -0.33]);
+  ellipsoid(g, at([-0.43, 1.45, 0]), [0.09 * s, 0.18 * s, 0.4 * s], c, 8, 5, turn);
+  const parts: [readonly [P3, number][], number][] = [
+    [
+      [
+        [[-0.12, 0.55, 0], 0.27],
+        [[-0.12, 0.95, 0], 0.23],
+        [[-0.1, 1.22, 0], 0.25],
+        [[-0.08, 1.38, 0], 0.09],
+      ],
+      8,
+    ],
+  ];
+  for (const e of [-1, 1])
+    parts.push(
+      [
+        [
+          [[-0.1, 0.66, 0.14 * e], 0.17],
+          [[0.3, 0.66, 0.18 * e], 0.16],
+          [[0.34, 0.3, 0.18 * e], 0.17],
+          [[0.4, 0.02, 0.18 * e], 0.19],
+        ],
+        7,
+      ],
+      [
+        [
+          [[-0.1, 1.24, 0.24 * e], 0.09],
+          [[-0.02, 0.98, 0.36 * e], 0.08],
+          [[0.24, 0.9, 0.36 * e], 0.06],
+        ],
+        6,
+      ],
+    );
+  for (const [points, sides] of parts) limb(g, at, s, c, points, sides);
+  ellipsoid(g, at([-0.05, 1.53, 0]), [0.12 * s, 0.15 * s, 0.12 * s], c, 8, 6);
+  const [a, b, d] = at([-0.05, 1.62, 0]);
+  g.cylinder(a, b, d, 0.13 * s, b + 0.12 * s, 0.16 * s, 9, shade(c, 1.03));
+}
 
 /** A lion on all fours, or sitting up, that looks along x. */
 export function lion(
