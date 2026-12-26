@@ -585,6 +585,10 @@ export function layStreets(
       }
       continue;
     }
+    if (kind === Stripe.Buses) {
+      buses(paint, line, over);
+      continue;
+    }
     if (kind >= Stripe.Arrow) {
       point(paint, line, kind - Stripe.Arrow, over);
       continue;
@@ -592,6 +596,8 @@ export function layStreets(
     if (kind === Stripe.Stop) paint.stripe(line, 0.45, over, LINE);
     else if (kind === Stripe.Yield) paint.stripe(line, 0.42, over, LINE, 0.55, 0.4);
     else if (kind === Stripe.Yellow) paint.stripe(line, 0.14, over, YELLOW);
+    else if (kind === Stripe.Track) paint.stripe(line, 0.12, LIFT[Lay.Walk]! + 0.014, LINE);
+    else if (kind === Stripe.BusLane) paint.stripe(line, 0.15, over, YELLOW, 3, 6);
     else if (kind === Stripe.Centre) paint.stripe(line, 0.13, over, LINE, 3, 4.5);
     else if (kind === Stripe.Dash) paint.stripe(line, 0.13, over, LINE, 3, 6);
     else paint.stripe(line, 0.13, over, LINE);
@@ -601,6 +607,34 @@ export function layStreets(
     painted: painted.empty ? null : strip(painted.build()),
     water: wet.empty ? null : strip(wet.build()),
   };
+}
+
+/** The letters BUS as strokes: so far to the right and so far up, both from 0 to 1. */
+const BUS = [
+  [0, 0, 0, 1, 0.75, 1, 0.75, 0.55, 0, 0.5, 1, 0.45, 1, 0, 0, 0],
+  [0, 1, 0, 0, 1, 0, 1, 1],
+  [1, 1, 0, 1, 0, 0.5, 1, 0.5, 1, 0, 0, 0],
+] as const;
+
+/** What is written in a lane for buses, in yellow, drawn out so that it can be read from behind a wheel. */
+function buses(on: Drape, line: Float32Array, lift: number): void {
+  const [ax, az, bx, bz] = [line[0]!, line[1]!, line[2]!, line[3]!];
+  const l = Math.hypot(bx - ax, bz - az) || 1;
+  const [ux, uz] = [(bx - ax) / l, (bz - az) / l];
+  const [wide, apart] = [0.56, 0.82];
+  BUS.forEach((path, i) => {
+    const at = (k: number): [number, number] => {
+      const r = (i - 1) * apart + (path[k]! - 0.5) * wide;
+      const s = path[k + 1]! * l;
+      return [ax + ux * s - uz * r, az + uz * s + ux * r];
+    };
+    for (let k = 0; k + 3 < path.length; k += 2) {
+      const [p, q] = [at(k), at(k + 2)];
+      // Strokes across are thicker than those along, as they are on the road.
+      const across = Math.abs(path[k + 3]! - path[k + 1]!) < 0.2;
+      on.strip(p[0], p[1], q[0], q[1], across ? 0.14 : 0.07, lift, YELLOW);
+    }
+  });
 }
 
 /** An arrow in a lane, from its tail to where it ends ahead. */

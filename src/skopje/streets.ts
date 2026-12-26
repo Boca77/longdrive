@@ -47,13 +47,18 @@ const TOGETHER = 38;
 type Arc = number;
 
 /** Where the lanes of an arc run, to the right of the middle of the street, from left to right. */
-export function latsOf(e: Edge): number[] {
+export function latsOf(e: Edge, back = false): number[] {
   if (e.oneway) {
     const n = Math.max(1, e.lanes[0]);
     const w = n > 1 ? (e.width - 0.8) / n : 0;
     return Array.from({ length: n }, (_, i) => (i - (n - 1) / 2) * w);
   }
-  const n = Math.max(1, e.lanes[0]);
+  const [n, o] = (back ? [e.lanes[1], e.lanes[0]] : e.lanes).map((v) => Math.max(1, v)) as [number, number];
+  if (n !== o) {
+    // The middle line lies further over where there are more lanes one way than the other.
+    const w = (e.width - 0.9) / (n + o);
+    return Array.from({ length: n }, (_, i) => ((o - n) / 2 + i + 0.5) * w);
+  }
   const w = (e.width / 2 - (n > 1 ? 0.4 : 0)) / n;
   // Cars are parked along narrow streets.
   return Array.from({ length: n }, (_, i) => (i + 0.5) * w - (n === 1 && e.width < 7 ? 0.12 : 0));
@@ -365,7 +370,7 @@ export class CityStreets implements Streets, Guide {
     const e = this.edge(arc);
     const { kind, pace } = SORTS[e.way]!;
     const [a, b] = this.span(arc);
-    const lats = latsOf(e);
+    const lats = latsOf(e, !!(arc & 1));
     const gap = lats.length > 1 ? lats[1]! - lats[0]! : 0;
     const n = Math.max(1, Math.ceil((b - a) / 4));
     const lanes = lats.map((lat, i) => {

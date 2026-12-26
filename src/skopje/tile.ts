@@ -105,6 +105,9 @@ export const Stripe = {
   Edge: 6,
   Yellow: 7,
   Yield: 8,
+  /** Beside a lane for buses. */ BusLane: 9,
+  /** What is written in one, from the feet of the letters to three metres on. */ Buses: 10,
+  /** On the pavement, between those on foot and those on bicycles. */ Track: 11,
   /** And more for each way that is allowed: 1 left, 2 ahead, 4 right. */ Arrow: 16,
 } as const;
 export const Land = {
@@ -162,9 +165,13 @@ export const Fence = {
   /** From pole to pole, and from a pole to a house. */
   Line: 10,
   Drop: 11,
+  /** Walls against the noise of the motorway: blue, of frosted glass, green and grey, and white. */ Screen: 12,
 } as const;
-/** Lamps: in the lanes of the middle, over wide streets, on poles that carry wires, and anywhere else. */
-export const LampKind = { Bell: 0, Mast: 1, Pole: 2, Post: 3 } as const;
+/**
+ * Lamps: in the lanes of the middle, black ones with bent arms, on poles that carry wires, and anywhere else. Then
+ * those along the main roads: at the side, in the middle of a boulevard, and there with two boards below.
+ */
+export const LampKind = { Bell: 0, Mast: 1, Pole: 2, Post: 3, Arm: 4, Twin: 5, Sign: 6 } as const;
 export const LAND_ROW = TILE / 4;
 
 /** What is behind a door with a name over it, in the order of the tools. */

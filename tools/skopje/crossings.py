@@ -106,14 +106,17 @@ class Crossings:
             self.paint.append((ZEBRA, self.across(e, s, 0.25 - e.half, e.half - 0.25))); line = r + 4.9
         if line > long * 0.6 or deck(line): return
         side = 1 if on else -1
-        lanes = max(1, e.lanes[0]); w0 = -e.half if e.oneway else 0
+        # The middle line is not in the middle where there are more lanes one way than the other.
+        lanes = max(1, e.lanes[0 if on else 1]); w0 = -e.half if e.oneway else side * getattr(e, 'mid', 0)
         if lit or yields:
-            a, b = (w0 + 0.35, e.half - 0.35) if e.oneway else (0.2, e.half - 0.35)
+            a, b = w0 + (0.35 if e.oneway else 0.2), e.half - 0.35
             self.paint.append((STOP if lit else YIELD, self.across(e, far(line), a * side, b * side)))
         if lanes < 2 and not lit: return
         e.solid.append(shapely.Point(at(e, far(0))).buffer(min(line + 26, long * 0.5)))
         turns = [LEFT if a < -35 else RIGHT if a > 35 else AHEAD for a, *_ in ways]; have = set(turns)
-        if len(have) < 2 and lanes < 2: return
+        # What the arrows are in truth, where that is known.
+        told = getattr(e, 'turns', {}).get(on); told = told if told and len(told) == lanes else None
+        if not told and len(have) < 2 and lanes < 2: return
         rim = 0.45; w = (e.half - w0 - (rim if not e.oneway else 2 * rim)) / lanes; w0 += rim if e.oneway else 0.05
         for d in (line + 5, line + 36):
             if d + 5 > long * 0.8 or deck(d): break
@@ -125,6 +128,8 @@ class Crossings:
                 else:
                     if k == 0 and LEFT in have: go = {LEFT} if lanes > 2 else {LEFT, AHEAD}
                     if k == lanes - 1 and RIGHT in have: go = {RIGHT, AHEAD}
+                if told: go = {told[k]}
+                if not sum(go): continue
                 lat = (w0 + (k + 0.5) * w) * side
                 tail, head = self.across(e, far(d + 4.6), lat, lat)[0], self.across(e, far(d), lat, lat)[0]
                 self.paint.append((ARROW + sum(go), np.array([tail, head])))

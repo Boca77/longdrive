@@ -167,7 +167,8 @@ export class City {
     }
     const { propDistance: fine, reach, smallShadows: s } = t;
     crowd.setLimits('lamp', [fine, reach * 1.5], s);
-    crowd.setLimits('mast', [fine, reach * 2.4], s);
+    for (const kind of ['mast', 'arm', 'twin', 'sign'] as const)
+      crowd.setLimits(kind, [fine, reach * 2.4], s);
     crowd.setLimits('post', [fine, reach * 1.8], s);
     crowd.setLimits('pole', [fine, reach * 1.8], s);
     crowd.setLimits('container', [fine * 0.6, reach * 0.8], s);

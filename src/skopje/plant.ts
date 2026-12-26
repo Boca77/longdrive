@@ -16,6 +16,9 @@ import { Fence, fill, LampKind, Land, LAID, LAND_ROW, ThingKind, type Tile } fro
 export const MODELS = [
   'lamp',
   'mast',
+  'arm',
+  'twin',
+  'sign',
   'post',
   'pole',
   ...CARS,
@@ -77,6 +80,8 @@ const PLANTS: Partial<Record<number, TreeKind>> = {
   [PLANTED.Palm]: 'palm',
   [PLANTED.Bush]: 'bush',
   [PLANTED.Blossom]: 'almond',
+  [PLANTED.Column]: 'poplar',
+  [PLANTED.Fir]: 'fir',
 };
 
 /** Leaves are darker here than by the sea. */
@@ -93,6 +98,9 @@ const PAINTS = [
 
 const LAMPS: Partial<Record<number, ModelKind>> = {
   [LampKind.Mast]: 'mast',
+  [LampKind.Arm]: 'arm',
+  [LampKind.Twin]: 'twin',
+  [LampKind.Sign]: 'sign',
   [LampKind.Pole]: 'pole',
   [LampKind.Post]: 'post',
 };

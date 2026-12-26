@@ -12,6 +12,14 @@ const IRONS = [0x2e3134, 0x2e3134, 0x3d4a42, 0x5b4636, 0xd8d6d0].map(rgb);
 const GREENS = [0x4c6b34, 0x587539, 0x435f33].map(rgb);
 const BLOCKWORK = [0xaaa49a, 0xb7b0a4, 0x9f998f, 0xc4b9a6, 0xa9745a].map(rgb);
 const SHEETS = [0x5a4a3e, 0x3c4347, 0x6b2f2a, 0x7f8587, 0x3f5a4c].map(rgb);
+/** Posts and panels of the walls along the motorway, and how much of their foot is concrete. */
+const SCREENS: readonly (readonly [Rgb, readonly Rgb[]])[] = [
+  [rgb(0x31404f), [0x2b62a8, 0x2f6bb4].map(rgb)],
+  [rgb(0x565a5c), [0xc9d2d2, 0xd1d9d8].map(rgb)],
+  [rgb(0x5e655c), [0x7d8f78, 0xa9b08c, 0x6b7d6c, 0xc3c39f].map(rgb)],
+  [rgb(0x4b4f52), [0xe4e5e1, 0xdadcd8].map(rgb)],
+];
+const CONCRETE = rgb(0xb9b6ae);
 const MESH = rgb(0x7d8a80);
 const BLACK = rgb(0x2b2d30);
 
@@ -93,6 +101,10 @@ function pier(g: GeoBuilder, at: P3, angle: number, tall: number, c: Rgb): void 
 export function enclose(lie: Lie, tile: Tile, yard: (x: number, z: number) => Yard): void {
   for (const { kind, line } of tile.fences) {
     if (kind < Fence.Rail) continue;
+    if (kind >= Fence.Screen) {
+      screen(lie, yard, line, SCREENS[kind - Fence.Screen]!);
+      continue;
+    }
     if (kind >= Fence.Line) {
       wire(lie, yard, line, kind === Fence.Drop);
       continue;
@@ -191,6 +203,40 @@ export function enclose(lie: Lie, tile: Tile, yard: (x: number, z: number) => Ya
           false,
         );
       }
+    }
+  }
+}
+
+/** A wall against noise: panels between posts, three and a half metres high, on a foot of concrete. */
+function screen(
+  lie: Lie,
+  yard: (x: number, z: number) => Yard,
+  line: Float32Array,
+  [post, panels]: readonly [Rgb, readonly Rgb[]],
+): void {
+  for (let i = 0; i + 3 < line.length; i += 2) {
+    const [ax, az, bx, bz] = [line[i]!, line[i + 1]!, line[i + 2]!, line[i + 3]!];
+    const long = Math.hypot(bx - ax, bz - az);
+    if (long < 0.5) continue;
+    const angle = Math.atan2(bz - az, bx - ax);
+    const parts = Math.max(1, Math.round(long / 4));
+    const spot = (t: number): P3 => {
+      const [x, z] = [ax + (bx - ax) * t, az + (bz - az) * t];
+      return [x, lie.height(x, z), z];
+    };
+    for (let k = 0; k < parts; k++) {
+      const [p, q] = [spot(k / parts), spot((k + 1) / parts)];
+      const y = yard((p[0] + q[0]) / 2, (p[2] + q[2]) / 2);
+      const s = new Stretch(y.solid, p, q, angle);
+      const luck = (n: number): number => hash2(Math.round(p[0]), Math.round(p[2]), n);
+      s.lay(-0.6, 0.85, 0.12, CONCRETE);
+      for (let n = 0; n < 3; n++) s.face(0.85 + n * 0.9, 1.75 + n * 0.9, 0.05, pick(panels, luck(n)));
+      s.lay(3.55, 3.63, 0.07, post);
+      const thin = 0.08 / (long / parts);
+      s.face(0.6, 3.75, 0.1, post, 0, thin);
+      const half = long / parts / 2;
+      const [x, z] = [(p[0] + q[0]) / 2, (p[2] + q[2]) / 2];
+      y.block(x, z, half, 0.12, angle, Math.min(p[1], q[1]) - 1, Math.max(p[1], q[1]) + 3.6, false);
     }
   }
 }

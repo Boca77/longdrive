@@ -2,7 +2,7 @@
 import { AIR } from '../render/light';
 import { type Bulb, Lamplight, type Lamps, PALE, type Pool, WARM } from '../render/lamplight';
 import type { City } from './city';
-import { GLOW, isLamp } from './models';
+import { GLOW, isLamp, isTwin } from './models';
 import type { SkopjeWorld } from './world';
 
 /** The light on the ground is known within this square, moved on in steps. */
@@ -42,18 +42,15 @@ export class CityLamps {
         const m = b.matrices;
         for (let i = 0; i * 16 < m.length; i++) {
           const o = i * 16;
-          const [px, py, pz] = [m[o + 12]! + m[o]! * reach, m[o + 13]!, m[o + 14]! + m[o + 2]! * reach];
-          if (Math.hypot(px - x, pz - z) > SEEN) continue;
+          const [mx, py, mz] = [m[o + 12]!, m[o + 13]!, m[o + 14]!];
+          if (Math.hypot(mx - x, mz - z) > SEEN) continue;
           this.numbers.set(`${s.id} ${b.kind} ${i}`, bulbs.length);
-          bulbs.push({
-            x: px,
-            y: py + up,
-            z: pz,
-            up,
-            size: b.kind === 'mast' ? 2.6 : 2.1,
-            color: b.kind === 'mast' ? PALE : WARM,
-          });
-          pools.push({ x: px, z: pz, y: py, r, raised: false });
+          for (const side of isTwin(b.kind) ? [reach, -reach] : [reach]) {
+            const [px, pz] = [mx + m[o]! * side, mz + m[o + 2]! * side];
+            const size = b.kind === 'mast' ? 2.6 : b.kind === 'lamp' ? 2.1 : 2.3;
+            bulbs.push({ x: px, y: py + up, z: pz, up, size, color: b.kind === 'mast' ? PALE : WARM });
+            pools.push({ x: px, z: pz, y: py, r, raised: false });
+          }
         }
       }
     }
@@ -78,7 +75,9 @@ export class CityLamps {
   private put(id: number): void {
     const l = this.world.looseAt(id);
     const n = l && this.numbers.get(`${l.square} ${l.kind} ${l.i}`);
-    if (n !== undefined) this.light.douse(n);
+    if (n === undefined) return;
+    this.light.douse(n);
+    if (isTwin(l!.kind)) this.light.douse(n + 1);
   }
 
   douse(id: number): void {

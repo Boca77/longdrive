@@ -4,5 +4,6 @@ package-lock.json
 playwright-report
 test-results
 tools/skopje/colours.json
+tools/skopje/lanes.json
 tools/skopje/missing.json
 tools/skopje/places.json

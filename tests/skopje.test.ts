@@ -469,7 +469,67 @@ describe('Skopje', () => {
       (e) => /Партизански одреди|Булевар Србија/.test(e.name) && e.oneway && e.way <= Way.Tertiary,
     );
     expect(wide.length).toBeGreaterThan(40);
-    expect(wide.filter((e) => latsOf(e).length === 3).length / wide.length).toBeGreaterThan(0.9);
+    expect(wide.filter((e) => latsOf(e).length >= 2).length / wide.length).toBeGreaterThan(0.9);
+    /** How many lanes there are both ways together, over most of the length of a street within a box. */
+    const most = (name: string, x0: number, z0: number, x1: number, z1: number): number => {
+      const long = new Map<number, number>();
+      for (const e of lie.edges) {
+        const [x, z] = [e.line[0]!, e.line[1]!];
+        if (!e.name.includes(name) || e.link || x < x0 || x > x1 || z < z0 || z > z1) continue;
+        const l = e.line;
+        let far = 0;
+        for (let i = 2; i < l.length; i += 2) far += Math.hypot(l[i]! - l[i - 2]!, l[i + 1]! - l[i - 1]!);
+        const n = e.lanes[0] + e.lanes[1];
+        long.set(n, (long.get(n) ?? 0) + far);
+      }
+      return [...long].sort((a, b) => b[1] - a[1])[0]![0];
+    };
+    expect(most('Партизански одреди', -1700, -600, -500, 0)).toBe(3);
+    expect(most('Методија Андонов Ченто', 5000, -1600, 6400, -700)).toBe(2);
+    expect(most('Борис Трајковски', 2600, 2900, 4800, 5000)).toBe(4);
+    // With more lanes one way than the other they still lie side by side, within the kerbs.
+    const uneven = lie.edges.filter((e) => e.lanes[1] && e.lanes[0] !== e.lanes[1]);
+    expect(uneven.length).toBeGreaterThan(20);
+    for (const e of uneven) {
+      const all = [...latsOf(e), ...latsOf(e, true).map((l) => -l)].sort((a, b) => a - b);
+      expect(all[0]!).toBeGreaterThan(-e.width / 2 + 1);
+      expect(all[all.length - 1]!).toBeLessThan(e.width / 2 - 1);
+      for (let i = 1; i < all.length; i++) expect(all[i]! - all[i - 1]!).toBeGreaterThan(2.4);
+    }
+  });
+
+  it('has bus lanes, and lamps, hedges and posts along its boulevards, none of them on the road', () => {
+    const paint = tiles.flatMap((t) => t.stripes);
+    expect(paint.filter((s) => s.kind === Stripe.BusLane).length).toBeGreaterThan(50);
+    expect(paint.filter((s) => s.kind === Stripe.Buses).length).toBeGreaterThan(30);
+    const lamps = tiles.flatMap((t) => t.lamps);
+    expect(lamps.filter((l) => l.kind === LampKind.Twin || l.kind === LampKind.Sign).length).toBeGreaterThan(
+      700,
+    );
+    expect(tiles.flatMap((t) => t.fences).filter((f) => f.kind >= Fence.Screen).length).toBeGreaterThan(20);
+    let [all, bad] = [0, 0];
+    for (const [x, z] of [
+      [-1500, -360],
+      [580, -330],
+      [850, 468],
+      [2790, 2000],
+    ] as const) {
+      const t = around(x, z);
+      const laid = lay(t);
+      for (const { x, z } of [
+        ...t.lamps.filter((l) => l.kind >= LampKind.Arm),
+        ...t.things.filter((b) => b.kind === ThingKind.Bollard),
+      ]) {
+        all++;
+        const [a, b] = [Math.floor((x - t.x0) * 2), Math.floor((z - t.z0) * 2)];
+        if (laid[b * LAID + a] === Lay.Road) bad++;
+      }
+      const yard = new Yard(lie);
+      enclose(lie, t, () => yard);
+      expect(yard.hard.every(Number.isFinite)).toBe(true);
+    }
+    expect(all).toBeGreaterThan(200);
+    expect(bad / all).toBeLessThan(0.02);
   });
 
   it('tells drivers at crossings where to stop, which lane to take and what is ahead', () => {

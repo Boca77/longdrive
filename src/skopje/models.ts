@@ -11,7 +11,12 @@ export const GLOW = {
   mast: { reach: 2.1, up: 8.9, r: 19 },
   pole: { reach: 1.5, up: 6.9, r: 14 },
   post: { reach: 1.3, up: 7.2, r: 15 },
+  arm: { reach: 2, up: 9.4, r: 19 },
+  twin: { reach: 2, up: 9.8, r: 19 },
+  sign: { reach: 2, up: 9.8, r: 19 },
 } as const;
+/** Those that shine to both sides. */
+export const isTwin = (kind: string): boolean => kind === 'twin' || kind === 'sign';
 export const isLamp = (kind: string): kind is keyof typeof GLOW => kind in GLOW;
 
 /** Where the wires hang: how high, and how far to the sides of the pole. */
@@ -42,6 +47,42 @@ function lamp(tall: boolean, sides: number): BufferGeometry {
     g.box(x - 0.13, up - 0.05, -0.13, x + 0.13, up - 0.03, 0.13, LIT, { bottom: true });
     g.glow = 0;
   }
+  return g.build();
+}
+
+/** As they stand along the boulevards: a tall pole of grey steel, and a flat lamp at the end of each arm. */
+function tall(arms: readonly number[], boards: boolean, sides: number): BufferGeometry {
+  const g = new GeoBuilder();
+  const { reach, up } = GLOW.arm;
+  const steel = rgb(0xa9adae);
+  const top = arms.length > 1 ? GLOW.twin.up : up;
+  g.cylinder(0, -0.3, 0, 0.13, top - 0.9, 0.07, sides, steel, { cap: false });
+  for (const s of arms) {
+    // Up from the pole in a bow, and then nearly level.
+    const n = sides > 4 ? 6 : 2;
+    const arm = steps(0, 1, n).map((t): P3 => [
+      s * (reach - 0.45) * t,
+      top - 0.95 + 1 * Math.sin((t * Math.PI) / 2),
+      0,
+    ]);
+    bar(g, arm, 0.04, steel, sides > 4 ? 5 : 3);
+    const [a, b] = [s * (reach - 0.5), s * (reach + 0.35)];
+    const [lo, hi] = [Math.min(a, b), Math.max(a, b)];
+    g.box(lo, top - 0.02, -0.14, hi, top + 0.1, 0.14, rgb(0x6d7275));
+    g.glow = 1;
+    g.box(lo + 0.1, top - 0.05, -0.1, hi - 0.1, top - 0.02, 0.1, LIT, { bottom: true });
+    g.glow = 0;
+  }
+  if (boards)
+    for (const s of [-1, 1]) {
+      const [lo, hi] = s > 0 ? [0.12, 1.35] : [-1.35, -0.12];
+      g.box(lo, 4.3, -0.09, hi, 5.1, 0.09, rgb(0x2c3036), { bottom: true });
+      for (const z of [-0.095, 0.095]) {
+        const p = (x: number, y: number): P3 => [z > 0 ? x : -x, y, z];
+        const [l, r] = z > 0 ? [lo + 0.06, hi - 0.06] : [-hi + 0.06, -lo - 0.06];
+        g.quad(p(l, 4.36), p(r, 4.36), p(r, 5.04), p(l, 5.04), rgb(s > 0 ? 0xd9dbd6 : 0x4c5a6e));
+      }
+    }
   return g.build();
 }
 
@@ -144,11 +185,26 @@ function bin(): BufferGeometry {
 
 /** Each of them close by, and simpler further off. */
 export const smallModels = (): Record<
-  'lamp' | 'mast' | 'post' | 'pole' | 'container' | 'bench' | 'stop' | 'tap' | 'bollard' | 'bin',
+  | 'lamp'
+  | 'mast'
+  | 'arm'
+  | 'twin'
+  | 'sign'
+  | 'post'
+  | 'pole'
+  | 'container'
+  | 'bench'
+  | 'stop'
+  | 'tap'
+  | 'bollard'
+  | 'bin',
   readonly BufferGeometry[]
 > => ({
   lamp: [lamp(false, 8), lamp(false, 4)],
   mast: [lamp(true, 8), lamp(true, 4)],
+  arm: [tall([1], false, 8), tall([1], false, 4)],
+  twin: [tall([1, -1], false, 8), tall([1, -1], false, 4)],
+  sign: [tall([1, -1], true, 8), tall([1, -1], true, 4)],
   post: [post(false, 7), post(false, 4)],
   pole: [post(true, 7), post(true, 4)],
   container: [container(true), container(false)],

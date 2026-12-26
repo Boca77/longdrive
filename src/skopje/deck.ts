@@ -6,6 +6,9 @@ import { CONCRETE, CONCRETE_DARK, LINE, PAVED_RGB } from './look';
 import { lanterns, mast, type Railing, railing } from './railings';
 import type { Viaduct } from './viaduct';
 
+/** Where the ring road runs on a bank between houses, with walls of green and grey panels against its noise. */
+const NOISE = { x: 740, z: -5340, far: 760, panels: [0x7d8f78, 0xa9b08c, 0x6b7d6c].map(rgb) } as const;
+
 /** A stretch of street that is carried: its line, how high it is, and the way across at each point. */
 export interface Run {
   id: number;
@@ -765,6 +768,24 @@ export function layDecks(
           mast(g, x, y, z, -r.ax[i + 1]! * side, -r.az[i + 1]! * side);
         }
       }
+      if (r.edge.way === Way.Motorway && r.edge.oneway && !r.edge.link && !r.bed && !r.on) {
+        // The ring road has its lamps in the middle, with an arm for either side. One side sees to them.
+        const [tx, tz] = [r.az[i]!, -r.ax[i]!];
+        if (tx * 0.83 + tz * 0.55 > 0 && Math.floor(r.s[i]! / 32) !== Math.floor(r.s[i + 1]! / 32)) {
+          const [x, y, z] = at(i + 1, -rim(-1) - 0.3, 0);
+          for (const s of [-1, 1]) mast(g, x, y, z, r.ax[i + 1]! * s, r.az[i + 1]! * s);
+        }
+        if (Math.hypot(mx - NOISE.x, mz - NOISE.z) < NOISE.far) {
+          const c = NOISE.panels[Math.floor(r.s[i]! / 8) % NOISE.panels.length]!;
+          const [a, b] = [at(i, rim(1) + 0.34, 0.2), at(i + 1, rim(1) + 0.34, 0.2)];
+          const up = (v: P3, h: number): P3 => [v[0], v[1] + h, v[2]];
+          for (const [k, tone] of [c, shade(c, 1.2), c].entries()) {
+            g.quad(up(a, k * 1.1), up(b, k * 1.1), up(b, k * 1.1 + 1.1), up(a, k * 1.1 + 1.1), tone);
+            g.quad(up(b, k * 1.1), up(a, k * 1.1), up(a, k * 1.1 + 1.1), up(b, k * 1.1 + 1.1), tone);
+          }
+          g.beam(a, up(a, 3.4), 0.09, dark);
+        }
+      }
       if (pier && open && !stone && !fine && !hung && high > 3.2) pillars(g, lie, r, i, free, hard, dark);
     }
     // Round where it meets others, so that no wedge stays open between them.
@@ -900,7 +921,7 @@ function marks(
   const all = Math.max(there + back, wide > 6 ? 4 : 1);
   const lane = (wide * 2) / all;
   for (let k = 1; k < all; k++) {
-    const middle = !r.edge.oneway && k === Math.round(all / 2);
+    const middle = !r.edge.oneway && k === (all === there + back ? back : Math.round(all / 2));
     const lat = -wide + k * lane;
     if (middle && all > 2) for (const e of [-0.12, 0.12]) strip(0, 1, lat + e, 0.05);
     else dashes(lat);
