@@ -216,7 +216,7 @@ function pillars(v: Viaduct, y: Yard, mine: Inside, lie: Lie, on: On): void {
       g.at = frame(p.x, low, p.z, p.angle);
       g.box(-0.55, -1, -0.75, 0.55, high, 0.75, CONCRETE, { base: shade(CONCRETE, 0.78) });
       // It spreads towards the beam it carries.
-      for (const e of [-1, 1])
+      for (const e of [-1, 1]) {
         g.quad(
           [e * 0.56, high - 1.3, e * 0.75],
           [e * 0.56, high - 1.3, -e * 0.75],
@@ -224,6 +224,21 @@ function pillars(v: Viaduct, y: Yard, mine: Inside, lie: Lie, on: On): void {
           [e * 0.56, high, e * 1.6],
           shade(CONCRETE, 0.94),
         );
+        g.quad(
+          [-e * 0.56, high - 1.3, e * 0.75],
+          [e * 0.56, high - 1.3, e * 0.75],
+          [e * 0.56, high, e * 1.6],
+          [-e * 0.56, high, e * 1.6],
+          shade(CONCRETE, 0.8),
+        );
+        g.quad(
+          [-0.56, high, Math.max(e * 0.75, e * 1.6)],
+          [0.56, high, Math.max(e * 0.75, e * 1.6)],
+          [0.56, high, Math.min(e * 0.75, e * 1.6)],
+          [-0.56, high, Math.min(e * 0.75, e * 1.6)],
+          CONCRETE,
+        );
+      }
       g.reset();
       y.block(p.x, p.z, 0.6, 0.8, p.angle, low - 2, low + high);
     }

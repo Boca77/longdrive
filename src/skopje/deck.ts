@@ -1,6 +1,7 @@
 /** Bridges, flyovers and the ramps up to them. */
 import { type Bare, strip } from '../render/bake';
 import { frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
+import { Cuttings } from './cutting';
 import { type Edge, Lay, LIFT, type Lie, TILE, Way } from './lie';
 import { CONCRETE, CONCRETE_DARK, LINE, PAVED_RGB } from './look';
 import { lanterns, mast, PAINTED, type Railing, railing, SANDSTONE } from './railings';
@@ -29,6 +30,8 @@ export interface Run {
   bed?: Great;
   /** Drawn elsewhere: it is only here to be stood on. */
   plain?: boolean;
+  /** The corners of a piece of deck in the fork of two others, and whether it is the last before the gap. */
+  fork?: { corners: [P3, P3, P3, P3]; last: boolean };
   /** The bridge that carries this street, if it is one of those. */
   on?: Run;
 }
@@ -211,6 +214,11 @@ const inPark = (r: Run): Railing | null => {
   return k < 0 ? null : k === PARK.length - 1 ? 'iron' : 'timber';
 };
 
+/** How wide the gap in the fork of two decks may become before it is left open. */
+const WEDGE = 4.5;
+/** Whether cars drive on it, and it is a deck of its own. */
+const driven = (r: Run): boolean => !r.on && !r.bed && !r.plain && r.edge.way <= Way.Service && r.n > 1;
+
 export class Decks {
   readonly runs: Run[] = [];
   private readonly cells = new Map<number, number[]>();
@@ -219,6 +227,8 @@ export class Decks {
     private readonly lie: Lie,
     edges: readonly Edge[] = lie.edges,
   ) {
+    // They begin and end where the ground was before.
+    lie.cuttings = null;
     for (const e of edges) if (e.deck) this.cut(e, e.deck);
     for (const b of GREATS) this.widen(b);
     if (lie.viaduct) this.carry(lie.viaduct);
@@ -227,6 +237,59 @@ export class Decks {
     const walks = this.runs.map((r) => this.beside(r));
     walks.forEach((w, k) => (this.runs[k]!.walk = w));
     this.index();
+    for (const r of [...this.runs]) for (const side of [-1, 1] as const) this.join(r, side);
+    this.index();
+    lie.cuttings = new Cuttings(this.runs);
+  }
+
+  /** Closes the wedge between a deck and another that turns away from it, up to where a rail may begin. */
+  private join(r: Run, side: 1 | -1): void {
+    if (!driven(r)) return;
+    const brink = r.half + r.walk[side > 0 ? 1 : 0];
+    let open: { s: number; wide: number; a: P3; b: P3 }[] = [];
+    const close = (): void => {
+      const tip = Math.min(...open.map((q) => q.wide));
+      const from = open.findIndex((q) => q.wide === tip);
+      // Two that run side by side all the way are no fork.
+      const fork = tip < 0.9 && (from === 0 || from === open.length - 1);
+      if (open.length > 1 && (fork || open.length < 7))
+        for (let k = 0; k + 1 < open.length; k++)
+          this.wedge(r, open[k]!, open[k + 1]!, from ? k === 0 : k + 2 === open.length);
+      open = [];
+    };
+    const all = r.s[r.n - 1]!;
+    const steps = Math.ceil(all / 1.5);
+    let i = 0;
+    for (let k = 0; k <= steps; k++) {
+      const s = (all * k) / steps;
+      while (i < r.n - 2 && r.s[i + 1]! < s) i++;
+      const t = (s - r.s[i]!) / (r.s[i + 1]! - r.s[i]! || 1);
+      const m = (l: Float32Array): number => l[i]! + (l[i + 1]! - l[i]!) * t;
+      const [x, y, z, ax, az] = [m(r.x), m(r.y), m(r.z), m(r.ax) * side, m(r.az) * side];
+      let found: { s: number; wide: number; a: P3; b: P3 } | null = null;
+      if (y - this.lie.height(x + ax * brink, z + az * brink) > 0.5)
+        for (let w = 0.05; w < WEDGE; w += 0.2) {
+          const [bx, bz] = [x + ax * (brink + w), z + az * (brink + w)];
+          const o = this.over(bx, y + 0.4, bz, 0, r);
+          if (!o || Math.abs(o.y - y) > 0.7) continue;
+          if (w > 0.1 && o.run.id > r.id && driven(o.run))
+            found = { s, wide: w, a: [x + ax * brink, y, z + az * brink], b: [bx, o.y, bz] };
+          break;
+        }
+      if (found) open.push(found);
+      else close();
+    }
+    close();
+  }
+
+  private wedge(r: Run, p: { a: P3; b: P3 }, q: { a: P3; b: P3 }, last: boolean): void {
+    const mid = ([a, b]: [P3, P3]): P3 => [(a[0] + b[0]) / 2, Math.min(a[1], b[1]), (a[2] + b[2]) / 2];
+    const [m, n] = [mid([p.a, p.b]), mid([q.a, q.b])];
+    const wide = Math.hypot(p.a[0] - p.b[0], p.a[2] - p.b[2]) + Math.hypot(q.a[0] - q.b[0], q.a[2] - q.b[2]);
+    const deck = new Float32Array([m[1], n[1]]);
+    const line = new Float32Array([m[0], m[2], n[0], n[2]]);
+    this.add({ ...r.edge, a: -1, b: -1, width: wide / 2 + 0.3, line, deck }, deck, 0, 1);
+    Object.assign(this.runs.at(-1)!, { plain: true, fork: { corners: [p.a, p.b, q.b, q.a], last } });
   }
 
   private index(): void {
@@ -372,8 +435,31 @@ export class Decks {
       let d = Infinity;
       for (let j = 0; j < n; j++) d = Math.min(d, Math.hypot(r.x[k]! - bed.x[j]!, r.z[k]! - bed.z[j]!));
       const flat = Math.abs(r.ax[k]! * first.ax[i]! + r.az[k]! * first.az[i]!) > 0.9;
-      if (flat && d < b.wide / 2 + 1 && Math.abs(r.y[k]! - bed.y[i]!) < 2.4) r.on = bed;
+      if (!flat || d >= b.wide / 2 + 1 || Math.abs(r.y[k]! - bed.y[i]!) >= 2.4) continue;
+      r.on = bed;
+      if (r.edge.way < Way.Pedestrian) this.reach(r, bed);
     }
+  }
+
+  /** Lets lanes begin and end where the bridge below them does, or a strip of bare concrete lies across. */
+  private reach(r: Run, bed: Run): void {
+    for (const [e, inner] of [
+      [0, 1],
+      [r.n - 1, r.n - 2],
+    ] as const) {
+      const [dx, dz] = [r.x[e]! - r.x[inner]!, r.z[e]! - r.z[inner]!];
+      const l = Math.hypot(dx, dz) || 1;
+      for (const k of [0, bed.n - 1]) {
+        const gap = ((bed.x[k]! - r.x[e]!) * dx + (bed.z[k]! - r.z[e]!) * dz) / l;
+        const off = Math.hypot(bed.x[k]! - r.x[e]!, bed.z[k]! - r.z[e]!);
+        if (gap < 0.05 || gap > 5 || off > bed.half + 5) continue;
+        r.y[e]! += ((r.y[e]! - r.y[inner]!) / l) * gap;
+        r.x[e]! += (dx / l) * gap;
+        r.z[e]! += (dz / l) * gap;
+      }
+    }
+    for (let i = 1; i < r.n; i++)
+      r.s[i] = r.s[i - 1]! + Math.hypot(r.x[i]! - r.x[i - 1]!, r.z[i]! - r.z[i - 1]!);
   }
 
   /** The stretches of a street that are up on something, each from ground to ground. */
@@ -562,6 +648,14 @@ export function layDecks(
   const hard: number[] = [];
   const mine = (x: number, z: number): boolean => x >= x0 && x < x0 + TILE && z >= z0 && z < z0 + TILE;
   for (const r of decks.runs) {
+    if (r.fork && mine(r.x[0]!, r.z[0]!)) {
+      const [a, b, c, d] = r.fork.corners;
+      const up = (b[2] - a[2]) * (c[0] - a[0]) - (b[0] - a[0]) * (c[2] - a[2]) > 0;
+      const low = (p: P3): P3 => [p[0], p[1] - THICK, p[2]];
+      const [p, q, s, t] = up ? [a, b, c, d] : [b, a, d, c];
+      g.quad(p, q, s, t, PAVED_RGB[Lay.Road]!);
+      g.quad(low(q), low(p), low(t), low(s), CONCRETE_DARK);
+    }
     if (r.plain) continue;
     if (r.bed) great(g, lie, r, r.bed, mine, hard, close);
     // People walk on the pavement of the bridge itself.
@@ -592,7 +686,7 @@ export function layDecks(
         : park
           ? [park === 'iron' ? SANDSTONE : PAINTED, shade(PLANKS, 0.7)]
           : [CONCRETE, CONCRETE_DARK];
-    if (fine) spans(g, lie, r, mine);
+    if (fine && r.s[r.n - 1]! > 12) spans(g, lie, r, mine);
     const hung = isHung(r);
     if (hung) cables(g, lie, r, mine, hard);
     const at = (i: number, lat: number, dy: number): P3 => [
@@ -603,6 +697,49 @@ export function layDecks(
     const ground = (i: number, lat: number): number =>
       lie.height(r.x[i]! + r.ax[i]! * lat, r.z[i]! + r.az[i]! * lat);
     const out = r.half + 0.28;
+    /** How high a piece stands above the ground, and whether it is open below. */
+    const piece = (i: number): { high: number; open: boolean } => {
+      const [mx, mz] = [(r.x[i]! + r.x[i + 1]!) / 2, (r.z[i]! + r.z[i + 1]!) / 2];
+      const my = (r.y[i]! + r.y[i + 1]!) / 2;
+      // Beside the old bridge stairs go down on both sides of where it lies on the ground.
+      const high =
+        my -
+        Math.min(
+          lie.height(mx, mz),
+          ...(stone
+            ? [out, -out].map((l) => lie.height(mx + r.ax[i]! * (l + 0.6), mz + r.az[i]! * (l + 0.6)))
+            : []),
+        );
+      // Over a street it is open below as well, however little of the piece that is.
+      const bridges =
+        high > 1.6 &&
+        [0.05, 0.25, 0.5, 0.75, 0.95].some((t) =>
+          [-out, 0, out].some((lat) => {
+            const [a, b] = [at(i, lat, 0), at(i + 1, lat, 0)];
+            const [x, z] = [a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t];
+            return drives(x, z) && a[1] + (b[1] - a[1]) * t - lie.height(x, z) > 3;
+          }),
+        );
+      return { high, open: high > OPEN || bridges };
+    };
+    /** The wall across the end of a bank, under the deck that goes on from there. */
+    const abut = (i: number, ahead: 1 | -1): void => {
+      const [from, to] = [-rim(-1) - 0.28, rim(1) + 0.28];
+      const n = Math.max(1, Math.round((to - from) / 2));
+      for (let k = 0; k < n; k++) {
+        const [u, v] = [k, k + 1].map((q) =>
+          ahead > 0 ? to - ((to - from) * q) / n : from + ((to - from) * q) / n,
+        );
+        const foot = (lat: number): number => Math.min(ground(i, lat) - 0.6 - r.y[i]!, -0.05);
+        g.quad(
+          at(i, u!, foot(u!)),
+          at(i, v!, foot(v!)),
+          at(i, v!, -0.015),
+          at(i, u!, -0.015),
+          shade(wall, 0.9),
+        );
+      }
+    };
     let due = 11;
     for (let i = 0; i < r.n - 1; i++) {
       const [mx, mz] = [(r.x[i]! + r.x[i + 1]!) / 2, (r.z[i]! + r.z[i + 1]!) / 2];
@@ -657,26 +794,7 @@ export function layDecks(
       const carried = r.edge.way === Way.Rail && !!lie.viaduct?.find(mx, mz, 1);
       if (r.edge.way === Way.Rail) track(g, close?.(mx, mz) ?? null, at, i, long);
       if (carried) continue;
-      // Beside the old bridge stairs go down on both sides of where it lies on the ground.
-      const high =
-        my -
-        Math.min(
-          lie.height(mx, mz),
-          ...(stone
-            ? [out, -out].map((l) => lie.height(mx + r.ax[i]! * (l + 0.6), mz + r.az[i]! * (l + 0.6)))
-            : []),
-        );
-      // Over a street it is open below as well, however little of the piece that is.
-      const bridges =
-        high > 1.6 &&
-        [0.05, 0.25, 0.5, 0.75, 0.95].some((t) =>
-          [-out, 0, out].some((lat) => {
-            const [a, b] = [at(i, lat, 0), at(i + 1, lat, 0)];
-            const [x, z] = [a[0] + (b[0] - a[0]) * t, a[2] + (b[2] - a[2]) * t];
-            return drives(x, z) && a[1] + (b[1] - a[1]) * t - lie.height(x, z) > 3;
-          }),
-        );
-      const open = high > OPEN || bridges;
+      const { high, open } = piece(i);
       if (open && !stone && !r.bed && !r.on) {
         g.quad(
           at(i, rim(1) + 0.28, -deep),
@@ -688,6 +806,10 @@ export function layDecks(
       }
       if (r.edge.way <= Way.Unclassified && !r.edge.link && r.half > 2.4) marks(paint, r, at, i, long);
       if (r.bed || r.on) continue;
+      if (!open && !stone) {
+        if (i === 0 ? high > 0.3 : piece(i - 1).open) abut(i, -1);
+        if (i === r.n - 2 ? high > 0.3 : piece(i + 1).open) abut(i + 1, 1);
+      }
       for (const side of [-1, 1]) {
         const brink = rim(side);
         const lat = side * (brink + 0.28);
@@ -727,9 +849,34 @@ export function layDecks(
           );
         };
         if (stone) arches(g, lie, r, i, side, out, STONE);
-        else if (!joined || open) face(lat, low, joined ? 0 : 0.02, open ? wall : shade(wall, 0.95));
+        else if (!joined || (open && beside && beside.y < my + 0.05))
+          face(lat, low, joined ? 0 : 0.02, open ? wall : shade(wall, 0.95));
         if (joined || met || high < 0.55) {
-          if (!joined) g.quad(...edge(at, i, side, brink, brink + 0.28), wall);
+          if (joined && !open) continue;
+          // In pieces, as it may not lie across the lanes of the street that comes in.
+          const crossed = met || joined;
+          const parts = crossed ? Math.max(1, Math.round(long)) : 1;
+          const [a, b, c, d] = edge(at, i, side, brink, brink + 0.28);
+          const mix = (u: P3, v: P3, t: number): P3 => [
+            u[0] + (v[0] - u[0]) * t,
+            u[1] + (v[1] - u[1]) * t,
+            u[2] + (v[2] - u[2]) * t,
+          ];
+          for (let k = 0; k < parts; k++) {
+            const [t, u] = [k / parts, (k + 1) / parts];
+            const [x, y, z] = mix(mix(a, d, (t + u) / 2), mix(b, c, (t + u) / 2), 0.5);
+            const o = crossed ? decks.over(x, y + 0.3, z, 0, r) : null;
+            // A little below those lanes, as they may leave a slit there.
+            const sunk = o && Math.abs(o.y - y) < 0.75 ? 0.03 : 0;
+            const low = (v: P3): P3 => [v[0], v[1] - sunk, v[2]];
+            g.quad(
+              low(mix(a, d, t)),
+              low(mix(b, c, t)),
+              low(mix(b, c, u)),
+              low(mix(a, d, u)),
+              sunk ? top : wall,
+            );
+          }
           continue;
         }
         const tall = 0.85;
@@ -833,7 +980,38 @@ export function layDecks(
         continue;
       if (r.y[end]! - lie.height(x, z) < 0.5) continue;
       const wide = r.half + Math.min(...r.walk);
-      g.cylinder(x, r.y[end]! - THICK, z, wide, r.y[end]! - 0.012, wide, 14, dark, { capColor: top });
+      const inner = end ? end - 1 : 1;
+      const [dx, dz] = [x - r.x[inner]!, z - r.z[inner]!];
+      const l = Math.hypot(dx, dz) || 1;
+      const [fx, fz] = [x + (dx / l) * (wide + 1), z + (dz / l) * (wide + 1)];
+      // A street that was never built any further has a wall across its end.
+      if (
+        r.edge.way <= Way.Service &&
+        r.y[end]! - lie.height(fx, fz) > 1.5 &&
+        !lie.edges.some((e) => e !== r.edge && (e.a === node || e.b === node))
+      ) {
+        const [ox, oz] = [x - (dx / l) * 0.4, z - (dz / l) * 0.4];
+        const angle = Math.atan2(dx, -dz);
+        const out = rim(1) + 0.28;
+        g.at = frame(ox, r.y[end]! - THICK, oz, angle);
+        g.box(-out, 0, -0.15, out, THICK + 0.95, 0.15, CONCRETE);
+        g.reset();
+        hard.push(ox, oz, out, 0.2, angle, r.y[end]! - THICK, r.y[end]! + 1, 0);
+        continue;
+      }
+      // On a slope it slopes as well, or half of it would stand out like a plate.
+      const rise = (r.y[end]! - r.y[inner]!) / l;
+      const rim_ = (k: number, down: number): P3 => {
+        const a = (k / 14) * Math.PI * 2;
+        const [px, pz] = [Math.cos(a) * wide, Math.sin(a) * wide];
+        const y = r.y[end]! + ((px * dx + pz * dz) / l) * rise - down;
+        return [x + px, y, z + pz];
+      };
+      const middle: P3 = [x, r.y[end]! - 0.012, z];
+      for (let k = 0; k < 14; k++) {
+        g.quad(rim_(k + 1, 0.012), rim_(k, 0.012), middle, middle, top);
+        g.quad(rim_(k + 1, THICK), rim_(k, THICK), rim_(k, 0.012), rim_(k + 1, 0.012), dark);
+      }
     }
   }
   return {
@@ -987,7 +1165,9 @@ function great(
   /** The underside: thin in the middle of a span, and deep over the piers. */
   const under = (s: number): number => {
     const p = at(s, 0);
-    if (s <= from || s >= to) return Math.min(p.low - 0.4, p.y - 0.9);
+    // On the banks the walls go down into the ground, wherever across the bridge it lies lowest.
+    if (s <= from || s >= to)
+      return Math.min(p.low - 0.4, at(s, half + 0.4).low - 0.4, at(s, -half - 0.4).low - 0.4, p.y - 0.9);
     const u = (((s - from) / span) % 1) * 2 - 1;
     const room = Math.max(0.6, p.y - p.low - 1.1);
     const k = b.arch ? 1 - Math.sqrt(Math.max(0, 1 - u * u)) : u * u;
@@ -1055,6 +1235,14 @@ function great(
     const [e, f, h, i] = [at(s0, -half), at(s0, half), at(s1, half), at(s1, -half)];
     g.quad([f.x, d0, f.z], [e.x, d0, e.z], [i.x, d1, i.z], [h.x, d1, h.z], dark);
   }
+  // The two ends are walls too, or one could look into the bridge where the ground beside it falls away.
+  for (const s of [0, all]) {
+    const p = at(s, 0);
+    if (!mine(p.x, p.z)) continue;
+    const [l, m] = s === 0 ? [at(s, half), at(s, -half)] : [at(s, -half), at(s, half)];
+    const low = Math.min(under(s), l.low - 0.4, m.low - 0.4);
+    g.quad([m.x, low, m.z], [l.x, low, l.z], [l.x, l.y, l.z], [m.x, m.y, m.z], shade(b.c, 0.86), b.c);
+  }
   for (let k = 1; k < b.spans; k++) {
     const s = from + span * k;
     const p = at(s, 0);
@@ -1115,13 +1303,18 @@ function spans(g: GeoBuilder, lie: Lie, r: Run, mine: (x: number, z: number) => 
   const steps = 12;
   for (let k = 0; k < n; k++) {
     const [s0, s1] = [(all * k) / n, (all * (k + 1)) / n];
-    for (const lat of [-r.half * 0.8, 0, r.half * 0.8])
+    for (const lat of [-r.half * 0.8, 0, r.half * 0.8]) {
+      // How far it comes down at both its ends. What the ground does in between is no matter.
+      const [f0, f1] = [s0, s1].map((s) => {
+        const deck = at(s, lat, (d) => d)[1];
+        return Math.max(at(s, lat, (_, ground) => ground)[1] - 0.5 - deck, -THICK - 4.85);
+      }) as [number, number];
       for (let j = 0; j < steps; j++) {
         const rib = (m: number): P3 => {
           const u = (m / steps) * 2 - 1;
-          return at(s0 + ((s1 - s0) * m) / steps, lat, (deck, ground) => {
+          return at(s0 + ((s1 - s0) * m) / steps, lat, (deck) => {
             const crown = deck - THICK - 0.25;
-            const foot = Math.max(ground - 0.5, crown - 4.6);
+            const foot = Math.min(crown, deck + f0 + (f1 - f0) * (m / steps));
             return foot + (crown - foot) * (1 - u * u);
           });
         };
@@ -1129,15 +1322,18 @@ function spans(g: GeoBuilder, lie: Lie, r: Run, mine: (x: number, z: number) => 
         if (!mine((a[0] + b[0]) / 2, (a[2] + b[2]) / 2)) continue;
         g.beam(a, b, 0.34, shade(PALE, 0.93));
       }
-    if (!k) continue;
-    const p = at(s0, 0, (_, ground) => ground - 1);
-    const q = at(s0, 0, (deck) => deck - THICK);
-    if (!mine(p[0], p[2])) continue;
-    const e = at(s0, 1, (deck) => deck);
-    g.at = frame(p[0], 0, p[2], Math.atan2(e[2] - p[2], e[0] - p[0]));
-    g.box(-r.half - 0.5, p[1], -1, r.half + 0.5, q[1] - 3.6, 1, PALE);
-    g.box(-r.half, q[1] - 3.6, -0.6, r.half, q[1], 0.6, shade(PALE, 0.95));
-    g.reset();
+    }
+    // One between any two arches, and where the ways round the middle of a bridge part and meet.
+    for (const s of n > 1 ? (k ? [s0] : []) : [s0, s1]) {
+      const p = at(s, 0, (_, ground) => ground - 1);
+      const q = at(s, 0, (deck) => deck - THICK);
+      if (!mine(p[0], p[2]) || q[1] - p[1] < 4.5) continue;
+      const e = at(s, 1, (deck) => deck);
+      g.at = frame(p[0], 0, p[2], Math.atan2(e[2] - p[2], e[0] - p[0]));
+      g.box(-r.half - 0.5, p[1], -1, r.half + 0.5, q[1] - 3.6, 1, PALE);
+      g.box(-r.half, q[1] - 3.6, -0.6, r.half, q[1], 0.6, shade(PALE, 0.95));
+      g.reset();
+    }
   }
 }
 

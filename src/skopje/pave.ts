@@ -139,6 +139,9 @@ export function picture(
   return out;
 }
 
+/** How often a triangle is cut up at most: at a cliff there would be no end to it. */
+const DEEPEST = 12;
+
 /** Puts flat shapes onto uneven land. */
 export class Drape {
   constructor(
@@ -146,17 +149,23 @@ export class Drape {
     readonly out: GeoBuilder,
   ) {}
 
+  /** Whether a bridge takes over here from what lies on the ground. */
+  private under(x: number, z: number): boolean {
+    return !!this.lie.cuttings?.lane(x, z, this.lie.paving(x, z), 0.8);
+  }
+
   private spot(x: number, z: number, lift: number, c: Rgb): number {
     const [sx, sz] = this.lie.slope(x, z);
     const l = Math.hypot(sx, 1, sz);
+    if (this.under(x, z)) lift = -0.2;
     return this.out.vertex([x, this.lie.paving(x, z) + lift, z], [-sx / l, 1 / l, -sz / l], c);
   }
 
   /** Whether the land between two places is too far from straight. Says the same of both ways round. */
   private bent(ax: number, az: number, bx: number, bz: number): boolean {
     const far = Math.hypot(bx - ax, bz - az);
+    if (far > 40 || (far > 0.7 && this.under(ax, az) !== this.under(bx, bz))) return true;
     if (far < 5) return false;
-    if (far > 40) return true;
     const { lie } = this;
     const [a, b] = [lie.paving(ax, az), lie.paving(bx, bz)];
     for (const t of far > 16 ? [0.25, 0.5, 0.75] : [0.5]) {
@@ -168,16 +177,6 @@ export class Drape {
 
   private apart(p: readonly [number, number], q: readonly [number, number]): number {
     return Math.hypot(p[0] - q[0], p[1] - q[1]);
-  }
-
-  /** Too narrow a triangle to be worth cutting up. */
-  private thin(
-    p: readonly [number, number],
-    q: readonly [number, number],
-    r: readonly [number, number],
-  ): boolean {
-    const twice = Math.abs((q[1] - p[1]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[1] - p[1]));
-    return twice < 0.06 * Math.max(this.apart(p, q), this.apart(q, r), this.apart(r, p));
   }
 
   /** An outline with holes. */
@@ -206,34 +205,34 @@ export class Drape {
       }
       return m;
     };
-    const todo: [number, number, number][] = [];
+    // With how often each has been cut up already.
+    const todo: [number, number, number, number][] = [];
     for (const [a, b, d] of faces as [number, number, number][]) {
       const [p, q, r] = [place[a]!, place[b]!, place[d]!];
       const up = (q[1] - p[1]) * (r[0] - p[0]) - (q[0] - p[0]) * (r[1] - p[1]);
       if (Math.abs(up) < 1e-4) continue;
-      todo.push(up > 0 ? [a, b, d] : [a, d, b]);
+      todo.push(up > 0 ? [a, b, d, 0] : [a, d, b, 0]);
     }
     while (todo.length) {
-      const [a, b, d] = todo.pop()!;
-      if (this.thin(place[a]!, place[b]!, place[d]!)) {
-        this.out.face(at[a]!, at[b]!, at[d]!);
-        continue;
-      }
-      const [ab, bd, da] = [half(a, b), half(b, d), half(d, a)];
+      const [a, b, d, times] = todo.pop()!;
+      const more = times + 1;
+      // Even the thinnest are cut up: between a long straight edge and land that is not, they would stand upright.
+      const [ab, bd, da] = times < DEEPEST ? [half(a, b), half(b, d), half(d, a)] : [-1, -1, -1];
       const n = +(ab >= 0) + +(bd >= 0) + +(da >= 0);
       if (!n) this.out.face(at[a]!, at[b]!, at[d]!);
-      else if (n === 3) todo.push([a, ab, da], [ab, b, bd], [da, bd, d], [ab, bd, da]);
+      else if (n === 3)
+        todo.push([a, ab, da, more], [ab, b, bd, more], [da, bd, d, more], [ab, bd, da, more]);
       else if (n === 1) {
-        if (ab >= 0) todo.push([a, ab, d], [ab, b, d]);
-        else if (bd >= 0) todo.push([b, bd, a], [bd, d, a]);
-        else todo.push([d, da, b], [da, a, b]);
+        if (ab >= 0) todo.push([a, ab, d, more], [ab, b, d, more]);
+        else if (bd >= 0) todo.push([b, bd, a, more], [bd, d, a, more]);
+        else todo.push([d, da, b, more], [da, a, b, more]);
       } else {
         // One corner off, and the rest across its shorter diagonal.
         const [p, q, r, m, n] = ab < 0 ? [d, a, b, da, bd] : bd < 0 ? [a, b, d, ab, da] : [b, d, a, bd, ab];
-        todo.push([p, m, n]);
+        todo.push([p, m, n, more]);
         if (this.apart(place[m]!, place[r]!) < this.apart(place[q]!, place[n]!))
-          todo.push([m, q, r], [m, r, n]);
-        else todo.push([m, q, n], [q, r, n]);
+          todo.push([m, q, r, more], [m, r, n, more]);
+        else todo.push([m, q, n, more], [q, r, n, more]);
       }
     }
   }
@@ -533,6 +532,9 @@ export function layStreets(
   // The edge of the square is no edge of the pavement.
   const keep = (x: number, z: number): boolean =>
     x > x0 + 0.05 && x < x0 + TILE - 0.05 && z > z0 + 0.05 && z < z0 + TILE - 0.05;
+  // Nor is the end of a street where a bridge takes over from it.
+  const kerbed = (x: number, z: number): boolean =>
+    keep(x, z) && !lie.cuttings?.lane(x, z, lie.paving(x, z));
   const beside = (x: number, z: number): boolean => {
     const [i, j] = [Math.floor((x - x0) * 2), Math.floor((z - z0) * 2)];
     return !!laid && i >= 0 && j >= 0 && i < LAID && j < LAID && laid[j * LAID + i] === Lay.Road;
@@ -557,10 +559,10 @@ export function layStreets(
     on.shape(rings, lift, lay === Lay.Plaza && onSquare(px, pz) ? COBBLES : PAVED_RGB[lay]!);
     if (lay === Lay.Walk || lay === Lay.Plaza || lay === Lay.Verge)
       rings.forEach((r, i) => {
-        on.side(r, i > 0, lift, -0.06, KERB, keep);
+        on.side(r, i > 0, lift, -0.06, KERB, kerbed);
         // Kerbstones of grey concrete, a little lighter where the last ones were put in, and high round grass.
         if (lay !== Lay.Plaza)
-          on.kerb(r, i > 0, lift, () => STONES, keep, beside, lay === Lay.Verge ? 0.13 : 0.02);
+          on.kerb(r, i > 0, lift, () => STONES, kerbed, beside, lay === Lay.Verge ? 0.13 : 0.02);
       });
   }
   const paint = new Drape(lie, painted);

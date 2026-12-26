@@ -139,10 +139,14 @@ const HALF_RATE = 1000 / 30;
 
 const ORDER: readonly Tier[] = ['low', 'medium', 'high'];
 
+/** Whether there is no graphics card to draw with, and the processor has to do it. */
+export const unaided = (renderer: string): boolean =>
+  /swiftshader|llvmpipe|software|basic render/i.test(renderer);
+
 /** First guess from what the browser reveals; the governor corrects it within seconds. */
 export function guessTier(renderer: string, touch: boolean, cores: number): Tier {
   const gpu = renderer.toLowerCase();
-  if (/swiftshader|llvmpipe|software|basic render/.test(gpu)) return 'low';
+  if (unaided(gpu)) return 'low';
   if (/rtx|radeon rx|radeon pro|arc a|apple m\d/.test(gpu)) return 'high';
   // Phones get what they can keep up for an hour without running hot.
   if (touch) return 'low';
@@ -163,6 +167,8 @@ export class Governor {
   tier: Tier;
   private readonly times: number[] = [];
   private cooldown = 2;
+  /** How many frames in a row took more than a second. */
+  private long = 0;
   private ceiling: number;
   private capped = false;
 
@@ -179,12 +185,15 @@ export class Governor {
 
   /** Feeds one frame time in ms. Returns true when `scale` or `tier` changed. */
   sample(ms: number, dt: number): boolean {
-    // Tab switches and debugger pauses are not slowness.
-    if (ms > 1000) return false;
+    // Tab switches and debugger pauses are not slowness. One long frame after another is.
+    this.long = ms > 1000 ? this.long + 1 : 0;
+    if (ms > 1000 && this.long < 3) return false;
     this.times.push(ms);
     if (this.times.length > 90) this.times.shift();
     this.cooldown -= dt;
-    if (this.cooldown > 0 || this.times.length < 60) return false;
+    // Where every frame takes an age, nobody can wait for sixty of them.
+    const enough = this.times.length >= 60 || (this.times.length >= 6 && this.times.every((t) => t > 250));
+    if (this.cooldown > 0 || !enough) return false;
     const median = [...this.times].sort((a, b) => a - b)[this.times.length >> 1]!;
     const slow = median > this.targetMs * 1.28;
     // Vsync hides headroom, so only climb when frames are comfortably on time.

@@ -237,6 +237,25 @@ describe('Skopje', () => {
     ).toBeGreaterThan(0.6);
   });
 
+  it('keeps the ground below its bridges, and kerbs off their lanes', () => {
+    const decks = new Decks(lie);
+    for (const r of decks.runs) {
+      const all = r.s[r.n - 1]!;
+      // Outside the map the land is not known.
+      if (r.plain || all > 5000) continue;
+      for (let i = 0; i < r.n; i++) {
+        const [x, z] = [r.x[i]!, r.z[i]!];
+        if (r.s[i]! < 2.6 || all - r.s[i]! < 2.6 || Math.abs(x) > 9000 || z < -6500 || z > 7500) continue;
+        for (const u of [-0.9, 0, 0.9]) {
+          const [px, pz] = [x + r.ax[i]! * r.half * u, z + r.az[i]! * r.half * u];
+          const above = lie.height(px, pz) - r.y[i]!;
+          if (above < 3) expect(above, `${r.id} at ${x}, ${z}`).toBeLessThan(0.02);
+        }
+      }
+    }
+    expect(decks.runs.filter((r) => r.fork).length).toBeGreaterThan(20);
+  });
+
   it('hangs two of its footbridges from cables', () => {
     expect(new Decks(lie).runs.filter(isHung)).toHaveLength(2);
   });

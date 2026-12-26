@@ -1,6 +1,7 @@
 /** The lie of the land in and around Skopje, and what is known of the whole city from the start. */
 import { clamp, lerp, smoothstep } from '../core/math';
 import { Quay } from './bank';
+import type { Cuttings } from './cutting';
 import { Landings } from './landing';
 import { Reader } from './read';
 import { terrace } from './terrace';
@@ -120,6 +121,9 @@ export class Lie {
 
   private readonly landings: Landings;
 
+  /** What keeps the ground from standing out of the bridges, once those are known. */
+  cuttings: Cuttings | null = null;
+
   /** What carries the railway through the middle of the city, and the platforms on it. */
   readonly viaduct: Viaduct | null = null;
 
@@ -230,7 +234,11 @@ export class Lie {
     const built = terrace(x, z);
     if (built !== null) return built;
     const raw = this.landed(x, z);
-    return this.quay ? this.quay.height(x, z, raw) : raw;
+    return this.dug(x, z, this.quay ? this.quay.height(x, z, raw) : raw);
+  }
+
+  private dug(x: number, z: number, h: number): number {
+    return this.cuttings ? this.cuttings.below(x, z, h) : h;
   }
 
   /** The same without the stairs of the quay, for the paving that runs on below them. */
@@ -238,7 +246,7 @@ export class Lie {
     const built = terrace(x, z);
     if (built !== null) return built;
     const raw = this.landed(x, z);
-    return this.quay ? this.quay.height(x, z, raw, false) : raw;
+    return this.dug(x, z, this.quay ? this.quay.height(x, z, raw, false) : raw);
   }
 
   /** The land, but level from side to side where a street comes down from a bridge, as the bridge is. */
@@ -248,8 +256,8 @@ export class Lie {
       const [dx, dz] = [x - p.x, z - p.z];
       const s = dx * p.ux + dz * p.uz;
       const t = Math.abs(dz * p.ux - dx * p.uz);
-      if (s < -8 || s > 14 || t > p.half + 5) continue;
-      const w = smoothstep(-8, -3, s) * (1 - smoothstep(2, 14, s)) * (1 - smoothstep(p.half, p.half + 5, t));
+      if (s < -8 || s > 14 || t > p.half + 3) continue;
+      const w = smoothstep(-8, -3, s) * (1 - smoothstep(2, 14, s)) * (1 - smoothstep(p.half, p.half + 3, t));
       if (w > 0) h = lerp(h, this.land(p.x + p.ux * s, p.z + p.uz * s), w);
     }
     return h;

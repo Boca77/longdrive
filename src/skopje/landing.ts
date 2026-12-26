@@ -19,7 +19,27 @@ export class Landings {
   private readonly cells = new Map<number, Landing[]>();
 
   constructor(edges: readonly Edge[]) {
-    for (const { way, deck, line, width } of edges) {
+    // Where a stretch of deck begins or ends with its street, and which way it goes from there.
+    const tips = new Map<string, [Edge, number, number][]>();
+    const at = (x: number, z: number): string => `${Math.round(x)},${Math.round(z)}`;
+    for (const e of edges) {
+      const n = e.deck?.length ?? 0;
+      if (n < 2) continue;
+      for (const [i, j] of [
+        [0, 1],
+        [n - 1, n - 2],
+      ] as const) {
+        if (Number.isNaN(e.deck![i]! + e.deck![j]!)) continue;
+        const [x, z] = [e.line[i * 2]!, e.line[i * 2 + 1]!];
+        const [dx, dz] = [e.line[j * 2]! - x, e.line[j * 2 + 1]! - z];
+        const l = Math.hypot(dx, dz) || 1;
+        const list = tips.get(at(x, z)) ?? [];
+        list.push([e, dx / l, dz / l]);
+        tips.set(at(x, z), list);
+      }
+    }
+    for (const edge of edges) {
+      const { way, deck, line, width } = edge;
       if (!deck || way > DRIVEN) continue;
       const up = (i: number): boolean => !Number.isNaN(deck[i] ?? NaN);
       const n = deck.length;
@@ -31,6 +51,9 @@ export class Landings {
           const [x, z] = [line[i * 2]!, line[i * 2 + 1]!];
           const [dx, dz] = [x - line[(i - s) * 2]!, z - line[(i - s) * 2 + 1]!];
           const l = Math.hypot(dx, dz) || 1;
+          // Another bridge goes on from here.
+          if (tips.get(at(x, z))?.some(([e, ux, uz]) => e !== edge && (ux * dx + uz * dz) / l > 0.3))
+            continue;
           this.put({ x, z, ux: dx / l, uz: dz / l, half: width / 2 + 0.6 });
         }
       }

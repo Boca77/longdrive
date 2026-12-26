@@ -55,7 +55,7 @@ import { StudioPanel } from '../ui/studioPanel';
 import { PIECE_KINDS } from '../world/works';
 import { Flight } from './flight';
 import { Wreckage } from './wreckage';
-import { Governor, guessTier, TIERS } from './quality';
+import { Governor, guessTier, TIERS, unaided } from './quality';
 import { share, signed } from './share';
 import { type Deeds, earned, has, HORNS, madeUp, PAINTS, PLAIN, specOf, STICKERS, TUNING } from './garage';
 import { loadSettings, saveSettings, type Settings, type Tier } from './settings';
@@ -461,11 +461,14 @@ export class Game {
 
   private createGovernor(gpu = gpuName(this.renderer)): Governor {
     const touch = window.matchMedia('(pointer: coarse)').matches;
-    return new Governor(
+    const governor = new Governor(
       firstTier(gpu, this.settings),
       this.settings.quality === 'auto',
       touch ? 'low' : 'high',
     );
+    // Every point costs dearly there, so it begins with as few as it may.
+    if (unaided(gpu)) governor.scale = 0.5;
+    return governor;
   }
 
   /** Starts the frame loop and shows the title. */

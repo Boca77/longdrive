@@ -1,5 +1,6 @@
 /** The player's car, whichever it is, and the parked cousins of the coupe, built from code. */
 import {
+  BackSide,
   Box3,
   BufferAttribute,
   type BufferGeometry,
@@ -154,6 +155,8 @@ export class CarModel {
     polygonOffsetFactor: -1,
   });
   private readonly paint = new MeshPhysicalMaterial({
+    side: DoubleSide,
+    shadowSide: BackSide,
     vertexColors: true,
     roughness: 0.5,
     metalness: 0,
@@ -195,6 +198,9 @@ export class CarModel {
     buildInterior(cockpit);
 
     const trim = new MeshStandardMaterial({
+      // Lips and bumpers are but one sheet thick.
+      side: DoubleSide,
+      shadowSide: BackSide,
       vertexColors: true,
       roughness: 0.32,
       metalness: 0.05,

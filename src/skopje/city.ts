@@ -1,7 +1,9 @@
 /** The city round about: squares are fetched, built and put up as one gets near, and cleared away behind. */
 import {
+  BackSide,
   type BufferGeometry,
   DataTexture,
+  DoubleSide,
   Group,
   LinearFilter,
   LinearMipmapLinearFilter,
@@ -28,6 +30,9 @@ import { Reader, unpack } from './read';
 import { lengthOn } from './turf';
 import { waterMaterial } from './water';
 import { type Body, CELLS, COARSE, FINE, inArea, PLAN, type Skin } from './work';
+
+/** For awnings, roofs over platforms and all else that is but one sheet thick: they are seen from below as well. */
+const BOTH = { side: DoubleSide, shadowSide: BackSide } as const;
 import type { SkopjeWorld } from './world';
 
 export interface Square {
@@ -90,7 +95,7 @@ export class City {
   private wanted: { square: Square; task: 'body' | 'skin'; first: number }[] = [];
   private readonly paints = {
     panes: facadeMaterial(),
-    solid: surfaceMaterial({ mottle: 0.05 }),
+    solid: surfaceMaterial({ mottle: 0.05, ...BOTH }),
     paved: surfaceMaterial({
       mottle: 0.05,
       snow: 0.45,
@@ -128,7 +133,7 @@ export class City {
         true,
       );
     }
-    const plain = surfaceMaterial({ mottle: 0.05 });
+    const plain = surfaceMaterial({ mottle: 0.05, ...BOTH });
     for (const [kind, models] of Object.entries(smallModels()) as [
       keyof ReturnType<typeof smallModels>,
       readonly BufferGeometry[],
@@ -139,8 +144,8 @@ export class City {
         false,
       );
     }
-    const lacquer = surfaceMaterial({ mottle: 0.03, gloss: 'paint' });
-    const trim = surfaceMaterial({ mottle: 0.03, gloss: 'glass' });
+    const lacquer = surfaceMaterial({ mottle: 0.03, gloss: 'paint', ...BOTH });
+    const trim = surfaceMaterial({ mottle: 0.03, gloss: 'glass', ...BOTH });
     for (const kind of CARS) {
       const levels = [true, false].map((fine) => parkedCar(kind, fine));
       this.crowd.define(
@@ -439,6 +444,10 @@ export class City {
     const l = r * 0.2126 + g * 0.7152 + b * 0.0722;
     if ((g - b) / Math.max(g, 0.01) < 0.42 || g < r * 0.8) return null;
     [r, g, b].forEach((v, k) => (out[k] = (l + (v - l) * 0.72) * [0.74, 0.72, 0.64][k]!));
+    // Where a bridge lies this low over it, it would grow through the road.
+    const h = this.world.lie.height(x, z);
+    const deck = this.world.decks.over(x, h + 0.6, z);
+    if (deck && deck.y > h - 0.2) return null;
     return on === Lay.Verge ? 0.1 : lengthOn(this.world.landAt(x, z));
   }
 

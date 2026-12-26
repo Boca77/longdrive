@@ -1,5 +1,6 @@
 /** Everyday traffic, all curves: small cars, vans, lorries, coaches and two-wheelers. */
 import {
+  BackSide,
   type BufferGeometry,
   Color,
   DoubleSide,
@@ -60,7 +61,8 @@ function hull(
 ): void {
   const { x0, x1, w, y0, top, ends = 0.5, soft = 0.42 } = o;
   const f = (u: number, v: number): P3 => {
-    const a = clamp(u, 0.001, 0.999) * Math.PI;
+    // All the way to nought at either end, or else the nose and the tail stay open.
+    const a = clamp(u, 0, 1) * Math.PI;
     const b = clamp(v, 0, 1) * Math.PI;
     const x = lerp(x0, x1, 0.5 - 0.5 * pow(Math.cos(a), ends));
     const wide = w * Math.sin(a) ** ends;
@@ -87,6 +89,17 @@ function hull(
       };
     },
     color,
+  );
+  // The floor, so that nobody looks up into it from low down.
+  sheet(
+    g,
+    n + 1,
+    2,
+    (i, j) => {
+      const [x, , z] = f(i / n, j);
+      return { p: [x, y0, z], n: [0, -1, 0] };
+    },
+    shade(DARK, 0.5),
   );
 }
 
@@ -171,11 +184,24 @@ function cabin(
   }
 }
 
-/** Dark wheel openings with a painted lip. */
-function arches(s: Shell, axles: readonly number[], w: number, r: number, n: number): void {
+/** Dark wheel openings with a painted lip, down to the sill at `y0`. */
+function arches(s: Shell, axles: readonly number[], w: number, r: number, n: number, y0: number): void {
+  const black = shade(DARK, 0.62);
+  const wide = r * 1.17;
+  const low = Math.asin(clamp((y0 - r) / wide, -1, 1));
   for (const x of axles) {
     for (const z of [-1, 1]) {
-      lens(s.trim, [x, r, z * (w - 0.015)], [0, 0, z], r * 1.17, 0.018, shade(DARK, 0.62), n, 1);
+      sheet(
+        s.trim,
+        n + 1,
+        2,
+        (i, j) => {
+          const a = lerp(low, Math.PI - low, i / n);
+          const y = j ? r + Math.sin(a) * wide : y0;
+          return { p: [x + Math.cos(a) * wide, y, z * (w + 0.003)], n: [0, 0, z] };
+        },
+        black,
+      );
       const lip = steps(-0.12, Math.PI + 0.12, n).map((a): P3 => [
         x + Math.cos(a) * r * 1.2,
         r + Math.sin(a) * r * 1.2,
@@ -270,7 +296,7 @@ function hatch(s: Shell, n: number): void {
   );
   // Rolled canvas sunroof.
   if (n > 12) roundBox(s.trim, -0.72, 1.325, -0.34, -0.52, 1.4, 0.34, 0.035, CANVAS, 2);
-  arches(s, VEHICLES.hatch.axles, w, 0.27, n);
+  arches(s, VEHICLES.hatch.axles, w, 0.27, n, 0.22);
   face(s, { front: 1.42, back: -1.45, w, lampY: 0.62, tailY: 0.58, r: 0.105, bumperY: 0.36 }, n);
   bar(
     s.trim,
@@ -310,7 +336,7 @@ function van(s: Shell, n: number): void {
     { pillars: [0.03, 0.26, 0.5, 0.74, 0.95], split: true, crown: 0.24, roof: s.trim, tint: CREAM },
     n,
   );
-  arches(s, VEHICLES.van.axles, w, 0.32, n);
+  arches(s, VEHICLES.van.axles, w, 0.32, n, 0.28);
   face(s, { front: 2.05, back: -2.06, w, lampY: 0.78, tailY: 0.74, r: 0.13, bumperY: 0.4 }, n);
   // The sweeping V on the nose.
   for (const z of [-1, 1]) {
@@ -366,7 +392,7 @@ function lorry(s: Shell, n: number): void {
     { pillars: [0.04, 0.4, 0.93], split: true, crown: 0.26, roof: s.paint, tint: WHITE },
     n,
   );
-  arches(s, [2.5], w, 0.45, n);
+  arches(s, [2.5], w, 0.45, n, 0.5);
   face(s, { front: 3.52, back: -3.72, w, lampY: 0.98, tailY: 0.76, r: 0.14, bumperY: 0.62 }, n);
   for (let i = 0; i < 5; i++) {
     bar(
@@ -469,7 +495,7 @@ function coach(s: Shell, n: number): void {
     },
     n,
   );
-  arches(s, VEHICLES.coach.axles, w, 0.46, n);
+  arches(s, VEHICLES.coach.axles, w, 0.46, n, 0.38);
   face(s, { front: 4.48, back: -4.5, w, lampY: 0.92, tailY: 0.86, r: 0.15, bumperY: 0.52 }, n);
   for (const z of [-1, 1]) {
     bar(
@@ -576,7 +602,7 @@ function bus(s: Shell, n: number): void {
   // Doors, on the side of the kerb.
   for (const x of [3.95, -0.35])
     s.trim.box(x - 0.55, 0.42, w - 0.03, x + 0.55, 2.02, w + 0.02, shade(GLASS, 0.8));
-  arches(s, VEHICLES.bus.axles, w, 0.48, n);
+  arches(s, VEHICLES.bus.axles, w, 0.48, n, 0.36);
   face(s, { front: 5.1, back: -5.12, w, lampY: 0.84, tailY: 0.9, r: 0.15, bumperY: 0.5 }, n);
   // A tall grille.
   for (let i = 0; i < 6; i++) {
@@ -923,6 +949,9 @@ class Battered {
   }
 }
 
+/** Mudguards and lips are but one sheet thick, and can be seen from behind. */
+const BOTH = { side: DoubleSide, shadowSide: BackSide } as const;
+
 /** Draws whatever the traffic is doing. */
 export class VehicleModels {
   readonly group = new Group();
@@ -944,8 +973,8 @@ export class VehicleModels {
   private readonly steady = new Color(1, 1, 1);
 
   constructor(kinds: readonly VehicleKind[] = VEHICLE_KINDS, limit = 48) {
-    const lacquer = (this.material = surfaceMaterial({ mottle: 0.03, gloss: 'paint' }));
-    const material = surfaceMaterial({ mottle: 0.03, gloss: 'glass' });
+    const lacquer = (this.material = surfaceMaterial({ mottle: 0.03, gloss: 'paint', ...BOTH }));
+    const material = surfaceMaterial({ mottle: 0.03, gloss: 'glass', ...BOTH });
     const glow = new MeshBasicMaterial({ vertexColors: true, side: DoubleSide });
     const add = (key: string, geometry: BufferGeometry, m: Material, size: number, casts: boolean): void => {
       const pool = new Pool(geometry, m, size, casts);

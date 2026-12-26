@@ -208,6 +208,15 @@ describe('controllers', () => {
 });
 
 describe('the frame rate governor', () => {
+  it('helps out where every frame takes more than a second, but not after a pause', () => {
+    const slow = new Governor('low', true);
+    for (let i = 0; i < 12; i++) slow.sample(1800, 0.1 * 10);
+    expect(slow.scale).toBeLessThan(1);
+    const paused = new Governor('low', true, 'low');
+    for (let i = 0; i < 200; i++) paused.sample(i % 60 === 7 ? 4000 : 16.7, 1 / 60);
+    expect(paused.scale).toBe(1);
+  });
+
   const run = (g: Governor, seconds: number, cost: (g: Governor) => number): void => {
     for (let t = 0; t < seconds;) {
       const ms = cost(g);

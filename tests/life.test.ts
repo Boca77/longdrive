@@ -1,3 +1,4 @@
+import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { beforeAll, describe, expect, it } from 'vitest';
 import { Rng } from '../src/core/math';
 import { Animals, SPECIES } from '../src/life/animals';
@@ -272,6 +273,29 @@ describe('Models of the living', () => {
         expect(long).toBeLessThan(VEHICLES[kind].length + 0.8);
         expect(long).toBeGreaterThan(VEHICLES[kind].length * 0.55);
       }
+    }
+  });
+
+  it('are closed at the front and at the back', () => {
+    const both = new MeshBasicMaterial({ side: DoubleSide });
+    const ray = new Raycaster();
+    for (const [kind, top, half] of [
+      ['hatch', 1, 0.5],
+      ['van', 1.6, 0.6],
+      ['lorry', 1.6, 0.8],
+      ['coach', 2.4, 0.7],
+      ['bus', 2.6, 0.9],
+    ] as const) {
+      const g = vehicleGeometry(kind, true);
+      const parts = [g.paint, g.trim, g.lamps].map((p) => new Mesh(p, both));
+      for (const d of [-1, 1])
+        for (let y = 0.6; y <= top; y += 0.2)
+          for (let z = -half; z <= half + 0.01; z += half / 4) {
+            ray.set(new Vector3(-d * 20, y + 0.013, z + 0.011), new Vector3(d, 0, 0));
+            const hit = ray.intersectObjects(parts)[0];
+            // What is seen first is an outside, not the far wall from within.
+            expect(hit && hit.face!.normal.x * d, `${kind} ${d} ${y} ${z}`).toBeLessThan(0.05);
+          }
     }
   });
 
