@@ -521,7 +521,7 @@ function named(g: GeoBuilder, h: House, p: Plot): void {
   const y =
     from + Math.max(look.shops ? Math.min(3.6, all - high - 0.1) : 2.9, Math.min(all - high - 0.35, 7.5));
   // In front of what stands out of the wall.
-  const off = h.look ? 0.3 : 0;
+  const off = h.look?.order === 'slabs' ? 1.25 : h.look ? 0.3 : 0;
   for (const w of other ? [first, other] : [first]) {
     const wide = Math.min(w.long * 0.9, trade ? 22 : 26);
     const angle = Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]);

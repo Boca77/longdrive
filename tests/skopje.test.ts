@@ -8,6 +8,7 @@ import { Track } from '../src/race/track';
 import { WALL, WIDE } from '../src/skopje/bank';
 import { Decks, isHung, layDecks } from '../src/skopje/deck';
 import { enclose } from '../src/skopje/garden';
+import { HOMES } from '../src/skopje/homes';
 import { LOOKS } from '../src/skopje/looks';
 import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
 import { isMark } from '../src/skopje/marks';
@@ -23,6 +24,7 @@ import { CityStreets, latsOf } from '../src/skopje/streets';
 import {
   Fence,
   fill,
+  type House,
   Land,
   LAID,
   LampKind,
@@ -308,6 +310,20 @@ describe('Skopje', () => {
     const houses = tiles.flatMap((t) => t.houses);
     for (const { x, z, look } of LOOKS)
       expect(houses.filter((h) => h.look === look).length, `the house at ${x}, ${z}`).toBe(1);
+    // Small ones are as high as that many storeys.
+    const about = (h: House, x: number, z: number): boolean => {
+      const r = h.rings[0]!;
+      const mean = (o: number): number =>
+        r.reduce((sum, v, i) => (i % 2 === o ? sum + v : sum), 0) / (r.length / 2);
+      return Math.hypot(mean(0) - x, mean(1) - z) < 25;
+    };
+    const small = new Map<number, House[]>();
+    for (const h of houses) if (!h.look) small.set(h.top, [...(small.get(h.top) ?? []), h]);
+    for (const [x, z, storeys] of HOMES)
+      expect(
+        small.get(storeys * 2.9 + 0.5)?.some((h) => about(h, x, z)),
+        `the small house at ${x}, ${z}`,
+      ).toBe(true);
     // Schools have a front of their own, also those that nobody has written down.
     expect(houses.filter((h) => h.look?.order === 'school').length).toBeGreaterThan(150);
     // The City Wall goes on all the way round, also where nobody has been.

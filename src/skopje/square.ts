@@ -702,7 +702,7 @@ export const PIECES: readonly Piece[] = [
   on(-66.5, 107.6, ANGLE + 1.6, 2, standing(3.3)),
   on(-184.7, 106.5, -0.6, 2, standing(3)),
   on(-47.5, 284.8, 1.2, 2, standing(2.6, 1.8)),
-  on(0.3, 127.3, -1.2, 2, standing(2.8, 2)),
+  on(-3.6, 117.6, -1.2, 2, standing(2.8, 2)),
   on(60.2, 77.6, -1.2, 2, standing(2.8, 2)),
   on(-132, 47, -0.74, 6, rotunda),
   ...(

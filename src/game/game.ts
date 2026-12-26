@@ -272,6 +272,8 @@ export class Game {
           this.racing.guide(null, this.car);
           this.setMode('drive');
           this.teleport = { pose: this.racing.startPose(i) };
+          // Whatever was on offer where the car stood is not any more, and no key would answer to it.
+          this.ui.showOffer(null);
         },
         tab: (tab) => {
           this.tab = tab;
@@ -290,6 +292,7 @@ export class Game {
           this.racing.guide(null, this.car);
           this.setMode('drive');
           this.teleport = { pose: this.garagePose(i) };
+          this.ui.showOffer(null);
         },
         waypoint: {
           drive: () => {
