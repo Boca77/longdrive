@@ -89,6 +89,8 @@ export const Kind = {
   Canopy: 13,
   /** Of the City Wall, as the high blocks round the centre are called. */
   Wall: 14,
+  /** Of plastic over hoops, for vegetables. */
+  Tunnel: 15,
 } as const;
 export const Roof = { Flat: 0, Hip: 1, Gable: 2, Shallow: 3 } as const;
 /** Colours of roofs, as far as they can be told from above; 0 is not known. */

@@ -90,7 +90,7 @@ describe('Skopje', () => {
     const marks = new Set(tiles.flatMap((t) => t.houses.map((h) => h.mark)));
     for (const m of [
       ...[19, 20, 21, 22, 63, 64, 65, 66, 67, 68, 70, 71, 72, 73, 74, 75, 78, 79, 80],
-      ...[93, 94, 95, 96, 97, 98, 99, 100],
+      ...[93, 94, 95, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105],
     ]) {
       expect(marks.has(m), `landmark ${m}`).toBe(true);
       expect(isMark(m), `landmark ${m}`).toBe(true);
@@ -319,6 +319,22 @@ describe('Skopje', () => {
     putPosts(lie, t, () => yard);
     expect(sound(strip(yard.solid.build()))).toBe(true);
     expect(yard.hard.every(Number.isFinite)).toBe(true);
+  });
+
+  it('has greenhouses among the fields by Saraj, and family houses in Shuto Orizari', () => {
+    const near = (x0: number, z0: number, x1: number, z1: number): House[] =>
+      tiles
+        .flatMap((t) => t.houses)
+        .filter(({ rings: [r] }) => r![0]! > x0 && r![0]! < x1 && r![1]! > z0 && r![1]! < z1);
+    const plastic = tiles.flatMap((t) => t.houses).filter((h) => h.kind === Kind.Tunnel);
+    expect(plastic.length).toBeGreaterThan(1500);
+    // None in the city itself.
+    expect(near(-3000, -2000, 3000, 2000).some((h) => h.kind === Kind.Tunnel)).toBe(false);
+    const shuto = near(-1500, -5200, -300, -4200);
+    expect(shuto.filter((h) => h.kind === Kind.House).length).toBeGreaterThan(1000);
+    const shell = raise(lie, around(-764, -4770));
+    expect(sound(shell.solid!)).toBe(true);
+    expect(shell.hard.every(Number.isFinite)).toBe(true);
   });
 
   it('has the houses of the middle as somebody saw them', () => {

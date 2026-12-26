@@ -20,9 +20,9 @@ QUARTER = (250, 1300, 4300, 6600)
 # As high as a house of three storeys gets, in metres.
 LOW = 10.4
 
-def counted():
+def counted(*lists):
     """The middles of all houses that somebody has seen."""
-    s = open(os.path.join(OUT, '..', '..', 'src', 'skopje', 'looks.ts'), encoding='utf8').read()
+    s = '\n'.join(open(os.path.join(OUT, '..', '..', 'src', 'skopje', f'{name}.ts'), encoding='utf8').read() for name in lists or ('looks',))
     return np.array([(int(a), int(b)) for a, b in re.findall(r'^  \[(-?\d+), (-?\d+), \d', s, flags=re.M)], float)
 
 def main():

@@ -20,6 +20,9 @@ import {
 import { STONE, type Yard } from './raise';
 import { signOn } from './signs';
 import { beggar, bull, cleaner, diver, shoppers } from './sights';
+import { wall } from './campus';
+import { OUTSIDE } from './outings';
+import { OUTSKIRTS } from './outskirts';
 import { PIECES } from './square';
 import type { Tile } from './tile';
 
@@ -454,6 +457,9 @@ const ALL: readonly Monument[] = [
   { x: -273, z: -243, angle: Math.PI, clear: about(4), build: beast },
   { x: -104, z: -224, angle: 0, clear: about(4), build: beast },
   { x: -100, z: -255, angle: 0, clear: about(4), build: beast },
+  { x: -3590, z: -160, angle: 0, build: wall },
+  ...OUTSIDE,
+  ...OUTSKIRTS,
 ];
 
 const here = (tile: Tile, p: Spot): boolean =>

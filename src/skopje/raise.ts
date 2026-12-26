@@ -4,6 +4,7 @@ import { hash2 } from '../core/math';
 import { type Bare, strip } from '../render/bake';
 import { BLANK, FacadeBuilder, PANELS, PLAIN, SHOPS } from '../render/city/facade';
 import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
+import { greenhouse } from './farm';
 import { putSeen, trimSeen } from './fronts';
 import type { Lie } from './lie';
 import { LEAD, STONE } from './look';
@@ -568,6 +569,7 @@ function put(y: Yard, h: House, p: Plot): void {
       }
     return;
   }
+  if (h.kind === Kind.Tunnel) return greenhouse(y, p);
   if (h.kind === Kind.Mosque) {
     shrine(y, p, false);
     return;
@@ -725,6 +727,12 @@ function ribs(y: Yard, p: Plot, foot: number, wall: Rgb): void {
   g.reset();
 }
 
+/** Mosques in the villages by Saraj that have two minarets in photographs. */
+const TWINS = [
+  [-8665, 629, 'along'],
+  [-7538, 229, 'across'],
+] as const;
+
 /** A mosque or a church that nobody has built by hand. */
 function shrine(y: Yard, p: Plot, church: boolean): void {
   const { house: h } = p;
@@ -765,7 +773,15 @@ function shrine(y: Yard, p: Plot, church: boolean): void {
       far = d;
       [x, z] = [p.x + dx * (1 - 1.5 / d), p.z + dz * (1 - 1.5 / d)];
     }
-    y.minaret(x, y.lie.height(x, z), z, Math.max(17, (p.top - p.low) * 2.6));
+    const tall = Math.max(17, (p.top - p.low) * 2.6);
+    y.minaret(x, y.lie.height(x, z), z, tall);
+    const twin = TWINS.find(([a, b]) => Math.hypot(p.x - a, p.z - b) < 8);
+    if (!twin) return;
+    // The other one stands at the next corner, along the hall or across it, wherever there is no lane.
+    const [dx, dz] = twin[2] === 'along' ? [c, s] : [-s, c];
+    const d = (x - p.x) * dx + (z - p.z) * dz;
+    [x, z] = [x - 1.9 * d * dx, z - 1.9 * d * dz];
+    y.minaret(x, y.lie.height(x, z), z, tall);
   }
 }
 
@@ -795,7 +811,7 @@ export function raise(lie: Lie, tile: Tile): Shell {
 /** What only shows from close by: balconies, chimneys, what stands about on roofs. */
 export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBuilder): void {
   for (const h of tile.houses) {
-    if (isMark(h.mark)) continue;
+    if (isMark(h.mark) || h.kind === Kind.Tunnel) continue;
     const p = measure(lie, h);
     const g = near(p.x, p.z);
     if (h.name) named(g, h, p);
