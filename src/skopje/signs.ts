@@ -78,6 +78,15 @@ export const DOTS: Record<string, string> = {
   '9': 'ehhf12c',
   '-': '000e000',
   '.': '0000044',
+  // The few small letters that some houses write their name with.
+  a: '00e1fhf',
+  e: '00ehvge',
+  l: 'c44444e',
+  m: '00qllhh',
+  o: '00ehhhe',
+  r: '00mpggg',
+  s: '00fge1u',
+  t: '88s8896',
 };
 
 const BLUE = rgb(0x24549a);

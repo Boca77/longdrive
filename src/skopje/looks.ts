@@ -327,7 +327,6 @@ const HOUSES: Row[] = [
   [-681, -18, 5, 'bare', 0xcfc6bc, 0x2f4f9c, { high: 4.4 }],
   [728, -127, 4, 'bands', 0xc4c8c8, 0xa9adad, { foot: 'plain' }],
   [371, 814, 11, 'bare', 0xb89a5c, 0x8f7a50, { foot: 'plain' }],
-  [-177, 860, 7, 'fins', 0xe2dfd6, 0xbdbab2, { high: 5 }],
   [-675, 351, 6, 'boxes', 0xa87866, 0xcfc8bc],
   [-494, 673, 6, 'bare', 0xd6c69a, 0xa99a78],
   [-686, -92, 5, 'bands', 0x3a444e, 0xc9b48a, { high: 5 }],

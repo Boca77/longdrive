@@ -2,9 +2,10 @@
 import { hash2 } from '../core/math';
 import { BLANK, PANELS } from '../render/city/facade';
 import { frame, type P3, type Rgb, rgb, shade } from '../render/geo';
+import { diamond, forza, graphite, ragusa, ramstore, towers } from './cyril';
 import { type Builder, CREAM, onWalls } from './masonry';
 import { type Plot, walls, type Yard } from './raise';
-import { cityMall, ramstore, vero } from './shopping';
+import { cityMall, vero } from './shopping';
 import { signOn } from './signs';
 import type { Rings } from './tile';
 
@@ -380,22 +381,7 @@ export const MALLS: Partial<Record<number, Builder>> = {
   64: cityMall,
   65: ramstore,
   66: vero,
-  67: mall({
-    skin: rgb(0x6f8fa2),
-    more: rgb(0xc9dbe2),
-    cover: 'facets',
-    style: 0,
-    floors: 4,
-    sign: 'DIAMOND MALL',
-    ink: WHITE,
-    board: rgb(0x23303b),
-    wide: 26,
-    doors: [
-      [-420, 660],
-      [-250, 720],
-      [-330, 700],
-    ],
-  }),
+  67: diamond,
   68: mall({
     skin: rgb(0xeae4d8),
     more: rgb(0x8d5a44),
@@ -534,6 +520,10 @@ export const MALLS: Partial<Record<number, Builder>> = {
       [-2310, 5],
     ],
   }),
+  116: towers,
+  117: graphite,
+  118: forza,
+  119: ragusa,
   86: mall({
     skin: rgb(0xd9d2c4),
     more: rgb(0x6f8f9c),

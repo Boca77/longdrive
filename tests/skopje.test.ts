@@ -100,6 +100,8 @@ describe('Skopje', () => {
       ...[106, 107, 108, 109, 110],
       // The houses of the zoo, and in the park what is left of the Kermes and the stage called the fan.
       ...[111, 112, 113, 114, 115],
+      // Along Saints Cyril and Methodius: the two towers, the dark mall, Forza, and the garage below Ragusa.
+      ...[116, 117, 118, 119],
     ]) {
       expect(marks.has(m), `landmark ${m}`).toBe(true);
       expect(isMark(m), `landmark ${m}`).toBe(true);
