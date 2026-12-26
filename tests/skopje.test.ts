@@ -17,7 +17,7 @@ import { PARK } from '../src/skopje/park';
 import { FLIGHT, ofPlateau, raised, RISE, SIDE } from '../src/skopje/plateau';
 import { FROM, SIGHTS } from '../src/skopje/places';
 import { buildQuay, trimQuay } from '../src/skopje/quay';
-import { raise, type Shell, trim, Yard } from '../src/skopje/raise';
+import { measure, raise, type Shell, trim, Yard } from '../src/skopje/raise';
 import { Reader } from '../src/skopje/read';
 import { putStation, trimStation } from '../src/skopje/station';
 import { putPosts, SIGNS } from '../src/skopje/signpost';
@@ -40,6 +40,7 @@ import {
 } from '../src/skopje/tile';
 import { SkopjeWorld } from '../src/skopje/world';
 import { GATES, PENS, WALLS, ZOO } from '../src/skopje/zoo';
+import { BEFORE, FRONT, PASSAGES, zooHouse } from '../src/skopje/zoofront';
 import { mapOf, SKOPJE_SPAWNS } from '../src/world/which';
 import { Drape } from '../src/skopje/pave';
 import { inlay } from '../src/skopje/inlay';
@@ -704,7 +705,9 @@ describe('Skopje', () => {
 
   it('lets cars into the zoo by its gates, and nowhere else through the wall', () => {
     const yard = new Yard(lie);
-    for (const m of [...ZOO, ...PARK]) m.build(yard, m, lie.height(m.x, m.z));
+    for (const m of [...ZOO, ...PARK, ...BEFORE]) m.build(yard, m, lie.height(m.x, m.z));
+    const gate = around(-1346, -986).houses.find((h) => h.mark === 104)!;
+    zooHouse(yard, measure(lie, gate));
     const [x0, z0, step, wide, deep] = [-1600, -1340, 0.5, 1200, 1040];
     const shut = new Uint8Array(wide * deep);
     /** All that is closer to a box than half the width of a car. */
@@ -718,8 +721,11 @@ describe('Skopje', () => {
             shut[j * wide + i] = 1;
         }
     };
-    for (let i = 0; i < yard.hard.length; i += 8)
-      bar(...(yard.hard.slice(i, i + 5) as [number, number, number, number, number]));
+    for (let i = 0; i < yard.hard.length; i += 8) {
+      const at = yard.hard.slice(i, i + 5) as [number, number, number, number, number];
+      // A car goes below what begins higher up than its roof.
+      if (yard.hard[i + 5]! < lie.height(at[0], at[1]) + 2.4) bar(...at);
+    }
     const seen = new Set<Tile>();
     for (const [x, z] of [
       [-1590, -1300],
@@ -731,7 +737,8 @@ describe('Skopje', () => {
     ] as const)
       seen.add(around(x, z));
     for (const t of seen)
-      for (const h of t.houses)
+      // The house at the gate has two ways through, and says itself where it is solid.
+      for (const h of t.houses.filter((h) => h.mark !== 104))
         for (const r of h.rings)
           for (let i = 0; i < r.length; i += 2) {
             const [ax, az, bx, bz] = [r[i]!, r[i + 1]!, r[(i + 2) % r.length]!, r[(i + 3) % r.length]!];
@@ -763,8 +770,15 @@ describe('Skopje', () => {
     const open = reached(street);
     for (const g of GATES) for (const v of [-3, 0, 3]) expect(shut[place(g, v)], `gate at ${g.x}`).toBe(0);
     for (const at of inside) expect(open[at]).toBe(1);
-    // With the gates closed nobody gets in: the wall goes all the way round.
+    // One can drive in below the house with the sign too, when the gates are closed.
     for (const g of GATES) bar(g.x, g.z, g.half, 0.15, g.angle);
+    const below = reached(street);
+    for (const at of inside) expect(below[at]).toBe(1);
+    // With that shut as well nobody gets in: the wall goes all the way round.
+    for (const [u0, u1] of PASSAGES) {
+      const [u, c, s] = [(u0 + u1) / 2, Math.cos(FRONT.angle), Math.sin(FRONT.angle)];
+      bar(FRONT.x + u * c, FRONT.z + u * s, (u1 - u0) / 2, 0.15, FRONT.angle);
+    }
     const closed = reached(street);
     for (const at of inside) expect(closed[at]).toBe(0);
     expect(WALLS.length).toBeGreaterThan(8);
