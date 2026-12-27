@@ -13,12 +13,12 @@ from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 from shapely import LineString, STRtree
 import sheets
-from common import FIRST
+from common import ENDED, FIRST, ROW
 from pack import Writer
 from relief import smooth
-from sheets import City, NX, NZ, OUT, Reader, TILE, UNIT, X0, X1, Z0, Z1, put_heights, save, swell, take_heights
+from sheets import City, NX, NZ, OUT, Reader, Sheet, TILE, UNIT, X0, X1, Z0, Z1, put_heights, save, swell, take_heights
 
-FINE, WET = 32, 64
+FINE, WET, PATH = 32, 64, 12
 A0, A1, B0, B1 = FIRST
 # From the corner of the first map to that of this one, in metres.
 DX, DZ = A0 - X0, B0 - Z0
@@ -92,10 +92,19 @@ def settle(c, more):
             if n: c.nodes.append((*(int(v) for v in whole['line'][i]), 0)); was['b'] = part['a'] = len(c.nodes) - 1; part['b'] = whole['b']; c.edges.append(part)
             was = part
     print('main roads', dict(narrow))
+    # Lanes in the last row that the newer data no longer has: houses and gardens stand there. A path is all that is left.
+    every = STRtree([LineString(e['line'] / UNIT) for e in more.edges]); gone = 0
+    for e in c.edges:
+        q = e['line'] / UNIT
+        if e['way'] > 8 or q[:, 1].min() < ROW - Z0 or q[:, 1].max() > DZ + B1 - B0: continue
+        p = shapely.line_interpolate_point(LineString(q), np.linspace(0.05, 0.95, 9), normalized=True)
+        if len(every.query(p, predicate='dwithin', distance=1.5)[0]) and len(set(every.query(p, predicate='dwithin', distance=1.5)[0])) == 9: continue
+        e['way'], e['width'], e['lanes'] = PATH, 14, 0; gone += 1
+    print('lanes that are gone', gone)
 
 def tie(c, more):
     """Adds the streets that the first map does not have, and joins them to those that lead out of it."""
-    count = Counter(); lines = [LineString(e['line'] / UNIT) for e in c.edges]; tree = STRtree(lines); box = shapely.box(DX, DZ, DX + A1 - A0, DZ + B1 - B0); shapely.prepare(box)
+    count = Counter(); lines = [LineString(e['line'] / UNIT) for e in c.edges]; tree = STRtree(lines); box = shapely.box(DX, DZ, DX + A1 - A0, ENDED - Z0); shapely.prepare(box)
     new = []
     for e in more.edges:
         l = LineString(e['line'] / UNIT)
@@ -146,10 +155,16 @@ def main(made):
     c, h, w = inner(); sheets.OUT = made; more = City(); r = sheets.load('city.sk'); c.head = land(h, w, r); settle(c, more); tie(c, more); sheets.OUT = OUT
     n, m = (A1 - A0) // 1024, (B1 - B0) // 1024; i, j = DX // 1024, DZ // 1024
     old = {(x, z): open(os.path.join(OUT, f'{x}-{z}.sk'), 'rb').read() for x in range(n) for z in range(m)}
+    # The last row of the first map, half of a file each, comes from the new squares too.
+    row = (ROW - Z0) // TILE
     for x in range((X1 - X0) // 1024):
         for z in range((Z1 - Z0) // 1024):
             b = old.get((x - i, z - j)) or open(os.path.join(made, f'{x}-{z}.sk'), 'rb').read()
             with open(os.path.join(OUT, f'{x}-{z}.sk'), 'wb') as f: f.write(b)
+            if (x - i, z - j) not in old or z != row // 2: continue
+            s = Sheet(x, z); sheets.OUT = made; t = Sheet(x, z); sheets.OUT = OUT
+            for k in (0, 1): s.parts[k + 2 * (row & 1)] = t.parts[k + 2 * (row & 1)]
+            save(s.name, s.bytes())
     save('city.sk', c.bytes())
 
 if __name__ == '__main__': main(sys.argv[1])

@@ -1,7 +1,7 @@
 """Reads the files in `public/skopje` back, and writes them again just as they were."""
 import gzip, os
 import numpy as np
-from common import FIRST
+from common import first
 from pack import Writer
 
 OUT = os.environ.get('SKOPJE_OUT') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'public', 'skopje')
@@ -35,7 +35,7 @@ def take_heights(r): base = _take(r, MZ, MX); return _take(r, NZ, NX) + swell(ba
 
 def ours(tx, tz):
     """Whether a square is to be worked on: all of them, or with AROUND=1 only those round the city as it was made first, see `wide.py`."""
-    x, z = X0 + tx * TILE, Z0 + tz * TILE; return not os.environ.get('AROUND') or not (FIRST[0] <= x < FIRST[1] and FIRST[2] <= z < FIRST[3])
+    x, z = X0 + tx * TILE, Z0 + tz * TILE; return not os.environ.get('AROUND') or not first(x, z)
 
 class Reader:
     def __init__(self, b): self.b, self.at = b, 0

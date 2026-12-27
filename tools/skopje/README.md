@@ -49,6 +49,8 @@ made=$SKOPJE_OUT; unset AROUND SKOPJE_OUT
 python tools/skopje/wide.py $made                # puts them round the city, and joins the streets of both
 ```
 
+The last row of squares of the first part, in Dračevo, is made again with the rest: what had been downloaded ended in the middle of it.
+
 Out there nobody has looked at photographs yet: outlines and streets are where they are, but heights, colours, windows and garden walls are likely ones, and most lanes have no names.
 
 After that, the finished files are worked on in place. These need `opencv-python` as well, and no downloads but the last two:

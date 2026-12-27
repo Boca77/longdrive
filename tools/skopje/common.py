@@ -11,6 +11,9 @@ KX, KY = 111320 * np.cos(np.radians(LAT0)), 111132
 X0, X1, Z0, Z1 = -23552, 13312, -18944, 9728
 # What of it was made first. All that is worked on by hand lies in there, and `wide.py` puts the rest round it.
 FIRST = (-9216, 9216, -6656, 7680)
+# What had been downloaded for it ended at z = 7453, so its last row of squares, in Dračevo, was made again with the rest.
+ROW, ENDED = 7168, 7440
+def first(x, z): return FIRST[0] <= x < FIRST[1] and FIRST[2] <= z < ROW
 SHEET, CELL, PAD, GRID = 1024, 256, 256, 8
 
 def proj(g):
