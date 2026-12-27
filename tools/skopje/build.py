@@ -2,7 +2,7 @@
 Makes the map of a city out of open data. See README.md here for where that comes from.
     SKOPJE_DATA=<folder with the downloads> python build.py [tx0 tz0 tx1 tz1]        (another city: see where.py)
 """
-import os, sys, time, pickle
+import gc, os, sys, time, pickle
 from multiprocessing import get_context
 import numpy as np, shapely
 from scipy import ndimage as nd
@@ -57,7 +57,12 @@ if __name__ == '__main__':
     lim = [lim[0] // 2 * 2, lim[1] // 2 * 2, min(nx, (lim[2] + 1) // 2 * 2), min(nz, (lim[3] + 1) // 2 * 2)]
     todo = [(x, z) for x in range(lim[0], lim[2]) for z in range(lim[1], lim[3])]
     os.makedirs(OUT, exist_ok=True)
-    with get_context('fork').Pool(4) as pool: made = dict(pool.imap_unordered(one, todo, 4))
+    # What is known by now is shared by all of them and not copied; a large city needs fewer at once.
+    gc.collect(); gc.freeze(); made = {}
+    with get_context('fork').Pool(int(os.environ.get('WORKERS', 4))) as pool:
+        for k, (at, v) in enumerate(pool.imap_unordered(one, todo, 4), 1):
+            made[at] = v
+            if k % 100 == 0: say(k, 'of', len(todo))
     bad = {k: v for k, v in made.items() if isinstance(v, str)}
     for k, v in list(bad.items())[:4]: print(k, v)
     if bad: sys.exit(f'{len(bad)} squares failed: {list(bad)}')

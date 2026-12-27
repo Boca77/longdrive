@@ -3,47 +3,108 @@ Numbers for the landmarks of San Francisco that are built by hand, in the files 
 there under each number is in `src/skopje/golden.ts`; the numbers have nothing to do with those of Skopje.
     CITY=san-francisco python tools/skopje/bay.py          (last of all; does nothing the second time)
 """
-import math, sys
+import json, math, os, sys
 import numpy as np
-from shapely import Point, Polygon
+import shapely
+from shapely import LineString, Point, Polygon, STRtree
 from sheets import City, Sheet, TILE, UNIT, X0, X1, Z0, Z1, save
-from where import ID
+from where import ID, ROOT
 if ID != 'san-francisco': sys.exit('bay.py is about San Francisco')
 
 NAMED = 32
+ROAD, WATER = 1, 9
+# Numbers of what is always there, or is no box.
+ELSEWHERE = (2, 7, 8, 10, 11, 12, 13, 16, 17, 24)
 # The middle of each, its number, and how high it is in tenths of a metre.
 MARKS = [((416.5, -799.7), 1, 2600), ((148.4, -1600.8), 2, 640), ((931.9, -200.6), 3, 3260), ((334.9, -460.5), 4, 2370), ((1238.7, -840.4), 5, 150),
          ((-1031, 966.2), 6, 250), ((-523.6, -431.2), 7, 170), ((-239, -1514.8), 8, 180), ((1585.7, 1057.7), 9, 160),
-         ((1899, -317), 10, 1600), ((1918, -301), 10, 1600)]
+         *(((x, z), 10, 1600) for x, z in ((1899.5, -317.0), (1918.3, -301.4), (2355.1, -854.0), (2373.4, -839.0), (2844.6, -1432.3), (2863.6, -1416.2), (3300.6, -1969.5), (3318.9, -1953.8), (2598.2, -1145.1), (2620.7, -1126.1))),
+         *(((x, z), 11, 700) for x, z in ((-6328.7, -4515.4), (-6355.7, -4513.3), (-6328.6, -4615.7), (-6371.6, -4612.4), (-6173.5, -2553.1), (-6142.6, -2555.9), (-6163.5, -2439.9), (-6132.8, -2443.1))),
+         ((-6330.5, -4585.0), 12, 560), ((-6364.6, -4582.3), 12, 560), ((-6130.9, -2405.1), 12, 560), ((-6155.8, -2363.7), 12, 560),
+         ((-3596.1, -1661.3), 13, 490), ((-3580.8, -1592.6), 14, 175), ((-3603.2, -1731.0), 14, 175), ((-3566.4, -1559.4), 14, 175), ((-3599.6, -1767.5), 14, 175),
+         *(((x, z), 15, 120) for x, z in ((-2221.5, 1278.4), (-2221.4, 1287.6), (-2220.3, 1294.5), (-2219.1, 1301.5), (-2218.3, 1308.4), (-2216.9, 1315.6), (-2215.7, 1322.6))),
+         ((-1567.1, 441.3), 16, 580), ((-5383.7, 1832.7), 17, 440), ((-4637.4, 1704.7), 18, 186), ((-8963.3, 1948.0), 19, 220), ((-8901.0, 2552.5), 19, 250), ((-8201.1, 380.6), 20, 120),
+         ((-1299.8, -4254.6), 21, 256), ((-1356, -4296), 22, 130), ((-1444, -4401), 23, 286), ((-3988.1, 3637.2), 24, 70)]
 
-# The Bay Bridge. The map only says that it is a bridge, so it came down to the water behind the hill it begins on. From there
-# the lower deck, on which one leaves the city, climbs to some sixty metres over the sea at the first tower, and the upper
-# one lies above it all the way. Between those two places the slope is even, which is a guess.
-START, TOWER, LOW, HIGH, APART, FINE = (1402, 265), (1908.5, -309), 43.3, 71.0, 6.0, 32
-WIDE, LANES = 164, 5
+# Lanes and width of the great bridges in each direction, in tenths of a metre: five on each deck of the one, three on the other.
+WIDE = {'bay': (164, 5), 'east': (164, 5), 'golden': (93, 3)}
 
-def bridge():
-    city = City(); at = lambda e: np.asarray(e['line'], float) / UNIT + (X0, Z0); long = math.hypot(TOWER[0] - START[0], TOWER[1] - START[1])
-    way = np.array([TOWER[0] - START[0], TOWER[1] - START[1]]) / long; up = lambda p: LOW + (HIGH - LOW) * np.clip((p - START) @ way / long, 0, 1)
-    units = lambda h: [int(round(v * FINE)) + 1 for v in h]
-    far = [e for e in city.edges if e['way'] == 0 and e['deck'] and at(e)[:, 0].max() > 3000]
-    if len(far) != 2 or any(e['width'] == WIDE for e in far): return 0
-    out = next(e for e in far if at(e)[0][0] < at(e)[-1][0]); back = next(e for e in far if e is not out)
-    for e, more in ((out, 0), (back, APART)):
-        # Beyond the first tower it was one piece of two kilometres, of which nothing is drawn.
-        p = at(e); q = [p[0]]
-        for a, b in zip(p, p[1:]):
-            l = math.hypot(*(b - a)); n = math.ceil(l / 8) if l > 100 else 1; q += [a + (b - a) * k / n for k in range(1, n + 1)]
-        ends = e['line'][0], e['line'][-1]; e['line'] = np.round((np.array(q) - (X0, Z0)) * UNIT).astype(int); e['line'][0], e['line'][-1] = ends
-        e['deck'] = units(up(at(e)) + more); e['width'], e['lanes'] = WIDE, LANES << 4
-    n = 0
+def bridges():
+    from streets import on_span
+    city = City(); n = 0
     for e in city.edges:
-        if e['b'] != out['a'] or e['way'] != 0: continue
-        # What leads onto it no longer goes down to the ground before it.
-        p = at(e); d = np.r_[0, np.cumsum(np.hypot(*np.diff(p, axis=0).T))]; h = np.array(e['deck'] or [0] * len(p), float) / FINE; i = max(np.flatnonzero((h > 0) & (p[:, 0] < 1410)), default=0)
-        end = up(p[-1:])[0]; h[i:] = h[i] + (end - h[i]) * (d[i:] - d[i]) / max(1e-6, d[-1] - d[i]); e['deck'] = [0 if v <= 0 else units([v])[0] for v in h]; e['flags'] |= 4; n += 1
-    for e in far: e['flags'] |= 4
-    save('city.sk', city.bytes()); return 2 + n
+        if e['way'] > 3 or e['flags'] & 2 or not e['deck'] or not e['flags'] & 1: continue
+        p = np.asarray(e['line'], float) / UNIT + (X0, Z0); way = np.gradient(p, axis=0); way /= np.hypot(*way.T)[:, None] + 1e-9
+        for name, (wide, lanes) in WIDE.items():
+            if name != 'golden' and e['way'] or np.isnan(on_span(name, p, way)[0]).mean() > .3 or (e['width'], e['lanes']) == (wide, lanes << 4): continue
+            e['width'], e['lanes'] = wide, lanes << 4; n += 1
+    if n: save('city.sk', city.bytes())
+    return n
+
+def cleared():
+    """Asphalt under all lanes of the motorways that lie on the ground, and no fence in them: the map draws them narrower."""
+    city = City(); lanes = []; n = 0
+    for e in city.edges:
+        if e['way'] or len(e['line']) < 2: continue
+        p = np.asarray(e['line'], float) / UNIT + (X0, Z0); up = np.array(e['deck'] or [0] * len(p)) > 0
+        lanes += [LineString(p[i:i + 2]).buffer(e['width'] / 20 - 0.15) for i in range(len(p) - 1) if not (up[i] and up[i + 1])]
+    tree = STRtree(lanes); polygons = lambda g, least: [q for q in shapely.get_parts(shapely.get_parts(shapely.make_valid(g))) if q.geom_type == 'Polygon' and q.area > least]
+    for sx in range((X1 - X0) // 1024):
+        for sz in range((Z1 - Z0) // 1024):
+            here = tree.query(shapely.box(X0 + sx * 1024, Z0 + sz * 1024, X0 + sx * 1024 + 1024, Z0 + sz * 1024 + 1024), predicate='intersects')
+            if not len(here): continue
+            s = Sheet(sx, sz); dirty = False
+            for tx in (sx * 2, sx * 2 + 1):
+                for tz in (sz * 2, sz * 2 + 1):
+                    t = s.tile(tx, tz); o = np.array([t.x0, t.z0]); box = shapely.box(*o, *(o + TILE)); ids = tree.query(box, predicate='intersects')
+                    if not len(ids): continue
+                    out = lambda q: np.asarray(q, float) / UNIT + o; back = lambda q: np.clip(np.round((np.asarray(q) - o) * UNIT), 0, TILE * UNIT).astype(int)
+                    road = shapely.union_all([lanes[i] for i in ids]) & box; inner = road.buffer(-0.3); shapely.prepare(road); shapely.prepare(inner); was = n; fences = []
+                    for k, q in t.fences:
+                        g = LineString(out(q)) if len(q) > 1 else None
+                        if g is None or not g.intersects(inner): fences.append((k, q)); continue
+                        fences += [(k, back(p.coords)) for p in shapely.get_parts(g - road) if p.geom_type == 'LineString' and p.length > 0.6]; n += 1
+                    t.fences = fences; shape = [(k, rs, Polygon(out(rs[0]), [out(q) for q in rs[1:] if len(q) > 2]).buffer(0) if len(rs[0]) > 2 else None) for k, rs in t.surfaces]
+                    bare = road - shapely.union_all([g for k, _, g in shape if g is not None and k in (ROAD, WATER) and g.intersects(road)]).buffer(0.1)
+                    more = polygons(bare.buffer(-0.25).buffer(0.25), 1.5)
+                    if more:
+                        new = shapely.union_all(more).buffer(0.12) & box; n += 1; rows = []
+                        for k, rs, g in shape:
+                            if g is None or k in (ROAD, WATER) or not g.intersects(new): rows.append((k, rs)); continue
+                            rows += [(k, [back(r.coords)[:-1] for r in (p.exterior, *p.interiors)]) for p in polygons(g - new, 0.4)]
+                        rows += [(ROAD, [back(r.coords)[:-1] for r in (p.exterior, *p.interiors)]) for p in polygons(new, 0.4)]
+                        t.surfaces = sorted(rows, key=lambda q: q[0])
+                    # Sheds of the map that lie across the cut, and whatever else stands in a lane.
+                    kept = [h for h in t.houses if h[4] or len(h[-1][0]) < 3 or not (g := Polygon(out(h[-1][0])).buffer(0)).intersects(inner) or g.area > 400]
+                    n += len(t.houses) - len(kept); t.houses = kept
+                    for name in t.LISTS:
+                        if name == 'lamps': continue
+                        kept = [q for q in getattr(t, name) if not inner.contains(Point(out(q[:2])))]; n += len(getattr(t, name)) - len(kept); setattr(t, name, kept)
+                    if n > was: s.put(tx, tz, t); dirty = True
+            if dirty: save(s.name, s.bytes())
+    return n
+
+# What is as high as this, in tenths of a metre, is seen from everywhere: boxes that stand inside the real houses.
+SEEN = 650
+
+def skyline():
+    out = []
+    for sx in range((X1 - X0) // 1024):
+        for sz in range((Z1 - Z0) // 1024):
+            s = Sheet(sx, sz)
+            for tx in (sx * 2, sx * 2 + 1):
+                for tz in (sz * 2, sz * 2 + 1):
+                    t = s.tile(tx, tz)
+                    for h in t.houses:
+                        if h[2] < SEEN or h[4] in ELSEWHERE: continue
+                        p = Polygon(np.asarray(h[-1][0], float) / UNIT + (t.x0, t.z0)).buffer(0); q = p.minimum_rotated_rectangle
+                        if q.geom_type != 'Polygon' or p.area < 120: continue
+                        a, b, c = (np.array(v) for v in q.exterior.coords[:3]); m = (a + c) / 2; u = b - a
+                        # A little smaller than the house, so that nothing of them shows when that is there too.
+                        k = 0.9 * math.sqrt(p.area / q.area); out.append([round(float(m[0])), round(float(m[1])), round(float(np.hypot(*u)) / 2 * k, 1), round(float(np.hypot(*(c - b))) / 2 * k, 1), round(math.atan2(u[1], u[0]), 2), round(h[2] / 10 - 1.5), int(h[4] == 1)])
+    out.sort(); text = '[\n' + ',\n'.join('  ' + json.dumps(o) for o in out) + '\n]\n'; name = os.path.join(ROOT, 'src', 'cities', 'san-francisco.skyline.json')
+    if not os.path.exists(name) or open(name).read() != text: open(name, 'w').write(text)
+    return len(out)
 
 def main():
     count = dict(marked=0, gone=0)
@@ -59,6 +120,6 @@ def main():
                     was = getattr(t, name); kept = [q for q in was if not zone.contains(Point(q[0] / UNIT + t.x0, q[1] / UNIT + t.z0))]
                     count['gone'] += len(was) - len(kept); setattr(t, name, kept)
                 s.put(tx, tz, t); save(s.name, s.bytes())
-    count['bridge'] = bridge(); print(count if count['marked'] or count['bridge'] else 'there already')
+    count['lanes'] = bridges(); count['cleared'] = cleared(); high = skyline(); print({**count, 'skyline': high} if count['marked'] or count['lanes'] or count['cleared'] else 'there already')
 
 if __name__ == '__main__': main()

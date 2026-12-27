@@ -31,9 +31,25 @@ def ground():
     with ThreadPoolExecutor(4) as ex: parts = [p for p in ex.map(one, g['tiles']) if p]
     for j, i, a in parts: v = out[j:j + a.shape[0], i:i + a.shape[1]]; v[:] = np.where(np.isnan(v), a, v)
     gone = np.isnan(out); sea = CITY['water']['sea']
-    # Out on open water nobody measures.
+    # Out on open water nobody measures, and where the survey ends on land the coarser heights go on.
     out[gone] = sea if sea is not None else np.nanmedian(out)
+    if sea is not None: beyond(out, gone, w, n, step, sea)
     np.savez_compressed('ground.npz', a=out, t=np.array([step, 0, w, 0, step, n], float)); print('ground', out.shape, 'without heights', f'{gone.mean():.1%}', 'from', out.min(), 'to', out.max(), flush=True)
+
+def beyond(out, gone, w, n, step, sea):
+    """Puts the heights that are kept for the horizon where the survey has none, but only what clearly is land."""
+    from rasterio.warp import transform
+    from scipy import ndimage as nd
+    from ground import mosaic
+    both, north, west = mosaic(CITY['horizon']['tiles']); many = 20
+    # Every forty metres is enough for heights that are thirty apart.
+    j, i = np.meshgrid(np.arange(0, out.shape[0] + many, many), np.arange(0, out.shape[1] + many, many), indexing='ij')
+    lon, lat = (np.array(v) for v in transform(f"EPSG:{CITY['utm']}", 'EPSG:4326', (w + i.ravel() * step).tolist(), (n - j.ravel() * step).tolist()))
+    h = nd.map_coordinates(np.where(both < -100, 0, both), [(north - lat) * 3600, (lon - west) * 3600], order=1).reshape(i.shape); filled = 0
+    for a in range(0, out.shape[0], 1000):
+        J, I = np.meshgrid(np.arange(a, min(a + 1000, out.shape[0])) / many, np.arange(out.shape[1]) / many, indexing='ij')
+        v = nd.map_coordinates(h, [J, I], order=1); land = gone[a:a + 1000] & (v > sea + 3); out[a:a + 1000][land] = v[land]; filled += land.sum()
+    print('from the coarser heights', f'{filled * step * step / 1e6:.1f} km2')
 
 def every(name, **q):
     """All rows of one table, some thousands at a time."""

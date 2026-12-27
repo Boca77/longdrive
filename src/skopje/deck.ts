@@ -6,6 +6,7 @@ import { Cuttings } from './cutting';
 import { type Edge, Lay, LIFT, type Lie, TILE, Way } from './lie';
 import { CONCRETE, CONCRETE_DARK, LINE, PAVED_RGB } from './look';
 import { lanterns, mast, PAINTED, type Railing, railing, SANDSTONE } from './railings';
+import { hangs } from './spans';
 import type { Viaduct } from './viaduct';
 
 /** Where the ring road runs on a bank between houses, with walls of green and grey panels against its noise. */
@@ -188,9 +189,8 @@ export const isStone = (r: Run): boolean =>
 export const isFine = (r: Run): boolean => /^Мост на (уметноста|цивилизациите)/.test(r.edge.name);
 const PALE = rgb(0xf3efe4);
 
-/** The Bay Bridge: its upper deck rests on the lower one, and past the anchorage both hang from cables. */
-const borne = (r: Run, i: number): boolean =>
-  !SKOPJE && r.edge.way === Way.Motorway && r.half > 8 && r.x[i]! > (r.x[0]! > r.x[r.n - 1]! ? 1440 : 1684);
+/** The great bridges, whose roads hang from cables or rest on trusses, see `spans.ts`. */
+const borne = (r: Run, i: number): boolean => hangs(r.x[i]!, r.z[i]!, r.y[i]!);
 
 /** The footbridges over the Vardar that hang from cables: by the ship, and at the hospital in Karpos. */
 const HUNG = [

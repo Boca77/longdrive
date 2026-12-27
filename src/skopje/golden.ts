@@ -11,7 +11,23 @@ import { type Builder, columns, cornice, from, onWalls, pediment, type Spot, wit
 import { clear } from './monuments';
 import { type Plot, walls, type Yard } from './raise';
 import { signOn } from './signs';
+import { stopSpans } from './spans';
 import type { Tile } from './tile';
+import {
+  conservatory,
+  deYoung,
+  lady,
+  legion,
+  lighthouse,
+  peristyle,
+  prison,
+  rotunda,
+  saddles,
+  sutroFoot,
+  tank,
+  windmill,
+} from './westside';
+import { CITY } from './where';
 
 const QUARTZ = rgb(0xe9e6de);
 const PANE = rgb(0x39464e);
@@ -640,12 +656,32 @@ const ballpark: Builder = (y, p) => {
   y.stop(p, base + 16);
 };
 
-/** A leg of the first tower of the Bay Bridge. What braces it is with the cables. */
-const pier: Builder = (y, p) => {
-  const c = rgb(0x9da4a6);
-  y.round(p.rings, p.low - 6, p.top, 0, 1, BLANK, 2, c, shade(c, 1.05));
-  y.cap(p.rings, p.top, shade(c, 0.8));
-  y.stop(p);
+/** A tower of one of the great bridges, which is always there: see `spans.ts`. */
+const elsewhere: Builder = () => {};
+
+/** One of the four pylons of concrete at the ends of the Golden Gate Bridge, stepped like the towers. */
+const pylon: Builder = (y, p) => {
+  const c = rgb(0xb9b2a4);
+  const g = y.solid;
+  const road = 68 - CITY.floor;
+  g.at = frame(p.x, 0, p.z, p.angle);
+  for (const [k, lo, hi] of [
+    [1, p.low - 6, road - 9],
+    [0.86, road - 9, road + 5],
+    [0.7, road + 5, road + 8],
+  ] as const)
+    g.box(-p.long * k, lo, -p.wide * k, p.long * k, hi, p.wide * k, c);
+  g.reset();
+  y.stop(p, road + 8);
+};
+
+/** The block that holds the cables, under the road. */
+const block: Builder = (y, p) => {
+  const c = rgb(0xb3ac9d);
+  const top = Math.max(p.high + 2, 66 - CITY.floor - 10.5);
+  y.round(p.rings, p.low - 6, top, 0, 1, BLANK, 2, c, shade(c, 1.04));
+  y.cap(p.rings, top, shade(c, 0.9));
+  y.stop(p, top);
 };
 
 /** By the numbers that `tools/skopje/bay.py` gives them. They have nothing to do with those of Skopje. */
@@ -659,17 +695,27 @@ export const GOLDEN: Partial<Record<number, Builder>> = {
   7: grace,
   8: peterAndPaul,
   9: ballpark,
-  10: pier,
+  10: elsewhere,
+  11: pylon,
+  12: block,
+  13: rotunda,
+  14: peristyle,
+  15: lady,
+  16: saddles,
+  17: deYoung,
+  18: conservatory,
+  19: windmill,
+  20: legion,
+  21: lighthouse,
+  22: prison,
+  23: tank,
+  24: sutroFoot,
 };
 
 // --- What is no house ---
 
 const GATE: Spot = { x: 169.1, z: -304.4, angle: -0.159 };
 const DEWEY: Spot = { x: 0, z: 4, angle: -0.16 };
-/** The western span of the Bay Bridge: where its cables are held, and its first tower. The next is in the bay. */
-const ANCHOR = [1678, -37] as const;
-const TOWER = [1908.5, -309] as const;
-
 const here = (tile: Tile, x: number, z: number): boolean =>
   x >= tile.x0 && x < tile.x0 + TILE && z >= tile.z0 && z < tile.z0 + TILE;
 
@@ -777,62 +823,6 @@ function dewey(y: Yard, lie: Lie): void {
   y.block(DEWEY.x, DEWEY.z, 4, 4, DEWEY.angle, base - 2, base + 8);
 }
 
-/** The cables of the bridge, and the ropes on which the road hangs. The towers and the deck are in the map. */
-function cables(y: Yard, tile: Tile): void {
-  const g = y.solid;
-  const [dx, dz] = [TOWER[0] - ANCHOR[0], TOWER[1] - ANCHOR[1]];
-  const span = Math.hypot(dx, dz);
-  const [ux, uz] = [dx / span, dz / span];
-  // Heights over the sea, which stands some ten metres over the nought of this map.
-  // The upper deck climbs towards the tower, see `bay.py`.
-  const [peak, first, deck] = [168, 64.6, 77];
-  const height = (s: number): number => {
-    if (s <= span) {
-      const t = s / span;
-      return first + 3 + (peak - first - 3) * t - 4 * 11 * t * (1 - t);
-    }
-    // Half of 704 metres to where the cable hangs lowest.
-    const t = Math.min(1, (s - span) / 352);
-    return deck + 5 + (peak - deck - 5) * (1 - t) ** 2;
-  };
-  const grey = rgb(0x9aa1a3);
-  const step = 9.2;
-  for (const side of [-10.5, 10.5]) {
-    const at = (s: number): P3 => [ANCHOR[0] + ux * s - uz * side, height(s), ANCHOR[1] + uz * s + ux * side];
-    // The trusses begin on land, the cables where they are anchored.
-    for (let s = -18 * step; s < span + 230; s += step) {
-      const [a, b] = [at(s), at(s + step)];
-      if (!here(tile, a[0], a[2]) || b[0] > 2047) continue;
-      if (s >= 0) g.beam(a, b, 0.42, grey);
-      const road = s < span ? first + ((deck - first) * s) / span : deck;
-      if (s >= 0 && a[1] > road + 2) rod(g, a, [a[0], road, a[2]], 0.07, grey);
-      // Between the two decks are trusses of steel.
-      const e = s + step < span ? first + ((deck - first) * (s + step)) / span : deck;
-      const inn = side > 0 ? -1.2 : 1.2;
-      const low = (q: P3, h: number): P3 => [q[0] - uz * inn, h, q[2] + ux * inn];
-      g.beam(low(a, road - 0.4), low(b, e - 0.4), 0.3, grey);
-      g.beam(low(a, road - 7), low(b, e - 7), 0.3, grey);
-      g.beam(low(a, road - 7), low(a, road - 0.4), 0.2, grey);
-      if (Math.round(s / step) % 2) g.beam(low(a, road - 0.4), low(b, e - 7), 0.2, grey);
-      else g.beam(low(a, road - 7), low(b, e - 0.4), 0.2, grey);
-    }
-  }
-  if (!here(tile, TOWER[0], TOWER[1])) return;
-  // The legs of the tower hold on to each other, below the road and over it.
-  const leg = (s: number, h: number): P3 => [TOWER[0] - uz * s * 9, h, TOWER[1] + ux * s * 9];
-  for (const [lo, hi] of [
-    [14, 40],
-    [40, 66],
-    [88, 114],
-    [114, 140],
-    [140, 166],
-  ] as const) {
-    g.beam(leg(-1, lo), leg(1, hi), 0.8, grey);
-    g.beam(leg(1, lo), leg(-1, hi), 0.8, grey);
-    g.beam(leg(-1, hi), leg(1, hi), 0.9, grey);
-  }
-}
-
 /** The crooked block of Lombard Street, paved with bricks, between hedges. */
 function bricks(y: Yard, lie: Lie, tile: Tile): void {
   const g = y.solid;
@@ -879,5 +869,5 @@ export function putGolden(lie: Lie, tile: Tile, y: Yard): void {
   if (here(tile, DEWEY.x, DEWEY.z)) dewey(y, lie);
   if (tile.x0 < -920 && tile.x0 + TILE > -1070 && tile.z0 < -1550 && tile.z0 + TILE > -1592)
     bricks(y, lie, tile);
-  if (tile.x0 + TILE > 1600 && tile.z0 < 100 && tile.z0 + TILE > -520) cables(y, tile);
+  stopSpans(tile, y);
 }

@@ -13,6 +13,13 @@ interface Known {
   floor: number;
   /** How high the sea stands, where there is one. */
   water: { sea: number | null };
+  /** Its great bridges, see `spans.ts`. */
+  spans?: Readonly<
+    Record<
+      'golden' | 'bay' | 'east' | 'island',
+      Readonly<Record<'a' | 'b', readonly number[]>> & { road: readonly (readonly number[])[] }
+    >
+  >;
 }
 
 const CITIES: Readonly<Record<string, Known>> = { skopje, 'san-francisco': sanFrancisco };

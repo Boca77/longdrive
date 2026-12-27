@@ -20,7 +20,7 @@ The landmarks are built by hand in `src/skopje`, and the houses in the middle of
 
 ## San Francisco
 
-`CITY=san-francisco` has the same scripts make San Francisco, in `public/san-francisco`: 4 by 4 km from the waterfront to Market Street, with Union Square in the middle. See [A new city](../../CLAUDE.md#a-new-city). It is made of Overture Maps, Sentinel-2, the tree heights and Terrain Tiles (`N37W123`, `N38W123`, `N37W122`, `N38W122`, for the horizon only) as above, and of:
+`CITY=san-francisco` has the same scripts make San Francisco, in `public/san-francisco`: the whole city, 15 by 15 km from the hills of Marin to the county line and from the ocean to Yerba Buena Island, with Union Square at its nought. See [A new city](../../CLAUDE.md#a-new-city). It is made of Overture Maps, Sentinel-2, the tree heights and Terrain Tiles (`N37W123`, `N38W123`, `N37W122`, `N38W122`, for the horizon only) as above, and of:
 
 - **Heights of the ground:** the laser survey [CA_SanFrancisco_B23](https://www.usgs.gov/3d-elevation-program), one metre apart, courtesy of the U.S. Geological Survey. In the public domain.
 - **Heights of houses that the map has none of, and which have a ridge:** [Building Footprints](https://data.sfgov.org/d/ynuv-fyni), City and County of San Francisco, under the [PDDL](https://opendatacommons.org/licenses/pddl/1-0/).
@@ -50,7 +50,9 @@ What is measured only in part:
 
 - **The same lamp or bin is often seen several times**, some metres apart. Lamps and poles stand at least 22 m from each other on one side of a street, bins and boxes 14 m, so their number is an estimate.
 - **Bay windows, garages, cornices and fire escapes** (`bayfront.ts`) are on walls that look at a street, but which house has them is made up.
-- **The Bay Bridge** rises evenly from Rincon Hill to 60 m over the sea at its first tower (`bay.py`).
+- **The great bridges** have their towers where the map has them, and their published heights. How high the road runs between those is a smooth line (`spans` in the settings).
+- **Yerba Buena Tunnel** and the short tunnels of the Presidio, of Veterans Boulevard and of Geary Boulevard are open cuts, or run over the land: the game has no tunnels. Those of Broadway, Stockton Street and others are shut.
+- **The hills of Marin** are not in the laser survey, so they come from the coarser heights of the horizon.
 
 Three things are decided otherwise than for Skopje, and are not measured:
 
@@ -109,46 +111,46 @@ node tools/skopje/roads.mjs
 
 ## What is what
 
-| Script          | What it does                                                                    |
-| --------------- | ------------------------------------------------------------------------------- |
-| `where.py`      | Which city it is about: reads `src/cities/<city>.json`                          |
-| `survey.py`     | Downloads what a city has measured itself: ground, heights of houses, trees     |
-| `fetch.py`      | Downloads the part of one kind of data that covers the city                     |
-| `images.py`     | Downloads the pictures from above                                               |
-| `ground.py`     | Bare ground, out of heights that have houses and trees in them                  |
-| `streets.py`    | The network of streets: how wide, how many lanes, and how high they run         |
-| `crossings.py`  | Stop lines, giving way, arrows, zebras, and boards that name the streets ahead  |
-| `water.py`      | Rivers and lakes                                                                |
-| `relief.py`     | The finished heights, cut to fit the streets and rivers                         |
-| `houses.py`     | What each building is for, how high it is and what roof it has                  |
-| `seen.py`       | Roofs, greenery, trees and likely heights of houses, as seen from above         |
-| `whole.py`      | Which buildings are landmarks that the game builds by hand                      |
-| `plots.py`      | Gardens and their walls, places to park, poles with wires, containers, posters  |
-| `tiles.py`      | Cuts it all into squares of 512 m                                               |
-| `build.py`      | Runs all of that and writes `city.sk` and the squares, four to a file           |
-| `sheets.py`     | Reads and writes the finished files, for all the scripts below                  |
-| `missing.py`    | Looks for streets the map does not have, and lists them in `missing.json`       |
-| `mend.py`       | Adds them, with kerbs and garden walls, and joins them to the others            |
-| `quay.py`       | Both banks of the Vardar: walls, stairs, and the walks along them               |
-| `harvest.py`    | Downloads what Mapillary knows of each square, and a few small pictures of it   |
-| `colours.py`    | Measures the colours of walls in those, and lists them in `colours.json`        |
-| `bay.py`        | San Francisco: numbers of its landmarks, and both decks of the Bay Bridge       |
-| `mapped.py`     | Lamps, poles, wires, signs, posters, bins and shops where they really are       |
-| `level.py`      | Puts right heights by the water and under bridges, which space cannot measure   |
-| `places.py`     | Fetches what has a name from OpenStreetMap, and lists it in `places.json`       |
-| `known.py`      | Puts those names on the walls, lays out courts and petrol stations              |
-| `station.py`    | The viaduct of the main station, its tracks and platforms, from `station.json`  |
-| `square.py`     | Levels Macedonia Square, plants its trees, clears what never stood there        |
-| `vlae.py`       | Gives the five halls of Porta Vlae their numbers, and dresses their street      |
-| `halls.py`      | Levels the ground where the roofs of large halls were taken for hills           |
-| `homes.py`      | Makes houses of what was taken for flats, from Kisela Voda to Aerodrom          |
-| `marks.py`      | Numbers what is built by hand outside the centre, and drops false houses        |
-| `edges.py`      | Tells greenhouses from houses, and cuts joined outlines into the houses in them |
-| `lanes.py`      | Keeps what OpenStreetMap tells of the lanes of main roads, in `lanes.json`      |
-| `avenues.py`    | Lays the main roads again, with as many lanes as they have, and paints them     |
-| `boulevards.py` | What stands in the middle of the boulevards, along their kerbs and the ring     |
-| `corners.py`    | Yards, bays, paint and trees round places that are built by hand                |
-| `parks.py`      | Yards and houses of the zoo, alleys of planes, and how high the lakes stand     |
-| `roads.mjs`     | Drives every lane of the finished city and lists what stands in the way         |
+| Script          | What it does                                                                     |
+| --------------- | -------------------------------------------------------------------------------- |
+| `where.py`      | Which city it is about: reads `src/cities/<city>.json`                           |
+| `survey.py`     | Downloads what a city has measured itself: ground, heights of houses, trees      |
+| `fetch.py`      | Downloads the part of one kind of data that covers the city                      |
+| `images.py`     | Downloads the pictures from above                                                |
+| `ground.py`     | Bare ground, out of heights that have houses and trees in them                   |
+| `streets.py`    | The network of streets: how wide, how many lanes, and how high they run          |
+| `crossings.py`  | Stop lines, giving way, arrows, zebras, and boards that name the streets ahead   |
+| `water.py`      | Rivers and lakes                                                                 |
+| `relief.py`     | The finished heights, cut to fit the streets and rivers                          |
+| `houses.py`     | What each building is for, how high it is and what roof it has                   |
+| `seen.py`       | Roofs, greenery, trees and likely heights of houses, as seen from above          |
+| `whole.py`      | Which buildings are landmarks that the game builds by hand                       |
+| `plots.py`      | Gardens and their walls, places to park, poles with wires, containers, posters   |
+| `tiles.py`      | Cuts it all into squares of 512 m                                                |
+| `build.py`      | Runs all of that and writes `city.sk` and the squares, four to a file            |
+| `sheets.py`     | Reads and writes the finished files, for all the scripts below                   |
+| `missing.py`    | Looks for streets the map does not have, and lists them in `missing.json`        |
+| `mend.py`       | Adds them, with kerbs and garden walls, and joins them to the others             |
+| `quay.py`       | Both banks of the Vardar: walls, stairs, and the walks along them                |
+| `harvest.py`    | Downloads what Mapillary knows of each square, and a few small pictures of it    |
+| `colours.py`    | Measures the colours of walls in those, and lists them in `colours.json`         |
+| `bay.py`        | San Francisco: numbers of its landmarks, lanes of the great bridges, the skyline |
+| `mapped.py`     | Lamps, poles, wires, signs, posters, bins and shops where they really are        |
+| `level.py`      | Puts right heights by the water and under bridges, which space cannot measure    |
+| `places.py`     | Fetches what has a name from OpenStreetMap, and lists it in `places.json`        |
+| `known.py`      | Puts those names on the walls, lays out courts and petrol stations               |
+| `station.py`    | The viaduct of the main station, its tracks and platforms, from `station.json`   |
+| `square.py`     | Levels Macedonia Square, plants its trees, clears what never stood there         |
+| `vlae.py`       | Gives the five halls of Porta Vlae their numbers, and dresses their street       |
+| `halls.py`      | Levels the ground where the roofs of large halls were taken for hills            |
+| `homes.py`      | Makes houses of what was taken for flats, from Kisela Voda to Aerodrom           |
+| `marks.py`      | Numbers what is built by hand outside the centre, and drops false houses         |
+| `edges.py`      | Tells greenhouses from houses, and cuts joined outlines into the houses in them  |
+| `lanes.py`      | Keeps what OpenStreetMap tells of the lanes of main roads, in `lanes.json`       |
+| `avenues.py`    | Lays the main roads again, with as many lanes as they have, and paints them      |
+| `boulevards.py` | What stands in the middle of the boulevards, along their kerbs and the ring      |
+| `corners.py`    | Yards, bays, paint and trees round places that are built by hand                 |
+| `parks.py`      | Yards and houses of the zoo, alleys of planes, and how high the lakes stand      |
+| `roads.mjs`     | Drives every lane of the finished city and lists what stands in the way          |
 
 East is x, south is z, and the middle of the Stone Bridge is where both are 0. Heights are metres above the sea, less 200.

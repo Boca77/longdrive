@@ -36,6 +36,14 @@ export const SAN_FRANCISCO_SPAWNS = [
   'columbus',
   'civic',
   'ballpark',
+  'goldengate',
+  'palace',
+  'haight',
+  'gatepark',
+  'beach',
+  'twinpeaks',
+  'castro',
+  'mission',
 ] as const;
 export const SPAWNS = [...RIVIERA_SPAWNS, ...SKOPJE_SPAWNS, ...SAN_FRANCISCO_SPAWNS] as const;
 export type RivieraSpawnId = (typeof RIVIERA_SPAWNS)[number];
@@ -78,6 +86,14 @@ export const SPAWN_NAMES: Record<SpawnId, string> = {
   columbus: 'North Beach',
   civic: 'Civic Center',
   ballpark: 'The ballpark',
+  goldengate: 'Golden Gate Bridge',
+  palace: 'Palace of Fine Arts',
+  haight: 'Haight-Ashbury',
+  gatepark: 'Golden Gate Park',
+  beach: 'Ocean Beach',
+  twinpeaks: 'Twin Peaks',
+  castro: 'The Castro',
+  mission: 'The Mission',
 };
 
 /** Where one starts on each map, the first of them unless somebody chooses another. */

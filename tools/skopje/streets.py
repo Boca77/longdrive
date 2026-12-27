@@ -25,8 +25,12 @@ WIDE = {
 }
 # How steep streets are before they are cut into the hill, over how many metres they bend, and whether there are tunnels.
 STEEPEST, STIFF, TUNNELS = (CITY['streets'][k] for k in ('steepest', 'stiff', 'tunnels'))
+# Streets whose tunnels stay open even where others end at the portals.
+THROUGH = set(CITY['streets'].get('through', ()))
 # How much higher than usual bridges pass, for wide streets that slope under a stiff deck.
 OVER = CITY['streets'].get('over', 0)
+# How little the land pulls at what is on a bridge: where ramps are long they would sag.
+LOOSE = 1e-7 if 'spans' in CITY else 1e-5
 DRIVEN = set(range(10))
 UNKNOWN = {'unknown': 'service', 'bridleway': 'path'}
 
@@ -121,9 +125,11 @@ def portals(edges, count, most=150):
     long = defaultdict(float)
     for i, (s, low) in under.items():
         if low.any(): long[find(edges[i].a)] = max(long[find(edges[i].a)], 0) + np.diff(s)[low].sum()
+    # Some lie so shallow, or lead to so much, that they are kept: they run over the land, and what crosses passes above.
+    open_ = {find(edges[i].a) for i, (s, low) in under.items() if low.any() and edges[i].name in THROUGH}
     out = []
     for i, e in enumerate(edges):
-        if i not in under or not under[i][1].any() or long[find(e.a)] < most: out.append(e); continue
+        if i not in under or not under[i][1].any() or long[find(e.a)] < most or find(e.a) in open_: out.append(e); continue
         up = np.flatnonzero(np.diff(np.r_[0, (~under[i][1]).astype(int), 0]))
         for j, k in zip(up[::2], up[1::2]):
             if np.hypot(*np.diff(e.pts[j:k + 1], axis=0).T).sum() < 3: continue
@@ -209,6 +215,10 @@ def crossings(edges):
         for q in x[:4]:
             k = int(np.argmin(np.hypot(*(e.pts - q).T))); m = int(np.argmin(np.hypot(*(f.pts - q).T)))
             u, v = e.level[k], f.level[m]
+            # Rails that run along a street lie in its asphalt, and neither passes over the other.
+            if SPANS and (e.number == 15) != (f.number == 15) and u >= 0 and v >= 0:
+                p, r = (w.pts[min(n + 1, len(w.pts) - 1)] - w.pts[max(n - 1, 0)] for w, n in ((e, k), (f, m)))
+                if abs(p @ r) > .9 * np.hypot(*p) * np.hypot(*r): continue
             if u == v:
                 if e.bridge[k] == f.bridge[m]: continue
                 u, v = int(e.bridge[k]), int(f.bridge[m])
@@ -221,15 +231,57 @@ def flush(edges, index):
     half = np.array([edges[m].width / 2 for m in cars]); tree = STRtree(lines); out = []
     P = np.vstack([edges[m].pts for m in cars]); own = np.concatenate([np.full(len(edges[m].pts), c) for c, m in enumerate(cars)])
     ids = np.concatenate([index[m] for m in cars]); pts = shapely.points(P)
+    high = np.concatenate([edges[m].level for m in cars])
     a, b = tree.query(pts, predicate='dwithin', distance=half[own] + half.max() + 0.6)
     ok = own[a] != b; a, b = a[ok], b[ok]; L = np.array(lines, dtype=object)[b]
     ok = shapely.distance(pts[a], L) < half[own[a]] + half[b] + 0.6; a, b, L = a[ok], b[ok], L[ok]
     for p, c, s in zip(a, b, shapely.line_locate_point(L, pts[a])):
         e, ix = edges[cars[c]], index[cars[c]]; k = min(max(np.searchsorted(e.s, s, 'right') - 1, 0), len(e.s) - 2)
         if ids[p] in (ix[k], ix[k + 1]): continue
+        # A street in an underpass shares no asphalt with the one above it, however close they still are on paper.
+        if SPANS and min(high[p], e.level[k], e.level[k + 1]) < 0 and high[p] not in (e.level[k], e.level[k + 1]): continue
         out.append((ids[p], ix[k], ix[k + 1], np.clip((s - e.s[k]) / (e.s[k + 1] - e.s[k]), 0, 1), cars[own[p]], cars[c]))
     i, j, k, t, e, f = (np.array(v) for v in zip(*out))
     return i, j, k, t, e, f
+
+# The great bridges, whose roads run as high as is published: `src/skopje/spans.ts` hangs them up.
+SPANS = CITY.get('spans', {})
+# How far the lower deck of the Bay Bridge is below the upper one, on which one comes into the city.
+APART = 6.0
+
+def on_span(name, pts, way):
+    """How far along a great bridge points are that lie on it and run the same way; elsewhere it is not a number."""
+    q = SPANS[name]; a, b = np.array(q['a']), np.array(q['b']); u = (b - a) / np.hypot(*(b - a)); d = pts - a; s = d @ u
+    ok = (abs(d[:, 1] * u[0] - d[:, 0] * u[1]) < q.get('wide', 16)) & (s >= q['road'][0][0]) & (s <= q['road'][-1][0]) & (abs(way @ u) > .9)
+    return np.where(ok, s, np.nan), way @ u
+
+def split(e):
+    """Where a street runs through a hill in a cut on the way to a great bridge, and whether it is the upper of two decks there."""
+    out = np.zeros(len(e.pts), bool); upper = False
+    for name, q in SPANS.items():
+        if 'cut' not in q or e.number: continue
+        way = np.gradient(e.pts, axis=0); way /= np.hypot(*way.T)[:, None] + 1e-9; s, along = on_span(name, e.pts, way)
+        with np.errstate(invalid='ignore'): m = (s > q['cut'][0]) & (s < q['cut'][1])
+        if m.any(): out |= m; upper = along[m].mean() < 0
+    return out, upper
+
+def hung(edges, index, g, hold):
+    for name, q in SPANS.items():
+        for e, ix in zip(edges, index):
+            if name != 'golden' and (e.number not in (0, 13) or e.link) or not (e.bridge | (e.level > 0)).any(): continue
+            way = np.gradient(e.pts, axis=0); way /= np.hypot(*way.T)[:, None] + 1e-9
+            s, along = on_span(name, e.pts, way); k = np.flatnonzero(~np.isnan(s) & (e.bridge | (name != 'golden')))
+            if not len(k): continue
+            g[ix[k]] = np.interp(s[k], *zip(*q['road'])) - (APART if name == 'bay' and along[k].mean() > 0 else 0); hold[ix[k]] = 5000
+
+def taut(edges, index, g, hold):
+    """Pulls what stands free straight from where it leaves the land to where it comes down again, so that it neither sags nor swings."""
+    free = hold <= LOOSE * 1.01; R, C, V = [], [], []
+    for e, ix in zip(edges, index):
+        k = 1 / np.maximum(np.diff(e.s), .5); a, b = ix[:-1], ix[1:]
+        for i, j, v in ((a, a, k), (b, b, k), (a, b, -k), (b, a, -k)): R.append(i); C.append(j); V.append(v)
+    A = sparse.csr_matrix((np.concatenate(V), (np.concatenate(R), np.concatenate(C))), (len(g), len(g))); f, h = np.flatnonzero(free), np.flatnonzero(~free)
+    g[f] = spsolve((A[f][:, f] + 1e-9 * sparse.eye(len(f))).tocsc(), -A[f][:, h] @ g[h] + 1e-9 * g[f]); hold[f] = 1e-3
 
 def heights(edges, count, ground, wet):
     """
@@ -243,15 +295,18 @@ def heights(edges, count, ground, wet):
     for e, ix in zip(edges, index):
         pos[ix] = e.pts
         free = e.bridge | wet(e.pts)
+        # Ramps are often only said to be on another level, and not that they are bridges.
+        if SPANS: free |= e.level > 0
         d = np.gradient(e.s) if len(e.s) > 1 else np.ones(1)
-        hold[ix] = np.maximum(hold[ix], np.where(free, 1e-5, np.minimum(d, 8)) * (3 if e.number == 15 else 1))
-    g = ground(pos)
+        hold[ix] = np.maximum(hold[ix], np.where(free, LOOSE, np.minimum(d, 8)) * (3 if e.number == 15 else 1))
+    g = ground(pos); hung(edges, index, g, hold)
+    if SPANS: taut(edges, index, g, hold)
     R, C, V, B = [], [], [], []; row = 0
     def term(cols, vals, rhs, w):
         nonlocal row
         R.extend([row] * len(cols)); C.extend(cols); V.extend(np.asarray(vals) * w); B.append(rhs * w); row += 1
     for i in range(total):
-        term([i], [1], g[i], np.sqrt(max(hold[i], 1e-5)))
+        term([i], [1], g[i], np.sqrt(max(hold[i], LOOSE)))
     stiff = {15: 95, 0: 62, 1: 55}
     def bend(i, j, k, h1, h2, L):
         h1, h2 = max(h1, 2), max(h2, 2); w = L ** 2 * np.sqrt(2 / (h1 + h2))
@@ -259,6 +314,8 @@ def heights(edges, count, ground, wet):
     at = defaultdict(list)
     for m, (e, ix) in enumerate(zip(edges, index)):
         L = stiff.get(e.number, STIFF if e.number < 10 else min(STIFF, 16)); h = np.diff(e.s)
+        # Where a street bends as little as the hills want it to, a bridge would only be a bump.
+        if SPANS and e.number < 9 and (e.bridge | (e.level > 0)).any(): L = max(L, 30)
         for k in range(1, len(ix) - 1): bend(ix[k - 1], ix[k], ix[k + 1], h[k - 1], h[k], L)
         d0 = e.pts[1] - e.pts[0]; d1 = e.pts[-2] - e.pts[-1]
         at[e.a].append((ix[1], h[0], d0 / (np.hypot(*d0) + 1e-9), L)); at[e.b].append((ix[-2], h[-1], d1 / (np.hypot(*d1) + 1e-9), L))
@@ -267,9 +324,12 @@ def heights(edges, count, ground, wet):
             for y in range(x + 1, len(arms)):
                 (i, h1, u, L1), (j, h2, v, L2) = arms[x], arms[y]
                 if i != j and u @ v < -0.8: bend(i, n, j, h1, h2, min(L1, L2))
-    ends = [{e.a, e.b} for e in edges]
-    cross = [(index[i][k], index[j][m], CLEAR(edges[i].number, edges[j].number))
-             for i, k, j, m in crossings(edges) if not ends[i] & ends[j]]
+    ends = [{e.a, e.b} for e in edges]; inside = [split(e)[0] for e in edges]
+    # In the cut to a great bridge nothing is passed over but its other deck.
+    met = [(i, k, j, m) for i, k, j, m in crossings(edges) if not ends[i] & ends[j] and not inside[i][k]]
+    cross = [(index[i][k], index[j][m], CLEAR(edges[i].number, edges[j].number)) for i, k, j, m in met]
+    # In an underpass it is the lower street that goes down.
+    dug = [bool(SPANS) and edges[j].level[m] < 0 for i, k, j, m in met]
     # What crosses a river side by side lies on one bridge, and that is level from rail to rail.
     P, D, I, O = [], [], [], []
     for m, (e, ix) in enumerate(zip(edges, index)):
@@ -287,17 +347,25 @@ def heights(edges, count, ground, wet):
     AtA, Atb = (A.T @ A).tocsc(), A.T @ b
     ease = np.zeros(total); y = spsolve(AtA, Atb)
     beside, over = flush(edges, index), {(e, f) for i, k, j, m in crossings(edges) for e, f in ((i, j), (j, i))}
+    levels = np.zeros(total, int)
+    for e, ix in zip(edges, index): levels[ix] = np.where(np.abs(e.level) > np.abs(levels[ix]), e.level, levels[ix])
     for turn in range(5):
         # Streets that share their asphalt, side by side or where one leaves the other, are level there.
         i, j0, j1, t, e, f = beside
         gap = np.abs(y[i] - y[j0] * (1 - t) - y[j1] * t); far = np.array([(a, b) in over for a, b in zip(e, f)])
-        k = np.flatnonzero(gap < np.where(far, 1.6, 2.6)); n = np.arange(len(k))
+        # What lies on different levels side by side is only tied towards the end, or ramps and motorways lift each other.
+        if SPANS: gap[(far | (turn < 3)) & (levels[i] != levels[j0])] = np.inf
+        k = np.flatnonzero(gap < np.where(far, 1.6, np.where(SPANS and (turn > 2) & (levels[i] > 0) & (levels[j0] > 0), 5, 2.6))); n = np.arange(len(k))
         T = sparse.csr_matrix((np.r_[np.ones(len(k)), t[k] - 1, -t[k]] * 14, (np.r_[n, n, n], np.r_[i[k], j0[k], j1[k]])), (len(k), total))
         tie = (T.T @ T).tocsc() if turn else 0 * AtA
         # What passes over makes way for what passes under, and not the other way round.
         pull = np.zeros(total); goal = np.zeros(total)
-        for u, l, c in cross:
-            if y[l] + c > goal[u] and (turn or y[u] - y[l] < c): pull[u], goal[u] = 3e3, y[l] + c
+        for (u, l, c), down in zip(cross, dug):
+            if down:
+                if y[l] > g[u] - c - .2: goal[l] = min(goal[l], g[u] - c) if pull[l] else g[u] - c; pull[l] = 3e3
+                continue
+            # Great bridges pass far above what is below them: there it is the least that is asked, and not what has to be.
+            if y[l] + c > goal[u] and (y[u] - y[l] < c + .2 if SPANS else turn or y[u] - y[l] < c): pull[u], goal[u] = 3e3, y[l] + c
         # Streets up a hill are cut into it rather than follow every bump.
         for e, ix in zip(edges, index):
             if e.number > 8: continue
@@ -307,4 +375,7 @@ def heights(edges, count, ground, wet):
         slack = -hold * ease
         y = spsolve((AtA + tie + sparse.diags(pull + slack)).tocsc(), Atb + pull * goal + slack * g)
     for e, ix in zip(edges, index): e.y = y[ix]
+    # Jetties float, and nothing else dips into the sea either.
+    if CITY['water']['sea'] is not None:
+        for e in edges: e.y = np.where(wet(e.pts) | (e.number >= 8), np.maximum(e.y, CITY['water']['sea'] + 1), e.y)
     return y, cross

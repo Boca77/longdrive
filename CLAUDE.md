@@ -70,6 +70,8 @@ Examples to follow: `cyril.ts` (Ragusa, Diamond Mall, Ramstore), `zoofront.ts`, 
 - `zoo.ts`, `zoofront.ts`, `malls.ts` and `cyril.ts` are in circles of imports: what runs as a module loads must not call into another of them. Export `function`, not `const`, for builders.
 - A house that gets a `mark` loses its row in `looks.ts`: delete the row, or a test fails.
 - `git checkout public/skopje/<file>.sk` before running a changed script again, for it does nothing the second time. Only do so if nothing else in that file is uncommitted.
+- A whole city takes much memory: `WORKERS=2` for `build.py` if the computer has 16 GB and other things are open. Once it begins to swap, a build of ten minutes takes an hour.
+- `build.py` keeps streets and heights in `city.pkl`: after a change to the settings, `streets.py` or `relief.py` it needs `AFRESH=1`.
 - Run the tests of the city apart from the others; all at once they can run into the time limit.
 
 ## A new city
@@ -107,19 +109,20 @@ print('trees     ', sorted({key(a, o) for a, o in corners}))
 
 4. **Write `src/cities/<city>.json`** with those numbers:
 
-| Key               | What it says                                                                                                                                                                                       |
-| ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `middle`, `area`  | Where `x = z = 0` is, and the frame. `kx` is `null`, to be worked out; only Skopje has a rounded one                                                                                               |
-| `floor`           | Metres over the sea from which the game counts: below the lowest ground or sea bed, for heights on decks cannot be less                                                                            |
-| `boxes`           | West, east, south, north to download: `fetch`, and others only where they differ                                                                                                                   |
-| `ground`          | `skadi` with `bare: false`, or a laser survey with `bare: true`, which needs no guess of what is house and what is hill                                                                            |
-| `horizon`         | Elevation squares, all that lie within 26 km                                                                                                                                                       |
-| `utm`, `sentinel` | Zone, square and clear days in winter; the days are only needed where nobody has measured the houses                                                                                               |
-| `crowns`          | Squares of tree heights                                                                                                                                                                            |
-| `water`           | The names of its river, or how high the `sea` stands                                                                                                                                               |
-| `streets`         | How steep they are before they are cut into the hill, how stiffly they bend, whether long tunnels are kept (`tunnels`: without, streets end at the portals), how much higher bridges pass (`over`) |
-| `houses`          | The highest there are, in metres and floors; anything above is taken for a mistake                                                                                                                 |
-| `invent`          | Whether garden walls, parked rows, poles and containers are made up. `false` for a new city                                                                                                        |
+| Key               | What it says                                                                                                                                                                                                                                         |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `middle`, `area`  | Where `x = z = 0` is, and the frame. `kx` is `null`, to be worked out; only Skopje has a rounded one                                                                                                                                                 |
+| `floor`           | Metres over the sea from which the game counts: below the lowest ground or sea bed, for heights on decks cannot be less                                                                                                                              |
+| `boxes`           | West, east, south, north to download: `fetch`, and others only where they differ                                                                                                                                                                     |
+| `ground`          | `skadi` with `bare: false`, or a laser survey with `bare: true`, which needs no guess of what is house and what is hill                                                                                                                              |
+| `horizon`         | Elevation squares, all that lie within 26 km                                                                                                                                                                                                         |
+| `utm`, `sentinel` | Zone, square and clear days in winter; the days are only needed where nobody has measured the houses                                                                                                                                                 |
+| `crowns`          | Squares of tree heights                                                                                                                                                                                                                              |
+| `water`           | The names of its river, or how high the `sea` stands                                                                                                                                                                                                 |
+| `streets`         | How steep they are before they are cut into the hill, how stiffly they bend, whether long tunnels are kept (`tunnels`: without, streets end at the portals), which stay open all the same by name (`through`), how much higher bridges pass (`over`) |
+| `spans`           | Great bridges: two points on each, and how high the road runs at so many metres from the first. The tools hold the road there, `spans.ts` hangs it up. `cut`: where it runs through a hill in the open                                               |
+| `houses`          | The highest there are, in metres and floors; anything above is taken for a mistake                                                                                                                                                                   |
+| `invent`          | Whether garden walls, parked rows, poles and containers are made up. `false` for a new city                                                                                                                                                          |
 
 Look for what the city has measured itself (heights of houses, trees, ground) and add it to `survey.py`: that is far better than anything seen from space. Its licence has to allow it.
 

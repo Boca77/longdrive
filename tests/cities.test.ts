@@ -66,7 +66,7 @@ describe('San Francisco', () => {
 
   it('has the frame of its own file, and every square of it', () => {
     expect(game.AREA).toEqual(area);
-    expect(readdirSync('public/san-francisco').filter((f) => /^\d+-\d+\.sk$/.test(f))).toHaveLength(16);
+    expect(readdirSync('public/san-francisco').filter((f) => /^\d+-\d+\.sk$/.test(f))).toHaveLength(225);
   });
 
   it('has its hills as high as they were measured', () => {
@@ -74,6 +74,10 @@ describe('San Francisco', () => {
     expect(high(37.80239, -122.40582)).toBeGreaterThan(75);
     expect(high(37.7925, -122.4115)).toBeGreaterThan(85);
     expect(high(37.7949, -122.3948)).toBeLessThan(6);
+    // Twin Peaks, the beach, and the hills of Marin, which come from a coarser source.
+    expect(high(37.75158, -122.44771)).toBeGreaterThan(265);
+    expect(high(37.7595, -122.5112)).toBeLessThan(12);
+    expect(high(37.8275, -122.4995)).toBeGreaterThan(150);
   });
 
   it('has streets as steep as they are, and none that no car could climb', () => {
@@ -105,7 +109,7 @@ describe('San Francisco', () => {
           }
         }
       }
-    expect(houses).toBeGreaterThan(10_000);
+    expect(houses).toBeGreaterThan(150_000);
     expect(top).toBeCloseTo(326, 0);
     // Each landmark stands here, and every number has something built for it.
     const { GOLDEN } = await import('../src/skopje/golden');
@@ -146,6 +150,32 @@ describe('San Francisco', () => {
     expect(over).toHaveLength(2);
     expect(over[0]).toBeGreaterThan(55);
     expect(over[1]! - over[0]!).toBeGreaterThan(5);
+  });
+
+  it('has the Golden Gate Bridge as high as it is, from one shore to the other', () => {
+    const { a, b } = sanFrancisco.spans.golden;
+    const long = Math.hypot(b[0]! - a[0]!, b[1]! - a[1]!);
+    expect(long).toBeGreaterThan(1270);
+    expect(long).toBeLessThan(1290);
+    /** How high its lanes are, so far from the southern tower to the northern one. */
+    const road = (t: number): number[] => {
+      const [x, z] = [a[0]! + (b[0]! - a[0]!) * t, a[1]! + (b[1]! - a[1]!) * t];
+      return lie.edges
+        .filter((e) => e.deck && e.way < 4 && e.name === 'Golden Gate Bridge')
+        .flatMap((e) => {
+          for (let i = 0; i < e.deck!.length; i++)
+            if (Math.hypot(e.line[i * 2]! - x, e.line[i * 2 + 1]! - z) < 12) return [e.deck![i]! + floor];
+          return [];
+        });
+    };
+    for (const [t, metres] of [
+      [0, 75],
+      [0.5, 79],
+      [1, 75],
+    ] as const) {
+      expect(road(t)).toHaveLength(2);
+      for (const h of road(t)) expect(Math.abs(h - metres)).toBeLessThan(2);
+    }
   });
 
   it('has the names of its streets', () => {

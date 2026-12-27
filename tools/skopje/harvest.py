@@ -56,7 +56,8 @@ def squares():
     return out
 
 if __name__ == '__main__':
-    cells = squares(); todo = sorted((c for c, l in cells.items() if l > 60 and '-' not in c), key=lambda c: -cells[c]); t = time.time(); got = 0
+    # Squares may be given by name in a file, to begin before the city is finished: see `squares`.
+    cells = json.load(open(sys.argv[2])) if len(sys.argv) > 2 else squares(); todo = sorted((c for c, l in cells.items() if l > 60 and '-' not in c), key=lambda c: -cells[c]); t = time.time(); got = 0
     with ThreadPoolExecutor(8) as pool:
         for k, n in enumerate(pool.map(one, todo), 1):
             got += n
