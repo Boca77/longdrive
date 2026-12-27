@@ -234,7 +234,6 @@ const HOUSES: Row[] = [
   [-136, 355, 5, 'boxes', 0xd3d5d0, 0xe6e7e2],
   // The rest of the middle, door by door from the square outwards.
   [-162, 212, 4, 'boxes', 0xa59c8e, 0xb9b0a2],
-  [234, 274, 8, 'bare', 0xdfae4a, 0xecca82, { high: 4 }],
   [86, 483, 3, 'bands', 0x8d7468, 0xa08a7e, { high: 4 }],
   [-319, -30, 9, 'stripes', 0xd8d0c4, 0x7e3f5c],
   [-84, 611, 7, 'city', 0xd6d2c6, 0x7e5b49],

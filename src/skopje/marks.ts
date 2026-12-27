@@ -39,6 +39,7 @@ import { HALLS } from './park';
 import { PORTA } from './porta';
 import { BRIGADE } from './aerodrom';
 import { AFAR } from './afar';
+import { NOTABLE } from './notable';
 import { CAMPUS } from './campus';
 import { OUTINGS } from './outings';
 import { HOUSES } from './zoo';
@@ -925,6 +926,7 @@ const MARKS: Partial<Record<number, Builder>> = {
   ...HOUSES,
   ...HALLS,
   ...STADIUMS,
+  ...NOTABLE,
 };
 
 /** Whether somebody has built this one by hand. */

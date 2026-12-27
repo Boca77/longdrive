@@ -43,7 +43,6 @@ export const HOMES: readonly (readonly [x: number, z: number, storeys: number, w
   [-627, 324, 2, 0xa03a44],
   [507, -362, 1, 0x7a5a50],
   [390, -449, 2, 0xdcd8dc],
-  [-650, 283, 2, 0x9c2f38],
   [548, -351, 1, 0x6b5450],
   [378, 779, 2, 0xdcdedf],
   [365, 790, 2, 0xcfc0ac],

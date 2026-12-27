@@ -10,6 +10,7 @@ import { Decks, isHung, layDecks } from '../src/skopje/deck';
 import { enclose } from '../src/skopje/garden';
 import { HOMES } from '../src/skopje/homes';
 import { LOOKS } from '../src/skopje/looks';
+import { NOTABLE } from '../src/skopje/notable';
 import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
 import { over as raiseOver } from '../src/skopje/levels';
 import { isMark } from '../src/skopje/marks';
@@ -936,5 +937,29 @@ describe('Skopje', () => {
       if (!yard.solid.empty) nets++;
     }
     expect(nets).toBe(3);
+  });
+
+  it('has each notable house once and whole, as high as in photographs and with walls that stop a car', () => {
+    const high: Record<number, [number, number]> = {
+      ...{ 76: [13, 16], 77: [20, 25], 81: [50, 64], 87: [22, 28], 129: [32, 37], 130: [41, 48] },
+      ...{ 131: [12, 14], 132: [31, 36], 133: [10, 15], 134: [29, 32], 135: [8, 13] },
+    };
+    expect(Object.keys(high)).toEqual(Object.keys(NOTABLE));
+    for (const m of Object.keys(NOTABLE).map(Number)) {
+      const at = tiles.flatMap((t) => t.houses.filter((h) => h.mark === m));
+      expect(at.length, `house ${m}`).toBe(1);
+      const yard = new Yard(lie);
+      const plot = measure(lie, at[0]!);
+      NOTABLE[m]!(yard, plot);
+      const shell = strip(yard.solid.build());
+      expect(sound(shell), `house ${m}`).toBe(true);
+      expect(yard.hard.length).toBeGreaterThan(0);
+      expect(yard.hard.every(Number.isFinite)).toBe(true);
+      const points = shell.attributes[0]!.array as Float32Array;
+      let top = -Infinity;
+      for (let i = 1; i < points.length; i += 3) top = Math.max(top, points[i]!);
+      expect(top - plot.high, `house ${m}`).toBeGreaterThan(high[m]![0]);
+      expect(top - plot.high, `house ${m}`).toBeLessThan(high[m]![1]);
+    }
   });
 });
