@@ -1,4 +1,5 @@
 import { type StationId, STATIONS } from '../radio/score';
+import { LIVE_IDS, type LiveId } from '../radio/stations';
 import { HORNS, type HornId, type PaintId, PAINTS, type StickerId, STICKERS } from './garage';
 import { SETTINGS, SPAWNS } from '../world/which';
 import { CAR_IDS, type CarId } from '../vehicle/specs';
@@ -27,6 +28,12 @@ export interface Settings {
   /** What the car radio is tuned to, and how loud it is next to everything else. */
   radio: StationId | 'off';
   music: number;
+  /**
+   * The real station last listened to, and whether it is on. Only the first is kept: the internet is not
+   * asked for anything until somebody turns it on, on every visit anew.
+   */
+  live: LiveId;
+  onAir: boolean;
   units: 'kmh' | 'mph';
   blur: boolean;
   calm: boolean;
@@ -70,6 +77,8 @@ export const defaults = (reducedMotion = false): Settings => ({
   muted: false,
   radio: 'sole',
   music: 0.6,
+  live: LIVE_IDS[0]!,
+  onAir: false,
   units: 'kmh',
   blur: true,
   calm: reducedMotion,
@@ -103,6 +112,8 @@ export function sanitise(raw: unknown, base: Settings): Settings {
   const bool = (v: unknown, fallback: boolean): boolean => (typeof v === 'boolean' ? v : fallback);
   out.quality = oneOf(r['quality'], QUALITIES, base.quality);
   out.radio = oneOf(r['radio'], ['off', ...STATIONS] as const, base.radio);
+  out.live = oneOf(r['live'], LIVE_IDS, base.live);
+  out.onAir = false;
   out.units = oneOf(r['units'], ['kmh', 'mph'] as const, base.units);
   out.car = oneOf(r['car'], CAR_IDS, base.car);
   const idOf = <T extends string>(v: unknown, list: readonly { id: T }[], fallback: T): T =>

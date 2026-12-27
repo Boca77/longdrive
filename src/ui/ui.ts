@@ -17,7 +17,9 @@ import {
   TUNING,
 } from '../game/garage';
 import type { Settings, TimeOfDay, Weather } from '../game/settings';
+import type { LiveState } from '../radio/live';
 import { STATION_NAMES, STATIONS } from '../radio/score';
+import { LIVE, type LiveId, type LiveStation, type Region, REGIONS } from '../radio/stations';
 import { measure } from '../vehicle/proving';
 import { CAR_IDS, type CarId, CARS, type Figures, type Rating, RATINGS, ratings } from '../vehicle/specs';
 import { KNOB_IDS, KNOBS, type Part, readKnobs } from '../vehicle/tuning';
@@ -188,12 +190,24 @@ export interface UiEvents {
   leaveFlight(): void;
   dropCar(): void;
   radio(): void;
+  /** Real stations on or off. */
+  live(): void;
   horn(): void;
   /** Presses the button on the card. */
   accept(): void;
   acceptOther(): void;
   leaveRace(): void;
 }
+
+const LIVE_STATES: Record<LiveState, string> = {
+  off: 'off',
+  connecting: 'connecting…',
+  playing: 'live',
+  blocked: 'tap or press a key to listen',
+  paused: 'paused',
+  silent: 'the sound is off',
+  failed: 'not available, try the next one',
+};
 
 /** All DOM. The game talks to this; this never reaches into the game. */
 export class Ui {
@@ -250,6 +264,10 @@ export class Ui {
       events.radio();
       // Leave the space bar to the handbrake.
       el('btn-radio').blur();
+    });
+    el('btn-live').addEventListener('click', () => {
+      events.live();
+      el('btn-live').blur();
     });
     // At once, not when the finger comes up again.
     el('btn-horn').addEventListener('pointerdown', () => events.horn());
@@ -620,6 +638,13 @@ export class Ui {
     this.tuneTimer = window.setTimeout(() => box.classList.remove('show'), 4500);
   }
 
+  /** How a real station is doing, on the dashboard and in the pause menu. */
+  showLive({ name, city }: LiveStation, state: LiveState): void {
+    const words = LIVE_STATES[state];
+    el('live-state').textContent = state === 'off' ? '' : `${name}, ${city}: ${words}`;
+    if (state !== 'off') this.showTune(name, `${city}: ${words}`);
+  }
+
   /** What has come of it all so far. */
   showJourney(found: number, of: number, metres: number, won: number, races: number, points: number): void {
     el('journey-places').textContent = `${found} of ${of}`;
@@ -694,9 +719,23 @@ export class Ui {
         el(id).append(...Object.entries(names).map(([value, name]) => new Option(name, value)));
       }
     }
+    const group = (label: string, options: HTMLOptionElement[]): HTMLOptGroupElement => {
+      const box = Object.assign(document.createElement('optgroup'), { label });
+      box.append(...options);
+      return box;
+    };
     el('set-radio').append(
-      ...STATIONS.map((id) => new Option(STATION_NAMES[id].name, id)),
       new Option('Off', 'off'),
+      group(
+        'Made up as you go',
+        STATIONS.map((id) => new Option(STATION_NAMES[id].name, id)),
+      ),
+      ...(Object.keys(REGIONS) as Region[]).map((region) =>
+        group(
+          `Live: ${REGIONS[region]}`,
+          LIVE.filter((s) => s.region === region).map((s) => new Option(`${s.name}, ${s.city}`, s.id)),
+        ),
+      ),
     );
     for (const id of CAR_IDS) {
       const label = document.createElement('label');
@@ -815,7 +854,10 @@ export class Ui {
         s.volume = Number(volume.value) / 100;
         s.muted = s.volume === 0;
       }
-      s.radio = el<HTMLSelectElement>('set-radio').value as Settings['radio'];
+      const station = el<HTMLSelectElement>('set-radio').value;
+      s.onAir = LIVE.some(({ id }) => id === station);
+      if (s.onAir) s.live = station as LiveId;
+      else s.radio = station as Settings['radio'];
       s.music = Number(el<HTMLInputElement>('set-music').value) / 100;
       s.map = el<HTMLInputElement>('set-map').checked;
       s.stunts = el<HTMLInputElement>('set-stunts').checked;
@@ -1149,9 +1191,11 @@ export class Ui {
     el<HTMLInputElement>('set-response').value = String(Math.round(s.tiltResponse * 100));
     el('row-response').hidden = s.steering !== 'tilt';
     el<HTMLInputElement>('set-volume').value = String(s.muted ? 0 : Math.round(s.volume * 100));
-    el<HTMLSelectElement>('set-radio').value = s.radio;
+    el<HTMLSelectElement>('set-radio').value = s.onAir ? s.live : s.radio;
     el<HTMLInputElement>('set-music').value = String(Math.round(s.music * 100));
-    el('btn-radio').classList.toggle('off', s.radio === 'off');
+    el('btn-radio').classList.toggle('off', s.radio === 'off' && !s.onAir);
+    el('btn-live').classList.toggle('off', !s.onAir);
+    el('btn-live').setAttribute('aria-pressed', String(s.onAir));
     el<HTMLInputElement>('set-map').checked = s.map;
     el<HTMLInputElement>('set-stunts').checked = s.stunts;
     el<HTMLInputElement>('set-car-damage').checked = s.carDamage;
