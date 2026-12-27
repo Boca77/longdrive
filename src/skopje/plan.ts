@@ -1,7 +1,8 @@
-/** Skopje on the maps: every street of it, over the city as it looks from above. */
+/** A city on the maps: every street of it, over the city as it looks from above. */
 import { INK, PAPER, type Label, type Plan } from '../ui/chart';
 import type { City } from './city';
 import { AREA, type Lie, TILE, TILES_X, TILES_Z, Way } from './lie';
+import { SKOPJE } from './where';
 
 /** Streets are kept by squares of this size, so that only those in view are drawn. */
 const CELL = 1024;
@@ -22,7 +23,7 @@ const RANKS = [
 const big = (text: string, x: number, z: number): Label => ({ text, x, z, big: true, from: 0 });
 const small = (text: string, x: number, z: number): Label => ({ text, x, z, big: false, from: 0.13 });
 
-const LABELS: readonly Label[] = [
+const OF_SKOPJE: readonly Label[] = [
   big('Centar', 150, 620),
   big('Čair', 650, -1900),
   big('Karpoš', -3150, -830),
@@ -48,6 +49,28 @@ const LABELS: readonly Label[] = [
   small('Pržino', -1500, 1900),
   small('Crniče', -760, 1500),
 ];
+
+const OF_SAN_FRANCISCO: readonly Label[] = [
+  big('Financial District', 660, -740),
+  big('SoMa', 170, 1050),
+  big('North Beach', -220, -1390),
+  big('Nob Hill', -750, -560),
+  big('Russian Hill', -1050, -1460),
+  small('Chinatown', -20, -680),
+  small('Telegraph Hill', 150, -1640),
+  small("Fisherman's Wharf", -900, -2230),
+  small('Tenderloin', -610, 360),
+  small('Civic Center', -900, 950),
+  small('South Beach', 1590, 660),
+  small('Rincon Hill', 1320, 220),
+  small('Hayes Valley', -1670, 1270),
+  small('Japantown', -1940, 290),
+  small('Pacific Heights', -1940, -480),
+  small('Cow Hollow', -1980, -1080),
+  small('Fort Mason', -1980, -2000),
+];
+
+export const LABELS = SKOPJE ? OF_SKOPJE : OF_SAN_FRANCISCO;
 
 interface Stroke {
   line: Path2D;

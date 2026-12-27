@@ -2,6 +2,7 @@
  * Building sites: a hoarding of tin round bare ground, the bones of a house, a crane. Where they are comes from
  * OpenStreetMap, see `tools/skopje/sites.py`; how far each house has got is a guess, but for the tower by the river.
  */
+import { SKOPJE } from './where';
 import { hash2 } from '../core/math';
 import { frame, type GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { rod } from './kit';
@@ -108,6 +109,7 @@ const holds = (tile: Tile, x: number, z: number): boolean =>
 
 /** Takes away what grew and stood there before, and leaves bare ground. */
 export function clearSites(tile: Tile): void {
+  if (!SKOPJE) return;
   for (const s of about(tile)) {
     clear(tile, (x, z) => inside(s.ring, x, z));
     fill([new Float32Array(s.ring)], tile.x0, tile.z0, LAND_ROW / TILE, LAND_ROW, (a, b) =>
@@ -489,6 +491,7 @@ function litter(y: Yard, s: Site, free: (x: number, z: number) => boolean, taken
 }
 
 export function putSites(tile: Tile, y: Yard): void {
+  if (!SKOPJE) return;
   const list = about(tile);
   if (!list.length) return;
   const laid = lay(tile);
@@ -525,4 +528,4 @@ export function putSites(tile: Tile, y: Yard): void {
 }
 
 /** Whether a place is on one of them. */
-export const onSite = (x: number, z: number): boolean => SITES.some((s) => inside(s.ring, x, z));
+export const onSite = (x: number, z: number): boolean => SKOPJE && SITES.some((s) => inside(s.ring, x, z));

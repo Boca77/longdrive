@@ -5,8 +5,8 @@ lists it in `places.json`, for `known.py` to put on the walls. The courts where 
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-BOX = '41.928,21.322,42.057,21.545'
+from where import KX, KY, LAT0, LON0, box, kept
+_w, _e, _s, _n = box('places'); BOX = f'{_s},{_w},{_n},{_e}'
 KINDS = ('bank|restaurant|cafe|fast_food|bar|pub|pharmacy|bureau_de_change|post_office|clinic|dentist|doctors|cinema|theatre|library|casino|ice_cream|police|townhall|'
          'community_centre|nightclub|kindergarten|university|college|school|hospital|embassy|car_wash|marketplace')
 QUERY = (f'nwr[shop][name]({BOX});nwr[amenity~"^({KINDS})$"][name]({BOX});nwr[office][name]({BOX});nwr[tourism~"^(hotel|museum|gallery|hostel)$"][name]({BOX});'
@@ -53,10 +53,10 @@ def main():
         if k == COURT: n = ' '.join(filter(None, (t.get('sport', '').replace(';', ','), t.get('surface'))))
         elif k == ROOF: n = ''
         elif not n and k != FUEL: continue
-        p = [[round((q['lon'] - 21.43322) * 82736, 1), round(-(q['lat'] - 41.99707) * 111132, 1)] for q in g]
+        p = [[round((q['lon'] - LON0) * KX, 1), round(-(q['lat'] - LAT0) * KY, 1)] for q in g]
         out.append([k, n, p[0] if len(p) == 1 else p[:-1] if p[0] == p[-1] else p])
     out.sort(key=lambda o: (o[0], o[1], str(o[2])))
-    with open(os.path.join(HERE, 'places.json'), 'w', encoding='utf8', newline='\n') as f: f.write('[\n' + ',\n'.join(json.dumps(o, ensure_ascii=False, separators=(',', ':')) for o in out) + '\n]\n')
+    with open(kept('places.json'), 'w', encoding='utf8', newline='\n') as f: f.write('[\n' + ',\n'.join(json.dumps(o, ensure_ascii=False, separators=(',', ':')) for o in out) + '\n]\n')
     print(len(out), 'places')
 
 if __name__ == '__main__': main()

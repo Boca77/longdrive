@@ -8,9 +8,10 @@ import { raised } from './plateau';
 import { terrace } from './terrace';
 import { Tones } from './tones';
 import { Viaduct } from './viaduct';
+import { CITY } from './where';
 
-/** The map, in metres from the middle of the Stone Bridge: x to the east, z to the south. */
-export const AREA = { x0: -9216, x1: 9216, z0: -6656, z1: 7680 } as const;
+/** The map, in metres from the middle of the city, in Skopje that of the Stone Bridge: x to the east, z to the south. */
+export const AREA: Readonly<Record<'x0' | 'x1' | 'z0' | 'z1', number>> = CITY.area;
 /** Metres from one height to the next, across a square of the city, and across what one file holds. */
 export const GRID = 8;
 export const TILE = 512;

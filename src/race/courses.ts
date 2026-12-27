@@ -229,6 +229,33 @@ export const SKOPJE_COURSES = [
   },
 ] as const satisfies readonly Course[];
 
-export type CourseId = (typeof COURSES | typeof SKOPJE_COURSES)[number]['id'];
+export const SAN_FRANCISCO_COURSES = [
+  {
+    id: 'sf-waterfront',
+    name: 'The Embarcadero',
+    about: 'Along the piers, from the ballpark to the Wharf',
+    laps: 1,
+    via: [
+      { x: 1560, z: 900 },
+      { x: 1165, z: -840 },
+      { x: 300, z: -2120 },
+      { x: -500, z: -2190 },
+    ],
+  },
+  {
+    id: 'sf-hills',
+    name: 'Three Hills',
+    about: 'Nob, Russian and Telegraph, up and down again',
+    laps: 1,
+    via: [
+      { x: 700, z: -530 },
+      { x: -430, z: -430 },
+      { x: -1120, z: -1570 },
+      { x: 60, z: -1570 },
+    ],
+  },
+] as const satisfies readonly Course[];
+
+export type CourseId = (typeof COURSES | typeof SKOPJE_COURSES | typeof SAN_FRANCISCO_COURSES)[number]['id'];
 
 export const courseOf = (id: string): Course | undefined => COURSES.find((c) => c.id === id);

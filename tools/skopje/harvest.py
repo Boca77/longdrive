@@ -1,5 +1,5 @@
 """
-Asks Mapillary what stands along the streets of all of Skopje, one square of 256 m at a time.
+Asks Mapillary what stands along the streets of all of the city, one square of 256 m at a time.
     MAPILLARY_TOKEN=... python tools/skopje/harvest.py folder        (can be stopped and started again)
 The small pictures are only there for `colours.py` to measure; none of them goes into the game.
 """
@@ -7,10 +7,11 @@ import collections, json, os, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from sheets import City, UNIT, X0, Z0
+from where import KX, KY, LAT0, LON0
 T = os.environ['MAPILLARY_TOKEN']; OUT = sys.argv[1]
 os.makedirs(OUT + '/thumbs', exist_ok=True)
-lon = lambda x: 21.43322 + x / 82736
-lat = lambda z: 41.99707 - z / 111132
+lon = lambda x: LON0 + x / KX
+lat = lambda z: LAT0 - z / KY
 def fetch(url, auth):
     for k in range(5):
         try:

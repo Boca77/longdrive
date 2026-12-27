@@ -1,0 +1,23 @@
+{
+  "id": "san-francisco",
+  "name": "San Francisco",
+  "middle": { "what": "the Dewey Monument on Union Square", "lat": 37.78797, "lon": -122.40752, "kx": null },
+  "area": { "x0": -2048, "x1": 2048, "z0": -2560, "z1": 1536 },
+  "floor": -10,
+  "boxes": { "fetch": [-122.437, -122.378, 37.769, 37.816] },
+  "ground": {
+    "from": "usgs1m",
+    "step": 4,
+    "bare": true,
+    "tiles": ["x54y418", "x54y419", "x55y418", "x55y419"],
+    "project": "CA_SanFrancisco_B23"
+  },
+  "horizon": { "tiles": ["N37W123", "N38W123", "N37W122", "N38W122"], "void": 0 },
+  "utm": 32610,
+  "sentinel": { "square": "10SEG", "winter": [] },
+  "crowns": ["0230102033"],
+  "water": { "river": [], "sea": 0.97 },
+  "streets": { "steepest": 0.32, "stiff": 9, "tunnels": false, "over": 0.6 },
+  "houses": { "highest": 400, "floors": 100 },
+  "invent": false
+}

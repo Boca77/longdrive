@@ -27,7 +27,7 @@ import { Cruise } from '../vehicle/cruise';
 import { type CarId, CARS } from '../vehicle/specs';
 import { lift, STOCK } from '../vehicle/tuning';
 import type { Collider } from '../world/colliders';
-import { mapOf, RIVIERA_SPAWNS, SKOPJE_SPAWNS } from '../world/which';
+import { mapOf, SPAWNS_OF } from '../world/which';
 import type { Around, Region, Scenery } from './region';
 import { raiseRiviera } from './riviera';
 import type { ThingKind } from '../world/things';
@@ -369,7 +369,7 @@ export class Game {
         settings: () => this.applySettings(),
         land: (map) => {
           // Another world altogether, so everything starts afresh.
-          this.settings.spawn = map === 'skopje' ? SKOPJE_SPAWNS[0] : RIVIERA_SPAWNS[0];
+          this.settings.spawn = SPAWNS_OF[map][0]!;
           saveSettings(this.settings);
           location.reload();
         },
@@ -432,8 +432,11 @@ export class Game {
     const fill = new HemisphereLight(LIGHT.skyFill, LIGHT.groundFill, LIGHT.fillIntensity);
     scene.add(sun, fill);
     const site = { renderer, scene, sun, fill, settings, helpers, progress };
+    const map = mapOf(settings.spawn);
+    // What is loaded next asks for this, see `skopje/where.ts`.
+    if (map !== 'riviera') (globalThis as { city?: string }).city = map;
     const region =
-      mapOf(settings.spawn) === 'skopje'
+      map !== 'riviera'
         ? await (await import('../skopje/region')).raiseSkopje(site)
         : await raiseRiviera(site);
 

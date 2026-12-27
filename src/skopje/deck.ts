@@ -1,4 +1,5 @@
 /** Bridges, flyovers and the ramps up to them. */
+import { SKOPJE } from './where';
 import { type Bare, strip } from '../render/bake';
 import { frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { Cuttings } from './cutting';
@@ -141,7 +142,7 @@ const GREATS: readonly Great[] = [
   },
 ];
 /** The crossing above the boulevard in Avtokomanda, whose railings are three bars one over the other. */
-const barred = (x: number, z: number): boolean => Math.hypot(x - 3100, z + 620) < 330;
+const barred = (x: number, z: number): boolean => SKOPJE && Math.hypot(x - 3100, z + 620) < 330;
 
 export interface Over {
   y: number;
@@ -177,6 +178,7 @@ const LINING = rgb(0xa8604a);
 
 /** The old bridge of stone in the middle of it all. */
 export const isStone = (r: Run): boolean =>
+  SKOPJE &&
   !r.bed &&
   r.edge.way >= Way.Pedestrian &&
   r.edge.way !== Way.Rail &&
@@ -192,6 +194,7 @@ const HUNG = [
   [-2427, -1774],
 ] as const;
 export const isHung = (r: Run): boolean =>
+  SKOPJE &&
   !r.bed &&
   r.edge.way === Way.Footway &&
   r.s[r.n - 1]! > 60 &&
@@ -209,7 +212,7 @@ const PARK = [
   [-804, -864],
 ] as const;
 const inPark = (r: Run): Railing | null => {
-  if (r.bed || r.edge.way < Way.Pedestrian || r.edge.way === Way.Rail) return null;
+  if (!SKOPJE || r.bed || r.edge.way < Way.Pedestrian || r.edge.way === Way.Rail) return null;
   const k = PARK.findIndex(([x, z]) => Math.hypot(r.x[r.n >> 1]! - x, r.z[r.n >> 1]! - z) < 14);
   return k < 0 ? null : k === PARK.length - 1 ? 'iron' : 'timber';
 };
@@ -230,7 +233,7 @@ export class Decks {
     // They begin and end where the ground was before.
     lie.cuttings = null;
     for (const e of edges) if (e.deck) this.cut(e, e.deck);
-    for (const b of GREATS) this.widen(b);
+    if (SKOPJE) for (const b of GREATS) this.widen(b);
     if (lie.viaduct) this.carry(lie.viaduct);
     this.index();
     // Room to walk beside the lanes, as far as no other bridge is in the way.

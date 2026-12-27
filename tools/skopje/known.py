@@ -10,8 +10,8 @@ from shapely import LineString, Point, Polygon, STRtree
 from pack import Writer
 from places import BANK, COURT, FOOD, FUEL, HOSPITAL, MALL, MARKET, OFFICE, PHARMACY, PUBLIC, ROOF, SCHOOL, SHOP
 from sheets import City, Reader, Sheet, TILE, UNIT, X0, X1, Z0, Z1, save
+from where import kept
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 NAMED, KNOWN, SHOPS = 32, 64, 128
 CANOPY, SHED = 13, 11
 BILLBOARD, PANEL = 14, 16
@@ -196,7 +196,7 @@ def pumps(town, places):
 def main():
     town = Town()
     if town.done: return print('there already')
-    with open(os.path.join(HERE, 'places.json'), encoding='utf8') as f: places = json.load(f)
+    with open(kept('places.json'), encoding='utf8') as f: places = json.load(f)
     trees(town); posters(town); boards(town, places); courts(town, places); pumps(town, places); sheets = {}
     for (tx, tz), t in town.tiles.items():
         w = Writer(); o = town.out[tx, tz]; at = lambda x, z: (w.vs(round((x - t.x0) * UNIT)), w.vs(round((z - t.z0) * UNIT)))

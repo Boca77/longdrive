@@ -23,6 +23,10 @@ WIDE = {
     'Крсте Мисирков': 3, 'Кочо Рацин': 3, 'АСНОМ': 3, 'Александар Македонски': 3, 'Кузман Јосифовски Питу': 3,
     'Свети Климент Охридски': 3, 'Киро Глигоров': 3, 'Никола Карев': 3,
 }
+# How steep streets are before they are cut into the hill, over how many metres they bend, and whether there are tunnels.
+STEEPEST, STIFF, TUNNELS = (CITY['streets'][k] for k in ('steepest', 'stiff', 'tunnels'))
+# How much higher than usual bridges pass, for wide streets that slope under a stiff deck.
+OVER = CITY['streets'].get('over', 0)
 DRIVEN = set(range(10))
 UNKNOWN = {'unknown': 'service', 'bridleway': 'path'}
 
@@ -102,7 +106,32 @@ def read():
             elif oneway and 1 < n[0] < 5 and WIDE.get(name.removeprefix('Булевар ')): lanes, w = (3, 0), 9.8
             elif name == 'Митрополит Теодосиј Гологанов' and not oneway: lanes, w = (2, 2), 12.6
             pieces.append(Edge(kind, *ids, q, oneway, link, name, lv, br, surf, limits[0] if limits else 0, w, lanes=lanes))
-    return pieces, len(nodes)
+    return (pieces, len(nodes)) if TUNNELS else portals(pieces, len(nodes))
+
+def portals(edges, count, most=150):
+    """Without long tunnels, which would come out on top of the hill they go through: the streets end at their portals."""
+    at = lambda e: np.r_[0, np.cumsum(np.hypot(*np.diff(e.pts, axis=0).T))]
+    under = {i: (at(e), e.level[:-1] < 0) for i, e in enumerate(edges) if e.number < 10 and (e.level < 0).any()}
+    # What is under ground, piece by piece: only between two places that both are.
+    for i, (s, _) in list(under.items()): under[i] = s, (edges[i].level[:-1] < 0) & (edges[i].level[1:] < 0)
+    # A tunnel is often drawn in several parts, so its length is that of all of them that hang together.
+    group = {}; find = lambda n: n if group.setdefault(n, n) == n else find(group[n])
+    for i, (s, low) in under.items():
+        if low.any(): group[find(edges[i].a)] = find(edges[i].b)
+    long = defaultdict(float)
+    for i, (s, low) in under.items():
+        if low.any(): long[find(edges[i].a)] = max(long[find(edges[i].a)], 0) + np.diff(s)[low].sum()
+    out = []
+    for i, e in enumerate(edges):
+        if i not in under or not under[i][1].any() or long[find(e.a)] < most: out.append(e); continue
+        up = np.flatnonzero(np.diff(np.r_[0, (~under[i][1]).astype(int), 0]))
+        for j, k in zip(up[::2], up[1::2]):
+            if np.hypot(*np.diff(e.pts[j:k + 1], axis=0).T).sum() < 3: continue
+            a, b = e.a, e.b
+            if j: a = count; count += 1
+            if k < len(e.pts) - 1: b = count; count += 1
+            out.append(Edge(e.kind, a, b, e.pts[j:k + 1], e.oneway, e.link, e.name, np.maximum(e.level[j:k + 1], 0), e.bridge[j:k + 1], e.surface, e.speed, e.width, lanes=e.lanes))
+    return out, count
 
 def merge(edges, count):
     """Joins what runs on unchanged where nothing else meets it."""
@@ -167,7 +196,7 @@ def resample(e, step=8.0):
     e.s = t
 
 # Over a quay with nobody but people on foot a bridge passes low, as all of them over the Vardar do.
-CLEAR = lambda up, low: 7.0 if low == 15 else 3.3 if 10 <= low < 15 and up != 15 else 5.9 if up == 15 else 5.7 if up < 10 else 5.2
+CLEAR = lambda up, low: OVER + (7.0 if low == 15 else 3.3 if 10 <= low < 15 and up != 15 else 5.9 if up == 15 else 5.7 if up < 10 else 5.2)
 
 def crossings(edges):
     lines = [shapely.LineString(e.pts) for e in edges]; tree = STRtree(lines)
@@ -229,7 +258,7 @@ def heights(edges, count, ground, wet):
         term([i, j, k], [1 / h1 * 2 / (h1 + h2), -(1 / h1 + 1 / h2) * 2 / (h1 + h2), 1 / h2 * 2 / (h1 + h2)], 0, w * (h1 + h2) / 2)
     at = defaultdict(list)
     for m, (e, ix) in enumerate(zip(edges, index)):
-        L = stiff.get(e.number, 34 if e.number < 10 else 16); h = np.diff(e.s)
+        L = stiff.get(e.number, STIFF if e.number < 10 else min(STIFF, 16)); h = np.diff(e.s)
         for k in range(1, len(ix) - 1): bend(ix[k - 1], ix[k], ix[k + 1], h[k - 1], h[k], L)
         d0 = e.pts[1] - e.pts[0]; d1 = e.pts[-2] - e.pts[-1]
         at[e.a].append((ix[1], h[0], d0 / (np.hypot(*d0) + 1e-9), L)); at[e.b].append((ix[-2], h[-1], d1 / (np.hypot(*d1) + 1e-9), L))
@@ -247,8 +276,8 @@ def heights(edges, count, ground, wet):
         if e.number == 15 or not (e.bridge & wet(e.pts)).any(): continue
         d = np.gradient(e.pts, axis=0); d /= np.hypot(*d.T)[:, None] + 1e-9; k = np.flatnonzero(e.bridge)
         P.append(e.pts[k]); D.append(d[k]); I.append(ix[k]); O.append(np.full(len(k), m))
-    P, D, I, O = np.vstack(P), np.vstack(D), np.concatenate(I), np.concatenate(O)
-    for i, near in enumerate(cKDTree(P).query_ball_point(P, 27)):
+    if P: P, D, I, O = np.vstack(P), np.vstack(D), np.concatenate(I), np.concatenate(O)
+    for i, near in enumerate(cKDTree(P).query_ball_point(P, 27) if len(P) else ()):
         best = {}
         for j in near:
             to = P[j] - P[i]
@@ -273,7 +302,7 @@ def heights(edges, count, ground, wet):
         for e, ix in zip(edges, index):
             if e.number > 8: continue
             s = np.abs(np.diff(y[ix])) / np.maximum(np.diff(e.s), 1)
-            bad = np.flatnonzero(s > 0.105)
+            bad = np.flatnonzero(s > STEEPEST)
             ease[ix[bad]] = ease[ix[bad + 1]] = np.maximum(ease[ix[bad]], 0.93)
         slack = -hold * ease
         y = spsolve((AtA + tie + sparse.diags(pull + slack)).tocsc(), Atb + pull * goal + slack * g)

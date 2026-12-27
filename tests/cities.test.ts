@@ -1,0 +1,116 @@
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import sanFrancisco from '../src/cities/san-francisco.json';
+import skopje from '../src/cities/skopje.json';
+import type * as Lying from '../src/skopje/lie';
+import type * as Reading from '../src/skopje/read';
+import type * as Tiling from '../src/skopje/tile';
+
+/** All cities apart from Skopje, which has tests of its own: only what has to hold before any landmark is built. */
+describe('The file of each city', () => {
+  it.each([skopje, sanFrancisco])('$name has a frame that the squares fit into', ({ area, id }) => {
+    expect((area.x1 - area.x0) % 1024).toBe(0);
+    expect((area.z1 - area.z0) % 1024).toBe(0);
+    expect(Math.abs(area.x0 % 512)).toBe(0);
+    expect(Math.abs(area.z0 % 512)).toBe(0);
+    expect(existsSync(`public/${id}/city.sk`)).toBe(true);
+  });
+
+  it('leaves Skopje where it always was', () => {
+    expect(skopje.area).toEqual({ x0: -9216, x1: 9216, z0: -6656, z1: 7680 });
+    expect(skopje.floor).toBe(200);
+  });
+});
+
+describe('San Francisco', () => {
+  const { middle, area, floor } = sanFrancisco;
+  const kx = 111320 * Math.cos((middle.lat * Math.PI) / 180);
+  const at = (lat: number, lon: number): [number, number] => [
+    (lon - middle.lon) * kx,
+    -(lat - middle.lat) * 111132,
+  ];
+  const open = (name: string): Uint8Array =>
+    new Uint8Array(gunzipSync(readFileSync(`public/san-francisco/${name}`)));
+  let game: typeof Lying & typeof Tiling & typeof Reading;
+  let lie: Lying.Lie;
+
+  beforeAll(async () => {
+    vi.stubEnv('VITE_CITY', 'san-francisco');
+    vi.resetModules();
+    const [a, b, c] = await Promise.all([
+      import('../src/skopje/lie'),
+      import('../src/skopje/tile'),
+      import('../src/skopje/read'),
+    ]);
+    game = { ...a, ...b, ...c };
+    lie = new game.Lie(open('city.sk'));
+  });
+  afterAll(() => {
+    vi.unstubAllEnvs();
+    vi.resetModules();
+  });
+
+  /** Metres over the sea. */
+  const high = (lat: number, lon: number): number => lie.land(...at(lat, lon)) + floor;
+
+  it('names its own quarters on the map, and none of Skopje', async () => {
+    const { LABELS } = await import('../src/skopje/plan');
+    expect(LABELS.map((l) => l.text)).toContain('Chinatown');
+    expect(LABELS.map((l) => l.text)).not.toContain('Centar');
+    for (const { x, z } of LABELS) {
+      expect(x > area.x0 && x < area.x1).toBe(true);
+      expect(z > area.z0 && z < area.z1).toBe(true);
+    }
+  });
+
+  it('has the frame of its own file, and every square of it', () => {
+    expect(game.AREA).toEqual(area);
+    expect(readdirSync('public/san-francisco').filter((f) => /^\d+-\d+\.sk$/.test(f))).toHaveLength(16);
+  });
+
+  it('has its hills as high as they were measured', () => {
+    // Coit Tower, the top of Nob Hill, and the foot of Market Street, after the survey of 2023.
+    expect(high(37.80239, -122.40582)).toBeGreaterThan(75);
+    expect(high(37.7925, -122.4115)).toBeGreaterThan(85);
+    expect(high(37.7949, -122.3948)).toBeLessThan(6);
+  });
+
+  it('has streets as steep as they are, and none that no car could climb', () => {
+    let steepest = 0;
+    for (const e of lie.edges) {
+      if (e.way > 7 || e.deck) continue;
+      const l = e.line;
+      const [x0, z0, x1, z1] = [l[0]!, l[1]!, l[l.length - 2]!, l[l.length - 1]!];
+      const long = Math.hypot(x1 - x0, z1 - z0);
+      if (long < 60 || !lie.inside(x0, z0) || !lie.inside(x1, z1)) continue;
+      steepest = Math.max(steepest, Math.abs(lie.land(x1, z1) - lie.land(x0, z0)) / long);
+    }
+    expect(steepest).toBeGreaterThan(0.2);
+    expect(steepest).toBeLessThan(0.36);
+  });
+
+  it('has its towers, higher than anything in Skopje', () => {
+    let [houses, top] = [0, 0];
+    for (let sz = 0; sz < game.TILES_Z / 2; sz++)
+      for (let sx = 0; sx < game.TILES_X / 2; sx++) {
+        const r = new game.Reader(open(`${sx}-${sz}.sk`));
+        for (let k = 0; k < 4; k++) {
+          const tile = game.readTile(sx * 2 + (k % 2), sz * 2 + (k >> 1), r.raw(r.vu()));
+          houses += tile.houses.length;
+          for (const h of tile.houses) {
+            top = Math.max(top, h.top);
+            // No landmark of Skopje stands here by mistake.
+            expect(h.mark).toBe(0);
+          }
+        }
+      }
+    expect(houses).toBeGreaterThan(10_000);
+    expect(top).toBeCloseTo(326, 0);
+  });
+
+  it('has the names of its streets', () => {
+    for (const name of ['Lombard Street', 'Market Street', 'Columbus Avenue', 'California Street'])
+      expect(lie.names).toContain(name);
+  });
+});

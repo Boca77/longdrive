@@ -1,6 +1,6 @@
 """
-Makes the Skopje map out of open data. See README.md here for where that comes from.
-    SKOPJE_DATA=<folder with the downloads> python build.py [tx0 tz0 tx1 tz1]
+Makes the map of a city out of open data. See README.md here for where that comes from.
+    SKOPJE_DATA=<folder with the downloads> python build.py [tx0 tz0 tx1 tz1]        (another city: see where.py)
 """
 import os, sys, time, pickle
 from multiprocessing import get_context
@@ -8,7 +8,7 @@ import numpy as np, shapely
 from scipy import ndimage as nd
 from shapely.strtree import STRtree
 from common import *
-from ground import dem, bare
+from ground import dem, bare, survey
 from streets import read, merge, tidy, detach, resample, heights
 from water import Water
 from relief import carve, spline, KX_, KZ_
@@ -20,10 +20,13 @@ def prepare():
     keep = os.path.join(DATA, 'city.pkl')
     if os.path.exists(keep) and not os.environ.get('AFRESH'): return pickle.load(open(keep, 'rb'))
     houses = Houses()
-    raw = dem(); bins = [np.arange(Z0 - PAD - 8, Z1 + PAD + 9, 16), np.arange(X0 - PAD - 8, X1 + PAD + 9, 16)]
-    many, *_ = np.histogram2d(houses.xy[:, 1], houses.xy[:, 0], bins=bins)
-    land = bare(raw, np.clip(nd.gaussian_filter(many, 4) * 2.2, 0, 1))
-    ground = lambda xy: spline(land, np.asarray(xy), X0 - PAD, Z0 - PAD, 16)
+    step = CITY['ground']['step']
+    if CITY['ground']['bare']: land = survey(step)
+    else:
+        raw = dem(step); bins = [np.arange(Z0 - PAD - step / 2, Z1 + PAD + step / 2 + 1, step), np.arange(X0 - PAD - step / 2, X1 + PAD + step / 2 + 1, step)]
+        many, *_ = np.histogram2d(houses.xy[:, 1], houses.xy[:, 0], bins=bins)
+        land = bare(raw, np.clip(nd.gaussian_filter(many, 4) * 2.2, 0, 1), step)
+    ground = lambda xy: spline(land, np.asarray(xy), X0 - PAD, Z0 - PAD, step)
     water = Water(ground); big = water.big; shapely.prepare(big)
     edges, nodes = read(); edges = merge(tidy(edges), nodes); nodes = detach(edges, nodes)
     for e in edges: resample(e)

@@ -14,6 +14,7 @@ from shapely import LineString, Point, Polygon, STRtree
 from crossings import ARROW, SOLID, STOP, YIELD, ZEBRA, YELLOW, Crossings
 from pack import Writer
 from sheets import City, Reader, Sheet, TILE, UNIT, X0, X1, Z0, Z1, save
+from where import kept
 
 ROAD, WALK, PLAZA, LOT, DIRT, VERGE, PATH, BALLAST, WATER = range(1, 10)
 CENTRE, DASH, EDGE, BUS, BUSES, TRACK = 0, 1, 6, 9, 10, 11
@@ -74,7 +75,7 @@ class Way:
 # --- What is known of the lanes ---
 class Told:
     def __init__(self):
-        self.rows = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lanes.json'), encoding='utf8')); self.lines = [LineString(np.array(r['line']).reshape(-1, 2) / 10) for r in self.rows]; self.tree = STRtree(self.lines)
+        self.rows = json.load(open(kept('lanes.json'), encoding='utf8')); self.lines = [LineString(np.array(r['line']).reshape(-1, 2) / 10) for r in self.rows]; self.tree = STRtree(self.lines)
     def along(self, w):
         """For places along a street, which row holds there, and whether it is drawn the same way."""
         s = np.arange(2.5, max(w.s[-1], 2.6), 5.0) if w.s[-1] > 5 else np.array([w.s[-1] / 2]); p = w.at(s); r = w.across(s); out = []

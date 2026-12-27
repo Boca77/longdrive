@@ -11,10 +11,10 @@ from scipy.spatial import cKDTree
 from shapely import LineString, Point, Polygon, STRtree
 from pack import Writer
 from sheets import City, Reader, Sheet, X0, X1, Z0, Z1, TILE, UNIT, save
+from where import KX, KY, LAT0, LON0, kept
 from mend import solid
 import quay as Q
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 BELL, MAST, POLE, POST = range(4)
 BIN, BILLBOARD, CONTAINER, PANEL, CABINET, SIGN = 8, 14, 13, 16, 17, 18
 LINE, DROP, ZEBRA = 10, 11, 4
@@ -29,7 +29,7 @@ def read(folder):
     out = collections.defaultdict(list)
     for f in glob.glob(folder + '/*-*.json'):
         for t in json.load(open(f))['things']:
-            lon, lat = t['geometry']['coordinates'][:2]; out[t['object_value']].append(((lon - 21.43322) * 82736, -(lat - 41.99707) * 111132))
+            lon, lat = t['geometry']['coordinates'][:2]; out[t['object_value']].append(((lon - LON0) * KX, -(lat - LAT0) * KY))
     return out
 
 def calm(c):
@@ -185,7 +185,7 @@ def main(folder):
     sheets = {}
     for (tx, tz), t in town.tiles.items(): sheets.setdefault((tx // 2, tz // 2), Sheet(tx // 2, tz // 2)).put(tx, tz, t)
     for s in sheets.values(): save(s.name, s.bytes())
-    w = Writer(); tones = json.load(open(os.path.join(HERE, 'colours.json'))); w.vu(len(tones))
+    w = Writer(); tones = json.load(open(kept('colours.json'))); w.vu(len(tones))
     for k, cs in tones.items():
         i, j = map(int, k.split('-')); w.vu(i * 64 + j); w.u8(len(cs)); top = max(c[0] for c in cs)
         for c in cs: w.u8(max(1, round(c[0] / top * 255))); [w.u8(v) for v in calm(c[1:])]

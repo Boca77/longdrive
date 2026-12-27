@@ -16,6 +16,7 @@ import { sunned } from './looks';
 import { putSites } from './sites';
 import { signOn } from './signs';
 import { tag } from './tags';
+import { SKOPJE } from './where';
 import { type House, Kind, type Rings, Roof, type Tile, Tint } from './tile';
 
 export { LEAD, STONE };
@@ -61,7 +62,10 @@ const SIGNS = hues(0xc4302b, 0x2f5f9e, 0x2f7d4f, 0xe0a52e, 0x3a3b40, 0xefe8da, 0
 const OFFICES = hues(0xd8d2c6, 0xbcc6c9, 0xc9bda9, 0xb9b2a8);
 const HALLS = hues(0xcfcac0, 0xb8c0c2, 0xa7b3b8, 0xc9b79c, 0xd6cdbd);
 const OLD = hues(0xf1e8d6, 0xe8d8b8, 0xf5eee0, 0xe2cba2, 0xd9c3a5);
-const TILES = hues(0xb5583a, 0xa84c33, 0xc06a44, 0x9c5038, 0x8f5a48, 0xb96242);
+/** Clay in Skopje; elsewhere shingles, grey and brown. */
+const TILES = SKOPJE
+  ? hues(0xb5583a, 0xa84c33, 0xc06a44, 0x9c5038, 0x8f5a48, 0xb96242)
+  : hues(0x6f6a66, 0x7d756d, 0x5f5d5e, 0x857a6e, 0x74685e, 0x8b857d);
 const TAR = hues(0x9c9288, 0x8d857c, 0xa89e92, 0x958a80);
 const SHEETS = hues(0x9fa8aa, 0xb4b5b0, 0x8f9da3, 0xa9927c);
 const PLINTH = rgb(0xa89b8d);
@@ -508,7 +512,8 @@ function usual(h: House, away: number): Dress {
     case Kind.Works:
       return {
         storey: 5,
-        style: some(1) < 0.45 ? 3 : BLANK,
+        // The towers of a bridge have no windows.
+        style: some(1) < 0.45 && (SKOPJE || h.top < 60) ? 3 : BLANK,
         shops: false,
         wall: pick(HALLS, s),
         roof: pick(SHEETS, s >> 2),
@@ -577,7 +582,7 @@ function named(g: GeoBuilder, h: House, p: Plot): void {
 const SLOPE = 0.42;
 
 /** Houses that nobody has plastered yet. */
-const isBare = (h: House): boolean => h.kind === Kind.House && hash2(h.seed, 41, 7) < 0.13;
+const isBare = (h: House): boolean => SKOPJE && h.kind === Kind.House && hash2(h.seed, 41, 7) < 0.13;
 
 /** Where the ground floor begins: on a slope the upper side is let into the hill. */
 function footOf(p: Plot, shops: boolean): number {
@@ -608,7 +613,8 @@ function put(y: Yard, h: House, p: Plot): void {
     return;
   }
   if (h.kind === Kind.Church) {
-    shrine(y, p, true);
+    if (SKOPJE) shrine(y, p, true);
+    else chapel(y, p);
     return;
   }
   if (h.look) {
@@ -819,6 +825,28 @@ function shrine(y: Yard, p: Plot, church: boolean): void {
   }
 }
 
+/** A church of the west that nobody has built by hand: a hall under a ridge, and a tower with a spire at one end. */
+function chapel(y: Yard, p: Plot): void {
+  const { house: h } = p;
+  const wall = pick(hues(0xd9d2c4, 0xb9a48c, 0xc9c5bd, 0xa8826a), h.seed);
+  const roof = pick(TILES, h.seed);
+  y.stop(p);
+  y.round(p.rings, p.low - 0.5, p.top, 0, Math.max(1, Math.round((p.top - p.low) / 4.5)), 4, h.seed, wall);
+  if (p.square && p.wide < 13) y.pitched(p, p.top, 0.7, true, roof, wall);
+  else if (!y.sloped(p.rings, p.top, SLOPE, roof)) y.cap(p.rings, p.top, roof);
+  if (p.long < 7 || !p.square) return;
+  const [c, s] = [Math.cos(p.angle), Math.sin(p.angle)];
+  const half = Math.min(2.4, p.wide * 0.4);
+  const [x, z] = [p.x + c * (p.long - half - 0.2), p.z + s * (p.long - half - 0.2)];
+  const high = Math.min(p.wide, 13) * 0.7 + 5;
+  y.solid.at = frame(x, p.top - 1, z, p.angle);
+  y.solid.box(-half, 0, -half, half, high, half, wall);
+  y.solid.reset();
+  const up = p.top - 1 + high;
+  y.solid.cylinder(x, up, z, half, up + half * 3, 0.08, 8, roof, { cap: false });
+  y.cross(x, up + half * 3, z, 1.5, p.angle);
+}
+
 /** What a square of the city looks like from any distance. */
 export interface Shell {
   panes: Bare | null;
@@ -950,7 +978,7 @@ function homely(g: GeoBuilder, h: House, p: Plot, some: (n: number) => number): 
       g.quad([u - 0.5, 0.02, 0.08], [u + 0.5, 0.02, 0.08], [u + 0.5, 2.12, 0.08], [u - 0.5, 2.12, 0.08], c);
       shelf(g, u - 1, 2.4, u + 1, 2.52, 1.1, rgb(0xb0a99d), shade(look.roof, 0.95));
       shelf(g, u - 0.85, -0.5, u + 0.85, 0, 1, rgb(0xa9a297));
-    } else if (w.long > 4 && some(k + 60) < 0.4) {
+    } else if (SKOPJE && w.long > 4 && some(k + 60) < 0.4) {
       cooler(g, w.long * (some(k + 70) - 0.5) * 0.6, step * Math.min(n - 1, 1) + 1.9);
     }
     g.reset();

@@ -1,4 +1,5 @@
 /** What the helpers do for Skopje: from a square as it is written down to all there is to draw of it. */
+import { SKOPJE } from './where';
 import type { Bare } from '../render/bake';
 import { layTrees, type Trees } from '../render/foliage';
 import { Decks, layDecks } from './deck';
@@ -96,8 +97,10 @@ export class Shop {
       clearMonuments(tile);
       clearSites(tile);
       furnishQuay(this.lie, tile);
-      furnishLotos(tile);
-      furnishZoo(tile);
+      if (SKOPJE) {
+        furnishLotos(tile);
+        furnishZoo(tile);
+      }
       this.last = { key, tile, laid: lay(tile) };
     }
     return this.last!;
