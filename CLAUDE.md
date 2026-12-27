@@ -1,6 +1,6 @@
 # Cruisetta
 
-A driving game for the browser: TypeScript, three.js, Vite. It has two maps. The **Riviera** is invented and made as the game starts (`src/world`). **Skopje** is the real city at 1:1 (`src/skopje`, data in `public/skopje`). This file is mostly about how the second is made. The same in more words, with pictures: `docs/making-cities-1-1.pdf`. Every script and source: `tools/skopje/README.md`.
+A driving game for the browser: TypeScript, three.js, Vite. It has two maps. The **Riviera** is invented and made as the game starts (`src/world`). **Skopje** is the real city at 1:1 (`src/skopje`, data in `public/skopje`). This file is about how the second is made, **so that other cities can be made the same way**: for a new one begin at [A new city](#a-new-city). The same in more words, with pictures: `docs/making-cities-1-1.pdf`. Every script and source: `tools/skopje/README.md`.
 
 ## Commands
 
@@ -15,7 +15,7 @@ npx vitest run tests/skopje.test.ts    # only the city
 One unit is one metre. East is `x`, **south** is `z`, up is `y`. `x = z = 0` is the middle of the Stone Bridge (41.99707 N, 21.43322 E); heights are metres above the sea, less 200.
 
 ```
-x = (lon - 21.43322) * 82736      82736 = 111320 * cos(41.99707°)
+x = (lon - 21.43322) * 82736      about 111320 * cos(41.99707°)
 z = -(lat - 41.99707) * 111132
 ```
 
@@ -72,6 +72,49 @@ Examples to follow: `cyril.ts` (Ragusa, Diamond Mall, Ramstore), `zoofront.ts`, 
 - `git checkout public/skopje/<file>.sk` before running a changed script again, for it does nothing the second time. Only do so if nothing else in that file is uncommitted.
 - Run the tests of the city apart from the others; all at once they can run into the time limit.
 
-## Another city
+## A new city
 
-The tools are written for Skopje. For another one, change the middle and the frame (`common.py`, `sheets.py`, `AREA` in `src/skopje/lie.ts`), the box in `fetch.py`, the elevation and satellite tiles, and the coordinates that `harvest.py`, `mapped.py`, `lanes.py`, `missing.py` and `places.py` hold themselves. The scripts of step 3 are about places in Skopje and have to be written anew. Overture and Mapillary cover the world, but how much they know differs from city to city: look first.
+There is no switch for this yet: the tools and `src/skopje` hold Skopje's numbers themselves. **All tools write into `public/skopje`. Give the new city its own folder before running anything, or Skopje is overwritten.**
+
+Do it in this order, and commit after each step:
+
+1. **Look whether there is enough.** Compare the city on openstreetmap.org (are the houses there?) and mapillary.com (are the streets photographed?). Where there is no Mapillary, lamps, signs and wall colours stay made up.
+2. **Choose the middle and the size.** A place everybody knows, such as a bridge or a square. The width and height have to be whole multiples of 1024 m, and the edges multiples of 512 m. Begin small: 4 by 4 km shows whether everything works.
+3. **Work out the numbers:**
+
+```python
+import math
+lat, lon = 41.1130, 20.8010                  # the middle of the new city; here Ohrid
+east, west, north, south = 4, 4, 3, 3        # how far the map goes from there, in km
+kx = 111320 * math.cos(math.radians(lat)); w, e = lon - west * 1000 / kx, lon + east * 1000 / kx
+s, n = lat - south * 1000 / 111132, lat + north * 1000 / 111132
+def key(a, o, z=10):                         # the squares that tree heights come in
+    x = int((o + 180) / 360 * 2**z); y = int((1 - math.asinh(math.tan(math.radians(a))) / math.pi) / 2 * 2**z)
+    return ''.join(str((x >> i & 1) + 2 * (y >> i & 1)) for i in range(z - 1, -1, -1))
+corners = [(a, o) for a in (s, n) for o in (w, e)]
+print('KX        ', round(kx))
+print('W, E, S, N', *(round(v, 3) for v in (w, e, s, n)))
+print('elevation ', sorted({f"{'NS'[a < 0]}{abs(math.floor(a)):02}{'EW'[o < 0]}{abs(math.floor(o)):03}" for a, o in corners}))
+print('UTM       ', f'EPSG:{326 if lat >= 0 else 327}{int((lon + 180) // 6) + 1:02}')
+print('trees     ', sorted({key(a, o) for a, o in corners}))
+```
+
+4. **Take what is general out of what is Skopje.** Put the middle, the frame, the boxes and both folders into one file per city, and have the tools read it. This is where they are now:
+
+| What                                         | Where it is written                                                                                                                             |
+| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| Middle (`LON0`, `LAT0`)                      | `common.py`, `lanes.py`, `harvest.py`, `mapped.py`, `missing.py`, `places.py`                                                                   |
+| 82736, metres in a degree of longitude       | `lanes.py`, `harvest.py`, `mapped.py`, `missing.py`, `places.py` (`common.py` works it out as 82731, half a metre apart at the edge of the map) |
+| Frame `X0, X1, Z0, Z1`                       | `common.py`, `sheets.py`, `AREA` in `src/skopje/lie.ts`: all three must agree                                                                   |
+| Box to download                              | `fetch.py`, `images.py`, `lanes.py`, `places.py`, `sites.py`                                                                                    |
+| Elevation squares                            | `ground.py`, `around.py`, and the `curl` in the README of the tools                                                                             |
+| Sentinel-2 square `34TEM` and its clear days | `images.py`: look up the square and choose days without clouds                                                                                  |
+| Tree heights, `chm_`                         | `images.py`                                                                                                                                     |
+| UTM zone `EPSG:32634`                        | `seen.py`                                                                                                                                       |
+| Folder written to                            | `OUT` in `common.py` and `sheets.py`                                                                                                            |
+| Folder read by the game                      | `src/skopje/region.ts`, `src/skopje/city.ts`                                                                                                    |
+| Its name, places to start, workers, races    | `src/world/which.ts`, `src/game/game.ts`, `src/build/hire.ts`, `src/race/courses.ts`, `src/skopje/places.ts`                                    |
+
+Skopje must come out the same as before: `git status` shows no change in `public/skopje`, and all tests pass. 5. **Run the general tools:** `fetch.py`, `images.py`, `seen.py`, `build.py`, `around.py`, `far.*`, then `harvest.py`, `colours.py`, `mapped.py` with the Mapillary token, then `places.py`, `known.py`, `lanes.py`, `avenues.py`. Empty `BY_HAND` and `TALL` in `whole.py` first. 6. **Leave out what is about Skopje:** `quay.py`, `station.py`, `square.py`, `vlae.py`, `marks.py`, `boulevards.py`, `corners.py`, `parks.py`, `cyril.py`, the hand-written lists in `looks.ts`, and all landmarks and monuments in `src/skopje`. Read `mend.py`, `level.py`, `homes.py`, `halls.py` and `edges.py` before running them: they are partly general. 7. **Drive it.** `roads.mjs` drives every lane and lists what stands in the way. Mend that before any landmark. 8. **Build landmarks**, the ten that people know first, as described under [Building a place by hand](#building-a-place-by-hand). 9. **Credits.** Every source used is named beside the big map and in the README of the tools.
+
+What to ask the user for: the name of the city and its middle, how large the map should be, ten places that must be right, and for each of those four to eight photographs with the place they were taken from: straight on, both corners, along the street, and details such as signs. Photographs of their own or from Mapillary are best.
