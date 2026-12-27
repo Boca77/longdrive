@@ -24,6 +24,8 @@ The landmarks are built by hand in `src/skopje`, and the houses in the middle of
 
 - **Heights of the ground:** the laser survey [CA_SanFrancisco_B23](https://www.usgs.gov/3d-elevation-program), one metre apart, courtesy of the U.S. Geological Survey. In the public domain.
 - **Heights of houses that the map has none of, and which have a ridge:** [Building Footprints](https://data.sfgov.org/d/ynuv-fyni), City and County of San Francisco, under the [PDDL](https://opendatacommons.org/licenses/pddl/1-0/).
+- **What stands along the streets, and the colours of walls:** [Mapillary](https://www.mapillary.com), under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): lamps, poles, traffic signs, hydrants, parking meters, letter boxes, benches, bins, zebras and shops.
+- **Names over doors, courts, and the lanes of main roads:** OpenStreetMap.
 - **Trees along the streets:** [Street Tree Inventory](https://data.sfgov.org/d/tkzw-k3nq), San Francisco Public Works, under the PDDL.
 
 ```sh
@@ -33,7 +35,22 @@ python $PYTHONPATH/images.py && python $PYTHONPATH/survey.py
 # and back here:
 python tools/skopje/seen.py && python tools/skopje/build.py && python tools/skopje/around.py
 node tools/skopje/far.mjs $CITY_DATA/far.rgb && python tools/skopje/far.py $CITY_DATA/far.rgb
+MAPILLARY_TOKEN=... python tools/skopje/harvest.py $CITY_DATA/seen
+python tools/skopje/colours.py $CITY_DATA/seen
+python tools/skopje/places.py                # the names; and main.json for the lanes, see lanes.py
+python tools/skopje/lanes.py $CITY_DATA/main.json
+# These change the finished squares, in this order, each time that build.py has been run:
+python tools/skopje/mapped.py $CITY_DATA/seen && python tools/skopje/known.py
+python tools/skopje/avenues.py && python tools/skopje/bay.py
 ```
+
+The landmarks are in `src/skopje/golden.ts`: Transamerica Pyramid, Coit Tower, Salesforce Tower, 555 California Street, Ferry Building, City Hall, Grace Cathedral, Saints Peter and Paul, the ballpark, the Dragon Gate, Dewey's column, the first tower and the cables of the Bay Bridge, and the bricks of Lombard Street. Their outlines are those of the map, their heights are the published ones, and their fronts were compared with a few pictures on Mapillary. Backs, roofs and details are guesses.
+
+What is measured only in part:
+
+- **The same lamp or bin is often seen several times**, some metres apart. Lamps and poles stand at least 22 m from each other on one side of a street, bins and boxes 14 m, so their number is an estimate.
+- **Bay windows, garages, cornices and fire escapes** (`bayfront.ts`) are on walls that look at a street, but which house has them is made up.
+- **The Bay Bridge** rises evenly from Rincon Hill to 60 m over the sea at its first tower (`bay.py`).
 
 Three things are decided otherwise than for Skopje, and are not measured:
 
@@ -115,6 +132,7 @@ node tools/skopje/roads.mjs
 | `quay.py`       | Both banks of the Vardar: walls, stairs, and the walks along them               |
 | `harvest.py`    | Downloads what Mapillary knows of each square, and a few small pictures of it   |
 | `colours.py`    | Measures the colours of walls in those, and lists them in `colours.json`        |
+| `bay.py`        | San Francisco: numbers of its landmarks, and both decks of the Bay Bridge       |
 | `mapped.py`     | Lamps, poles, wires, signs, posters, bins and shops where they really are       |
 | `level.py`      | Puts right heights by the water and under bridges, which space cannot measure   |
 | `places.py`     | Fetches what has a name from OpenStreetMap, and lists it in `places.json`       |

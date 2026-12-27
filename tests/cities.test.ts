@@ -90,8 +90,9 @@ describe('San Francisco', () => {
     expect(steepest).toBeLessThan(0.36);
   });
 
-  it('has its towers, higher than anything in Skopje', () => {
+  it('has its towers and its landmarks', async () => {
     let [houses, top] = [0, 0];
+    const marks: number[] = [];
     for (let sz = 0; sz < game.TILES_Z / 2; sz++)
       for (let sx = 0; sx < game.TILES_X / 2; sx++) {
         const r = new game.Reader(open(`${sx}-${sz}.sk`));
@@ -100,13 +101,51 @@ describe('San Francisco', () => {
           houses += tile.houses.length;
           for (const h of tile.houses) {
             top = Math.max(top, h.top);
-            // No landmark of Skopje stands here by mistake.
-            expect(h.mark).toBe(0);
+            if (h.mark) marks.push(h.mark);
           }
         }
       }
     expect(houses).toBeGreaterThan(10_000);
     expect(top).toBeCloseTo(326, 0);
+    // Each landmark stands here, and every number has something built for it.
+    const { GOLDEN } = await import('../src/skopje/golden');
+    expect([...new Set(marks)].sort((a, b) => a - b)).toEqual(Object.keys(GOLDEN).map(Number));
+  });
+
+  it('has something to show for all that stands by the kerb', async () => {
+    const { SIGNS } = await import('../src/skopje/signpost');
+    const { ThingKind } = game;
+    const seen = new Set<number>();
+    for (let sz = 0; sz < game.TILES_Z / 2; sz++)
+      for (let sx = 0; sx < game.TILES_X / 2; sx++) {
+        const r = new game.Reader(open(`${sx}-${sz}.sk`));
+        for (let k = 0; k < 4; k++)
+          for (const t of game.readTile(sx * 2 + (k % 2), sz * 2 + (k >> 1), r.raw(r.vu())).things) {
+            seen.add(t.kind);
+            if (t.kind === ThingKind.Sign) expect(SIGNS[Math.round(t.r * 4)]).toBeDefined();
+          }
+      }
+    for (const kind of [ThingKind.Hydrant, ThingKind.Meter, ThingKind.Mailbox, ThingKind.Sign])
+      expect(seen).toContain(kind);
+  });
+
+  it('knows the colours of its walls, and has no quay', () => {
+    expect(lie.tones!.size).toBeGreaterThan(150);
+    expect(lie.quay).toBeNull();
+  });
+
+  it('has both decks of the Bay Bridge high over the water, one above the other', () => {
+    const over = lie.edges
+      .filter((e) => e.deck && e.oneway && e.way === 0)
+      .flatMap((e) => {
+        for (let i = 0; i < e.deck!.length; i++)
+          if (Math.hypot(e.line[i * 2]! - 1890, e.line[i * 2 + 1]! + 290) < 12) return [e.deck![i]! + floor];
+        return [];
+      })
+      .sort((a, b) => a - b);
+    expect(over).toHaveLength(2);
+    expect(over[0]).toBeGreaterThan(55);
+    expect(over[1]! - over[0]!).toBeGreaterThan(5);
   });
 
   it('has the names of its streets', () => {

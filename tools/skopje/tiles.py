@@ -81,8 +81,10 @@ class City:
         for n, ids in arms.items():
             real = [edges[i] for i in ids if edges[i].number < 8]
             if len(real) >= 3: self.join[n] = max(e.half for e in real) * 1.15 + 1.6
-        rows, geo = load('infrastructure', ['class', 'subtype', 'names'])
-        self.things = [(r['class'], (r['names'] or {}).get('primary') or '', g) for r, g in zip(rows, geo)]
+        rows, geo = load('infrastructure', ['class', 'subtype', 'names', *(() if SKOPJE else ('source_tags',))])
+        # Nobody sees the cars in a garage below a square.
+        hidden = lambda r: not SKOPJE and r['class'] == 'parking' and dict(r['source_tags'] or ()).get('parking') == 'underground'
+        self.things = [(r['class'], (r['names'] or {}).get('primary') or '', g) for r, g in zip(rows, geo) if not hidden(r)]
         self.thing_tree = STRtree([g for *_, g in self.things])
         rows, geo = load('land_use', ['class', 'subtype', 'names']); self.use = [(r['class'], g) for r, g in zip(rows, geo)]
         self.use_tree = STRtree([g for _, g in self.use])

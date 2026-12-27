@@ -6,6 +6,8 @@ import { BLANK, FacadeBuilder, PANELS, PLAIN, SHOPS } from '../render/city/facad
 import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { CANVAS, inBazaar, WOODS } from './bazaar';
 import { greenhouse } from './farm';
+import { bayfront } from './bayfront';
+import { putGolden } from './golden';
 import { putSeen, trimSeen } from './fronts';
 import type { Lie } from './lie';
 import { LEAD, STONE } from './look';
@@ -66,6 +68,9 @@ const OLD = hues(0xf1e8d6, 0xe8d8b8, 0xf5eee0, 0xe2cba2, 0xd9c3a5);
 const TILES = SKOPJE
   ? hues(0xb5583a, 0xa84c33, 0xc06a44, 0x9c5038, 0x8f5a48, 0xb96242)
   : hues(0x6f6a66, 0x7d756d, 0x5f5d5e, 0x857a6e, 0x74685e, 0x8b857d);
+/** Glass and stone of the towers downtown. */
+const PANES = hues(0x7f9aa6, 0x6f8794, 0x8ba3a8, 0x5f7680, 0x93a9b3);
+const STONES = hues(0xcfc8ba, 0xbdb6a9, 0xd9d4c9, 0xa8937f, 0x9c8a7c, 0xc7bca8, 0xb3b1ab);
 const TAR = hues(0x9c9288, 0x8d857c, 0xa89e92, 0x958a80);
 const SHEETS = hues(0x9fa8aa, 0xb4b5b0, 0x8f9da3, 0xa9927c);
 const PLINTH = rgb(0xa89b8d);
@@ -466,6 +471,15 @@ function usual(h: House, away: number): Dress {
         roof: tar,
       };
     case Kind.Tower:
+      // Offices of glass and stone in San Francisco, and no blocks of concrete.
+      if (!SKOPJE)
+        return {
+          storey: 3.8,
+          style: some(1) < 0.42 ? 0 : some(1) < 0.75 ? 3 : 4,
+          shops: false,
+          wall: some(1) < 0.42 ? pick(PANES, s) : pick(STONES, s),
+          roof: tar,
+        };
       return {
         storey: 3,
         style: some(1) < 0.7 ? 2 : 3,
@@ -640,7 +654,8 @@ function put(y: Yard, h: House, p: Plot): void {
       h.seed + (h.kind === Kind.House || h.kind === Kind.Bazaar || h.kind === Kind.Public ? PLAIN : PANELS);
     y.round(p.rings, from + shop, p.top, 1, 1 + n, look.style, made, wall);
   }
-  if (h.kind === Kind.Tower || h.kind === Kind.Wall) ribs(y, p, from + shop, wall);
+  if (!SKOPJE && h.kind === Kind.Tower) crowned(y, p, wall);
+  else if (h.kind === Kind.Tower || h.kind === Kind.Wall) ribs(y, p, from + shop, wall);
   const pitch = h.roof === Roof.Hip || h.roof === Roof.Gable;
   if (pitch && p.square && p.wide < 13) y.pitched(p, p.top, SLOPE, h.roof === Roof.Gable, roof, wall);
   else if (pitch && y.sloped(p.rings, p.top, SLOPE, roof)) return;
@@ -704,6 +719,15 @@ function lanterns(y: Yard, p: Plot, roof: Rgb): void {
     }
   }
   g.reset();
+}
+
+/** What stands on the roof of a tower of offices: machines behind a wall that is set back. */
+function crowned(y: Yard, p: Plot, wall: Rgb): void {
+  if (!p.square || p.wide < 7) return;
+  const [l, w, high] = [p.long * 0.62, p.wide * 0.62, 3.5 + (p.house.seed % 4)];
+  y.solid.at = frame(p.x, p.top, p.z, p.angle);
+  y.solid.box(-l, 0, -w, l, high, w, shade(wall, 0.85), { top: shade(wall, 0.6) });
+  y.solid.reset();
 }
 
 /** How far apart the walls between the flats are that show on the outside of towers. */
@@ -865,6 +889,7 @@ export function raise(lie: Lie, tile: Tile): Shell {
   }
   putMonuments(lie, tile, y);
   putSites(tile, y);
+  if (!SKOPJE) putGolden(lie, tile, y);
   return {
     panes: y.panes.empty ? null : strip(y.panes.build()),
     solid: y.solid.empty ? null : strip(y.solid.build()),
@@ -896,6 +921,17 @@ export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBu
         top: rgb(0x4a4446),
       });
       g.reset();
+    }
+    if (!SKOPJE) {
+      const dress = dressOf(h, Math.hypot(p.x, p.z));
+      shopfronts(g, h, p);
+      bayfront(g, lie, h, p, some, {
+        foot: footOf(p, dress.shops),
+        storey: dress.storey,
+        wall: dress.wall,
+        shops: dress.shops,
+      });
+      continue;
     }
     if (h.kind === Kind.House && !h.shops) homely(g, h, p, some);
     const flats = h.kind === Kind.Flats || h.kind === Kind.Tower || h.kind === Kind.Wall;

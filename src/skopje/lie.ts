@@ -181,7 +181,9 @@ export class Lie {
       });
     }
     this.landings = new Landings(this.edges);
-    if (r.at < bytes.length)
+    // Where a city has no quay there is a nought in its place.
+    if (r.at < bytes.length && !bytes[r.at]) r.at++;
+    else if (r.at < bytes.length)
       this.quay = new Quay(
         r,
         { x0: AREA.x0, z0: AREA.z0, unit: UNIT },

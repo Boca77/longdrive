@@ -15,7 +15,7 @@ lat = lambda z: LAT0 - z / KY
 def fetch(url, auth):
     for k in range(5):
         try:
-            h = {'User-Agent': 'skopje-class-game/1.0', **({'Authorization': 'OAuth ' + T} if auth else {})}
+            h = {'User-Agent': 'street-map-tool/1.0', **({'Authorization': 'OAuth ' + T} if auth else {})}
             return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=60).read()
         except Exception as e:
             code = getattr(e, 'code', 0)
@@ -36,9 +36,9 @@ def one(c):
     if os.path.exists(f): return 0
     x, z = X0 + i * 256, Z0 + j * 256; bbox = f'{lon(x)},{lat(z + 256)},{lon(x + 256)},{lat(z)}'
     try:
-        things = ask('map_features', fields='object_value,geometry,aligned_direction,last_seen_at', bbox=bbox, limit=2000)
+        things = ask('map_features', fields='object_value,geometry,aligned_direction,last_seen_at', bbox=bbox, limit=5000)
         images = ask('images', fields='id,computed_geometry,compass_angle,captured_at,is_pano,thumb_256_url', bbox=bbox, limit=200)
-        chosen = pick([q for q in images if not q.get('is_pano')])
+        chosen = pick([q for q in images if not q.get('is_pano') and q.get('thumb_256_url')])
         for q in chosen:
             p = f"{OUT}/thumbs/{q['id']}.jpg"
             if not os.path.exists(p): open(p, 'wb').write(fetch(q['thumb_256_url'], False))

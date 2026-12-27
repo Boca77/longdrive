@@ -76,9 +76,9 @@ class Plate {
     return this;
   }
 
-  say(text: string, dot: number, c: Rgb): this {
+  say(text: string, dot: number, c: Rgb, v = 0): this {
     this.d += 0.004;
-    write(this.g, text, -long(text, dot) / 2, this.y - dot * 3.5, dot, -this.d, c);
+    write(this.g, text, -long(text, dot) / 2, this.y + v - dot * 3.5, dot, -this.d, c);
     return this;
   }
 }
@@ -94,6 +94,69 @@ const warn =
     p.back(up(0.42)).put(up(0.42), RED).put(up(0.31), WHITE);
     what(p);
   };
+
+/** Signs of America: white plates with black words, and yellow ones that warn. */
+const plate = (w: number, h: number): Shape => [
+  [-w, -h],
+  [w, -h],
+  [w, h],
+  [-w, h],
+];
+const speed =
+  (text: string) =>
+  (p: Plate): void => {
+    p.back(plate(0.3, 0.38)).put(plate(0.3, 0.38), BLACK).put(plate(0.285, 0.365), WHITE);
+    p.say('SPEED', 0.016, BLACK, 0.26).say('LIMIT', 0.016, BLACK, 0.11).say(text, 0.045, BLACK, -0.14);
+  };
+/** An arrow to the left or to the right. */
+const arrow = (p: Plate, s: 1 | -1, r: number, c: Rgb): Plate => {
+  const head: Shape = [
+    [s * r * 0.35, -r * 0.4],
+    [s * r, 0],
+    [s * r * 0.35, r * 0.4],
+  ];
+  return p
+    .bar(s > 0 ? -r : -r * 0.4, -r * 0.13, s > 0 ? r * 0.4 : r, r * 0.13, c)
+    .put(s > 0 ? head : [...head].reverse(), c);
+};
+const oneWay =
+  (s: 1 | -1) =>
+  (p: Plate): void => {
+    arrow(p.back(plate(0.45, 0.15)).put(plate(0.45, 0.15), BLACK), s, 0.4, WHITE).say(
+      'ONE WAY',
+      0.008,
+      BLACK,
+    );
+  };
+/** What is forbidden is struck out in red. */
+const never =
+  (what: (p: Plate) => void) =>
+  (p: Plate): void => {
+    p.back(square(0.3)).put(square(0.3), WHITE).put(round(0.27), RED).put(round(0.21), WHITE);
+    what(p);
+    p.put(
+      [
+        [-0.19, 0.14],
+        [0.14, -0.19],
+        [0.19, -0.14],
+        [-0.14, 0.19],
+      ],
+      RED,
+    );
+  };
+const LEMON = rgb(0xc8dc2a);
+const caution =
+  (c: Rgb, what: (p: Plate) => void) =>
+  (p: Plate): void => {
+    p.back(diamond(0.42)).put(diamond(0.42), BLACK).put(diamond(0.4), c);
+    what(p);
+  };
+const walker = (p: Plate): Plate =>
+  p
+    .put(round(0.05, 8), BLACK, 0, 0.17)
+    .bar(-0.045, -0.04, 0.045, 0.11, BLACK)
+    .bar(-0.1, -0.2, -0.04, -0.04, BLACK)
+    .bar(0.04, -0.2, 0.1, -0.04, BLACK);
 
 /** By the numbers that `tools/skopje/mapped.py` gives them. */
 export const SIGNS: Readonly<Record<number, (p: Plate) => void>> = {
@@ -147,6 +210,25 @@ export const SIGNS: Readonly<Record<number, (p: Plate) => void>> = {
   14: warn((p) => p.bar(-0.17, -0.14, 0.17, -0.1, BLACK).put(round(0.07), BLACK, 0, -0.08)),
   15: (p) => p.back(round(0.3)).put(round(0.3), BLUE).put(round(0.17), WHITE).put(round(0.11), BLUE),
   16: warn((p) => p.bar(-0.025, -0.05, 0.025, 0.15, BLACK).bar(-0.025, -0.14, 0.025, -0.09, BLACK)),
+  // From here on, those of America.
+  20: oneWay(-1),
+  21: oneWay(1),
+  22: never((p) => arrow(p, -1, 0.16, BLACK)),
+  23: never((p) => arrow(p, 1, 0.16, BLACK)),
+  24: never((p) =>
+    p
+      .bar(-0.09, -0.12, -0.04, 0.1, BLACK)
+      .bar(0.04, -0.12, 0.09, 0.1, BLACK)
+      .bar(-0.09, 0.07, 0.09, 0.12, BLACK),
+  ),
+  25: (p) => {
+    p.back(plate(0.3, 0.38)).put(plate(0.3, 0.38), WHITE);
+    p.say('NO TURN', 0.013, BLACK, 0.2).say('ON', 0.013, BLACK, 0.02).say('RED', 0.018, RED, -0.18);
+  },
+  ...Object.fromEntries(['15', '20', '25', '30', '35', '40', '45', '50'].map((v, k) => [26 + k, speed(v)])),
+  34: caution(LEMON, walker),
+  35: caution(LEMON, walker),
+  36: caution(YELLOW, (p) => p.bar(-0.03, -0.06, 0.03, 0.18, BLACK).bar(-0.03, -0.17, 0.03, -0.11, BLACK)),
 };
 
 /** A poster behind glass, on a foot, with another on its back. */
@@ -184,8 +266,62 @@ function cabinet(y: Yard, x: number, h: number, z: number, angle: number): void 
   y.block(x, z, 0.17, 0.4, angle, h - 1, h + tall, false);
 }
 
+/** What only stands along the streets of America: hydrants, white here, meters, boxes for letters, and hoops for bicycles. */
+const KERB: Partial<Record<number, (g: GeoBuilder, y: Yard, at: [number, number, number, number]) => void>> =
+  {
+    [ThingKind.Hydrant]: (g, y, [x, h, z]) => {
+      const c = rgb(0xe4e2da);
+      g.cylinder(0, -0.2, 0, 0.17, 0.08, 0.17, 10, c);
+      g.cylinder(0, 0.08, 0, 0.12, 0.62, 0.12, 10, c, { cap: false });
+      g.cylinder(
+        0,
+        0.62,
+        0,
+        0.15,
+        0.82,
+        0.05,
+        10,
+        rgb(hash2(Math.round(x), Math.round(z), 8) < 0.8 ? 0xe4e2da : 0x3f6fa5),
+      );
+      g.box(-0.21, 0.4, -0.06, 0.21, 0.53, 0.06, shade(c, 0.9), { bottom: true });
+      g.box(-0.07, 0.36, 0, 0.07, 0.52, 0.2, shade(c, 0.9), { bottom: true });
+      y.block(x, z, 0.16, 0.16, 0, h - 1, h + 0.8, false);
+    },
+    [ThingKind.Meter]: (g, y, [x, h, z]) => {
+      g.cylinder(0, -0.2, 0, 0.035, 1.1, 0.035, 6, STEEL, { cap: false });
+      g.box(-0.09, 1.1, -0.07, 0.09, 1.38, 0.07, rgb(0x4a4f53), { bottom: true });
+      g.cylinder(0, 1.38, 0, 0.09, 1.46, 0.03, 8, rgb(0x4a4f53));
+      g.box(-0.05, 1.22, 0.07, 0.05, 1.32, 0.08, rgb(0xb9c4b0));
+      y.block(x, z, 0.05, 0.05, 0, h - 1, h + 1.4, false);
+    },
+    [ThingKind.Mailbox]: (g, y, [x, h, z, angle]) => {
+      const c = rgb(0x27417c);
+      for (const u of [-0.22, 0.22])
+        for (const v of [-0.2, 0.2]) g.box(u - 0.03, -0.2, v - 0.03, u + 0.03, 0.16, v + 0.03, c);
+      g.box(-0.27, 0.14, -0.26, 0.27, 1.05, 0.26, c, { bottom: true });
+      g.box(-0.27, 1.05, -0.17, 0.27, 1.24, 0.17, c);
+      g.box(-0.2, 0.86, 0.26, 0.2, 0.98, 0.3, shade(c, 1.4), { bottom: true });
+      y.block(x, z, 0.27, 0.26, angle, h - 1, h + 1.2, false);
+    },
+    [ThingKind.Rack]: (g, y, [x, h, z, angle]) => {
+      g.beam([-0.3, -0.2, 0], [-0.3, 0.8, 0], 0.025, STEEL);
+      g.beam([0.3, -0.2, 0], [0.3, 0.8, 0], 0.025, STEEL);
+      g.beam([-0.3, 0.8, 0], [0.3, 0.8, 0], 0.025, STEEL);
+      y.block(x, z, 0.3, 0.04, angle, h - 1, h + 0.8, false);
+    },
+  };
+
 export function putPosts(lie: Lie, tile: Tile, near: (x: number, z: number) => Yard): void {
   for (const { kind, x, z, angle, r } of tile.things) {
+    const small = KERB[kind];
+    if (small) {
+      const y = near(x, z);
+      const h = lie.height(x, z) + 0.1;
+      y.solid.at = frame(x, h, z, angle);
+      small(y.solid, y, [x, h, z, angle]);
+      y.solid.reset();
+      continue;
+    }
     if (kind !== ThingKind.Sign && kind !== ThingKind.Panel && kind !== ThingKind.Cabinet) continue;
     const y = near(x, z);
     const h = lie.height(x, z) + 0.1;

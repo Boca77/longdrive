@@ -5,7 +5,7 @@ lists it in `places.json`, for `known.py` to put on the walls. The courts where 
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
 
-from where import KX, KY, LAT0, LON0, box, kept
+from where import KX, KY, LAT0, LON0, SKOPJE, box, kept
 _w, _e, _s, _n = box('places'); BOX = f'{_s},{_w},{_n},{_e}'
 KINDS = ('bank|restaurant|cafe|fast_food|bar|pub|pharmacy|bureau_de_change|post_office|clinic|dentist|doctors|cinema|theatre|library|casino|ice_cream|police|townhall|'
          'community_centre|nightclub|kindergarten|university|college|school|hospital|embassy|car_wash|marketplace')
@@ -32,15 +32,16 @@ def sort(t):
 LIKE = str.maketrans('ŠČŽĆĐËÇÖÜÁÉÍÓÚÀÈÂÊÎÔİŞĞ„“”«»‘’`´"\'', 'SCZCDECOUAEIOUAEAEIOISG' + ' ' * 11)
 def said(n):
     """A name as it would be written over a door."""
+    if not SKOPJE: n = re.sub(r"[‘’'`´]", '', n)
     n = re.split(r'\s+[-–—|/(]|[,(;]', n.strip())[0].upper().translate(LIKE)
-    n = re.sub(r'\b(ДООЕЛ|ДОО|АД|DOOEL|DOO|ПЗУ|ЈЗУ|ЈУ|ПЗО|ООУ|ОУ|СУГС|СОУ|ОДДЕЛЕНИЕ|ЕКСПОЗИТУРА)\b\.?', ' ', n); n = re.sub(r'[^\w&+.\- ]', ' ', n); n = ' '.join(n.split()).strip(' -.')
+    n = re.sub(r'\b(ДООЕЛ|ДОО|АД|DOOEL|DOO|ПЗУ|ЈЗУ|ЈУ|ПЗО|ООУ|ОУ|СУГС|СОУ|ОДДЕЛЕНИЕ|ЕКСПОЗИТУРА)\b\.?', ' ', n); n = re.sub(r'[^\w&+.\- ]', ' ', n); n = ' '.join(n.split()).strip(' -.' if SKOPJE else ' -.&')
     while len(n) > 26 and ' ' in n: n = n.rsplit(' ', 1)[0]
-    return n[:26]
+    return n[:26] if SKOPJE else n[:26].strip(' -.&')
 
 def main():
     body = urllib.parse.urlencode({'data': f'[out:json][timeout:120];({QUERY});out tags geom;'}).encode()
     for k in range(6):
-        try: got = json.loads(urllib.request.urlopen(urllib.request.Request('https://overpass-api.de/api/interpreter', data=body, headers={'User-Agent': 'skopje-class-game/1.0'}), timeout=150).read())['elements']; break
+        try: got = json.loads(urllib.request.urlopen(urllib.request.Request('https://overpass-api.de/api/interpreter', data=body, headers={'User-Agent': 'street-map-tool/1.0'}), timeout=150).read())['elements']; break
         except Exception as e:
             if k == 5: raise
             time.sleep(5 * k + 5)

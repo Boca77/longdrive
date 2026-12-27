@@ -188,6 +188,10 @@ export const isStone = (r: Run): boolean =>
 export const isFine = (r: Run): boolean => /^Мост на (уметноста|цивилизациите)/.test(r.edge.name);
 const PALE = rgb(0xf3efe4);
 
+/** The Bay Bridge: its upper deck rests on the lower one, and past the anchorage both hang from cables. */
+const borne = (r: Run, i: number): boolean =>
+  !SKOPJE && r.edge.way === Way.Motorway && r.half > 8 && r.x[i]! > (r.x[0]! > r.x[r.n - 1]! ? 1440 : 1684);
+
 /** The footbridges over the Vardar that hang from cables: by the ship, and at the hospital in Karpos. */
 const HUNG = [
   [-103, -82],
@@ -965,7 +969,8 @@ export function layDecks(
           g.beam(a, up(a, 3.4), 0.09, dark);
         }
       }
-      if (pier && open && !stone && !fine && !hung && high > 3.2) pillars(g, lie, r, i, free, hard, dark);
+      if (pier && open && !stone && !fine && !hung && !borne(r, i) && high > 3.2)
+        pillars(g, lie, r, i, free, hard, dark);
     }
     // Round where it meets others, so that no wedge stays open between them.
     for (const [end, node] of [

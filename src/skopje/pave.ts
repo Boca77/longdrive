@@ -9,6 +9,7 @@ import { GROWN, KERB, LINE, PAVED, PAVED_RGB, SLEEPER, STEEL } from './look';
 import { Lay, LIFT, type Lie, TILE } from './lie';
 import { fineness, hasPlateau } from './plateau';
 import { COBBLES, inlaid, inlay, onSquare } from './inlay';
+import { SKOPJE } from './where';
 import { LAID, LAND_ROW, type Rings, Stripe, type Tile } from './tile';
 
 /** How deep the edge of a square goes down, so that nobody sees between it and a coarser one. */
@@ -109,6 +110,11 @@ export function stepFor(lie: Lie, x0: number, z0: number): number {
   return 8;
 }
 
+/** The crooked block of Lombard Street in San Francisco is paved with red bricks. */
+const crooked = (x: number, z: number): boolean => !SKOPJE && x > -1060 && x < -926 && z > -1592 && z < -1551;
+
+const BRICKS = rgb(0x955544);
+
 /** The ground from above, in so many dots to the side. */
 export function picture(
   tile: Tile,
@@ -140,7 +146,12 @@ export function picture(
           const on =
             laid[Math.floor(j * per + (v + 0.5) * jump) * LAID + Math.floor(i * per + (u + 0.5) * jump)]!;
           if (on) {
-            const c = white && on === Lay.Plaza && onSquare(x, z) ? 0xc6c2b9 : (PAVED[on] ?? more[on]!);
+            const c =
+              white && on === Lay.Plaza && onSquare(x, z)
+                ? 0xc6c2b9
+                : on === Lay.Road && crooked(x, z)
+                  ? 0x955544
+                  : (PAVED[on] ?? more[on]!);
             r += c >> 16;
             g += (c >> 8) & 255;
             bl += c & 255;
@@ -180,6 +191,7 @@ export class Drape {
     const [sx, sz] = this.lie.slope(x, z);
     const l = Math.hypot(sx, 1, sz);
     if (this.under(x, z)) lift = -0.2;
+    if (c === PAVED_RGB[Lay.Road] && crooked(x, z)) c = BRICKS;
     return this.out.vertex([x, this.lie.paving(x, z) + lift, z], [-sx / l, 1 / l, -sz / l], c);
   }
 
