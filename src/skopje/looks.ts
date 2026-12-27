@@ -1694,10 +1694,13 @@ export function openFronts(tile: Tile): void {
   });
 }
 
+/** What has no front that anybody could have looked at. */
+const PLAIN: ReadonlySet<number> = new Set([15, 16, 17, 18, 13, 11]);
+
 /** Writes on a house what is known of it. */
 export function asSeen(h: House): void {
   const [ring] = h.rings;
-  if (!ring || h.mark || h.kind === Kind.Canopy || h.kind === Kind.Shed || h.kind === Kind.Tunnel) return;
+  if (!ring || h.mark || PLAIN.has(h.kind)) return;
   const [x, z] = middle(ring);
   const known = seen(x, z);
   const small = home(x, z);

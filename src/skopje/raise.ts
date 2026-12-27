@@ -6,6 +6,7 @@ import { BLANK, FacadeBuilder, PANELS, PLAIN, SHOPS } from '../render/city/facad
 import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { CANVAS, inBazaar, WOODS } from './bazaar';
 import { greenhouse } from './farm';
+import { garage, over, stand } from './levels';
 import { putSeen, trimSeen } from './fronts';
 import type { Lie } from './lie';
 import { LEAD, STONE } from './look';
@@ -603,6 +604,15 @@ function put(y: Yard, h: House, p: Plot): void {
     return;
   }
   if (h.kind === Kind.Tunnel) return greenhouse(y, p);
+  if (h.kind === Kind.Garage) return garage(y, p);
+  if (h.kind === Kind.Stand) return stand(y, p);
+  if (h.kind === Kind.Over) {
+    const host = h.host ?? h;
+    if (host.wall === undefined) measure(y.lie, host);
+    const own = dressOf(host, away);
+    const wall = shade(own.wall, 0.94 + 0.1 * hash2(host.seed, 9, 3));
+    return over(y, p, { storey: own.storey, style: own.style, wall, roof: roofOf(host, own.roof) });
+  }
   if (h.kind === Kind.Mosque) {
     shrine(y, p, false);
     return;
@@ -848,7 +858,7 @@ export function raise(lie: Lie, tile: Tile): Shell {
 export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBuilder): void {
   detailMonuments(lie, tile, near);
   for (const h of tile.houses) {
-    if (isMark(h.mark) || h.kind === Kind.Tunnel) continue;
+    if (isMark(h.mark) || h.kind >= Kind.Tunnel) continue;
     const p = measure(lie, h);
     const g = near(p.x, p.z);
     if (h.name) named(g, h, p);

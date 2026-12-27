@@ -57,6 +57,7 @@ python tools/skopje/halls.py                 # level ground under large halls
 python tools/skopje/homes.py                 # family houses that were taken for flats
 python tools/skopje/marks.py                 # numbers for the landmarks built by hand outside the centre
 python tools/skopje/edges.py                 # greenhouses in the fields, and houses that stand wall to wall
+python tools/skopje/gaps.py                  # what gave way to lanes and car parks; needs the downloads
 python tools/skopje/lanes.py main.json       # only to fetch the lanes again, see there
 python tools/skopje/avenues.py               # main roads with the lanes they have
 python tools/skopje/boulevards.py            # lamps, hedges and posts along the boulevards
@@ -101,6 +102,8 @@ node tools/skopje/roads.mjs
 | `homes.py`      | Makes houses of what was taken for flats, from Kisela Voda to Aerodrom          |
 | `marks.py`      | Numbers what is built by hand outside the centre, and drops false houses        |
 | `edges.py`      | Tells greenhouses from houses, and cuts joined outlines into the houses in them |
+| `gaps.py`       | Puts back garages, halls and stands, and the floors of houses above lanes       |
+| `look.mjs`      | Takes pictures of the finished city from any place, to compare with photographs |
 | `lanes.py`      | Keeps what OpenStreetMap tells of the lanes of main roads, in `lanes.json`      |
 | `avenues.py`    | Lays the main roads again, with as many lanes as they have, and paints them     |
 | `boulevards.py` | What stands in the middle of the boulevards, along their kerbs and the ring     |

@@ -30,7 +30,8 @@ class Houses:
         ok = np.array([not r['is_underground'] for r in rows]) & (shapely.area(geo) > 9) & \
             np.isin(shapely.get_type_id(geo), [3, 6])
         # Of two in one place the better known one stays: those drawn by hand come with a class or a name.
-        own = np.array([bool(r['class'] or r['num_floors'] or r['names']) for r in rows])
+        # But the stands of a stadium stay, and not the outline round all of it.
+        own = np.array([bool(r['class'] or r['num_floors'] or r['names']) and r['class'] != 'stadium' for r in rows])
         tree = STRtree(geo); c = shapely.centroid(geo)
         a, b = tree.query(shapely.buffer(c, 0.5), predicate='intersects')
         for i, j in zip(a, b):

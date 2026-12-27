@@ -11,6 +11,7 @@ import { enclose } from '../src/skopje/garden';
 import { HOMES } from '../src/skopje/homes';
 import { LOOKS } from '../src/skopje/looks';
 import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
+import { over as raiseOver } from '../src/skopje/levels';
 import { isMark } from '../src/skopje/marks';
 import { layStreets } from '../src/skopje/pave';
 import { PARK } from '../src/skopje/park';
@@ -148,6 +149,32 @@ describe('Skopje', () => {
       const shell = raise(lie, t);
       expect(sound(shell.solid)).toBe(true);
       expect(shell.hard.every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it('has the garages, halls and stands that gave way to lanes, and floors above those', () => {
+    const near = (x: number, z: number, kind: number): House[] =>
+      tiles
+        .flatMap((t) => t.houses)
+        .filter((h) => h.kind === kind && Math.hypot(h.rings[0]![0]! - x, h.rings[0]![1]! - z) < 90);
+    for (const [name, x, z] of [
+      ['Beko', -394, 408],
+      ['Razlovečko Vostanie', 241, 407],
+      ['Judicial Palace', 857, -110],
+      ['Ilinden', 2636, 1286],
+    ] as const)
+      expect(near(x, z, Kind.Garage), name).toHaveLength(1);
+    // The arena: seats all round, and none of it an office any more.
+    const stands = near(-633, -960, Kind.Stand).concat(near(-680, -908, Kind.Stand));
+    expect(stands.length).toBeGreaterThan(12);
+    const over = tiles.flatMap((t) => t.houses).filter((h) => h.kind === Kind.Over);
+    expect(over.length).toBeGreaterThan(25);
+    for (const h of over) {
+      const y = new Yard(lie);
+      const p = measure(lie, h);
+      raiseOver(y, p, { storey: 3, style: 2, wall: [1, 1, 1], roof: [1, 1, 1] });
+      for (let i = 0; i < y.hard.length; i += 8)
+        expect(y.hard[i + 5]! - p.high, `room below ${p.x}, ${p.z}`).toBeGreaterThan(3.3);
     }
   });
 
