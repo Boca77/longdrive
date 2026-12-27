@@ -83,6 +83,14 @@ describe('Skopje', () => {
       }
   });
 
+  it('has petrol stations, names and wires in the villages round the city as well', () => {
+    const out = tiles.filter((t) => t.x0 < -9216 || t.x0 >= 9216 || t.z0 < -6656 || t.z0 >= 7168);
+    expect(out.flatMap((t) => t.lamps).filter((l) => l.kind === LampKind.Pole).length).toBeGreaterThan(3500);
+    expect(out.flatMap((t) => t.boards).length).toBeGreaterThan(150);
+    expect(out.flatMap((t) => t.pumps).length).toBeGreaterThan(10);
+    expect(out.flatMap((t) => t.courts).length).toBeGreaterThan(20);
+  });
+
   it('reaches out to the last villages of all ten municipalities, with streets that lead there', () => {
     const near = (x: number, z: number): number =>
       tiles

@@ -21,6 +21,8 @@ export const BLANK = 6;
 export const PANELS = 4096;
 /** The same for one that is merely plain: neither arches nor flowers nor joints. */
 export const PLAIN = 8192;
+/** Added to that where red walls are of large hollow bricks that still wait for their plaster. */
+export const HOLLOW = 16384;
 
 /** Width of a bay in metres, by style. */
 export const BAYS = [1.9, 2.7, 3, 4.2, 2.3, 4.2, 4] as const;
@@ -120,9 +122,11 @@ float paneKeep = 0.0;
 {
   // Whole numbers, so that no two pixels of a room disagree.
   float style = floor(vFace.z + 0.5);
-  float plain = step(8191.5, vFace.w);
-  float panels = step(4095.5, vFace.w - plain * 8192.0);
-  float seed = (floor(vFace.w + 0.5) - panels * 4096.0 - plain * 8192.0) * 0.371;
+  float hollow = step(16383.5, vFace.w);
+  float marks = vFace.w - hollow * 16384.0;
+  float plain = step(8191.5, marks);
+  float panels = step(4095.5, marks - plain * 8192.0);
+  float seed = (floor(marks + 0.5) - panels * 4096.0 - plain * 8192.0) * 0.371;
   vec2 room = floor(vFace.xy);
   vec2 f = vFace.xy - room;
   vec2 px = fwidth(vFace.xy);
@@ -173,7 +177,7 @@ float paneKeep = 0.0;
   float redness = step(wall.b * 1.55, wall.r) * step(wall.g * 1.25, wall.r);
   if (panels < 0.5 && redness > 0.5 && style > 1.5) {
     // Bricks, or the larger hollow ones of a house that waits for its plaster, with mortar between them.
-    vec2 b = plain > 0.5 ? vec2(0.26, 0.2) : vec2(0.255, 0.075);
+    vec2 b = hollow > 0.5 ? vec2(0.26, 0.2) : vec2(0.255, 0.075);
     vec2 q = metre / b;
     q.x += 0.5 * mod(floor(q.y), 2.0);
     vec2 cell = floor(q);

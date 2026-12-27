@@ -2,14 +2,14 @@
 import { ShapeUtils, Vector2 } from 'three';
 import { hash2 } from '../core/math';
 import { type Bare, strip } from '../render/bake';
-import { BLANK, FacadeBuilder, PANELS, PLAIN, SHOPS } from '../render/city/facade';
+import { BLANK, FacadeBuilder, HOLLOW, PANELS, PLAIN, SHOPS } from '../render/city/facade';
 import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { CANVAS, inBazaar, WOODS } from './bazaar';
 import { greenhouse } from './farm';
 import { garage, over, stand } from './levels';
 import { putSeen, trimSeen } from './fronts';
 import type { Lie } from './lie';
-import { LEAD, STONE } from './look';
+import { CURTAIN, DARK_GLASS, LEAD, STONE } from './look';
 import { build as buildMark, isMark } from './marks';
 import { detailMonuments, putMonuments } from './monuments';
 import { bannerOn, hang } from './banner';
@@ -641,7 +641,12 @@ function put(y: Yard, h: House, p: Plot): void {
   if (rest > 0.8) {
     const n = Math.max(1, Math.round(rest / look.storey));
     const made =
-      h.seed + (h.kind === Kind.House || h.kind === Kind.Bazaar || h.kind === Kind.Public ? PLAIN : PANELS);
+      h.seed +
+      (h.kind === Kind.House
+        ? PLAIN + HOLLOW
+        : h.kind === Kind.Bazaar || h.kind === Kind.Public
+          ? PLAIN
+          : PANELS);
     y.round(p.rings, from + shop, p.top, 1, 1 + n, look.style, made, wall);
   }
   if (h.kind === Kind.Tower || h.kind === Kind.Wall) ribs(y, p, from + shop, wall);
@@ -1152,9 +1157,22 @@ function balconies(
           // Glazed in, to have a room more.
           const [a, b] = [u - wide / 2 + 0.04, more < 0.25 ? u + wide / 2 - 0.04 : u];
           const frames = more < 0.1 ? rgb(0x7a5236) : rgb(0xefebe2);
-          shelf(g, a, y + 0.93, b, y + step - 0.16, d - 0.06, rgb(0x55707c));
+          shelf(g, a, y + 0.93, b, y + step - 0.16, d - 0.06, DARK_GLASS);
           for (let q = 0; q <= 4; q++) {
             const e = a + ((b - a) * q) / 4;
+            const cloth = (luck * 977 * (q + 1)) % 1;
+            if (q < 4 && cloth < 0.42) {
+              // A curtain, or a blind that is halfway down.
+              const [t, c] = [y + step - 0.16, e + (b - a) / 4];
+              const l = cloth < 0.2 ? y + 0.93 : t - (0.4 + cloth * 2);
+              g.quad(
+                [e, l, d - 0.05],
+                [c, l, d - 0.05],
+                [c, t, d - 0.05],
+                [e, t, d - 0.05],
+                shade(CURTAIN, 0.8 + cloth),
+              );
+            }
             g.quad(
               [e - 0.04, y + 0.93, d - 0.04],
               [e + 0.04, y + 0.93, d - 0.04],

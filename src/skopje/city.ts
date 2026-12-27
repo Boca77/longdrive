@@ -96,7 +96,7 @@ export class City {
   private wanted: { square: Square; task: 'body' | 'skin'; first: number }[] = [];
   private readonly paints = {
     panes: facadeMaterial(),
-    solid: surfaceMaterial({ mottle: 0.05, roofs: true, ...BOTH }),
+    solid: surfaceMaterial({ mottle: 0.05, roofs: true, gloss: 'glass', ...BOTH }),
     paved: surfaceMaterial({
       mottle: 0.05,
       snow: 0.45,

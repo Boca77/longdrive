@@ -6,7 +6,8 @@ The small pictures are only there for `colours.py` to measure; none of them goes
 import collections, json, os, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
-from sheets import City, UNIT, X0, Z0
+from sheets import City, TILE, UNIT, X0, Z0, ours
+PICTURES = not os.environ.get('NO_PICTURES')
 T = os.environ['MAPILLARY_TOKEN']; OUT = sys.argv[1]
 os.makedirs(OUT + '/thumbs', exist_ok=True)
 lon = lambda x: 21.43322 + x / 82736
@@ -14,7 +15,7 @@ lat = lambda z: 41.99707 - z / 111132
 def fetch(url, auth):
     for k in range(5):
         try:
-            h = {'User-Agent': 'skopje-class-game/1.0', **({'Authorization': 'OAuth ' + T} if auth else {})}
+            h = {'User-Agent': 'python-urllib', **({'Authorization': 'OAuth ' + T} if auth else {})}
             return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=60).read()
         except Exception as e:
             code = getattr(e, 'code', 0)
@@ -32,7 +33,8 @@ def pick(images, n=10):
     return out
 def one(c):
     i, j = map(int, c.split(',')); f = f'{OUT}/{i}-{j}.json'
-    if os.path.exists(f): return 0
+    # Made before without pictures: once more, now with them.
+    if os.path.exists(f) and (not PICTURES or all(os.path.exists(f"{OUT}/thumbs/{q['id']}.jpg") for q in json.load(open(f))['images'])): return 0
     x, z = X0 + i * 256, Z0 + j * 256; bbox = f'{lon(x)},{lat(z + 256)},{lon(x + 256)},{lat(z)}'
     try:
         things = ask('map_features', fields='object_value,geometry,aligned_direction,last_seen_at', bbox=bbox, limit=2000)
@@ -40,7 +42,8 @@ def one(c):
         chosen = pick([q for q in images if not q.get('is_pano')])
         for q in chosen:
             p = f"{OUT}/thumbs/{q['id']}.jpg"
-            if not os.path.exists(p): open(p, 'wb').write(fetch(q['thumb_256_url'], False))
+            # Without the pictures there are no colours, but all the rest is as good.
+            if PICTURES and not os.path.exists(p): b = fetch(q['thumb_256_url'], False); open(p, 'wb').write(b)
             q.pop('thumb_256_url', None)
         json.dump(dict(n=len(images), things=things, images=chosen), open(f, 'w'))
         return len(chosen)
@@ -51,7 +54,7 @@ def squares():
     for e in City().edges:
         if e['way'] > 8: continue
         l = np.asarray(e['line'], float) / UNIT; long = np.hypot(*np.diff(l, axis=0).T); m = (l[1:] + l[:-1]) / 2 // 256
-        for (i, j), d in zip(m.astype(int), long): out[f'{i},{j}'] += d
+        for (i, j), d in zip(m.astype(int), long): out[f'{i},{j}'] += d * ours(i * 256 // TILE, j * 256 // TILE)
     return out
 
 if __name__ == '__main__':

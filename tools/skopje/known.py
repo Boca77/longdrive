@@ -2,15 +2,16 @@
 Puts what `places.json` lists into the finished files in `public/skopje`: names on the walls of shops, banks and
 offices where they really are, courts to play on, and petrol stations. Trees that stood in the middle of boulevards,
 where there are only hedges, become bushes, and posters stay only along the wide streets.
-    python tools/skopje/known.py          (after level.py; does nothing the second time)
+    python tools/skopje/known.py          (after level.py; does nothing the second time; with AROUND=1 only outside the first map)
 """
 import collections, json, math, os
 import numpy as np, shapely, shapely.affinity
 from shapely import LineString, Point, Polygon, STRtree
 from pack import Writer
 from places import BANK, COURT, FOOD, FUEL, HOSPITAL, MALL, MARKET, OFFICE, PHARMACY, PUBLIC, ROOF, SCHOOL, SHOP
-from sheets import City, Reader, Sheet, TILE, UNIT, X0, X1, Z0, Z1, save
+from sheets import City, Reader, Sheet, TILE, UNIT, X0, X1, Z0, Z1, ours, save
 
+AROUND = os.environ.get('AROUND')
 HERE = os.path.dirname(os.path.abspath(__file__))
 NAMED, KNOWN, SHOPS = 32, 64, 128
 CANOPY, SHED = 13, 11
@@ -22,7 +23,7 @@ turn = lambda a: int(round(a / (2 * math.pi) * 4096)) % 4096
 
 class Town:
     def __init__(self):
-        self.city = City(); self.tiles = {(x, z): Sheet(x // 2, z // 2).tile(x, z) for x in range((X1 - X0) // TILE) for z in range((Z1 - Z0) // TILE)}
+        self.city = City(); self.tiles = {(x, z): Sheet(x // 2, z // 2).tile(x, z) for x in range((X1 - X0) // TILE) for z in range((Z1 - Z0) // TILE) if ours(x, z)}
         self.done = any(self.more(t) for t in self.tiles.values())
         at = lambda e: np.asarray(e['line'], float) / UNIT + (X0, Z0)
         self.streets = [(e, LineString(at(e))) for e in self.city.edges if e['way'] < 9 and len(e['line']) > 1]; self.near = STRtree([l for _, l in self.streets])
@@ -164,6 +165,13 @@ def courts(town, places):
         if len(town.near.query(g.buffer(-1.5), predicate='intersects')) or any(town.houses[i][2].intersection(g).area > 20 for i in town.stand.query(g)): town.count['court in the way'] += 1; continue
         clear(town, g.buffer(0.5)); town.out[k]['courts'].append((x, z, turn(a), long, wide, sport, ground)); town.count['court ' + SPORTS[sport]] += 1
 
+def beside(town, g):
+    """Whether a house is near, with no street between: out there some of the places are only roughly known."""
+    for i in town.stand.query(g, predicate='dwithin', distance=22):
+        l = shapely.shortest_line(g, town.houses[i][2])
+        if not any(town.streets[j][0]['way'] < 8 for j in town.near.query(l, predicate='intersects')): return True
+    return False
+
 def pumps(town, places):
     """Petrol stations: the roof over the pumps, whose they are, and where the tall sign with the prices stands."""
     roofs = [Polygon(at) for s, _, at in places if s == ROOF and len(at) > 3]; roofs += [p for k, i, p in town.houses if town.tiles[k].houses[i][0] == CANOPY]; tree = STRtree(roofs); got = []
@@ -181,6 +189,7 @@ def pumps(town, places):
                     x, z = c.x + r * math.cos(math.radians(w)), c.y + r * math.sin(math.radians(w)); g = place(x, z, a, long, wide)
                     if any(town.houses[i][2].intersects(g) and town.tiles[town.houses[i][0]].houses[town.houses[i][1]][0] not in (CANOPY, SHED) for i in town.stand.query(g)): continue
                     if any(town.streets[j][0]['way'] < 8 and town.streets[j][1].distance(g) < town.streets[j][0]['width'] / 20 + 1 for j in town.near.query(g.buffer(9))): continue
+                    if AROUND and not beside(town, g): continue
                     spot = x, z; break
                 if spot: break
             if not spot: town.count['no room for pumps'] += 1; continue

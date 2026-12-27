@@ -6,6 +6,7 @@
 import { hash2 } from '../core/math';
 import { BAYS, BLANK, PANELS, PLAIN, SHOPS } from '../render/city/facade';
 import { blend, frame, type GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
+import { DARK_GLASS } from './look';
 import type { Look } from './looks';
 import { type Plot, shelf, walls, type Yard } from './raise';
 import { signOn } from './signs';
@@ -383,7 +384,7 @@ export function trimSeen(g: GeoBuilder, h: House, p: Plot, look: Look, from: num
         }
         if (l < 0.28 && order === 'boxes') {
           // Glazed in, to have a room more.
-          shelf(g, -w, 0.95, w, step - 0.16, 1.14, GLASS);
+          shelf(g, -w, 0.95, w, step - 0.16, 1.14, DARK_GLASS);
           for (let q = 0; q <= 4; q++) {
             const at = -w + (w * 2 * q) / 4;
             shelf(g, at - 0.04, 0.95, at + 0.04, step - 0.16, 1.17, rgb(0xefebe2));

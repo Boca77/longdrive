@@ -154,6 +154,7 @@ const GLOSS = (only: boolean): string => /* glsl */ `
     float shine = ${only ? '(0.09 + 0.8 * edge) * smoothstep(1.3, 1.7, vColor.b / max(vColor.r, 0.002)) * step(vColor.b, 0.2)' : '0.055 + 0.75 * edge'};
     // The sky above, and the street and the houses along it below.
     vec3 seen = skyColor(normalize(vec3(mirror.x, max(mirror.y, 0.0) + 0.02, mirror.z)));
+    ${only ? '// Old glass is never as blue as the sky.\n    seen = mix(vec3(dot(seen, vec3(0.33))) * vec3(0.95, 1.03, 1.02), seen, 0.5);' : ''}
     vec3 street = vec3(0.2, 0.19, 0.18) * uDay * (0.6 + 0.4 * smoothstep(-0.6, 0.1, mirror.y));
     float over = mirror.y + 0.16 * (texture2D(uNoise, mirror.xz * 0.02 + airAt.xz * 0.0008).r - 0.5);
     totalEmissiveRadiance += mix(street, seen, smoothstep(0.04, 0.2, over)) * shine;

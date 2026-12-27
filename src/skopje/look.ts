@@ -41,6 +41,9 @@ export const WHITE = rgb(0xf3efe6);
 export const CREAM = rgb(0xefe4cc);
 export const GOLD = rgb(0xe0b652);
 export const GLASS = rgb(0x86aab8);
+/** Panes that are not part of a wall: dark, and the material of all that is solid lets those mirror the sky. */
+export const DARK_GLASS = rgb(0x38454b);
+export const CURTAIN = rgb(0xaaa69c);
 export const DARK = rgb(0x3d3a3c);
 export const STONE = rgb(0xd9c8ab);
 export const LEAD = rgb(0x93a0a4);

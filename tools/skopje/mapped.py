@@ -2,15 +2,16 @@
 Puts what Mapillary has seen along the streets into the finished files in `public/skopje`, in place of what was only
 made up there: lamps, poles and their wires, bins, posters, traffic signs, zebras, and which houses have shops. The
 colours of `colours.json` go into `city.sk` as well.
-    python tools/skopje/mapped.py folder          (last of all; does nothing the second time)
+    python tools/skopje/mapped.py folder          (last of all; does nothing the second time; with AROUND=1 only outside the first map)
 The folder holds what the map features of Mapillary's API are for each square of 256 m.
 """
 import collections, glob, json, os, sys
 import cv2, numpy as np, shapely
 from scipy.spatial import cKDTree
 from shapely import LineString, Point, Polygon, STRtree
+from common import FIRST
 from pack import Writer
-from sheets import City, Reader, Sheet, X0, X1, Z0, Z1, TILE, UNIT, save
+from sheets import City, Reader, Sheet, X0, X1, Z0, Z1, TILE, UNIT, ours, save
 from mend import solid
 import quay as Q
 
@@ -53,11 +54,17 @@ class Town:
             for _ in range(r.vu()): r.vs(); r.vs(); r.u8(); r.u8()
             for _ in range(r.vu()): r.vu(); r.vu()
             for _ in range(r.vu()): r.vu()
-        self.done = not r.done
+        self.done = not r.done; self.before = self.city.tail[:r.at]; self.after = b''; around = os.environ.get('AROUND')
+        if around:
+            # There are colours of the first map already, and more after them. A few of those lie just past its edge;
+            # once there are many out there, this has been done.
+            keys = []
+            for _ in range(r.vu()): keys.append(r.vu()); r.raw(4 * r.u8())
+            self.after = self.city.tail[r.at:]; self.done = sum(not (FIRST[0] <= X0 + k // 256 * 256 < FIRST[1] and FIRST[2] <= Z0 + k % 256 * 256 < FIRST[3]) for k in keys) > 100
         if self.done: return
         at = lambda q: np.asarray(q, float) / UNIT + (X0, Z0)
         self.roads = [e for e in self.city.edges if e['way'] < 9 and len(e['line']) > 1]; self.lines = [LineString(at(e['line'])) for e in self.roads]; self.tree = STRtree(self.lines)
-        self.tiles = {(tx, tz): Sheet(tx // 2, tz // 2).tile(tx, tz) for tx in range((X1 - X0) // TILE) for tz in range((Z1 - Z0) // TILE)}
+        self.tiles = {(tx, tz): Sheet(tx // 2, tz // 2).tile(tx, tz) for tx in range((X1 - X0) // TILE) for tz in range((Z1 - Z0) // TILE) if ours(tx, tz)}
         self.houses, self.of = [], []
         for t in self.tiles.values():
             for k, h in enumerate(t.houses): self.houses.append(solid(Polygon(h[-1][0] / UNIT + (t.x0, t.z0)))); self.of.append((t, k))
@@ -189,6 +196,6 @@ def main(folder):
     for k, cs in tones.items():
         i, j = map(int, k.split('-')); w.vu(i * 256 + j); w.u8(len(cs)); top = max(c[0] for c in cs)
         for c in cs: w.u8(max(1, round(c[0] / top * 255))); [w.u8(v) for v in calm(c[1:])]
-    town.city.tail += bytes(w.b); save('city.sk', town.city.bytes()); print(dict(count))
+    town.city.tail = town.before + bytes(w.b) + town.after; save('city.sk', town.city.bytes()); print(dict(count))
 
 if __name__ == '__main__': main(sys.argv[1])

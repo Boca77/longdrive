@@ -51,7 +51,18 @@ python tools/skopje/wide.py $made                # puts them round the city, and
 
 The last row of squares of the first part, in Dračevo, is made again with the rest: what had been downloaded ended in the middle of it.
 
-Out there nobody has looked at photographs yet: outlines and streets are where they are, but heights, colours, windows and garden walls are likely ones, and most lanes have no names.
+Then what is seen along the streets out there, with the same scripts as for the city, which leave the first part as it is:
+
+```sh
+export AROUND=1 MAPILLARY_TOKEN=...
+python tools/skopje/harvest.py $SKOPJE_DATA/seen
+python tools/skopje/colours.py $SKOPJE_DATA/seen
+python tools/skopje/mapped.py $SKOPJE_DATA/seen
+python tools/skopje/places.py                    # names, courts and roofs from the downloads of Overture Maps
+python tools/skopje/known.py
+```
+
+Mapillary has been along the main roads and through most of the larger places, but not down every lane. Where it has been, lamps, poles, bins and signs stand where they are, and walls have colours that were measured in the neighbourhood, not house by house. Everywhere else those are likely ones, as heights, windows and garden walls are all over the outer part.
 
 After that, the finished files are worked on in place. These need `opencv-python` as well, and no downloads but the last two:
 
