@@ -1,4 +1,5 @@
 /** The buildings that everybody in Skopje knows, put up by hand. */
+import { STADIUMS } from './stadiums';
 import {
   constantine,
   demetrius,
@@ -923,6 +924,7 @@ const MARKS: Partial<Record<number, Builder>> = {
   ...ODREDI,
   ...HOUSES,
   ...HALLS,
+  ...STADIUMS,
 };
 
 /** Whether somebody has built this one by hand. */

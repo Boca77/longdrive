@@ -88,6 +88,7 @@ python tools/skopje/boulevards.py            # lamps, hedges and posts along the
 python tools/skopje/corners.py               # the ground about places that are built by hand
 python tools/skopje/parks.py                 # the zoo and the city park, their yards, trees and lakes
 python tools/skopje/cyril.py                # the garage below Ragusa, and the ground before Diamond Mall and Ramstore
+python tools/skopje/stadiums.py             # stadiums as single houses, stands the map lacks, hedges off the pitches; needs the downloads
 python tools/skopje/free.py                 # last of all: frees the lanes that roads.mjs found something in
 python tools/skopje/sites.py                 # only to fetch the building sites again, from OpenStreetMap
 node tools/skopje/roads.mjs
@@ -135,6 +136,7 @@ node tools/skopje/roads.mjs
 | `avenues.py`    | Lays the main roads again, with as many lanes as they have, and paints them               |
 | `boulevards.py` | What stands in the middle of the boulevards, along their kerbs and the ring               |
 | `corners.py`    | Yards, bays, paint and trees round places that are built by hand                          |
+| `stadiums.py`   | Numbers for the stands of `stadiums.ts`, and pitches without garden hedges across them    |
 | `free.py`       | Ends of bridges, seams in the paving, cars and lamps in lanes, alleys that ended in walls |
 | `parks.py`      | Yards and houses of the zoo, alleys of planes, and how high the lakes stand               |
 | `roads.mjs`     | Drives every lane of the finished city and lists what stands in the way                   |

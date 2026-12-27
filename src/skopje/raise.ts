@@ -1,4 +1,5 @@
 /** Puts walls and roofs on the footprints of one square of the city. */
+import { putNets } from './stadiums';
 import { ShapeUtils, Vector2 } from 'three';
 import { hash2 } from '../core/math';
 import { type Bare, strip } from '../render/bake';
@@ -852,6 +853,7 @@ export function raise(lie: Lie, tile: Tile): Shell {
   }
   putMonuments(lie, tile, y);
   putSites(tile, y);
+  putNets(tile, y);
   return {
     panes: y.panes.empty ? null : strip(y.panes.build()),
     solid: y.solid.empty ? null : strip(y.solid.build()),

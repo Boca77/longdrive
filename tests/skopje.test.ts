@@ -48,6 +48,7 @@ import { inlay } from '../src/skopje/inlay';
 import { PIECES, sun } from '../src/skopje/square';
 import { clearSites, onSite, putSites } from '../src/skopje/sites';
 import { STATUES } from '../src/skopje/statues';
+import { putNets, STADIUMS } from '../src/skopje/stadiums';
 import { ofSquare } from '../src/skopje/terrace';
 
 const FILES = 'public/skopje/';
@@ -218,9 +219,9 @@ describe('Skopje', () => {
       ['Ilinden', 2636, 1286],
     ] as const)
       expect(near(x, z, Kind.Garage), name).toHaveLength(1);
-    // The arena: seats all round, and none of it an office any more.
-    const stands = near(-633, -960, Kind.Stand).concat(near(-680, -908, Kind.Stand));
-    expect(stands.length).toBeGreaterThan(12);
+    // The arena is one house, with seats all round.
+    const arena = tiles.flatMap((t) => t.houses).filter((h) => h.mark === 120);
+    expect(arena.map((h) => [h.kind, h.rings.length])).toEqual([[Kind.Stand, 2]]);
     const over = tiles.flatMap((t) => t.houses).filter((h) => h.kind === Kind.Over);
     expect(over.length).toBeGreaterThan(25);
     for (const h of over) {
@@ -904,5 +905,36 @@ describe('Skopje', () => {
       const t = around(m.x, m.z);
       expect(roads.has(on(t, lay(t), m.x, m.z)), `statue at ${m.x}, ${m.z}`).toBe(false);
     }
+  });
+
+  it('has every stadium once and whole, and nothing on the pitch of the national arena', () => {
+    const count: Record<number, number> = { 124: 2 };
+    for (const m of Object.keys(STADIUMS).map(Number)) {
+      const at = tiles.flatMap((t) => t.houses.filter((h) => h.mark === m));
+      expect(at.length, `stand ${m}`).toBe(count[m] ?? 1);
+      for (const h of at) {
+        const yard = new Yard(lie);
+        const plot = measure(lie, h);
+        STADIUMS[m]!(yard, plot);
+        expect(sound(strip(yard.solid.build())), `stand ${m}`).toBe(true);
+        expect(yard.hard.length).toBeGreaterThan(0);
+        if (m !== 120) continue;
+        for (let i = 0; i < yard.hard.length; i += 8)
+          expect(Math.hypot(yard.hard[i]! + 634, yard.hard[i + 1]! + 960)).toBeGreaterThan(50);
+      }
+    }
+    // The forty slices that the arena was cut into before.
+    const left = tiles.flatMap((t) => t.houses.filter((h) => h.kind === Kind.Stand && !h.mark));
+    for (const h of left) {
+      const { x, z } = measure(lie, h);
+      expect(Math.hypot(x + 634, z + 960)).toBeGreaterThan(130);
+    }
+    let nets = 0;
+    for (const t of tiles) {
+      const yard = new Yard(lie);
+      putNets(t, yard);
+      if (!yard.solid.empty) nets++;
+    }
+    expect(nets).toBe(3);
   });
 });

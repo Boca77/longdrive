@@ -18,6 +18,7 @@ import { clearLots, putWorkshops } from './shops';
 import { clearSites } from './sites';
 import { putPosts } from './signpost';
 import { putSigns } from './signs';
+import { furnishStadiums } from './stadiums';
 import { strip } from '../render/bake';
 import { lay, LAID, Land, LAND_ROW, readTile, type Tile } from './tile';
 
@@ -98,6 +99,7 @@ export class Shop {
       furnishQuay(this.lie, tile);
       furnishLotos(tile);
       furnishZoo(tile);
+      furnishStadiums(tile);
       this.last = { key, tile, laid: lay(tile) };
     }
     return this.last!;
