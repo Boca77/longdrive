@@ -9,38 +9,14 @@ import numpy as np, shapely
 from scipy.spatial import cKDTree
 from shapely import LineString, Point, Polygon, STRtree
 from pack import Writer
-from sheets import City, NX, NZ, Reader, Sheet, TILE, UNIT, X0, X1, Z0, Z1, save
+from sheets import City, FINE, GRID, Land, NX, NZ, Reader, Sheet, TILE, UNIT, WET, WX, WZ, X0, X1, Z0, Z1, save
 from mend import flat, metres, solid
 import quay as Q
 
-GRID, WET, FINE = 8, 64, 32
-WX, WZ = (X1 - X0) // WET + 1, (Z1 - Z0) // WET + 1
 ROAD, WALK, PLAZA, LOT, DIRT, VERGE, PATH, BALLAST, WATER = range(1, 10)
 RAIL = 15
 # Steeper than this no path goes down from a bridge.
 DOWN = 0.1
-
-class Land:
-    """Heights every eight metres and how high water stands every 64, as `lie.ts` reads them."""
-    def __init__(self, city):
-        r = Reader(city.head); z = np.frombuffer(bytes(r.raw(NX * NZ)), np.uint8).astype(np.int64); more = [r.vu() for _ in range(r.vu())]; z[z == 255] = more
-        self.h = np.where(z & 1, -(z + 1) // 2, z // 2).reshape(NZ, NX).cumsum(0).cumsum(1) / FINE
-        self.w = np.cumsum([r.vs() for _ in range(WX * WZ)]).reshape(WZ, WX) / FINE
-        self.nodes = np.stack(np.meshgrid(np.arange(X0, X1 + 1, GRID), np.arange(Z0, Z1 + 1, GRID)), -1).reshape(-1, 2).astype(float); self.still = []
-    def head(self):
-        w = Writer(); h = np.round(self.h * FINE).astype(np.int64); d = np.diff(np.diff(h, axis=0, prepend=0), axis=1, prepend=0); z = np.where(d >= 0, d * 2, -d * 2 - 1).ravel()
-        w.raw(np.where(z < 255, z, 255).astype(np.uint8)); big = z[z >= 255]; w.vu(len(big)); [w.vu(q) for q in big]
-        q = np.round(self.w * FINE).astype(int).ravel(); [w.vs(v) for v in np.diff(q, prepend=0)]
-        return bytes(w.b)
-    def height(self, p):
-        p = np.asarray(p, float).reshape(-1, 2); u, v = (p[:, 0] - X0) / GRID, (p[:, 1] - Z0) / GRID; i, j = np.floor(u + .5).astype(int), np.floor(v + .5).astype(int); s, t = u - i, v - j; out = 0
-        a, b = ([.5 * (.5 - q) ** 2, .75 - q * q, .5 * (.5 + q) ** 2] for q in (s, t))
-        for m in range(3):
-            for n in range(3): out = out + a[m] * b[n] * self.h[np.clip(j + n - 1, 0, NZ - 1), np.clip(i + m - 1, 0, NX - 1)]
-        return out
-    def river(self, p):
-        p = np.asarray(p, float).reshape(-1, 2); u, v = np.clip((p[:, 0] - X0) / WET, 0, WX - 1.001), np.clip((p[:, 1] - Z0) / WET, 0, WZ - 1.001); i, j = u.astype(int), v.astype(int); s, t = u - i, v - j; w = self.w
-        return (w[j, i] * (1 - s) + w[j, i + 1] * s) * (1 - t) + (w[j + 1, i] * (1 - s) + w[j + 1, i + 1] * s) * t
 
 def shape(rs, at): return solid(Polygon(rs[0] / UNIT + at, [q / UNIT + at for q in rs[1:] if len(q) > 2]))
 

@@ -7,7 +7,7 @@ import json, math, os, sys
 import numpy as np
 import shapely
 from shapely import LineString, Point, Polygon, STRtree
-from sheets import City, Sheet, TILE, UNIT, X0, X1, Z0, Z1, save
+from sheets import FINE, City, Land, Sheet, TILE, UNIT, X0, X1, Z0, Z1, save
 from where import ID, ROOT
 if ID != 'san-francisco': sys.exit('bay.py is about San Francisco')
 
@@ -41,12 +41,27 @@ def bridges():
     if n: save('city.sk', city.bytes())
     return n
 
+# Slip roads of one lane beside the underpass on Geary Boulevard, which would lean over it: where, and how wide in tenths of a metre.
+SLIPS = [((-3335, 612), 60), ((-3335, 589), 60)]
+
+def slips():
+    city = City(); n = 0
+    for e in city.edges:
+        if e['way'] != 3 or e['lanes'] != 16: continue
+        g = LineString(np.asarray(e['line'], float) / UNIT + (X0, Z0))
+        for at, wide in SLIPS:
+            if e['width'] > wide and g.distance(Point(at)) < 5: e['width'] = wide; n += 1
+    if n: save('city.sk', city.bytes())
+    return n
+
 def cleared():
     """Asphalt under all lanes of the motorways that lie on the ground, and no fence in them: the map draws them narrower."""
-    city = City(); lanes = []; n = 0
+    city = City(); land = Land(city); lanes = []; n = 0
     for e in city.edges:
         if e['way'] or len(e['line']) < 2: continue
-        p = np.asarray(e['line'], float) / UNIT + (X0, Z0); up = np.array(e['deck'] or [0] * len(p)) > 0
+        p = np.asarray(e['line'], float) / UNIT + (X0, Z0); high = np.array(e['deck'] or [0] * len(p))
+        # A deck that lies nearly on the land has everything standing in it that stands beside it.
+        up = (high > 0) & ((high - 1) / FINE - land.height(p) > 1.4)
         lanes += [LineString(p[i:i + 2]).buffer(e['width'] / 20 - 0.15) for i in range(len(p) - 1) if not (up[i] and up[i + 1])]
     tree = STRtree(lanes); polygons = lambda g, least: [q for q in shapely.get_parts(shapely.get_parts(shapely.make_valid(g))) if q.geom_type == 'Polygon' and q.area > least]
     for sx in range((X1 - X0) // 1024):
@@ -120,6 +135,6 @@ def main():
                     was = getattr(t, name); kept = [q for q in was if not zone.contains(Point(q[0] / UNIT + t.x0, q[1] / UNIT + t.z0))]
                     count['gone'] += len(was) - len(kept); setattr(t, name, kept)
                 s.put(tx, tz, t); save(s.name, s.bytes())
-    count['lanes'] = bridges(); count['cleared'] = cleared(); high = skyline(); print({**count, 'skyline': high} if count['marked'] or count['lanes'] or count['cleared'] else 'there already')
+    count['lanes'] = bridges() + slips(); count['cleared'] = cleared(); high = skyline(); print({**count, 'skyline': high} if count['marked'] or count['lanes'] or count['cleared'] else 'there already')
 
 if __name__ == '__main__': main()

@@ -27,6 +27,10 @@ WIDE = {
 STEEPEST, STIFF, TUNNELS = (CITY['streets'][k] for k in ('steepest', 'stiff', 'tunnels'))
 # Streets whose tunnels stay open even where others end at the portals.
 THROUGH = set(CITY['streets'].get('through', ()))
+# Streets that the map puts under ground, although they only pass below a house.
+LEVEL = set(CITY['streets'].get('level', ()))
+# Where a ramp crosses a street on the map only because it has already joined it.
+JOINS = CITY['streets'].get('joins', ())
 # How much higher than usual bridges pass, for wide streets that slope under a stiff deck.
 OVER = CITY['streets'].get('over', 0)
 # How little the land pulls at what is on a bridge: where ramps are long they would sag.
@@ -102,6 +106,7 @@ def read():
                 if v == 'is_tunnel': lv = np.where((f > lo + e) & (f < hi - e) | (hi - lo > .999), np.minimum(lv, -1), lv)
             lv = np.where(br & (lv == 0), 1, lv)
             for lo, hi, v in levels: lv = np.where((f >= lo - e) & (f <= hi + e), v, lv)
+            if name in LEVEL: lv = np.maximum(lv, 0)
             ids = [nodes.setdefault(c, len(nodes)) for c in (c0, c1)]
             w = (n[2] if oneway else n[1]) if not link else (5.4 if n[0] < 3 else 4.8)
             if width and 2 < width < 30: w = width
@@ -113,9 +118,9 @@ def read():
     return (pieces, len(nodes)) if TUNNELS else portals(pieces, len(nodes))
 
 def portals(edges, count, most=150):
-    """Without long tunnels, which would come out on top of the hill they go through: the streets end at their portals."""
+    """Without long tunnels, which would come out on top of the hill they go through: streets and rails end at their portals."""
     at = lambda e: np.r_[0, np.cumsum(np.hypot(*np.diff(e.pts, axis=0).T))]
-    under = {i: (at(e), e.level[:-1] < 0) for i, e in enumerate(edges) if e.number < 10 and (e.level < 0).any()}
+    under = {i: (at(e), e.level[:-1] < 0) for i, e in enumerate(edges) if (e.number < 10 or e.number == 15) and (e.level < 0).any()}
     # What is under ground, piece by piece: only between two places that both are.
     for i, (s, _) in list(under.items()): under[i] = s, (edges[i].level[:-1] < 0) & (edges[i].level[1:] < 0)
     # A tunnel is often drawn in several parts, so its length is that of all of them that hang together.
@@ -210,8 +215,11 @@ def crossings(edges):
     for i, j in zip(a, b):
         if i >= j: continue
         e, f = edges[i], edges[j]
-        if {e.a, e.b} & {f.a, f.b}: continue
+        both = {e.a, e.b} & {f.a, f.b}
+        if both and not (SPANS and max(e.number, f.number) > 7): continue
         x = shapely.get_coordinates(shapely.intersection(lines[i], lines[j]))
+        # A path that meets a street somewhere may still pass over it elsewhere.
+        for n in both: x = x[np.hypot(*(x - e.pts[0 if e.a == n else -1]).T) > 22]
         for q in x[:4]:
             k = int(np.argmin(np.hypot(*(e.pts - q).T))); m = int(np.argmin(np.hypot(*(f.pts - q).T)))
             u, v = e.level[k], f.level[m]
@@ -244,6 +252,42 @@ def flush(edges, index):
     i, j, k, t, e, f = (np.array(v) for v in zip(*out))
     return i, j, k, t, e, f
 
+def stacked(edges, count, beside, levels, pos, met, reach=130):
+    """Which points of ramps lie above those of others, rather than beside them: where one of the two strands crosses the other nearby."""
+    i, a, b, t, e, f = beside; out = np.zeros(len(i), bool); by = out.copy(); merged = set(); at = defaultdict(set)
+    for n, q in enumerate(edges):
+        if q.number < 5: at[q.a].add(n); at[q.b].add(n)
+    kin = lambda n: at[edges[n].a] | at[edges[n].b] | {n}
+    where = defaultdict(list)
+    for m, k, n, _ in met:
+        if edges[m].level[k] > 0 and min(edges[m].number, edges[n].number) < 4: where[m, n].append(edges[m].pts[k])
+    found = defaultdict(list)
+    for q in np.flatnonzero((levels[i] != levels[a]) & (levels[i] > 0) & (levels[a] > 0)):
+        m, n = (edges[e[q]], edges[f[q]])
+        if m.number > 3 or n.number > 3: continue
+        # Side by side, or just before they join, they may well be on their way to each other.
+        # A junction belongs to streets of several levels.
+        over = min(i[q], a[q], b[q]) >= count and not {m.a, m.b} & {n.a, n.b} and np.hypot(*(pos[i[q]] - pos[a[q]] * (1 - t[q]) - pos[b[q]] * t[q])) < .75 * (m.half + n.half)
+        up, low = (e[q], f[q]) if levels[i[q]] > levels[a[q]] else (f[q], e[q])
+        for u in kin(up):
+            for v in kin(low):
+                for n, p in enumerate(where.get((u, v), ())): found[u, v, n].append((np.hypot(*(p - pos[i[q]])), q, over))
+    joined = {pair for pair, ps in where.items() for p in ps for q in JOINS if np.hypot(*(p - q)) < 15}; merged |= joined
+    least = defaultdict(lambda: np.inf)
+    for near in found.values():
+        for d, q, _ in near: least[q] = min(least[q], d)
+    for (u, v, _), near in found.items():
+        # Where they go on together further than that they are one street in two parts, whatever is said about their levels.
+        if (u, v) in joined or any(over and d < reach * 2 and least[q] >= reach for d, q, over in near): merged.add((u, v)); continue
+        for d, q, over in near:
+            if d < reach: out[q] |= over; by[q] = True
+    # Near there neither they nor what goes on from them is tied, or they lift each other without end.
+    # The two themselves are not for a while longer.
+    pairs = {(e[q], f[q]) for q in np.flatnonzero(out)}
+    for q, d in least.items():
+        if d < reach * 2 and ((e[q], f[q]) in pairs or (f[q], e[q]) in pairs): by[q] = True
+    return out | by, out, merged
+
 # The great bridges, whose roads run as high as is published: `src/skopje/spans.ts` hangs them up.
 SPANS = CITY.get('spans', {})
 # How far the lower deck of the Bay Bridge is below the upper one, on which one comes into the city.
@@ -273,6 +317,8 @@ def hung(edges, index, g, hold):
             s, along = on_span(name, e.pts, way); k = np.flatnonzero(~np.isnan(s) & (e.bridge | (name != 'golden')))
             if not len(k): continue
             g[ix[k]] = np.interp(s[k], *zip(*q['road'])) - (APART if name == 'bay' and along[k].mean() > 0 else 0); hold[ix[k]] = 5000
+            # The upper deck comes down beside the lower one only where there is room for both.
+            if 'upper' in q and along[k].mean() < 0: g[ix[k]] += np.interp(s[k], *zip(*q['upper']))
 
 def taut(edges, index, g, hold):
     """Pulls what stands free straight from where it leaves the land to where it comes down again, so that it neither sags nor swings."""
@@ -281,7 +327,20 @@ def taut(edges, index, g, hold):
         k = 1 / np.maximum(np.diff(e.s), .5); a, b = ix[:-1], ix[1:]
         for i, j, v in ((a, a, k), (b, b, k), (a, b, -k), (b, a, -k)): R.append(i); C.append(j); V.append(v)
     A = sparse.csr_matrix((np.concatenate(V), (np.concatenate(R), np.concatenate(C))), (len(g), len(g))); f, h = np.flatnonzero(free), np.flatnonzero(~free)
-    g[f] = spsolve((A[f][:, f] + 1e-9 * sparse.eye(len(f))).tocsc(), -A[f][:, h] @ g[h] + 1e-9 * g[f]); hold[f] = 1e-3
+    g[f] = spsolve((A[f][:, f] + 1e-9 * sparse.eye(len(f))).tocsc(), -A[f][:, h] @ g[h] + 1e-9 * g[f]); hold[f] = 3e-2
+
+def lid(e, g, reach=180, over=1.5, sheer=.25):
+    """Where the land over an underpass is what lies on top of it: a hump with sheer sides between two places where the street is seen from above."""
+    out = np.zeros(len(g), bool); d = e.s[None] - e.s[:, None]; steep = np.abs(np.diff(g)) / np.maximum(np.diff(e.s), 1) > sheer
+    left, right = (np.where((d * way >= 0) & (d * way <= reach), g, np.inf).min(1) for way in (1, -1))
+    for a, b in runs((e.level < 0) & (g > np.maximum(left, right) + over)):
+        # A hill rises little by little, and a street that goes through one stays on top of it.
+        out[a:b] = steep[max(0, a - 3):a + 3].any() and steep[max(0, b - 4):b + 3].any()
+    return out
+
+def runs(on):
+    """Where stretches begin, and where they are over."""
+    c = np.flatnonzero(np.diff(np.r_[0, np.asarray(on).astype(int), 0])); return list(zip(c[::2], c[1::2]))
 
 def heights(edges, count, ground, wet):
     """
@@ -300,6 +359,8 @@ def heights(edges, count, ground, wet):
         d = np.gradient(e.s) if len(e.s) > 1 else np.ones(1)
         hold[ix] = np.maximum(hold[ix], np.where(free, LOOSE, np.minimum(d, 8)) * (3 if e.number == 15 else 1))
     g = ground(pos); hung(edges, index, g, hold)
+    for e, ix in zip(edges, index) if SPANS else ():
+        if e.number < 9 and (e.level < 0).any() and not split(e)[0].any(): hold[ix[lid(e, g[ix])]] = LOOSE
     if SPANS: taut(edges, index, g, hold)
     R, C, V, B = [], [], [], []; row = 0
     def term(cols, vals, rhs, w):
@@ -324,12 +385,21 @@ def heights(edges, count, ground, wet):
             for y in range(x + 1, len(arms)):
                 (i, h1, u, L1), (j, h2, v, L2) = arms[x], arms[y]
                 if i != j and u @ v < -0.8: bend(i, n, j, h1, h2, min(L1, L2))
-    ends = [{e.a, e.b} for e in edges]; inside = [split(e)[0] for e in edges]
+    inside = [split(e)[0] for e in edges]
     # In the cut to a great bridge nothing is passed over but its other deck.
-    met = [(i, k, j, m) for i, k, j, m in crossings(edges) if not ends[i] & ends[j] and not inside[i][k]]
+    met = [(i, k, j, m) for i, k, j, m in crossings(edges) if not inside[i][k]]
+    # A path on the roof of a tunnel stays there, although the street is said to be up on a bridge a few steps too early.
+    roof = lambda e, k: e.number < 5 and e.level[k] > 0 and not e.bridge[k] and (e.level[np.abs(e.s - e.s[k]) < 20] < 0).any()
+    if SPANS: met = [(j, m, i, k) if edges[j].number >= 10 and edges[j].level[m] == 0 and roof(edges[i], k) else (i, k, j, m) for i, k, j, m in met]
     cross = [(index[i][k], index[j][m], CLEAR(edges[i].number, edges[j].number)) for i, k, j, m in met]
     # In an underpass it is the lower street that goes down.
-    dug = [bool(SPANS) and edges[j].level[m] < 0 for i, k, j, m in met]
+    dug = [bool(SPANS) and (edges[j].level[m] < 0 or edges[i].level[k] < edges[j].level[m]) for i, k, j, m in met]
+    # It is down there under all of the street above, and not only under the middle of it.
+    for (i, k, j, m), (u, l, c), down in list(zip(met, cross, dug)):
+        if not down or edges[j].number > 8: continue
+        e = edges[j]
+        for q in np.flatnonzero((np.abs(e.s - e.s[m]) < edges[i].half + 3) & ((e.level < 0) | (e.level[m] > 0))):
+            if q != m: cross.append((u, index[j][q], c)); dug.append(True)
     # What crosses a river side by side lies on one bridge, and that is level from rail to rail.
     P, D, I, O = [], [], [], []
     for m, (e, ix) in enumerate(zip(edges, index)):
@@ -349,23 +419,40 @@ def heights(edges, count, ground, wet):
     beside, over = flush(edges, index), {(e, f) for i, k, j, m in crossings(edges) for e, f in ((i, j), (j, i))}
     levels = np.zeros(total, int)
     for e, ix in zip(edges, index): levels[ix] = np.where(np.abs(e.level) > np.abs(levels[ix]), e.level, levels[ix])
-    for turn in range(5):
+    apart, above, merged = stacked(edges, count, beside, levels, pos, met) if SPANS else (False, np.zeros(len(beside[0]), bool), ())
+    for i, a, b, t in zip(*(v[above] for v in beside[:4])):
+        l = b if t > .5 else a
+        if levels[i] > levels[l]: cross.append((i, l, CLEAR(0, 0))); dug.append(False)
+    # What the survey saw at quite different heights shares no asphalt either: lanes beside the way down into an underpass.
+    bank = (levels[beside[0]] == 0) & (levels[beside[1]] == 0) & (np.abs(g[beside[0]] - g[beside[1]] * (1 - beside[3]) - g[beside[2]] * beside[3]) > 3) & bool(SPANS)
+    asked = {n: 0 for n, (i, k, j, m) in enumerate(met) if (i, j) in merged}; turns = 8 if SPANS else 5
+    for turn in range(turns):
         # Streets that share their asphalt, side by side or where one leaves the other, are level there.
         i, j0, j1, t, e, f = beside
-        gap = np.abs(y[i] - y[j0] * (1 - t) - y[j1] * t); far = np.array([(a, b) in over for a, b in zip(e, f)])
+        gap = np.abs(y[i] - y[j0] * (1 - t) - y[j1] * t); far = np.array([(a, b) in over and not ((a, b) in merged or (b, a) in merged) for a, b in zip(e, f)])
         # What lies on different levels side by side is only tied towards the end, or ramps and motorways lift each other.
-        if SPANS: gap[(far | (turn < 3)) & (levels[i] != levels[j0])] = np.inf
+        if SPANS: gap[(far | (turn < 3) | (np.minimum(levels[i], levels[j0]) == 0) & (np.maximum(levels[i], levels[j0]) > 1)) & (levels[i] != levels[j0]) | apart | bank] = np.inf
         k = np.flatnonzero(gap < np.where(far, 1.6, np.where(SPANS and (turn > 2) & (levels[i] > 0) & (levels[j0] > 0), 5, 2.6))); n = np.arange(len(k))
         T = sparse.csr_matrix((np.r_[np.ones(len(k)), t[k] - 1, -t[k]] * 14, (np.r_[n, n, n], np.r_[i[k], j0[k], j1[k]])), (len(k), total))
         tie = (T.T @ T).tocsc() if turn else 0 * AtA
         # What passes over makes way for what passes under, and not the other way round.
         pull = np.zeros(total); goal = np.zeros(total)
-        for (u, l, c), down in zip(cross, dug):
+        for n, ((u, l, c), down) in enumerate(zip(cross, dug)):
             if down:
-                if y[l] > g[u] - c - .2: goal[l] = min(goal[l], g[u] - c) if pull[l] else g[u] - c; pull[l] = 3e3
+                top = max(g[u], y[u]) - c
+                if y[l] > top - .2: goal[l] = min(goal[l], top) if pull[l] else top; pull[l] = 3e3
                 continue
             # Great bridges pass far above what is below them: there it is the least that is asked, and not what has to be.
-            if y[l] + c > goal[u] and (y[u] - y[l] < c + .2 if SPANS else turn or y[u] - y[l] < c): pull[u], goal[u] = 3e3, y[l] + c
+            if not SPANS:
+                if y[l] + c > goal[u] and (turn or y[u] - y[l] < c): pull[u], goal[u] = 3e3, y[l] + c
+                continue
+            # A deck that something else holds higher is let go little by little, or all of it would come down at once.
+            free, w = y[u] - y[l] - c, asked.get(n)
+            if w == 0: continue
+            if free < .2: w = 3e3 if w is None or free < -.1 else w
+            elif w: w = w * .15 if w > 1 else None
+            asked[n] = w
+            if w and y[l] + c > goal[u]: pull[u], goal[u] = w, y[l] + c
         # Streets up a hill are cut into it rather than follow every bump.
         for e, ix in zip(edges, index):
             if e.number > 8: continue
