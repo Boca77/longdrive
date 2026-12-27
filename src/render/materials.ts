@@ -320,7 +320,7 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
       )
       .replace(
         'void main() {',
-        `float grainLayer = ${GRAINS.wall.toFixed(1)};\nfloat grainAt = 1.0;\nfloat grainRough = 0.8;\nfloat grainOpen = 1.0;\nvec3 grainLean = vec3(0.0);\nvoid main() {`,
+        `float grainLayer = ${GRAINS.wall.toFixed(1)};\nfloat grainAt = 1.0;\nvoid main() {`,
       );
     if (sway > 0) {
       // Bark: on the part of the sheet that has no leaves on it.

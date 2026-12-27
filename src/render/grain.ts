@@ -206,6 +206,10 @@ export function drawGrain(renderer: WebGLRenderer, size: number): void {
  */
 export const GRAIN_GLSL = /* glsl */ `
 uniform mediump sampler2DArray uGrain;
+// How rough a spot is, how open to the sky, and what else bends its normal.
+float grainRough = 0.8;
+float grainOpen = 1.0;
+vec3 grainLean = vec3(0.0);
 vec3 grainFacing(vec3 seen) { return normalize((vec4(seen, 0.0) * viewMatrix).xyz); }
 vec2 grain(vec3 at, vec3 dx, vec3 dy, vec3 facing, float layer, float per, float bump, float broad, inout vec3 seen) {
   vec3 side = abs(facing);
