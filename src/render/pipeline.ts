@@ -135,7 +135,7 @@ vec4 hazed() {
   vec3 dir = normalize(ray);
   float z = uNear * uFar / (uFar - d * (uFar - uNear));
   float dist = z / max(dot(dir, uForward), 1e-3);
-  if (d < 0.999999) {
+  if (d < 1.0) {
     #ifdef SHADED
       // Corners and undersides, a little warm as the light in them has bounced around.
       // Not on grass: blades are too thin for this to tell what is behind them.

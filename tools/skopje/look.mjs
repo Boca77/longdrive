@@ -19,6 +19,7 @@ const browser = await chromium.launch({
 });
 const page = await browser.newPage({ viewport: { width: 960, height: 600 } });
 page.on('pageerror', (e) => process.stderr.write(`${e}\n`));
+page.on('console', (m) => m.type() === 'error' && process.stderr.write(`${m.text().slice(0, 1500)}\n`));
 await page.goto('http://localhost:5199/tools/skopje/look.html');
 await page.waitForFunction(() => document.title === 'ready', null, { timeout: 120_000 });
 for (const view of views) {
