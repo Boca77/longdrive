@@ -179,7 +179,7 @@ export function measure(lie: Lie, house: House): Plot {
     wide: (turned ? u1 - u0 : v1 - v0) / 2,
     angle: turned ? angle + Math.PI / 2 : angle,
     square: house.rings.length === 1 && Math.abs(areaOf(ring)) > best.size * 0.87,
-    full: house.rings.length === 1 && Math.abs(areaOf(ring)) > best.size * 0.9 && cornered(ring, best),
+    full: house.rings.length === 1 && Math.abs(areaOf(ring)) > best.size * 0.97 && cornered(ring, best),
     low,
     high,
     top: Math.max((low + high) / 2 + house.top, high + 2.2),

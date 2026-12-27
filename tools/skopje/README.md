@@ -88,53 +88,55 @@ python tools/skopje/boulevards.py            # lamps, hedges and posts along the
 python tools/skopje/corners.py               # the ground about places that are built by hand
 python tools/skopje/parks.py                 # the zoo and the city park, their yards, trees and lakes
 python tools/skopje/cyril.py                # the garage below Ragusa, and the ground before Diamond Mall and Ramstore
+python tools/skopje/free.py                 # last of all: frees the lanes that roads.mjs found something in
 python tools/skopje/sites.py                 # only to fetch the building sites again, from OpenStreetMap
 node tools/skopje/roads.mjs
 ```
 
 ## What is what
 
-| Script          | What it does                                                                    |
-| --------------- | ------------------------------------------------------------------------------- |
-| `fetch.py`      | Downloads the part of one kind of data that covers the city                     |
-| `images.py`     | Downloads the pictures from above                                               |
-| `ground.py`     | Bare ground, out of heights that have houses and trees in them                  |
-| `streets.py`    | The network of streets: how wide, how many lanes, and how high they run         |
-| `crossings.py`  | Stop lines, giving way, arrows, zebras, and boards that name the streets ahead  |
-| `water.py`      | Rivers and lakes                                                                |
-| `relief.py`     | The finished heights, cut to fit the streets and rivers                         |
-| `houses.py`     | What each building is for, how high it is and what roof it has                  |
-| `seen.py`       | Roofs, greenery, trees and likely heights of houses, as seen from above         |
-| `whole.py`      | Which buildings are landmarks that the game builds by hand                      |
-| `plots.py`      | Gardens and their walls, places to park, poles with wires, containers, posters  |
-| `tiles.py`      | Cuts it all into squares of 512 m                                               |
-| `build.py`      | Runs all of that and writes `city.sk` and the squares, four to a file           |
-| `sheets.py`     | Reads and writes the finished files, for all the scripts below                  |
-| `missing.py`    | Looks for streets the map does not have, and lists them in `missing.json`       |
-| `mend.py`       | Adds them, with kerbs and garden walls, and joins them to the others            |
-| `quay.py`       | Both banks of the Vardar: walls, stairs, and the walks along them               |
-| `harvest.py`    | Downloads what Mapillary knows of each square, and a few small pictures of it   |
-| `colours.py`    | Measures the colours of walls in those, and lists them in `colours.json`        |
-| `mapped.py`     | Lamps, poles, wires, signs, posters, bins and shops where they really are       |
-| `level.py`      | Puts right heights by the water and under bridges, which space cannot measure   |
-| `places.py`     | Fetches what has a name from OpenStreetMap, and lists it in `places.json`       |
-| `known.py`      | Puts those names on the walls, lays out courts and petrol stations              |
-| `station.py`    | The viaduct of the main station, its tracks and platforms, from `station.json`  |
-| `square.py`     | Levels Macedonia Square, plants its trees, clears what never stood there        |
-| `vlae.py`       | Gives the five halls of Porta Vlae their numbers, and dresses their street      |
-| `halls.py`      | Levels the ground where the roofs of large halls were taken for hills           |
-| `homes.py`      | Makes houses of what was taken for flats, from Kisela Voda to Aerodrom          |
-| `marks.py`      | Numbers what is built by hand outside the centre, and drops false houses        |
-| `edges.py`      | Tells greenhouses from houses, and cuts joined outlines into the houses in them |
-| `gaps.py`       | Puts back garages, halls and stands, and the floors of houses above lanes       |
-| `wide.py`       | Puts the villages and towns round the city, and ties their streets to its own   |
-| `clear.py`      | Takes sheds off main roads, and steps from the ends of bridges                  |
-| `look.mjs`      | Takes pictures of the finished city from any place, to compare with photographs |
-| `lanes.py`      | Keeps what OpenStreetMap tells of the lanes of main roads, in `lanes.json`      |
-| `avenues.py`    | Lays the main roads again, with as many lanes as they have, and paints them     |
-| `boulevards.py` | What stands in the middle of the boulevards, along their kerbs and the ring     |
-| `corners.py`    | Yards, bays, paint and trees round places that are built by hand                |
-| `parks.py`      | Yards and houses of the zoo, alleys of planes, and how high the lakes stand     |
-| `roads.mjs`     | Drives every lane of the finished city and lists what stands in the way         |
+| Script          | What it does                                                                              |
+| --------------- | ----------------------------------------------------------------------------------------- |
+| `fetch.py`      | Downloads the part of one kind of data that covers the city                               |
+| `images.py`     | Downloads the pictures from above                                                         |
+| `ground.py`     | Bare ground, out of heights that have houses and trees in them                            |
+| `streets.py`    | The network of streets: how wide, how many lanes, and how high they run                   |
+| `crossings.py`  | Stop lines, giving way, arrows, zebras, and boards that name the streets ahead            |
+| `water.py`      | Rivers and lakes                                                                          |
+| `relief.py`     | The finished heights, cut to fit the streets and rivers                                   |
+| `houses.py`     | What each building is for, how high it is and what roof it has                            |
+| `seen.py`       | Roofs, greenery, trees and likely heights of houses, as seen from above                   |
+| `whole.py`      | Which buildings are landmarks that the game builds by hand                                |
+| `plots.py`      | Gardens and their walls, places to park, poles with wires, containers, posters            |
+| `tiles.py`      | Cuts it all into squares of 512 m                                                         |
+| `build.py`      | Runs all of that and writes `city.sk` and the squares, four to a file                     |
+| `sheets.py`     | Reads and writes the finished files, for all the scripts below                            |
+| `missing.py`    | Looks for streets the map does not have, and lists them in `missing.json`                 |
+| `mend.py`       | Adds them, with kerbs and garden walls, and joins them to the others                      |
+| `quay.py`       | Both banks of the Vardar: walls, stairs, and the walks along them                         |
+| `harvest.py`    | Downloads what Mapillary knows of each square, and a few small pictures of it             |
+| `colours.py`    | Measures the colours of walls in those, and lists them in `colours.json`                  |
+| `mapped.py`     | Lamps, poles, wires, signs, posters, bins and shops where they really are                 |
+| `level.py`      | Puts right heights by the water and under bridges, which space cannot measure             |
+| `places.py`     | Fetches what has a name from OpenStreetMap, and lists it in `places.json`                 |
+| `known.py`      | Puts those names on the walls, lays out courts and petrol stations                        |
+| `station.py`    | The viaduct of the main station, its tracks and platforms, from `station.json`            |
+| `square.py`     | Levels Macedonia Square, plants its trees, clears what never stood there                  |
+| `vlae.py`       | Gives the five halls of Porta Vlae their numbers, and dresses their street                |
+| `halls.py`      | Levels the ground where the roofs of large halls were taken for hills                     |
+| `homes.py`      | Makes houses of what was taken for flats, from Kisela Voda to Aerodrom                    |
+| `marks.py`      | Numbers what is built by hand outside the centre, and drops false houses                  |
+| `edges.py`      | Tells greenhouses from houses, and cuts joined outlines into the houses in them           |
+| `gaps.py`       | Puts back garages, halls and stands, and the floors of houses above lanes                 |
+| `wide.py`       | Puts the villages and towns round the city, and ties their streets to its own             |
+| `clear.py`      | Takes sheds off main roads, and steps from the ends of bridges                            |
+| `look.mjs`      | Takes pictures of the finished city from any place, to compare with photographs           |
+| `lanes.py`      | Keeps what OpenStreetMap tells of the lanes of main roads, in `lanes.json`                |
+| `avenues.py`    | Lays the main roads again, with as many lanes as they have, and paints them               |
+| `boulevards.py` | What stands in the middle of the boulevards, along their kerbs and the ring               |
+| `corners.py`    | Yards, bays, paint and trees round places that are built by hand                          |
+| `free.py`       | Ends of bridges, seams in the paving, cars and lamps in lanes, alleys that ended in walls |
+| `parks.py`      | Yards and houses of the zoo, alleys of planes, and how high the lakes stand               |
+| `roads.mjs`     | Drives every lane of the finished city and lists what stands in the way                   |
 
 East is x, south is z, and the middle of the Stone Bridge is where both are 0. Heights are metres above the sea, less 200.

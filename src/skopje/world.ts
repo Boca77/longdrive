@@ -357,7 +357,8 @@ export class SkopjeWorld extends World {
   override bare(x: number, y: number, z: number, out: GroundSample): GroundSample {
     const low = this.lie.height(x, z);
     const deck = this.decks.over(x, y, z, 0.25);
-    if (deck && deck.y > low - 0.4) {
+    // Just past its ends the ground counts, if that is not far below.
+    if (deck && deck.y > low - 0.4 && !(deck.beyond && low > deck.y - 0.4)) {
       out.y = deck.y;
       out.surface = PAVING[layOf(deck.run)]!;
       return out;
