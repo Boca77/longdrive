@@ -34,7 +34,9 @@ import type { ThingKind } from '../world/things';
 import { Surface, SURFACES } from '../world/surfaces';
 import { type Bit, BIT_MAKES, type Cloud, CLOUD_MAKES, kickedUp, type Stuff, trackTone } from './tyres';
 import { type GroundSample, type Pose, type World } from '../world/world';
+import type { LiveState } from '../radio/live';
 import { STATION_NAMES, STATIONS } from '../radio/score';
+import { LIVE_IDS, liveStation } from '../radio/stations';
 import { workshopPose } from '../world/landmarks';
 import { Sound } from './audio';
 import { Journey } from './journey';
@@ -358,6 +360,7 @@ export class Game {
           } else this.leadTo(sight);
         },
         radio: () => this.act('radio'),
+        live: () => this.act('live'),
         horn: () => this.act('horn'),
         accept: () => this.act('accept'),
         acceptOther: () => this.act('trial'),
@@ -664,12 +667,25 @@ export class Game {
         break;
       case 'radio': {
         if (mode !== 'drive') break;
+        if (this.settings.onAir) {
+          const { live } = this.settings;
+          this.settings.live = LIVE_IDS[(LIVE_IDS.indexOf(live) + 1) % LIVE_IDS.length]!;
+          this.applySettings();
+          break;
+        }
         const dial = [...STATIONS, 'off'] as const;
         this.settings.radio = dial[(dial.indexOf(this.settings.radio) + 1) % dial.length]!;
         this.applySettings();
         const { radio } = this.settings;
         if (radio === 'off') this.ui.showTune('Radio off', '');
         else this.ui.showTune(STATION_NAMES[radio].name, STATION_NAMES[radio].about);
+        break;
+      }
+      case 'live': {
+        if (mode !== 'drive' || (this.settings.onAir && this.sound.live.retry())) break;
+        this.settings.onAir = !this.settings.onAir;
+        this.applySettings();
+        if (!this.settings.onAir) this.ui.showTune('Live radio off', '');
         break;
       }
       case 'mute':
@@ -1547,6 +1563,7 @@ export class Game {
     this.atmosphere.calm = s.calm;
     this.atmosphere.set(s.time, s.weather);
     this.sound.setLevel(s.muted ? 0 : s.volume);
+    this.sound.tuneLive(s.onAir ? liveStation(s.live).url : null, s.music);
     this.scenery.life.setTraffic(s.traffic, this.car);
     this.applySteering();
     this.ui.refresh();
@@ -1659,8 +1676,12 @@ export class Game {
     });
     // A controller alone may not be allowed to start the sound. The first tap or key then does.
     for (const type of ['pointerdown', 'keydown']) {
-      window.addEventListener(type, () => this.sound.asleep && this.sound.start());
+      window.addEventListener(type, () => {
+        if (this.sound.asleep) this.sound.start();
+        this.sound.live.nudge();
+      });
     }
+    this.sound.onLive = (state) => this.showLive(state);
     window.addEventListener('gamepadconnected', () => this.ui.notice('Controller connected'));
     window.addEventListener('gamepaddisconnected', (e) => {
       this.ui.notice('Controller disconnected');
@@ -2549,15 +2570,22 @@ export class Game {
     const { radio, music } = settings;
     // A guitarist at the kerb is worth turning it down for, and tunnels swallow most of it.
     const busker = this.mode === 'drive' ? scenery.life.murmur.music : 0;
+    const volume = music * (1 - 0.75 * busker);
+    // Only one of the two at a time.
     sound.updateRadio(
       dt,
-      radio === 'off' ? null : radio,
-      music * (1 - 0.75 * busker),
+      radio === 'off' || settings.onAir ? null : radio,
+      volume,
       this.enclosed > 1.5 ? 0.12 : 1,
     );
+    sound.updateLive(dt, volume);
     if (this.mode !== 'drive' || settings.muted || !music) return;
     const song = sound.radio?.takeNews();
     if (song) this.ui.showTune(STATION_NAMES[song.station].name, song.title);
+  }
+
+  private showLive(state: LiveState): void {
+    this.ui.showLive(liveStation(this.settings.live), state);
   }
 
   private updateFlocks(dt: number, speed: number): void {
