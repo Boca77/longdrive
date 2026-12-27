@@ -117,6 +117,7 @@ node tools/skopje/roads.mjs
 | `edges.py`      | Tells greenhouses from houses, and cuts joined outlines into the houses in them |
 | `gaps.py`       | Puts back garages, halls and stands, and the floors of houses above lanes       |
 | `wide.py`       | Puts the villages and towns round the city, and ties their streets to its own   |
+| `clear.py`      | Takes sheds off main roads, and steps from the ends of bridges                  |
 | `look.mjs`      | Takes pictures of the finished city from any place, to compare with photographs |
 | `lanes.py`      | Keeps what OpenStreetMap tells of the lanes of main roads, in `lanes.json`      |
 | `avenues.py`    | Lays the main roads again, with as many lanes as they have, and paints them     |
