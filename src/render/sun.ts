@@ -1,5 +1,22 @@
 import { SunLight } from 'three/addons/lights/SunLight.js';
 import { LIGHT } from './light';
+import { ShaderChunk } from 'three';
+
+/**
+ * Shadows fade out at the edge, as the sun is not a point. The library looks at five places round each spot;
+ * more of them make a wide edge smooth.
+ */
+const TAPS = 12;
+{
+  const chunk = ShaderChunk.shadowmap_pars_fragment;
+  const at = chunk.indexOf('shadow = (');
+  const end = chunk.indexOf(') * 0.2;', at);
+  if (at > 0 && end > at)
+    ShaderChunk.shadowmap_pars_fragment = `${chunk.slice(0, at)}shadow = 0.0;
+				for ( int i = 0; i < ${TAPS}; i ++ )
+					shadow += texture( shadowMap, vec3( shadowCoord.xy + vogelDiskSample( i, ${TAPS}, phi ) * radius, shadowCoord.z ) );
+				shadow /= ${TAPS}.0;${chunk.slice(end + ') * 0.2;'.length)}`;
+}
 
 /**
  * The sun. The library always draws shadows in two stretches, near and far; this one can leave the
@@ -18,7 +35,7 @@ export class Sun extends SunLight {
     const { shadow } = this;
     shadow.bias = -0.00012;
     shadow.normalBias = 0.045;
-    shadow.radius = 1.6;
+    shadow.radius = 3;
     // The shadow pass asks first in each frame, and draws that many. Materials ask after it, and
     // are always told two, so that their shaders stay the same.
     shadow.getViewportCount = () => {

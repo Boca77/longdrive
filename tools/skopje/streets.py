@@ -96,10 +96,14 @@ def read():
             for lo, hi, v in levels: lv = np.where((f >= lo - e) & (f <= hi + e), v, lv)
             ids = [nodes.setdefault(c, len(nodes)) for c in (c0, c1)]
             w = (n[2] if oneway else n[1]) if not link else (5.4 if n[0] < 3 else 4.8)
+            # In the country round the city a main road has one lane each way.
+            out = 1 < n[0] < 5 and not link and not (FIRST[0] <= q[:, 0].mean() < FIRST[1] and FIRST[2] <= q[:, 1].mean() < FIRST[3])
+            if out: w = 7 if oneway else 6.6 if n[0] == 4 else 7.4
             if width and 2 < width < 30: w = width
             lanes = (n[4], 0) if oneway else (n[3], n[3])
+            if out: lanes = (2, 0) if oneway else (1, 1)
             if link: lanes = (1, 0 if oneway else 1)
-            elif oneway and 1 < n[0] < 5 and WIDE.get(name.removeprefix('Булевар ')): lanes, w = (3, 0), 9.8
+            elif oneway and 1 < n[0] < 5 and not out and WIDE.get(name.removeprefix('Булевар ')): lanes, w = (3, 0), 9.8
             elif name == 'Митрополит Теодосиј Гологанов' and not oneway: lanes, w = (2, 2), 12.6
             pieces.append(Edge(kind, *ids, q, oneway, link, name, lv, br, surf, limits[0] if limits else 0, w, lanes=lanes))
     return pieces, len(nodes)

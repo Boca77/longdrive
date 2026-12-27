@@ -26,7 +26,9 @@ import { Land } from './tile';
 
 /** Metres to the side of a square of tufts, and how many there are in one. */
 const SIDE = 4;
-const COUNT = 480;
+const COUNT = 960;
+/** What share of them stands so far from the eye, out of how far they go. The same in the shader. */
+const dense = (t: number): number => Math.min(1, Math.max(0.22, 1.12 - 1.5 * t));
 
 /** How long the grass is on each sort of land, metres; none where nothing is said. */
 const LENGTH: Partial<Record<number, number>> = {
@@ -59,6 +61,7 @@ interface Patch {
   spot: InstancedBufferAttribute;
   tint: InstancedBufferAttribute;
   sphere: Sphere;
+  count: number;
 }
 
 /** A few blades that lean every which way; `y` from 0 at the foot to 1 at the tip. */
@@ -72,7 +75,7 @@ function tuft(): BufferGeometry {
     const out = rng.range(0.1, 0.62);
     const lean = rng.range(0.15, 0.75);
     const tall = rng.range(0.6, 1);
-    const wide = rng.range(0.045, 0.07);
+    const wide = rng.range(0.03, 0.055);
     const i = pos.length / 3;
     for (const [t, w] of [
       [0, 1],
@@ -136,7 +139,7 @@ export class Turf {
       p.mesh.visible = false;
       free.push(p);
     }
-    let left = 4;
+    let left = 3;
     // The nearest first, a few in each frame.
     while (left-- > 0) {
       let nearest = reach;
@@ -151,7 +154,11 @@ export class Turf {
       if (!best) break;
       this.sow(best[0], best[1]);
     }
-    for (const p of used.values()) p.mesh.visible = frustum.intersectsSphere(p.sphere);
+    for (const p of used.values()) {
+      p.mesh.visible = frustum.intersectsSphere(p.sphere);
+      const near = Math.max(0, p.sphere.center.distanceTo(eye) - p.sphere.radius);
+      p.geometry.instanceCount = Math.min(p.count, Math.ceil(COUNT * dense(near / reach)));
+    }
   }
 
   private sow(i: number, j: number): void {
@@ -182,7 +189,7 @@ export class Turf {
     p.key = key;
     [p.x, p.z] = [x0, z0];
     p.spot.needsUpdate = p.tint.needsUpdate = true;
-    p.geometry.instanceCount = n;
+    p.count = n;
     p.mesh.position.set(x0, 0, z0);
     p.mesh.updateMatrixWorld(true);
     p.sphere.center.set(x0 + SIDE / 2, (lo + hi) / 2, z0 + SIDE / 2);
@@ -208,7 +215,17 @@ export class Turf {
       mesh.matrix.makeTranslation(mesh.position);
       mesh.matrixWorld.copy(mesh.matrix);
     };
-    return { key: 0, x: 0, z: 0, mesh, geometry, spot, tint, sphere: new Sphere(new Vector3(), 1) } as Patch;
+    return {
+      key: 0,
+      x: 0,
+      z: 0,
+      mesh,
+      geometry,
+      spot,
+      tint,
+      sphere: new Sphere(new Vector3(), 1),
+      count: 0,
+    } as Patch;
   }
 }
 
@@ -249,11 +266,13 @@ function grassMaterial(turf: Turf): MeshLambertMaterial {
         /* glsl */ `
         float away = distance(vec3(plant.x, aSpot.y, plant.y), cameraPosition);
         float grow = aSpot.w * (1.0 - smoothstep(uReach * 0.55, uReach, away + luck * uReach * 0.2));
+        // Fewer of them further off.
+        grow *= smoothstep(0.0, 0.1, clamp(1.12 - 1.5 * away / uReach, 0.22, 1.0) - float(gl_InstanceID) / ${COUNT.toFixed(1)});
         float turn = luck * 43.0;
         vec3 transformed = position;
         transformed.xz = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * transformed.xz;
         // Blades get wider where they are far off, or they would flicker.
-        transformed.xz *= 0.1 + aSpot.w * 0.4 + away * 0.0022;
+        transformed.xz *= 0.085 + aSpot.w * 0.36 + away * 0.004;
         transformed.y *= grow;
         float gust = sin(dot(plant, vec2(0.35, 0.21)) - uTime * 2.1) + 0.5 * sin(dot(plant, vec2(-0.7, 0.5)) - uTime * 3.4);
         transformed.xz += vec2(0.16, 0.09) * (0.4 + gust * 0.6) * uWind * position.y * position.y * grow;
@@ -263,7 +282,7 @@ function grassMaterial(turf: Turf): MeshLambertMaterial {
         transformed.y *= 1.0 - 0.9 * press;
         transformed += vec3(aSpot.x, aSpot.y - 0.012, aSpot.z);
         vTip = position.y;
-        vTint = aTint * mix(0.8, 1.55, position.y) * (0.78 + 0.44 * luck) * cloudShade(plant, uTime);
+        vTint = aTint * vec3(0.92, 1.04, 0.86) * mix(0.55, 1.5, position.y) * (0.78 + 0.44 * luck) * cloudShade(plant, uTime);
         // Some of it is always dry.
         vTint = mix(vTint, vTint * vec3(1.5, 1.22, 0.9), step(0.86, fract(luck * 13.0)));`,
       );

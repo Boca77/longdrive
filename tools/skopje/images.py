@@ -10,7 +10,7 @@ from rasterio.windows import from_bounds
 from rasterio.warp import transform_bounds
 
 os.environ.update(GDAL_DISABLE_READDIR_ON_OPEN='EMPTY_DIR', CPL_VSIL_CURL_ALLOWED_EXTENSIONS='.tif', GDAL_HTTP_MAX_RETRY='3')
-W, E, S, N = 21.31, 21.56, 41.92, 42.065
+W, E, S, N = 21.14, 21.61, 41.88, 42.17
 LABS = '/vsicurl/https://s3.us-west-2.amazonaws.com/us-west-2.opendata.source.coop/tge-labs'
 SCENES = '/vsicurl/https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/34/T/EM'
 DAYS = [('2024/12', 'S2A', '20241228'), ('2024/12', 'S2A', '20241231'), ('2025/1', 'S2B', '20250102'), ('2025/1', 'S2A', '20250117'),

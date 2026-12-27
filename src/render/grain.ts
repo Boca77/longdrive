@@ -1,6 +1,6 @@
 /**
  * What surfaces are like close up: tar with stones in it, plaster, turf and soil. Each is one layer of a
- * tiling picture that holds which way every dot faces, how light it is and how high it lies. The graphics card
+ * tiling picture that holds which way every dot faces, how light it is and how much of the sky it sees. The graphics card
  * draws them once when the game starts, so there are no picture files.
  */
 import {
@@ -101,8 +101,8 @@ vec2 blades(vec2 uv, float cells) {
   }
   return top;
 }
-// Height, and how light it is.
-vec2 surface(vec2 uv) {
+// Height, how light it is, and how open to the sky.
+vec3 surface(vec2 uv) {
   if (uLayer == 0) {
     vec2 big = pebbles(uv, 150.0);
     vec2 small = pebbles(uv + 0.37, 290.0);
@@ -110,39 +110,45 @@ vec2 surface(vec2 uv) {
     float chip = smoothstep(0.6, 0.2, small.x);
     float worn = many(uv, 6.0, 4);
     float h = max(stone * (0.65 + 0.35 * big.y), chip * 0.55) * (0.75 + 0.5 * worn);
-    float tone = 0.36 + 0.24 * worn + stone * (big.y - 0.45) * 0.62 + chip * (small.y - 0.42) * 0.26;
-    return vec2(h * 0.55, tone);
+    // Stones of every grey, a few nearly white, in tar that is much darker.
+    float pale = smoothstep(0.93, 0.99, big.y);
+    float tone = 0.27 + 0.22 * worn + stone * (0.1 + (big.y - 0.45) * 0.6 + pale * 0.25) + chip * (0.05 + (small.y - 0.42) * 0.42);
+    return vec3(h * 0.7, tone, mix(0.5, 1.0, smoothstep(0.02, 0.4, h)));
   }
   if (uLayer == 1) {
     float broad = many(uv, 5.0, 5);
     float fine = many(uv, 70.0, 3);
     float grit = smoothed(uv, 420.0);
     vec2 pit = pebbles(uv, 46.0);
-    float hole = smoothstep(0.2, 0.08, pit.x) * step(0.72, pit.y);
-    return vec2(broad * 1.1 + fine * 0.42 + grit * 0.1 - hole * 0.35, 0.5 + (broad - 0.5) * 0.7 + (fine - 0.5) * 0.35 + (grit - 0.5) * 0.12 - hole * 0.22);
+    float hole = smoothstep(0.15, 0.05, pit.x) * step(0.93, pit.y);
+    return vec3(broad * 1.1 + fine * 0.46 + grit * 0.13 - hole * 0.3, 0.5 + (broad - 0.5) * 0.7 + (fine - 0.5) * 0.4 + (grit - 0.5) * 0.2 - hole * 0.2,
+      mix(0.86, 1.0, smoothstep(0.3, 0.6, 0.5 * fine + 0.5 * grit)) * (1.0 - 0.5 * hole));
   }
   if (uLayer == 2) {
-    vec2 a = blades(uv, 34.0);
-    vec2 b = blades(uv + 0.41, 52.0);
-    float clump = many(uv, 7.0, 4);
-    float h = max(a.x, b.x * 0.8);
-    float own = a.x > b.x * 0.8 ? a.y : b.y;
-    return vec2(h * 1.5 + clump * 0.8, 0.3 + 0.4 * h + (own - 0.5) * 0.26 + (clump - 0.5) * 0.55);
+    // Short blades close together, with moss and earth in the dark between them.
+    vec2 a = blades(uv, 58.0);
+    vec2 b = blades(uv + 0.41, 83.0);
+    float clump = many(uv, 9.0, 5);
+    float h = max(a.x, b.x * 0.75);
+    float own = a.x > b.x * 0.75 ? a.y : b.y;
+    float in_ = smoothstep(0.02, 0.5, h);
+    return vec3(h * 1.4 + clump * 0.8, 0.16 + 0.44 * in_ * (0.7 + 0.6 * own) + (clump - 0.5) * 0.7 + (smoothed(uv, 300.0) - 0.5) * 0.12, mix(0.42, 1.0, in_));
   }
   vec2 big = pebbles(uv, 38.0);
   vec2 small = pebbles(uv + 0.2, 120.0);
   float stone = smoothstep(0.42, 0.18, big.x) * step(0.6, big.y);
   float chip = smoothstep(0.55, 0.2, small.x) * step(0.3, small.y);
   float dust = many(uv, 9.0, 6);
-  return vec2(stone * 0.9 + chip * 0.35 + dust * 1.3, 0.14 + dust * 0.66 + stone * (big.y - 0.6) * 0.7 + chip * (small.y - 0.5) * 0.3);
+  return vec3(stone * 0.9 + chip * 0.35 + dust * 1.3, 0.14 + dust * 0.66 + stone * (big.y - 0.6) * 0.7 + chip * (small.y - 0.5) * 0.3,
+    mix(0.6, 1.0, smoothstep(0.25, 0.55, dust + 0.4 * max(stone, chip))));
 }
 void main() {
-  vec2 s = surface(vUv);
+  vec3 s = surface(vUv);
   float r = surface(vUv + vec2(uTexel, 0.0)).x;
   float u = surface(vUv + vec2(0.0, uTexel)).x;
   float by = uLayer == 0 ? 2.2 : uLayer == 1 ? 7.5 : uLayer == 2 ? 1.6 : 2.6;
   vec2 lean = vec2(s.x - r, s.x - u) * by;
-  outColor = vec4(lean / sqrt(1.0 + dot(lean, lean)) * 0.5 + 0.5, clamp(s.y, 0.0, 1.0), clamp(s.x * 0.8, 0.0, 1.0));
+  outColor = vec4(lean / sqrt(1.0 + dot(lean, lean)) * 0.5 + 0.5, clamp(s.y, 0.0, 1.0), s.z);
 }
 `;
 
@@ -151,7 +157,7 @@ export const uGrain: { value: Texture } = { value: plain() };
 
 function plain(): Texture {
   const t = new DataArrayTexture(
-    new Uint8Array(16).map((_, i) => (i % 4 === 3 ? 90 : 128)),
+    new Uint8Array(16).map((_, i) => (i % 4 === 3 ? 255 : 128)),
     1,
     1,
     4,
@@ -196,7 +202,7 @@ export function drawGrain(renderer: WebGLRenderer, size: number): void {
 
 /**
  * GLSL: takes a sample of a layer where a surface lies, along whichever way it faces most. Changes the normal,
- * and gives back how light the spot is and how high it lies.
+ * and gives back how light the spot is and how much light gets down to it.
  */
 export const GRAIN_GLSL = /* glsl */ `
 uniform mediump sampler2DArray uGrain;
@@ -210,7 +216,13 @@ vec2 grain(vec3 at, vec3 dx, vec3 dy, vec3 facing, float layer, float per, float
   vec4 near = textureGrad(uGrain, vec3(uv * per, layer), ux * per, uy * per);
   // The same again, larger and turned, so that nobody sees it repeat.
   mat2 turned = mat2(0.8, 0.6, -0.6, 0.8) * (per * 0.19);
-  vec4 wide = textureGrad(uGrain, vec3(turned * uv + 0.31, layer), turned * ux, turned * uy);
+  // Of grass only the clumps are seen that way: blades as long as an arm would look like hair.
+  vec2 across = turned * ux; vec2 along = turned * uy;
+  if (layer == 2.0) {
+    across = normalize(across + 1e-7) * max(length(across), 0.016);
+    along = normalize(along + vec2(0.0, 1e-7)) * max(length(along), 0.016);
+  }
+  vec4 wide = textureGrad(uGrain, vec3(turned * uv + 0.31, layer), across, along);
   vec2 lean = (near.xy * 2.0 - 1.0 + (wide.xy * 2.0 - 1.0) * broad) * bump;
   seen = normalize(seen + mat3(viewMatrix) * (t * lean.x + b * lean.y));
   return vec2(near.z * 0.62 + wide.z * 0.38, near.w);

@@ -42,16 +42,17 @@ async function fetched(name: string): Promise<Response> {
 export async function raiseSkopje(site: Site): Promise<Region> {
   const { renderer, scene, settings, helpers, progress } = site;
   progress(0.05, 'Unfolding the map of Skopje');
-  const [bytes, around, picture] = await Promise.all([
+  const drawn = async (name: string): Promise<ImageBitmap> =>
+    createImageBitmap(await (await fetched(name)).blob(), { colorSpaceConversion: 'none' });
+  const [bytes, around, town, all] = await Promise.all([
     fetched('city.sk')
       .then((r) => r.arrayBuffer())
       .then(unpack),
     fetched('around.sk')
       .then((r) => r.arrayBuffer())
       .then(unpack),
-    fetched('far.webp')
-      .then((r) => r.blob())
-      .then((b) => createImageBitmap(b, { colorSpaceConversion: 'none' })),
+    drawn('far.webp'),
+    drawn('wide.webp'),
   ]);
   let shop: Shop | null = null;
   const crew = new Crew(helpers, bytes, () => (shop ??= new Shop(new Lie(bytes))));
@@ -63,7 +64,8 @@ export async function raiseSkopje(site: Site): Promise<Region> {
 
   progress(0.3, 'Raising Vodno');
   await breathe();
-  const distance = new Distance(lie, picture, around);
+  const pictures = { town, all };
+  const distance = new Distance(lie, pictures, around);
   const city = new City(world, crew, distance, await models);
   scene.add(distance.group, city.group, createSky());
 
@@ -154,7 +156,7 @@ export async function raiseSkopje(site: Site): Promise<Region> {
   return {
     world,
     scenery,
-    plan: new CityPlan(lie, city, picture),
+    plan: new CityPlan(lie, city, pictures),
     sights: SIGHTS,
     lamplight: lamps.light,
     lamps,

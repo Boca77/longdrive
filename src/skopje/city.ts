@@ -26,6 +26,7 @@ import { AREA, Lay, SHEET, TILE, TILES_X, TILES_Z } from './lie';
 import { smallModels } from './models';
 import { CARS, parkedCar } from './parked';
 import type { Batch } from './plant';
+import { Land } from './tile';
 import { Reader, unpack } from './read';
 import { lengthOn } from './turf';
 import { waterMaterial } from './water';
@@ -442,13 +443,16 @@ export class City {
     const [r, g, b] = [0, 1, 2].map((k) => FLAT[data[(j * width + i) * 4 + k]!]!) as [number, number, number];
     // As `naturalGreen` in the shaders has it, so that blades and ground are of one colour.
     const l = r * 0.2126 + g * 0.7152 + b * 0.0722;
-    if ((g - b) / Math.max(g, 0.01) < 0.42 || g < r * 0.8) return null;
+    const land = this.world.landAt(x, z);
+    // Dry grass on open land is as good as green; elsewhere what is not green is earth.
+    const wild = land === Land.Field || land === Land.Meadow || land === Land.Scrub;
+    if ((g - b) / Math.max(g, 0.01) < (wild ? 0.2 : 0.36) || g < r * (wild ? 0.7 : 0.8)) return null;
     [r, g, b].forEach((v, k) => (out[k] = (l + (v - l) * 0.72) * [0.74, 0.72, 0.64][k]!));
     // Where a bridge lies this low over it, it would grow through the road.
     const h = this.world.lie.height(x, z);
     const deck = this.world.decks.over(x, h + 0.6, z);
     if (deck && deck.y > h - 0.2) return null;
-    return on === Lay.Verge ? 0.1 : lengthOn(this.world.landAt(x, z));
+    return on === Lay.Verge ? 0.1 : lengthOn(land);
   }
 
   /** A square of the map, if there is one. */

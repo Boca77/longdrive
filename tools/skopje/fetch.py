@@ -3,7 +3,7 @@ import requests,sys,time,io,re,pyarrow.parquet as pq,pyarrow as pa,pyarrow.compu
 from concurrent.futures import ThreadPoolExecutor
 kind,theme=sys.argv[1:3]
 B='https://overturemaps-us-west-2.s3.us-west-2.amazonaws.com/'
-W,E,S,N=21.28,21.62,41.93,42.08
+W,E,S,N=21.14,21.62,41.88,42.17
 s=requests.Session();s.mount('https://',requests.adapters.HTTPAdapter(pool_maxsize=32,max_retries=4))
 keys=[];tok=''
 while True:

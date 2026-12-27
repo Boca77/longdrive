@@ -193,6 +193,12 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
   for (const l of tile.lamps)
     add(LAMPS[l.kind] ?? 'lamp', { matrix: place(l.x, level(l.x, l.z), l.z, l.angle) });
   for (const c of tile.cars) {
+    // Nobody parks on a lamp post or a tree.
+    const [ax, az] = [Math.cos(c.yaw), Math.sin(c.yaw)];
+    const hit = (p: { x: number; z: number }): boolean =>
+      Math.abs((p.x - c.x) * ax + (p.z - c.z) * az) < 2.3 &&
+      Math.abs((p.z - c.z) * ax - (p.x - c.x) * az) < 1.05;
+    if (tile.lamps.some(hit) || tile.trees.some(hit)) continue;
     const [cos, sin] = [Math.cos(c.yaw), Math.sin(c.yaw)];
     const [a, b] = [level(c.x + cos * 1.3, c.z + sin * 1.3), level(c.x - cos * 1.3, c.z - sin * 1.3)];
     const luck = hash2(Math.round(c.x * 8), Math.round(c.z * 8), 9);

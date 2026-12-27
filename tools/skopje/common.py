@@ -3,12 +3,14 @@ import os
 import numpy as np, shapely, pyarrow.parquet as pq
 
 DATA = os.environ.get('SKOPJE_DATA', '/tmp/skopje')
-OUT = os.path.join(os.path.dirname(__file__), '../../public/skopje')
+OUT = os.environ.get('SKOPJE_OUT') or os.path.join(os.path.dirname(__file__), '../../public/skopje')
 # The middle of the Stone Bridge. Metres east and south of it.
 LON0, LAT0 = 21.43322, 41.99707
 KX, KY = 111320 * np.cos(np.radians(LAT0)), 111132
 # The map: whole sheets of 1024 m, in cells of 256 m.
-X0, X1, Z0, Z1 = -9216, 9216, -6656, 7680
+X0, X1, Z0, Z1 = -23552, 13312, -18944, 9728
+# What of it was made first. All that is worked on by hand lies in there, and `wide.py` puts the rest round it.
+FIRST = (-9216, 9216, -6656, 7680)
 SHEET, CELL, PAD, GRID = 1024, 256, 256, 8
 
 def proj(g):

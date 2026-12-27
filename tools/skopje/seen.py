@@ -12,7 +12,7 @@ from common import *
 FILE = os.path.join(DATA, 'seen.npz')
 # Clear days in winter, and where the sun stood when the satellite came by.
 DAYS = {'20241228': (164, 23), '20241231': (166, 24), '20250102': (163, 23), '20250117': (161, 25), '20251213': (165, 23), '20240131': (162, 29), '20241218': (165, 23)}
-E0, N0, STEP = 525640, 4657150, 10
+STEP = 10
 # The grid of what is green, in metres.
 CELL_ = 8
 # Roofs: 0 is not known.
@@ -24,7 +24,7 @@ def utm(x, z):
     return np.array(a), np.array(b)
 def image(name): return np.load(f'{DATA}/{name}.npz')['a'].astype(np.float32)
 def sample(a, x, z, order=1):
-    e, n = utm(x, z)
+    e, n = utm(x, z); E0, N0 = np.load(f'{DATA}/s2_2025Q3_B04.npz')['t'][[2, 5]]
     return nd.map_coordinates(a, [(N0 - n) / STEP - 0.5, (e - E0) / STEP - 0.5], order=order).reshape(np.shape(x))
 def summer(band): return np.median([image(f's2_{y}Q3_{band}') for y in (2023, 2024, 2025)], 0)
 
@@ -76,8 +76,13 @@ def crowns(green):
     from affine import Affine
     quads = [np.load(f'{DATA}/chm_{n}.npz') for n in (1202333122, 1202333123, 1202333300, 1202333301)]
     a = np.vstack([np.hstack([quads[0]['a'], quads[1]['a']]), np.hstack([quads[2]['a'], quads[3]['a']])])
-    t = Affine(*quads[0]['t'][:6]); s = nd.gaussian_filter(a.astype(np.float32), 1.3)
-    top = (nd.maximum_filter(s, 5) == s) & (s > 1.6); r, c = np.nonzero(top); tall = nd.maximum_filter(a, 3)[r, c].astype(float)
+    t = Affine(*quads[0]['t'][:6]); R, C, T = [], [], []
+    # In strips that reach a little into each other, as all of it at once would not fit.
+    for y in range(0, len(a), 3000):
+        up = min(y, 24); q = a[y - up:y + 3024]; s = nd.gaussian_filter(q.astype(np.float32), 1.3)
+        r, c = np.nonzero((nd.maximum_filter(s, 5) == s) & (s > 1.6)); ok = (r >= up) & (r < up + 3000); r, c = r[ok], c[ok]
+        T.append(nd.maximum_filter(q, 3)[r, c].astype(float)); R.append(r + y - up); C.append(c)
+    r, c, tall = np.concatenate(R), np.concatenate(C), np.concatenate(T)
     lon, lat = transform('EPSG:3857', 'EPSG:4326', *(np.array(v).tolist() for v in t * (c + .5, r + .5)))
     p = np.c_[(np.array(lon) - LON0) * KX, -(np.array(lat) - LAT0) * KY]
     ok = (p[:, 0] > X0) & (p[:, 0] < X1) & (p[:, 1] > Z0) & (p[:, 1] < Z1) & (tall >= 3); p, tall = p[ok], tall[ok]

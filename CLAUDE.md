@@ -23,7 +23,7 @@ Streets and outlines come from map data and are where they are in reality. Heigh
 
 ## How the city is made
 
-1. **Map data.** `tools/skopje/fetch.py`, `images.py` and `build.py` turn Overture Maps/OpenStreetMap, terrain, tree heights and Sentinel-2 into the squares of 512 m in `public/skopje/*.sk`. The game reads only those.
+1. **Map data.** `tools/skopje/fetch.py`, `images.py` and `build.py` turn Overture Maps/OpenStreetMap, terrain, tree heights and Sentinel-2 into the squares of 512 m in `public/skopje/*.sk`. The game reads only those. The city proper (`FIRST` in `common.py`) was made first and is worked on by hand; the villages of all ten municipalities round it were made later with `AROUND=1` and put there by `wide.py`.
 2. **What stands along the streets.** `harvest.py` asks **Mapillary** for lamps, poles, signs, bins, posters and small pictures; `mapped.py` places them, `colours.py` measures the colours of walls.
 3. **Corrections in place.** `mend.py`, `level.py`, `avenues.py`, `corners.py`, `parks.py`, `cyril.py` and others change the finished squares. Each runs once and does nothing the second time.
 4. **Landmarks by hand.** A house with a `mark` number is drawn by its own function instead of the general one.
@@ -105,9 +105,9 @@ print('trees     ', sorted({key(a, o) for a, o in corners}))
 | -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
 | Middle (`LON0`, `LAT0`)                      | `common.py`, `lanes.py`, `harvest.py`, `mapped.py`, `missing.py`, `places.py`                                                                   |
 | 82736, metres in a degree of longitude       | `lanes.py`, `harvest.py`, `mapped.py`, `missing.py`, `places.py` (`common.py` works it out as 82731, half a metre apart at the edge of the map) |
-| Frame `X0, X1, Z0, Z1`                       | `common.py`, `sheets.py`, `AREA` in `src/skopje/lie.ts`: all three must agree                                                                   |
+| Frame `X0, X1, Z0, Z1`                       | `common.py`, `sheets.py`, `AREA` in `src/skopje/lie.ts`: all three must agree; `FIRST` in `common.py` is `TOWN` in `lie.ts`                     |
 | Box to download                              | `fetch.py`, `images.py`, `lanes.py`, `places.py`, `sites.py`                                                                                    |
-| Elevation squares                            | `ground.py`, `around.py`, and the `curl` in the README of the tools                                                                             |
+| Elevation squares                            | `ground.py`, `around.py` (which looks further west), and the `curl` in the README of the tools                                                  |
 | Sentinel-2 square `34TEM` and its clear days | `images.py`: look up the square and choose days without clouds                                                                                  |
 | Tree heights, `chm_`                         | `images.py`                                                                                                                                     |
 | UTM zone `EPSG:32634`                        | `seen.py`                                                                                                                                       |

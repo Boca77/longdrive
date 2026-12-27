@@ -10,25 +10,28 @@ import os, re
 from collections import Counter
 import numpy as np, shapely
 from shapely import Polygon, STRtree
-from sheets import OUT, Sheet, TILE, UNIT, X0, Z0, save
+from sheets import Sheet, ours, TILE, UNIT, X0, X1, Z0, Z1, save
 
 HOUSE, FLATS, TOWER, SHED, CANOPY = 0, 1, 2, 11, 13
 FLAT, HIP, GABLE, SHALLOW = range(4)
 NAMED = 32
 # West, north, east and south end of where it went wrong.
 QUARTER = (250, 1300, 4300, 6600)
+# In the villages round the city, for `wide.py`, it is the same all over.
+if os.environ.get('AROUND'): QUARTER = (X0, Z0, X1 - 1, Z1 - 1)
 # As high as a house of three storeys gets, in metres.
 LOW = 10.4
 
 def counted(*lists):
     """The middles of all houses that somebody has seen."""
-    s = '\n'.join(open(os.path.join(OUT, '..', '..', 'src', 'skopje', f'{name}.ts'), encoding='utf8').read() for name in lists or ('looks',))
+    s = '\n'.join(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'src', 'skopje', f'{name}.ts'), encoding='utf8').read() for name in lists or ('looks',))
     return np.array([(int(a), int(b)) for a, b in re.findall(r'^  \[(-?\d+), (-?\d+), \d', s, flags=re.M)], float)
 
 def main():
     x0, z0, x1, z1 = QUARTER; sheets = {}; tiles = {}; at = []; geo = []; high = []; kind = []
     for tx in range((x0 - X0) // TILE, (x1 - X0) // TILE + 1):
         for tz in range((z0 - Z0) // TILE, (z1 - Z0) // TILE + 1):
+            if not ours(tx, tz): continue
             s = sheets.setdefault((tx // 2, tz // 2), Sheet(tx // 2, tz // 2)); t = tiles[tx, tz] = s.tile(tx, tz)
             for i, h in enumerate(t.houses):
                 if h[0] in (SHED, CANOPY): continue

@@ -429,7 +429,7 @@ export function facadeMaterial(): MeshLambertMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         'void main() {',
-        `varying vec4 vFace;\nvarying vec2 vSize;\nuniform vec3 uDay;\n${SKY_GLSL}\n${OPENINGS}\nvoid main() {`,
+        `varying vec4 vFace;\nvarying vec2 vSize;\nuniform vec3 uDay;\n${SKY_GLSL.replace('uniform vec3 uSunDir;', '')}\n${OPENINGS}\nvoid main() {`,
       )
       .replace('#include <color_fragment>', WINDOWS)
       .replace('#include <emissivemap_fragment>', GLOW);

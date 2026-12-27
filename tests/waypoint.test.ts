@@ -96,7 +96,7 @@ describe('a waypoint in Skopje', () => {
     expect(name).toMatch(/^Bulevar Partizanski/);
     expect(Math.hypot(pose.x - x, pose.z - z)).toBeLessThan(45);
     // Nobody can be put outside the map.
-    expect(skopje.onRoad(-20000, 0, 0)).toBeNull();
+    expect(skopje.onRoad(-30000, 0, 0)).toBeNull();
   });
 
   it('leads there by turns, street by street, and says when one has arrived', () => {

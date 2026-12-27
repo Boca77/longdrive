@@ -8,7 +8,7 @@ The Riviera is made up as the game starts. Skopje is not: its streets, houses, r
 - **Names on shops, schools and hotels:** the places of the same release of Overture Maps, under the [CDLA Permissive 2.0](https://cdla.dev/permissive-2-0/).
 - **Colours of roofs, what is green, and how long the shadows are in winter:** Copernicus Sentinel-2, contains modified Copernicus Sentinel data 2023–2025.
 - **Trees and how high they are:** [High Resolution Canopy Height Maps](https://registry.opendata.aws/dataforgood-fb-forests/) by Meta and World Resources Institute, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- **Heights:** [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen on AWS, tiles `N41E021` and `N42E021`: SRTM, courtesy of the U.S. Geological Survey.
+- **Heights:** [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen on AWS, tiles `N41E020` to `N42E021`: SRTM, courtesy of the U.S. Geological Survey.
 - **Streets that were missing:** OpenStreetMap as of December 2026, and [RoadDetections](https://github.com/microsoft/RoadDetections) by Microsoft, both under the ODbL.
 - **Lanes, turn arrows, bus lanes and bicycle lines of the main roads:** OpenStreetMap as of December 2026, under the ODbL, in `lanes.json`.
 - **Names on shops, banks, schools and offices, courts, petrol stations and the main station:** OpenStreetMap as of December 2026, under the ODbL.
@@ -30,7 +30,7 @@ python $PYTHONPATH/fetch.py building buildings
 for k in segment connector; do python $PYTHONPATH/fetch.py $k transportation; done
 python $PYTHONPATH/fetch.py place places
 python $PYTHONPATH/images.py
-for n in N41E021 N42E021; do
+for n in N41E020 N42E020 N41E021 N42E021; do
   curl -O https://s3.amazonaws.com/elevation-tiles-prod/skadi/${n:0:3}/$n.hgt.gz
 done
 cd -
@@ -39,6 +39,17 @@ python tools/skopje/build.py                 # the city; AFRESH=1 after a change
 python tools/skopje/around.py                # the mountains on the horizon
 node tools/skopje/far.mjs $SKOPJE_DATA/far.rgb && python tools/skopje/far.py $SKOPJE_DATA/far.rgb
 ```
+
+The map is 36.9 by 28.7 km, with every settlement of the ten municipalities of the city in it. It was made in two parts: first the city proper, 18.4 by 14.3 km (`FIRST` in `common.py`), and all that is worked on by hand below lies in there. The rest came later, and goes round that without changing it:
+
+```sh
+export AROUND=1 SKOPJE_OUT=/some/other/folder    # only the squares outside the first part, and not into public/skopje
+for s in build homes edges gaps; do python tools/skopje/$s.py; done
+made=$SKOPJE_OUT; unset AROUND SKOPJE_OUT
+python tools/skopje/wide.py $made                # puts them round the city, and joins the streets of both
+```
+
+Out there nobody has looked at photographs yet: outlines and streets are where they are, but heights, colours, windows and garden walls are likely ones, and most lanes have no names.
 
 After that, the finished files are worked on in place. These need `opencv-python` as well, and no downloads but the last two:
 
@@ -103,6 +114,7 @@ node tools/skopje/roads.mjs
 | `marks.py`      | Numbers what is built by hand outside the centre, and drops false houses        |
 | `edges.py`      | Tells greenhouses from houses, and cuts joined outlines into the houses in them |
 | `gaps.py`       | Puts back garages, halls and stands, and the floors of houses above lanes       |
+| `wide.py`       | Puts the villages and towns round the city, and ties their streets to its own   |
 | `look.mjs`      | Takes pictures of the finished city from any place, to compare with photographs |
 | `lanes.py`      | Keeps what OpenStreetMap tells of the lanes of main roads, in `lanes.json`      |
 | `avenues.py`    | Lays the main roads again, with as many lanes as they have, and paints them     |

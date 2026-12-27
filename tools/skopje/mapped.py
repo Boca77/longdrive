@@ -187,7 +187,7 @@ def main(folder):
     for s in sheets.values(): save(s.name, s.bytes())
     w = Writer(); tones = json.load(open(os.path.join(HERE, 'colours.json'))); w.vu(len(tones))
     for k, cs in tones.items():
-        i, j = map(int, k.split('-')); w.vu(i * 64 + j); w.u8(len(cs)); top = max(c[0] for c in cs)
+        i, j = map(int, k.split('-')); w.vu(i * 256 + j); w.u8(len(cs)); top = max(c[0] for c in cs)
         for c in cs: w.u8(max(1, round(c[0] / top * 255))); [w.u8(v) for v in calm(c[1:])]
     town.city.tail += bytes(w.b); save('city.sk', town.city.bytes()); print(dict(count))
 

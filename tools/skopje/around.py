@@ -4,12 +4,12 @@ from scipy import ndimage as nd
 from common import *
 from ground import tile
 
-STEP, REACH = 256, 25600
+STEP, REACH = 320, 38400
 
-both = np.vstack([tile('N42E021')[:-1], tile('N41E021')])
+both = np.hstack([np.vstack([tile(f'N42{e}')[:-1], tile(f'N41{e}')])[:, :3601 - (e == 'E020')] for e in ('E020', 'E021')])
 both = nd.gaussian_filter(np.where(both < 0, 300, both), 2)
 at = np.arange(-REACH, REACH + 1, STEP)
-J, I = np.meshgrid((43 - (LAT0 - at / KY)) * 3600, (LON0 + at / KX - 21) * 3600, indexing='ij')
+J, I = np.meshgrid((43 - (LAT0 - at / KY)) * 3600, (LON0 + at / KX - 20) * 3600, indexing='ij')
 h = nd.map_coordinates(both, [J, I], order=1)
 v = np.round((h - 200) * 8).astype('<i2')
 d = np.diff(np.diff(v.astype(np.int32), axis=0, prepend=0), axis=1, prepend=0).astype('<i2')

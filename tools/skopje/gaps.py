@@ -54,7 +54,7 @@ def main():
     stand = STRtree(have); city = City(); low, room, way, aloft = lanes(city); near, high = STRtree(low), STRtree(aloft)
     pumps = [np.array(p, float) for p in roofs(tiles)]; pumps = STRtree(shapely.points(pumps)) if pumps else None
     src = Houses(); count = Counter(); added = []; change = set()
-    c = shapely.centroid(src.geo); inside = shapely.contains(shapely.box(X0 + 4, Z0 + 4, X1 - 4, Z1 - 4), c)
+    c = shapely.centroid(src.geo); inside = shapely.contains(shapely.box(X0 + 4, Z0 + 4, X1 - 4, Z1 - 4), c) & [(int((p.x - X0) // TILE), int((p.y - Z0) // TILE)) in tiles for p in c]
     marked = STRtree([g for g, h in zip(have, hs) if h[4]])
     # The larger ones first: of two in one place that one stays.
     for i in np.argsort(-src.area):

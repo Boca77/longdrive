@@ -1,11 +1,41 @@
 """Reads the files in `public/skopje` back, and writes them again just as they were."""
 import gzip, os
 import numpy as np
+from common import FIRST
 from pack import Writer
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'public', 'skopje')
-X0, X1, Z0, Z1, TILE, UNIT = -9216, 9216, -6656, 7680, 512, 16
+OUT = os.environ.get('SKOPJE_OUT') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'public', 'skopje')
+X0, X1, Z0, Z1, TILE, UNIT = -23552, 13312, -18944, 9728, 512, 16
 NX, NZ = (X1 - X0) // 8 + 1, (Z1 - Z0) // 8 + 1
+
+# Heights are kept as what is left once a smooth surface over every eighth of them has been taken off. Where nobody
+# lives that surface is all there is, so hills and mountains take up next to nothing.
+WIDE = 8
+MX, MZ = (NX - 1) // WIDE + 1, (NZ - 1) // WIDE + 1
+
+def _swell(a, n):
+    """The same quadratic spline as between the heights themselves, in whole numbers, along the first axis."""
+    i = np.arange(n); c = (i + WIDE // 2) // WIDE; k = (i - c * WIDE)[:, None]; at = lambda q: a[np.clip(q, 0, len(a) - 1)]
+    return at(c - 1) * (4 - k) ** 2 + at(c) * (96 - 2 * k * k) + at(c + 1) * (4 + k) ** 2
+
+def swell(base): return (_swell(_swell(base.astype(np.int64), NZ).T, NX).T + 8192) >> 14
+
+def _bend(h):
+    """How each differs from what those to the west and north of it say."""
+    d = np.diff(np.diff(h, axis=0, prepend=0), axis=1, prepend=0); return np.where(d >= 0, d * 2, -d * 2 - 1).ravel()
+def _put(w, z): w.raw(np.where(z < 255, z, 255).astype(np.uint8)); big = z[z >= 255]; w.vu(len(big)); [w.vu(q) for q in big]
+def _take(r, nz, nx):
+    z = np.frombuffer(bytes(r.raw(nx * nz)), np.uint8).astype(np.int64); z[z == 255] = [r.vu() for _ in range(r.vu())]
+    return np.where(z & 1, -(z + 1) // 2, z // 2).reshape(nz, nx).cumsum(0).cumsum(1)
+
+def put_heights(w, h, base):
+    """Heights in 32nds of a metre, and the few that the smooth surface goes by."""
+    _put(w, _bend(base)); _put(w, _bend(h - swell(base)))
+def take_heights(r): base = _take(r, MZ, MX); return _take(r, NZ, NX) + swell(base), base
+
+def ours(tx, tz):
+    """Whether a square is to be worked on: all of them, or with AROUND=1 only those round the city as it was made first, see `wide.py`."""
+    x, z = X0 + tx * TILE, Z0 + tz * TILE; return not os.environ.get('AROUND') or not (FIRST[0] <= x < FIRST[1] and FIRST[2] <= z < FIRST[3])
 
 class Reader:
     def __init__(self, b): self.b, self.at = b, 0
@@ -89,9 +119,12 @@ class Sheet:
 class City:
     """The streets, and all before and after them as it was."""
     def __init__(self):
-        r = load('city.sk'); r.raw(NX * NZ); [r.vu() for _ in range(r.vu())]
+        r = load('city.sk')
+        for nz, nx in ((MZ, MX), (NZ, NX)): r.raw(nx * nz); [r.vu() for _ in range(r.vu())]
         for _ in range(((X1 - X0) // 64 + 1) * ((Z1 - Z0) // 64 + 1)): r.vs()
-        self.head = r.b[:r.at]; self.names = [r.text() for _ in range(r.vu())]; self.nodes = []; x = z = 0
+        self.head = r.b[:r.at]; self.streets(r)
+    def streets(self, r):
+        self.names = [r.text() for _ in range(r.vu())]; self.nodes = []; x = z = 0
         for _ in range(r.vu()): x += r.vs(); z += r.vs(); self.nodes.append((x, z, r.u8()))
         self.edges = []; a = 0
         for _ in range(r.vu()):

@@ -10,7 +10,9 @@ import { Tones } from './tones';
 import { Viaduct } from './viaduct';
 
 /** The map, in metres from the middle of the Stone Bridge: x to the east, z to the south. */
-export const AREA = { x0: -9216, x1: 9216, z0: -6656, z1: 7680 } as const;
+export const AREA = { x0: -23552, x1: 13312, z0: -18944, z1: 9728 } as const;
+/** The part of it with the city proper, which is known from afar in finer detail. */
+export const TOWN = { x0: -9216, x1: 9216, z0: -6656, z1: 7680 } as const;
 /** Metres from one height to the next, across a square of the city, and across what one file holds. */
 export const GRID = 8;
 export const TILE = 512;
@@ -24,6 +26,10 @@ export const UNIT = 16;
 /** The game counts heights from 200 metres over the sea, a little below the lowest of the city. */
 const FLOOR = 0;
 const FINE = 32;
+/** The land is a smooth surface over one height in so many, and what is left where people live. */
+const WIDE = 8;
+const MX = (NX - 1) / WIDE + 1;
+const MZ = (NZ - 1) / WIDE + 1;
 const WATER_STEP = 64;
 /** Metres past its shore that a lake still says how high the water is. */
 const SHORE = 12;
@@ -105,8 +111,30 @@ function about(ring: Float32Array, x: number, z: number, far: number): boolean {
   return within;
 }
 
+/** Numbers in a grid, each written down as what it differs from what those to the west and north of it say. */
+function heightsIn<T extends Int32Array | Uint16Array>(
+  r: Reader,
+  nx: number,
+  nz: number,
+  h: T = new Int32Array(nx * nz) as T,
+): T {
+  const small = r.raw(nx * nz);
+  const large = Array.from({ length: r.vu() }, () => r.vu());
+  for (let j = 0, i = 0, k = 0; j < nz; j++) {
+    // How much this row has gained over the last so far.
+    let more = 0;
+    for (let x = 0; x < nx; x++, i++) {
+      const s = small[i]!;
+      const v = s < 255 ? s : large[k++]!;
+      more += v & 1 ? -(v + 1) / 2 : v / 2;
+      h[i] = (j ? h[i - nx]! : 0) + more;
+    }
+  }
+  return h;
+}
+
 export class Lie {
-  private readonly heights = new Int16Array(NX * NZ);
+  private readonly heights = new Uint16Array(NX * NZ);
   private readonly water = new Float32Array(WX * WZ);
   readonly names: string[] = [''];
   /** Junctions: x and z in turn, and whether there are lights. */
@@ -194,20 +222,29 @@ export class Lie {
   }
 
   private readHeights(r: Reader): void {
-    const { heights: h } = this;
-    const small = r.raw(NX * NZ);
-    const large = Array.from({ length: r.vu() }, () => r.vu());
-    let k = 0;
-    for (let j = 0, i = 0; j < NZ; j++) {
-      for (let x = 0; x < NX; x++, i++) {
-        const s = small[i]!;
-        const v = s < 255 ? s : large[k++]!;
-        const off = v % 2 ? -(v + 1) / 2 : v / 2;
-        const west = x ? h[i - 1]! : 0;
-        const north = j ? h[i - NX]! : 0;
-        const both = x && j ? h[i - NX - 1]! : 0;
-        h[i] = off + west + north - both;
+    const base = heightsIn(r, MX, MZ);
+    const h = this.heights;
+    heightsIn(r, NX, NZ, h);
+    // The same spline as in `land`, in whole numbers as the tools do it: first along the rows, then across them.
+    const rows = new Int32Array(NX * MZ);
+    for (let j = 0; j < MZ; j++) {
+      for (let x = 0; x < NX; x++) {
+        const c = (x + WIDE / 2) >> 3;
+        const k = x - c * WIDE;
+        const at = j * MX;
+        const [west, here, east] = [at + Math.max(0, c - 1), at + c, at + Math.min(MX - 1, c + 1)];
+        rows[j * NX + x] =
+          base[west]! * (4 - k) ** 2 + base[here]! * (96 - 2 * k * k) + base[east]! * (4 + k) ** 2;
       }
+    }
+    for (let z = 0, i = 0; z < NZ; z++) {
+      const c = (z + WIDE / 2) >> 3;
+      const k = z - c * WIDE;
+      const [a, b, d] = [(4 - k) ** 2, 96 - 2 * k * k, (4 + k) ** 2];
+      const [north, here, south] = [Math.max(0, c - 1) * NX, c * NX, Math.min(MZ - 1, c + 1) * NX];
+      // What is left may be less than nothing, and wraps round to what it should be.
+      for (let x = 0; x < NX; x++, i++)
+        h[i]! += (rows[north + x]! * a + rows[here + x]! * b + rows[south + x]! * d + 8192) >> 14;
     }
   }
 

@@ -1,7 +1,8 @@
 /** Skopje on the maps: every street of it, over the city as it looks from above. */
 import { INK, PAPER, type Label, type Plan } from '../ui/chart';
 import type { City } from './city';
-import { AREA, type Lie, TILE, TILES_X, TILES_Z, Way } from './lie';
+import type { Pictures } from './distance';
+import { AREA, type Lie, TILE, TILES_X, TILES_Z, TOWN, Way } from './lie';
 
 /** Streets are kept by squares of this size, so that only those in view are drawn. */
 const CELL = 1024;
@@ -33,6 +34,42 @@ const LABELS: readonly Label[] = [
   big('Butel', 1150, -3780),
   big('Šuto Orizari', -710, -4830),
   big('Vodno', -2600, 2900),
+  big('Saraj', -8000, -120),
+  small('Kondovo', -9896, -1622),
+  small('Ljubin', -10283, -485),
+  small('Glumovo', -10653, 1927),
+  small('Šiševo', -10191, 2392),
+  small('Matka', -12138, 3099),
+  small('Rašče', -15037, -2935),
+  small('Kopanica', -16110, -1103),
+  small('Bukovikj', -16066, 2546),
+  small('Laskarci', -18439, 2850),
+  small('Bojane', -19920, -326),
+  small('Raduša', -18409, -9628),
+  small('Svilare', -12217, -3505),
+  small('Rogle', -22100, 3198),
+  small('Kučkovo', -10509, -6717),
+  small('Nikištane', -8037, -7739),
+  small('Orman', -6369, -7784),
+  small('Gorno Orizari', -2003, -7128),
+  small('Radišani', 1922, -7481),
+  small('Ljubanci', 1798, -12063),
+  small('Ljuboten', 3076, -10862),
+  small('Raštak', 4802, -9732),
+  small('Bulačani', 5633, -8086),
+  small('Mirkovci', -2245, -10757),
+  small('Čučer', -3835, -11382),
+  small('Kučevište', -1235, -12521),
+  small('Brnjarci', 9484, -4051),
+  small('Aračinovo', 10304, -3137),
+  small('Ilinden', 11937, 367),
+  small('Marino', 12900, 1055),
+  small('Jurumleri', 10190, 3381),
+  small('Idrizovo', 11667, 4366),
+  small('Studeničani', 8480, 8348),
+  small('Batinci', 3985, 8603),
+  small('Ljuboš', 4614, 8280),
+  small('Dobri Dol', -2343, 7763),
   small('Old Bazaar', 330, -520),
   small('Debar Maalo', -1080, -330),
   small('Kapištec', -1330, 890),
@@ -64,8 +101,7 @@ export class CityPlan implements Plan {
   constructor(
     lie: Lie,
     private readonly city: City,
-    /** All of it from above. */
-    private readonly picture: ImageBitmap | HTMLImageElement,
+    private readonly pictures: Pictures,
   ) {
     const lines = new Map<string, { line: Path2D; cell: number; rank: number; width: number }>();
     for (const e of lie.edges) {
@@ -103,11 +139,13 @@ export class CityPlan implements Plan {
         // A little larger than it is, so that no gap shows between two.
         if (sheet) c.drawImage(sheet, x0, z0, TILE + 0.6, TILE + 0.6);
         else {
-          const per = this.picture.width / (AREA.x1 - AREA.x0);
+          const town = x0 >= TOWN.x0 && x0 < TOWN.x1 && z0 >= TOWN.z0 && z0 < TOWN.z1;
+          const [picture, box] = town ? [this.pictures.town, TOWN] : [this.pictures.all, AREA];
+          const per = picture.width / (box.x1 - box.x0);
           c.drawImage(
-            this.picture,
-            (x0 - AREA.x0) * per,
-            (z0 - AREA.z0) * per,
+            picture,
+            (x0 - box.x0) * per,
+            (z0 - box.z0) * per,
             TILE * per,
             TILE * per,
             x0,
@@ -128,7 +166,8 @@ export class CityPlan implements Plan {
     c.fillRect(0, 0, w, h);
     c.setTransform(s, 0, 0, s, ox, oy);
     c.imageSmoothingQuality = 'high';
-    c.drawImage(this.picture, AREA.x0, AREA.z0, AREA.x1 - AREA.x0, AREA.z1 - AREA.z0);
+    c.drawImage(this.pictures.all, AREA.x0, AREA.z0, AREA.x1 - AREA.x0, AREA.z1 - AREA.z0);
+    c.drawImage(this.pictures.town, TOWN.x0, TOWN.z0, TOWN.x1 - TOWN.x0, TOWN.z1 - TOWN.z0);
     // Paler, for the streets to stand out.
     c.fillStyle = 'rgb(247 232 200 / 0.28)';
     c.fillRect(AREA.x0, AREA.z0, AREA.x1 - AREA.x0, AREA.z1 - AREA.z0);

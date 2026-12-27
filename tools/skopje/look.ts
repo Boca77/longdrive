@@ -2,7 +2,7 @@
  * Shows the finished city from any place, without the game around it, to compare it with photographs. With `npm run dev`
  * running, look.mjs beside this takes the pictures.
  */
-import { HemisphereLight, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
+import { Frustum, HemisphereLight, Matrix4, PerspectiveCamera, Scene, WebGLRenderer } from 'three';
 import { TIERS } from '../../src/game/quality';
 import type { TimeOfDay, Weather } from '../../src/game/settings';
 import { Atmosphere } from '../../src/render/atmosphere';
@@ -14,17 +14,18 @@ import { Sun } from '../../src/render/sun';
 import { City } from '../../src/skopje/city';
 import { Crew } from '../../src/skopje/crew';
 import { Distance } from '../../src/skopje/distance';
-import { Lie } from '../../src/skopje/lie';
+import { Lay, Lie, LIFT } from '../../src/skopje/lie';
 import { unpack } from '../../src/skopje/read';
+import { Turf } from '../../src/skopje/turf';
 import { Shop } from '../../src/skopje/work';
 import { SkopjeWorld } from '../../src/skopje/world';
 
 const get = async (name: string): Promise<Response> => fetch(`/skopje/${name}`);
 const bytes = await unpack(await (await get('city.sk')).arrayBuffer());
 const around = await unpack(await (await get('around.sk')).arrayBuffer());
-const picture = await createImageBitmap(await (await get('far.webp')).blob(), {
-  colorSpaceConversion: 'none',
-});
+const drawn = async (name: string): Promise<ImageBitmap> =>
+  createImageBitmap(await (await get(name)).blob(), { colorSpaceConversion: 'none' });
+const pictures = { town: await drawn('far.webp'), all: await drawn('wide.webp') };
 const renderer = new WebGLRenderer({
   antialias: false,
   alpha: false,
@@ -51,12 +52,19 @@ pipeline.resize(innerWidth, innerHeight, 1);
 const lie = new Lie(bytes);
 const shop = new Shop(lie);
 const crew = new Crew([], bytes, () => shop);
-const distance = new Distance(lie, picture, around);
-const city = new City(new SkopjeWorld(lie), crew, distance, await crew.ask('models', async () => null));
+const distance = new Distance(lie, pictures, around);
+const world = new SkopjeWorld(lie);
+const city = new City(world, crew, distance, await crew.ask('models', async () => null));
 city.setTier({ ...TIERS.high, horizon: 700 });
-scene.add(distance.group, city.group);
+const turf = new Turf({
+  green: (x, z, out) => city.green(x, z, out),
+  height: (x, z) => lie.height(x, z) + (world.layAt(x, z) === Lay.Verge ? LIFT[Lay.Verge] : 0),
+});
+turf.set(28, 1);
+scene.add(distance.group, city.group, turf.group);
 const camera = new PerspectiveCamera(55, innerWidth / innerHeight, 0.3, 24000);
 
+let sown = 0;
 /** From `x, z` and so many metres above the ground, towards a place on it. */
 async function look(x: number, up: number, z: number, tx: number, tz: number, aim = 6): Promise<void> {
   camera.position.set(x, lie.height(x, z) + up, z);
@@ -68,6 +76,11 @@ async function look(x: number, up: number, z: number, tx: number, tz: number, ai
     await new Promise((r) => setTimeout(r, 2));
   }
   city.crowd.update(camera);
+  // Grass is sown a few squares in each frame; here all of it at once.
+  const seen = new Frustum().setFromProjectionMatrix(
+    new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+  );
+  for (let i = 0; i < 60; i++) turf.update(camera.position, seen, i ? sown : ++sown);
   sun.prepare();
   pipeline.render(scene, camera, 1);
 }

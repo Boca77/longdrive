@@ -37,8 +37,23 @@ const ROAD = /* glsl */ `
             // Old tar has gone pale; where it is newest it is nearly black. Tyres have polished it in between.
             vec3 look = mix(vec3(0.74, 0.75, 0.78), vec3(1.16, 1.14, 1.1), smoothstep(0.2, 0.8, worn.a));
             look *= 1.0 + (texture2D(uBrush, p * 0.0113 + 0.7).a - 0.5) * 0.5;
-            float crack = texture2D(uBrush, p * 0.13 + 0.2).b;
-            look *= 1.0 - 0.42 * crack * old * (1.0 - smoothstep(35.0, 120.0, eyes));
+            float close = 1.0 - smoothstep(35.0, 120.0, eyes);
+            vec2 at = p * 0.13 + 0.2;
+            float crack = texture2D(uBrush, at).b * old * close;
+            look *= 1.0 - 0.62 * crack;
+            // Longer ones have been filled with fresh tar, black and smooth.
+            float seal = smoothstep(0.55, 0.85, texture2D(uBrush, p.yx * 0.043 + 0.61, -0.5).b) * close
+                       * smoothstep(0.55, 0.65, texture2D(uBrush, p * 0.0071 + 0.13).a);
+            look *= 1.0 - 0.34 * seal;
+            // What drips out of cars, and dust that the wind leaves.
+            float drip = smoothstep(0.72, 0.95, texture2D(uBrush, p * 0.31 + 0.4).r) * smoothstep(0.5, 0.75, texture2D(uBrush, p * 0.023 + 0.9).a);
+            look *= 1.0 - 0.3 * drip * close;
+            grainRough = mix(grainRough, mix(0.66 - 0.12 * old, 0.52, max(seal, drip * 0.6)), tar);
+            if (eyes < 30.0) {
+              float e = 0.0016;
+              vec2 edge = vec2(texture2D(uBrush, at + vec2(e, 0.0)).b, texture2D(uBrush, at + vec2(0.0, e)).b) * old * close - crack;
+              grainLean = vec3(edge.x, 0.0, edge.y) * 0.9 * tar * (1.0 - smoothstep(18.0, 30.0, eyes));
+            }
             diffuseColor.rgb *= mix(vec3(1.0), look * vec3(0.8, 0.82, 0.85), tar);
             grainLayer = tar > 0.5 ? 0.0 : 1.0;
           }
@@ -53,14 +68,20 @@ const ROAD = /* glsl */ `
             vec2 w = fwidth(p);
             vec2 joint = smoothstep(0.5 - vec2(0.018, 0.026) - w, vec2(0.5) - w * 0.3, d);
             float each = hash12(slab) - 0.5;
-            diffuseColor.rgb *= mix(vec3(1.0), (1.0 + each * vec3(0.2, 0.18, 0.13)) * (1.0 - 0.32 * max(joint.x, joint.y)), paved);
+            float gap = max(joint.x, joint.y);
+            diffuseColor.rgb *= mix(vec3(1.0), (1.0 + each * vec3(0.26, 0.23, 0.17)) * (1.0 - 0.5 * gap), paved);
+            // The edges are bevelled, and no slab lies quite level.
+            vec2 bevel = smoothstep(0.5 - vec2(0.045, 0.06) - w, vec2(0.5) - w * 0.3, d) * sign(fract(p) - 0.5);
+            vec2 tilt = (vec2(hash12(slab + 4.7), hash12(slab + 9.1)) - 0.5) * 0.05;
+            grainLean += vec3(bevel.x * 0.35 + tilt.x, 0.0, bevel.y * 0.35 + tilt.y) * paved;
+            grainRough = mix(grainRough, 0.6 + 0.2 * each + 0.25 * gap, paved);
           }
 `;
 
 /** The same with small square pavers, and with tar that the sun has bleached grey. */
 const TOWN = ROAD.replace('vec2(0.92, 0.62)', 'vec2(0.42, 0.42)')
   .replace('smoothstep(0.17, 0.23, light)', 'smoothstep(0.23, 0.29, light)')
-  .replace('vec3(0.8, 0.82, 0.85)', 'vec3(1.12, 1.07, 0.98)');
+  .replace('vec3(0.8, 0.82, 0.85)', 'vec3(0.86, 0.87, 0.87)');
 
 export interface SurfaceOptions extends MeshLambertMaterialParameters {
   /** Strength of the soft, large-scale painted variation. */
@@ -106,7 +127,12 @@ export const GRAIN = /* glsl */ `
     vec2 rough = grain(vSurfacePos, dx, dy, facing, grainLayer, per, bump * grainAt, grainLayer < 0.5 ? 0.06 : 0.45, normal);
     float much = grainLayer < 0.5 ? 1.5 : grainLayer < 1.5 ? 0.62 : grainLayer < 2.5 ? 1.35 : 1.0;
     diffuseColor.rgb *= max(1.0 + (rough.x - 0.5) * much * grainAt, 0.05);
-  }`;
+    // Dead blades among the green ones, and green ones in the shade of others.
+    if (grainLayer == 2.0) diffuseColor.rgb *= mix(vec3(0.86, 1.02, 0.72), vec3(1.14, 1.04, 0.96), smoothstep(0.25, 0.75, rough.x));
+    grainOpen = mix(1.0, rough.y, grainAt);
+    grainRough = clamp(grainRough + (0.5 - rough.x) * 0.35 * grainAt, 0.2, 1.0);
+  }
+  if (dot(grainLean, grainLean) > 0.0) normal = normalize(normal + mat3(viewMatrix) * grainLean);`;
 
 /** Roofs, by which way they face and what colour they are. After {@link GRAIN}, as the tiles have a shape of their own. */
 const ROOFS = /* glsl */ `
@@ -116,7 +142,32 @@ const ROOFS = /* glsl */ `
     vec3 base = vColor.rgb;
     float leafy = step(base.r, base.g * 0.98) * step(base.b * 1.3, base.g);
     float lum = dot(base, vec3(0.3, 0.59, 0.11));
-    if (out_.y > 0.6 && out_.y < 0.992 && leafy < 0.5 && lum < 0.72) {
+    if (leafy > 0.5 && base.g > base.r * 1.12) {
+      // Leaves: small ones that lie every way, some in the light and some behind the others.
+      vec3 face = abs(out_);
+      vec2 p = face.y > max(face.x, face.z) ? vSurfacePos.xz : vec2(face.x > face.z ? vSurfacePos.z : vSurfacePos.x, vSurfacePos.y);
+      float seen = max(length(dFdx(p)), length(dFdy(p)));
+      float light = 1.0;
+      vec2 lean = vec2(0.0);
+      for (int k = 0; k < 2; k++) {
+        float size = k == 0 ? 0.055 : 0.19;
+        float clear_ = 1.0 - smoothstep(0.25 * size, 0.8 * size, seen);
+        if (clear_ <= 0.0) continue;
+        vec2 q = p / size;
+        float best = 9.0; vec2 whose = vec2(0.0); vec2 off = vec2(0.0);
+        for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
+          vec2 c = floor(q) + vec2(float(i), float(j));
+          vec2 d = q - c - vec2(hash12(c + 3.1), hash12(c + 8.7));
+          float l = dot(d, d);
+          if (l < best) { best = l; whose = c; off = d; }
+        }
+        light *= mix(1.0, (0.62 + 0.62 * hash12(whose + 1.7)) * (1.12 - 0.75 * smoothstep(0.1, 0.75, best)), clear_ * (k == 0 ? 0.8 : 0.55));
+        lean += (vec2(hash12(whose + 5.3), hash12(whose + 9.9)) - 0.5 + off * 0.4) * clear_ * 0.7;
+      }
+      diffuseColor.rgb *= light * 1.12;
+      vec3 tip = face.y > max(face.x, face.z) ? vec3(lean.x, 0.0, lean.y) : face.x > face.z ? vec3(0.0, lean.y, lean.x) : vec3(lean, 0.0);
+      normal = normalize(normal + mat3(viewMatrix) * tip);
+    } else if (out_.y > 0.6 && out_.y < 0.992 && leafy < 0.5 && lum < 0.72) {
       vec2 down = normalize(out_.xz);
       vec2 side = vec2(-down.y, down.x);
       float red = step(base.b * 1.45, base.r);
@@ -269,7 +320,7 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
       )
       .replace(
         'void main() {',
-        `float grainLayer = ${GRAINS.wall.toFixed(1)};\nfloat grainAt = 1.0;\nvoid main() {`,
+        `float grainLayer = ${GRAINS.wall.toFixed(1)};\nfloat grainAt = 1.0;\nfloat grainRough = 0.8;\nfloat grainOpen = 1.0;\nvec3 grainLean = vec3(0.0);\nvoid main() {`,
       );
     if (sway > 0) {
       // Bark: on the part of the sheet that has no leaves on it.
@@ -307,5 +358,5 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
   };
   material.customProgramCacheKey = () =>
     `surface-${mottle}-${sway}-${unflipped}-${sheen}${pavers ? '-pavers' : ''}${roofs ? '-roofs' : ''}-${grain}-${params.map ? 1 : 0}`;
-  return openAir(material, { snow, sheen, gloss, glows: true });
+  return openAir(material, { snow, sheen, gloss, glows: true, rough: grain !== null });
 }

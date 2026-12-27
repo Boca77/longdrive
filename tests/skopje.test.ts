@@ -83,6 +83,52 @@ describe('Skopje', () => {
       }
   });
 
+  it('reaches out to the last villages of all ten municipalities, with streets that lead there', () => {
+    const near = (x: number, z: number): number =>
+      tiles
+        .filter((t) => Math.abs(t.x0 + 256 - x) < 800 && Math.abs(t.z0 + 256 - z) < 800)
+        .reduce((n, t) => n + t.houses.length, 0);
+    // All that can be driven to from the middle of the city.
+    const next = new Map<number, number[]>();
+    for (const e of lie.edges)
+      if (e.way <= Way.Track)
+        for (const [a, b] of [
+          [e.a, e.b],
+          [e.b, e.a],
+        ] as const)
+          next.set(a, [...(next.get(a) ?? []), b]);
+    const at = (x: number, z: number): number => {
+      let [best, far] = [-1, Infinity];
+      for (const n of next.keys()) {
+        const d = Math.hypot(lie.nodes[n * 2]! - x, lie.nodes[n * 2 + 1]! - z);
+        if (d < far) [best, far] = [n, d];
+      }
+      return best;
+    };
+    const seen = new Set([at(150, 620)]);
+    for (const n of seen) for (const m of next.get(n)!) seen.add(m);
+    for (const [name, x, z, least] of [
+      ['Centar', 150, 620, 300],
+      ['Čair', 650, -1900, 300],
+      ['Karpoš', -3150, -830, 300],
+      ['Aerodrom', 2890, 1220, 200],
+      ['Kisela Voda: Dračevo', 7270, 6300, 500],
+      ['Gazi Baba: Jurumleri', 10190, 3381, 700],
+      ['Gazi Baba: Bulačani', 5633, -8086, 250],
+      ['Butel: Ljuboten', 3076, -10862, 500],
+      ['Butel: Ljubanci', 1798, -12063, 300],
+      ['Šuto Orizari', -710, -4830, 500],
+      ['Gjorče Petrov: Kučkovo', -10509, -6717, 120],
+      ['Saraj: Kondovo', -9896, -1622, 400],
+      ['Saraj: Bojane', -19920, -326, 300],
+      ['Saraj: Raduša', -18409, -9628, 250],
+      ['Saraj: Rogle', -22100, 3198, 150],
+    ] as const) {
+      expect(near(x, z), name).toBeGreaterThan(least);
+      expect(seen.has(at(x, z)), `the way to ${name}`).toBe(true);
+    }
+  });
+
   it('says so when a file ends too soon, instead of reading on for ever', () => {
     expect(() => new Reader(new Uint8Array([200])).vu()).toThrow(/too soon/);
   });

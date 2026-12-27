@@ -25,6 +25,14 @@ export const SKOPJE_SPAWNS = [
   'boulevard',
   'aerodrom',
   'vodno',
+  'cair',
+  'karpos',
+  'gjorce',
+  'kisela',
+  'gazibaba',
+  'butel',
+  'suto',
+  'saraj',
 ] as const;
 export const SPAWNS = [...RIVIERA_SPAWNS, ...SKOPJE_SPAWNS] as const;
 export type RivieraSpawnId = (typeof RIVIERA_SPAWNS)[number];
@@ -53,6 +61,14 @@ export const SPAWN_NAMES: Record<SpawnId, string> = {
   boulevard: 'Ilinden boulevard',
   aerodrom: 'Aerodrom',
   vodno: 'Mount Vodno',
+  cair: 'Čair',
+  karpos: 'Karpoš',
+  gjorce: 'Gjorče Petrov',
+  kisela: 'Kisela Voda',
+  gazibaba: 'Gazi Baba',
+  butel: 'Butel',
+  suto: 'Šuto Orizari',
+  saraj: 'Saraj',
 };
 
 export const mapOf = (from: SpawnId): MapId =>
