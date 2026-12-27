@@ -8,12 +8,12 @@ import json, os, sys
 import numpy as np, shapely, shapely.ops
 from shapely import LineString, Point, Polygon, STRtree
 from sheets import City, Sheet, X0, X1, Z0, Z1, TILE, UNIT
+from where import KX, KY, LAT0, LON0, kept
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 # Landmarks that the game builds wider than their outlines.
 KEEP_OFF = [(-521, -170)]
 LOT, WATER, ROADS = 4, 9, ('residential', 'unclassified', 'living_street', 'tertiary', 'secondary', 'service')
-xz = lambda lon, lat: ((lon - 21.43322) * 82736, -(lat - 41.99707) * 111132)
+xz = lambda lon, lat: ((lon - LON0) * KX, -(lat - LAT0) * KY)
 
 def ground():
     houses, lots, wet, land = [], [], [], {}
@@ -83,7 +83,7 @@ def main(osm, tsv):
     for g in sorted((g for g in merged if g.geom_type == 'LineString'), key=lambda g: -g.length): consider(g, 4.6, False, 'microsoft')
     print('from Microsoft', len(out) - n, why)
     print('km', round(sum(LineString(o['line']).length for o in out) / 1000, 1))
-    file = os.path.join(HERE, 'missing.json')
+    file = kept('missing.json')
     if os.path.exists(file): out = [m for m in json.load(open(file, encoding='utf8')) if m['source'] == 'hand'] + out
     json.dump(out, open(file, 'w', encoding='utf8'), ensure_ascii=False, separators=(',', ':'))
 

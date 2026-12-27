@@ -1,7 +1,8 @@
-/** Skopje on the maps: every street of it, over the city as it looks from above. */
+/** A city on the maps: every street of it, over the city as it looks from above. */
 import { INK, PAPER, type Label, type Plan } from '../ui/chart';
 import type { City } from './city';
 import { AREA, type Lie, TILE, TILES_X, TILES_Z, Way } from './lie';
+import { SKOPJE } from './where';
 
 /** Streets are kept by squares of this size, so that only those in view are drawn. */
 const CELL = 1024;
@@ -22,7 +23,7 @@ const RANKS = [
 const big = (text: string, x: number, z: number): Label => ({ text, x, z, big: true, from: 0 });
 const small = (text: string, x: number, z: number): Label => ({ text, x, z, big: false, from: 0.13 });
 
-const LABELS: readonly Label[] = [
+const OF_SKOPJE: readonly Label[] = [
   big('Centar', 150, 620),
   big('Čair', 650, -1900),
   big('Karpoš', -3150, -830),
@@ -48,6 +49,64 @@ const LABELS: readonly Label[] = [
   small('Pržino', -1500, 1900),
   small('Crniče', -760, 1500),
 ];
+
+const OF_SAN_FRANCISCO: readonly Label[] = [
+  big('Financial District', 660, -740),
+  big('SoMa', 170, 1050),
+  big('North Beach', -220, -1390),
+  big('Nob Hill', -750, -560),
+  big('Russian Hill', -1050, -1460),
+  small('Chinatown', -20, -680),
+  small('Telegraph Hill', 150, -1640),
+  small("Fisherman's Wharf", -900, -2230),
+  small('Tenderloin', -610, 360),
+  small('Civic Center', -900, 950),
+  small('South Beach', 1590, 660),
+  small('Rincon Hill', 1320, 220),
+  big('Golden Gate Park', -6640, 2060),
+  big('The Presidio', -5160, -1010),
+  big('Sunset District', -7300, 3830),
+  big('Richmond District', -6550, 890),
+  big('Mission District', -920, 3220),
+  big('Marina District', -2790, -1670),
+  big('Pacific Heights', -2420, -500),
+  big('Haight-Ashbury', -3570, 2090),
+  big('Twin Peaks', -3530, 3940),
+  big('Potrero Hill', 660, 3220),
+  big('Bayview', 1540, 6440),
+  big('Excelsior', -1800, 7110),
+  big('Marin Headlands', -8050, -4900),
+  small('Hayes Valley', -1670, 1270),
+  small('Japantown', -1940, 290),
+  small('Cow Hollow', -2770, -1110),
+  small('Fort Mason', -1980, -2000),
+  small('Western Addition', -2500, 900),
+  small('The Castro', -2590, 2940),
+  small('Noe Valley', -2300, 4200),
+  small('Bernal Heights', -750, 5220),
+  small('Dogpatch', 1630, 3110),
+  small('Mission Bay', 1370, 1940),
+  small('Hunters Point', 3210, 6890),
+  small('Glen Park', -2240, 6000),
+  small('Ingleside', -4000, 7330),
+  small('Lake Merced', -7520, 7440),
+  small('Parkside', -6990, 5330),
+  small('Seacliff', -7260, 50),
+  small('Lands End', -8660, 330),
+  small('Ocean Beach', -9020, 3160),
+  small('Alcatraz', -1360, -4300),
+  small('Treasure Island', 3300, -3950),
+  small('Yerba Buena Island', 3650, -2650),
+  small('Golden Gate Bridge', -6250, -3530),
+  small('Fort Point', -6000, -2520),
+  small('Bay Bridge', 2600, -1130),
+  small('Visitacion Valley', -40, 8330),
+  small('Portola', -40, 6780),
+  small('Outer Mission', -3030, 8110),
+  small('Forest Hill', -4970, 4500),
+];
+
+export const LABELS = SKOPJE ? OF_SKOPJE : OF_SAN_FRANCISCO;
 
 interface Stroke {
   line: Path2D;

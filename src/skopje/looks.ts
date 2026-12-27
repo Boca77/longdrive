@@ -3,6 +3,7 @@
  * somebody has gone from door to door in photographs and written it down: how many storeys, what colour, and what
  * sort of front. They are put together from that in `fronts.ts`.
  */
+import { SKOPJE } from './where';
 import { blend, rgb, type Rgb } from '../render/geo';
 import { HOMES } from './homes';
 import { Fence, type House, Kind, Roof, type Tile } from './tile';
@@ -1673,6 +1674,7 @@ const OPEN = 7;
 
 /** Shops open onto the street: what stands before them as if they had gardens goes. */
 export function openFronts(tile: Tile): void {
+  if (!SKOPJE) return;
   const shops = tile.houses.filter((h) => h.look && h.look.foot !== 'plain').map((h) => h.rings[0]!);
   if (!shops.length) return;
   const close = (x: number, z: number): boolean =>
@@ -1696,6 +1698,7 @@ export function openFronts(tile: Tile): void {
 
 /** Writes on a house what is known of it. */
 export function asSeen(h: House): void {
+  if (!SKOPJE) return;
   const [ring] = h.rings;
   if (!ring || h.mark || h.kind === Kind.Canopy || h.kind === Kind.Shed || h.kind === Kind.Tunnel) return;
   const [x, z] = middle(ring);

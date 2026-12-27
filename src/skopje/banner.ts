@@ -1,4 +1,5 @@
 /** Adverts as high as houses: canvas on the end walls of blocks along the streets of the middle. None names anybody. */
+import { SKOPJE } from './where';
 import { hash2 } from '../core/math';
 import { frame, type GeoBuilder, type P3, rgb } from '../render/geo';
 import { INKS, poster } from './plant';
@@ -19,6 +20,7 @@ function within(r: Float32Array, x: number, z: number): boolean {
 
 /** Which wall of a house has one, if any: a short one, high enough, with nothing before it. */
 export function bannerOn(h: House, p: Plot, houses: readonly House[]): number {
+  if (!SKOPJE) return -1;
   if (h.kind !== Kind.Flats && h.kind !== Kind.Wall && h.kind !== Kind.Tower) return -1;
   const order = h.look?.order;
   if (order === 'classical' || order === 'bands' || order === 'school') return -1;
@@ -39,6 +41,7 @@ export function bannerOn(h: House, p: Plot, houses: readonly House[]): number {
 
 /** Hangs it up, on the upper part of the wall. */
 export function hang(g: GeoBuilder, h: House, p: Plot, houses: readonly House[]): void {
+  if (!SKOPJE) return;
   const w = walls(p.rings)[bannerOn(h, p, houses)];
   if (!w) return;
   const luck = (n: number): number => hash2(Math.round(p.x), Math.round(p.z), 62 + n);

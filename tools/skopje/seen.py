@@ -3,7 +3,7 @@ What can be seen of the city from above, for all that no map tells: how many flo
 shadows they throw in winter; what colour their roofs are; where it is green; and where every tree stands.
     SKOPJE_DATA=<folder with the downloads> python seen.py
 """
-import os, time
+import json, os, time
 import numpy as np, shapely
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
@@ -11,8 +11,8 @@ from common import *
 
 FILE = os.path.join(DATA, 'seen.npz')
 # Clear days in winter, and where the sun stood when the satellite came by.
-DAYS = {'20241228': (164, 23), '20241231': (166, 24), '20250102': (163, 23), '20250117': (161, 25), '20251213': (165, 23), '20240131': (162, 29), '20241218': (165, 23)}
-E0, N0, STEP = 525640, 4657150, 10
+DAYS = {d[2]: (d[3], d[4]) for d in CITY['sentinel']['winter']}
+STEP, FRAME = 10, {}
 # The grid of what is green, in metres.
 CELL_ = 8
 # Roofs: 0 is not known.
@@ -20,11 +20,12 @@ RED, BROWN, WHITE, PALE, DARK, GREEN, BLUE = range(1, 8)
 
 def utm(x, z):
     from rasterio.warp import transform
-    a, b = transform('EPSG:4326', 'EPSG:32634', (LON0 + np.ravel(x) / KX).tolist(), (LAT0 - np.ravel(z) / KY).tolist())
+    a, b = transform('EPSG:4326', f"EPSG:{CITY['utm']}", (LON0 + np.ravel(x) / KX).tolist(), (LAT0 - np.ravel(z) / KY).tolist())
     return np.array(a), np.array(b)
-def image(name): return np.load(f'{DATA}/{name}.npz')['a'].astype(np.float32)
+def image(name):
+    d = np.load(f'{DATA}/{name}.npz'); FRAME['at'] = float(d['t'][2]), float(d['t'][5]); return d['a'].astype(np.float32)
 def sample(a, x, z, order=1):
-    e, n = utm(x, z)
+    e, n = utm(x, z); E0, N0 = FRAME['at']
     return nd.map_coordinates(a, [(N0 - n) / STEP - 0.5, (e - E0) / STEP - 0.5], order=order).reshape(np.shape(x))
 def summer(band): return np.median([image(f's2_{y}Q3_{band}') for y in (2023, 2024, 2025)], 0)
 
@@ -74,8 +75,10 @@ def crowns(green):
     """Every tree by the top of its crown: x, z, and how tall it is."""
     from rasterio.warp import transform
     from affine import Affine
-    quads = [np.load(f'{DATA}/chm_{n}.npz') for n in (1202333122, 1202333123, 1202333300, 1202333301)]
-    a = np.vstack([np.hstack([quads[0]['a'], quads[1]['a']]), np.hstack([quads[2]['a'], quads[3]['a']])])
+    # However many squares there are: from the north down, and in each row from the west.
+    quads = sorted((np.load(f'{DATA}/chm_{n}.npz') for n in CITY['crowns']), key=lambda q: (-q['t'][5], q['t'][2])); rows = {}
+    for q in quads: rows.setdefault(float(q['t'][5]), []).append(q['a'])
+    a = np.vstack([np.hstack(r) for r in rows.values()])
     t = Affine(*quads[0]['t'][:6]); s = nd.gaussian_filter(a.astype(np.float32), 1.3)
     top = (nd.maximum_filter(s, 5) == s) & (s > 1.6); r, c = np.nonzero(top); tall = nd.maximum_filter(a, 3)[r, c].astype(float)
     lon, lat = transform('EPSG:3857', 'EPSG:4326', *(np.array(v).tolist() for v in t * (c + .5, r + .5)))
@@ -89,10 +92,21 @@ def crowns(green):
             if j > i: gone[j] = True
     return np.c_[p, tall][~gone]
 
+def planted(crowns):
+    """Trees from the register of the city, which stand where it says, as tall as the crown seen there; and the crowns left over."""
+    file = f'{DATA}/planted.json'
+    if not os.path.exists(file): return np.zeros((0, 3)), crowns
+    with open(file) as f: rows = [r for r in json.load(f) if r.get('latitude') and r.get('planttype', 'Tree').lower() == 'tree']
+    p = np.array([[(float(r['longitude']) - LON0) * KX, -(float(r['latitude']) - LAT0) * KY] for r in rows]); thick = np.array([float(r.get('mapdbh') or 4) for r in rows])
+    _, first = np.unique(np.round(p), axis=0, return_index=True); p, thick = p[first], thick[first]
+    d, k = cKDTree(crowns[:, :2]).query(p); tall = np.where(d < 4, crowns[k, 2], np.clip(2.6 + 0.42 * thick, 3, 14))
+    alone = cKDTree(p).query(crowns[:, :2])[0] > 4
+    return np.c_[p, tall], crowns[alone]
+
 class Seen:
     def __init__(self):
         d = np.load(FILE); self.floors, self.roofs, self.green, self.crowns = (d[k] for k in ('floors', 'roofs', 'green', 'crowns'))
-        self.tree = cKDTree(self.crowns[:, :2])
+        self.tree = cKDTree(self.crowns[:, :2]); self.planted = d['planted'] if 'planted' in d else np.zeros((0, 3))
     def is_green(self, x, z):
         """From 0 for stone to 1 for a meadow in summer."""
         return nd.map_coordinates(self.green, [(np.asarray(z) - Z0) / CELL_, (np.asarray(x) - X0) / CELL_], order=1, mode='nearest')
@@ -107,5 +121,11 @@ if __name__ == '__main__':
     green = np.clip((n - r) / (n + r + 1), 0, 1).astype(np.float32); say('green', np.percentile(green, [10, 25, 50, 75, 90]).round(2))
     trees = crowns(green); say('trees', len(trees), 'tall', np.percentile(trees[:, 2], [10, 50, 90, 99]))
     tint = roofs(hs, bands); say('roofs', np.bincount(tint, minlength=8))
-    high = floors(hs, shadows(hs, bands)); say('floors', np.percentile(high, [10, 50, 90, 99, 99.9]).round(1))
-    np.savez_compressed(FILE, floors=high.astype(np.float32), roofs=tint, green=green, crowns=trees.astype(np.float32)); say('kept')
+    if DAYS: high = floors(hs, shadows(hs, bands))
+    else:
+        # Without days in winter: as it was measured or counted, and between those as with the neighbours.
+        high = np.array([r['num_floors'] or (r['height'] or 0) / 3.1 for r in hs.rows], float); known = np.flatnonzero((high > 0) & (hs.area > 40))
+        gap = high <= 0; high[gap] = np.median(high[known][cKDTree(hs.xy[known]).query(hs.xy[gap], k=5)[1]], 1)
+    say('floors', np.percentile(high, [10, 50, 90, 99, 99.9]).round(1))
+    more, trees = planted(trees); say('planted', len(more), 'others', len(trees)); more = dict(planted=more.astype(np.float32)) if len(more) else {}
+    np.savez_compressed(FILE, floors=high.astype(np.float32), roofs=tint, green=green, crowns=trees.astype(np.float32), **more); say('kept')

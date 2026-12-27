@@ -3,6 +3,7 @@
  * brick, and a few more to a white one as low as the walk along the water. Only how high it is, for `lie.ts` and for
  * whoever builds there; what it looks like is in `square.ts`.
  */
+import { SKOPJE } from './where';
 import { clamp, lerp } from '../core/math';
 
 /** The middle of the square. Its length, `a`, runs from the bridge to the warrior, and `v` to the right of that. */
@@ -75,6 +76,7 @@ export function second(side: 1 | -1, t: number): Spot[] {
 
 /** How high it is there, if it is on the stairs, below them, or on the end of the bridge between them. */
 export function terrace(x: number, z: number): number | null {
+  if (!SKOPJE) return null;
   const dx = x - SQUARE.x;
   const a = dx * COS + (z - SQUARE.z) * SIN;
   if (a > FIRST || a < SHORE) return null;

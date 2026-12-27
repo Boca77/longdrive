@@ -1,5 +1,5 @@
 """
-Asks Mapillary what stands along the streets of all of Skopje, one square of 256 m at a time.
+Asks Mapillary what stands along the streets of all of the city, one square of 256 m at a time.
     MAPILLARY_TOKEN=... python tools/skopje/harvest.py folder        (can be stopped and started again)
 The small pictures are only there for `colours.py` to measure; none of them goes into the game.
 """
@@ -7,14 +7,15 @@ import collections, json, os, sys, time, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 import numpy as np
 from sheets import City, UNIT, X0, Z0
+from where import KX, KY, LAT0, LON0
 T = os.environ['MAPILLARY_TOKEN']; OUT = sys.argv[1]
 os.makedirs(OUT + '/thumbs', exist_ok=True)
-lon = lambda x: 21.43322 + x / 82736
-lat = lambda z: 41.99707 - z / 111132
+lon = lambda x: LON0 + x / KX
+lat = lambda z: LAT0 - z / KY
 def fetch(url, auth):
     for k in range(5):
         try:
-            h = {'User-Agent': 'skopje-class-game/1.0', **({'Authorization': 'OAuth ' + T} if auth else {})}
+            h = {'User-Agent': 'street-map-tool/1.0', **({'Authorization': 'OAuth ' + T} if auth else {})}
             return urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=60).read()
         except Exception as e:
             code = getattr(e, 'code', 0)
@@ -35,9 +36,9 @@ def one(c):
     if os.path.exists(f): return 0
     x, z = X0 + i * 256, Z0 + j * 256; bbox = f'{lon(x)},{lat(z + 256)},{lon(x + 256)},{lat(z)}'
     try:
-        things = ask('map_features', fields='object_value,geometry,aligned_direction,last_seen_at', bbox=bbox, limit=2000)
+        things = ask('map_features', fields='object_value,geometry,aligned_direction,last_seen_at', bbox=bbox, limit=5000)
         images = ask('images', fields='id,computed_geometry,compass_angle,captured_at,is_pano,thumb_256_url', bbox=bbox, limit=200)
-        chosen = pick([q for q in images if not q.get('is_pano')])
+        chosen = pick([q for q in images if not q.get('is_pano') and q.get('thumb_256_url')])
         for q in chosen:
             p = f"{OUT}/thumbs/{q['id']}.jpg"
             if not os.path.exists(p): open(p, 'wb').write(fetch(q['thumb_256_url'], False))
@@ -55,7 +56,8 @@ def squares():
     return out
 
 if __name__ == '__main__':
-    cells = squares(); todo = sorted((c for c, l in cells.items() if l > 60 and '-' not in c), key=lambda c: -cells[c]); t = time.time(); got = 0
+    # Squares may be given by name in a file, to begin before the city is finished: see `squares`.
+    cells = json.load(open(sys.argv[2])) if len(sys.argv) > 2 else squares(); todo = sorted((c for c, l in cells.items() if l > 60 and '-' not in c), key=lambda c: -cells[c]); t = time.time(); got = 0
     with ThreadPoolExecutor(8) as pool:
         for k, n in enumerate(pool.map(one, todo), 1):
             got += n

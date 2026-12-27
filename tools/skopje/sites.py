@@ -2,10 +2,11 @@
 them again; it writes src/skopje/sites.json."""
 import json, urllib.parse, urllib.request
 from pathlib import Path
-from common import KX, KY, LON0, LAT0, X0, X1, Z0, Z1
+from common import KX, KY, LON0, LAT0, X0, X1, Z0, Z1, box
 
-ASK = '''[out:json][timeout:80];(way[landuse=construction](41.92,21.31,42.06,21.55);
-way[building=construction](41.92,21.31,42.06,21.55););out meta geom;'''
+_w, _e, _s, _n = box('sites'); BOX = f'{_s},{_w},{_n},{_e}'
+ASK = f'''[out:json][timeout:80];(way[landuse=construction]({BOX});
+way[building=construction]({BOX}););out meta geom;'''
 # Nobody has touched these for years, so they are done or were given up.
 SINCE = '2024-07'
 # Parks and halls that are open and only marked for repairs, and the quay, which is built by hand.

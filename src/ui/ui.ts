@@ -701,6 +701,7 @@ export class Ui {
       ...SPAWNS.filter((id) => mapOf(id) === map).map((id) => new Option(SPAWN_NAMES[id], id)),
     );
     el('atlas-credit').hidden = map !== 'skopje';
+    el('atlas-credit-sf').hidden = map !== 'san-francisco';
     for (const id of MAPS) {
       const b = document.createElement('button');
       b.type = 'button';

@@ -2,7 +2,7 @@
  * Paints the whole city from above, for looking at it from afar and for the big map. Uses the
  * game's own colours. Run from the root of the repository after `build.py`:
  *
- *     node tools/skopje/far.mjs <where to put far.rgb>
+ *     node tools/skopje/far.mjs <where to put far.rgb>        (CITY=san-francisco for another city)
  *
  * `far.py` turns that into the picture the game loads.
  */
@@ -11,6 +11,8 @@ import { gunzipSync } from 'node:zlib';
 import process from 'node:process';
 import { createServer } from 'vite';
 
+const CITY = process.env.CITY || 'skopje';
+process.env.VITE_CITY = CITY;
 const vite = await createServer({
   server: { middlewareMode: true, hmr: false, ws: false },
   appType: 'custom',
@@ -24,7 +26,7 @@ const across = TILES_X * SIZE;
 const out = new Uint8Array(across * TILES_Z * SIZE * 3);
 for (let sz = 0; sz < TILES_Z / 2; sz++) {
   for (let sx = 0; sx < TILES_X / 2; sx++) {
-    const r = new Reader(new Uint8Array(gunzipSync(readFileSync(`public/skopje/${sx}-${sz}.sk`))));
+    const r = new Reader(new Uint8Array(gunzipSync(readFileSync(`public/${CITY}/${sx}-${sz}.sk`))));
     for (let k = 0; k < 4; k++) {
       const [tx, tz] = [sx * 2 + (k % 2), sz * 2 + (k >> 1)];
       const tile = tiles.readTile(tx, tz, r.raw(r.vu()));

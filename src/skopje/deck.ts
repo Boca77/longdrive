@@ -1,10 +1,12 @@
 /** Bridges, flyovers and the ramps up to them. */
+import { SKOPJE } from './where';
 import { type Bare, strip } from '../render/bake';
 import { frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { Cuttings } from './cutting';
 import { type Edge, Lay, LIFT, type Lie, TILE, Way } from './lie';
 import { CONCRETE, CONCRETE_DARK, LINE, PAVED_RGB } from './look';
 import { lanterns, mast, PAINTED, type Railing, railing, SANDSTONE } from './railings';
+import { hangs } from './spans';
 import type { Viaduct } from './viaduct';
 
 /** Where the ring road runs on a bank between houses, with walls of green and grey panels against its noise. */
@@ -141,7 +143,7 @@ const GREATS: readonly Great[] = [
   },
 ];
 /** The crossing above the boulevard in Avtokomanda, whose railings are three bars one over the other. */
-const barred = (x: number, z: number): boolean => Math.hypot(x - 3100, z + 620) < 330;
+const barred = (x: number, z: number): boolean => SKOPJE && Math.hypot(x - 3100, z + 620) < 330;
 
 export interface Over {
   y: number;
@@ -177,6 +179,7 @@ const LINING = rgb(0xa8604a);
 
 /** The old bridge of stone in the middle of it all. */
 export const isStone = (r: Run): boolean =>
+  SKOPJE &&
   !r.bed &&
   r.edge.way >= Way.Pedestrian &&
   r.edge.way !== Way.Rail &&
@@ -186,12 +189,16 @@ export const isStone = (r: Run): boolean =>
 export const isFine = (r: Run): boolean => /^Мост на (уметноста|цивилизациите)/.test(r.edge.name);
 const PALE = rgb(0xf3efe4);
 
+/** The great bridges, whose roads hang from cables or rest on trusses, see `spans.ts`. */
+const borne = (r: Run, i: number): boolean => hangs(r.x[i]!, r.z[i]!, r.y[i]!);
+
 /** The footbridges over the Vardar that hang from cables: by the ship, and at the hospital in Karpos. */
 const HUNG = [
   [-103, -82],
   [-2427, -1774],
 ] as const;
 export const isHung = (r: Run): boolean =>
+  SKOPJE &&
   !r.bed &&
   r.edge.way === Way.Footway &&
   r.s[r.n - 1]! > 60 &&
@@ -209,7 +216,7 @@ const PARK = [
   [-804, -864],
 ] as const;
 const inPark = (r: Run): Railing | null => {
-  if (r.bed || r.edge.way < Way.Pedestrian || r.edge.way === Way.Rail) return null;
+  if (!SKOPJE || r.bed || r.edge.way < Way.Pedestrian || r.edge.way === Way.Rail) return null;
   const k = PARK.findIndex(([x, z]) => Math.hypot(r.x[r.n >> 1]! - x, r.z[r.n >> 1]! - z) < 14);
   return k < 0 ? null : k === PARK.length - 1 ? 'iron' : 'timber';
 };
@@ -230,7 +237,7 @@ export class Decks {
     // They begin and end where the ground was before.
     lie.cuttings = null;
     for (const e of edges) if (e.deck) this.cut(e, e.deck);
-    for (const b of GREATS) this.widen(b);
+    if (SKOPJE) for (const b of GREATS) this.widen(b);
     if (lie.viaduct) this.carry(lie.viaduct);
     this.index();
     // Room to walk beside the lanes, as far as no other bridge is in the way.
@@ -962,7 +969,8 @@ export function layDecks(
           g.beam(a, up(a, 3.4), 0.09, dark);
         }
       }
-      if (pier && open && !stone && !fine && !hung && high > 3.2) pillars(g, lie, r, i, free, hard, dark);
+      if (pier && open && !stone && !fine && !hung && !borne(r, i) && high > 3.2)
+        pillars(g, lie, r, i, free, hard, dark);
     }
     // Round where it meets others, so that no wedge stays open between them.
     for (const [end, node] of [

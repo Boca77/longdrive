@@ -1,10 +1,10 @@
-"""Reads the files in `public/skopje` back, and writes them again just as they were."""
+"""Reads the finished files of a city back, and writes them again just as they were."""
 import gzip, os
 import numpy as np
 from pack import Writer
+from where import OUT, X0, X1, Z0, Z1
 
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'public', 'skopje')
-X0, X1, Z0, Z1, TILE, UNIT = -9216, 9216, -6656, 7680, 512, 16
+TILE, UNIT = 512, 16
 NX, NZ = (X1 - X0) // 8 + 1, (Z1 - Z0) // 8 + 1
 
 class Reader:

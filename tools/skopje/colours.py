@@ -6,8 +6,8 @@ has fetched from Mapillary. Only the colours are kept, five for each square of 2
 import glob, json, os, sys
 from concurrent.futures import ProcessPoolExecutor
 import cv2, numpy as np
+from where import kept
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 WANT = 5
 
 def walls(path):
@@ -68,6 +68,6 @@ def main(folder):
             # Plaster in the sun is about this light.
             l = np.clip(78 + (l - mean) * 0.62, 52, 91); rgb = cv2.cvtColor(np.float32([[[l, a * 1.12, b * 1.12]]]), cv2.COLOR_Lab2RGB)[0, 0]; cols.append([round(w, 3), *(int(v) for v in np.clip(rgb * 255, 0, 255))])
         out[key] = cols
-    json.dump(out, open(os.path.join(HERE, 'colours.json'), 'w'), separators=(',', ':')); print(len(jobs), 'squares', len(out), 'with colours')
+    json.dump(out, open(kept('colours.json'), 'w'), separators=(',', ':')); print(len(jobs), 'squares', len(out), 'with colours')
 
 if __name__ == '__main__': main(sys.argv[1])

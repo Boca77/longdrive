@@ -1,4 +1,5 @@
 /** The old bazaar between the fortress and Bit Pazar: where it is, and what its lanes and shops are made of. */
+import { SKOPJE } from './where';
 import { rgb } from '../render/geo';
 
 const EDGE: readonly (readonly [number, number])[] = [
@@ -14,6 +15,7 @@ const EDGE: readonly (readonly [number, number])[] = [
 ];
 
 export function inBazaar(x: number, z: number): boolean {
+  if (!SKOPJE) return false;
   if (x < 150 || x > 700 || z < -860 || z > -245) return false;
   let within = false;
   for (let i = 0, j = EDGE.length - 1; i < EDGE.length; j = i++) {

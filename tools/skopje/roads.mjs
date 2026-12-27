@@ -13,6 +13,8 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
+// Another city: CITY=san-francisco node tools/skopje/roads.mjs
+process.env.VITE_CITY = process.env.CITY || 'skopje';
 const HANDS = Math.min(6, availableParallelism());
 
 async function drive(hand) {

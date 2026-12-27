@@ -18,6 +18,8 @@ ROAD, WALK, PLAZA, LOT, DIRT, VERGE, PATH, BALLAST, WATER = range(1, 10)
 YARD, PARK, WOOD, SCRUB, FIELD, MEADOW, BARE, CONCRETE, PITCH, GRAVES, ORCHARD, COURT, SAND, VINES, BLOCK = range(15)
 CENTRE, DASH, SOLID, STOP, ZEBRA, RAILS, EDGE = range(7)
 GUARD = 4
+# Whether walls along the street, cars nose to the kerb, poles, containers and posters are made up where nobody has seen them.
+INVENT = CITY['invent']
 
 def flat(g):
     """Only the areas out of whatever came of an operation."""
@@ -79,8 +81,10 @@ class City:
         for n, ids in arms.items():
             real = [edges[i] for i in ids if edges[i].number < 8]
             if len(real) >= 3: self.join[n] = max(e.half for e in real) * 1.15 + 1.6
-        rows, geo = load('infrastructure', ['class', 'subtype', 'names'])
-        self.things = [(r['class'], (r['names'] or {}).get('primary') or '', g) for r, g in zip(rows, geo)]
+        rows, geo = load('infrastructure', ['class', 'subtype', 'names', *(() if SKOPJE else ('source_tags',))])
+        # Nobody sees the cars in a garage below a square.
+        hidden = lambda r: not SKOPJE and r['class'] == 'parking' and dict(r['source_tags'] or ()).get('parking') == 'underground'
+        self.things = [(r['class'], (r['names'] or {}).get('primary') or '', g) for r, g in zip(rows, geo) if not hidden(r)]
         self.thing_tree = STRtree([g for *_, g in self.things])
         rows, geo = load('land_use', ['class', 'subtype', 'names']); self.use = [(r['class'], g) for r, g in zip(rows, geo)]
         self.use_tree = STRtree([g for _, g in self.use])
@@ -162,7 +166,7 @@ class City:
         # Nobody parks where a bus stops, where people cross, or in front of a board.
         keep_off = [g.buffer(13) for c, _, g in (self.things[i] for i in self.thing_tree.query(wide.buffer(20), predicate='intersects')) if c in ('crossing', 'bus_stop')]
         keep_off += [shapely.Point(q[0], q[1]).buffer(9) for q in self.meet.signs if wide.buffer(20).contains(shapely.Point(q[0], q[1]))]
-        bays, nose, shady = P.bays(self, near, wide, whole(keep_off) if keep_off else None)
+        bays, nose, shady = P.bays(self, near, wide, whole(keep_off) if keep_off else None) if INVENT else ([], [], [])
         lots = whole(pick(self.thing_tree, self.things, ('parking',)))
         lot = grid(shapely.simplify(shapely.union(area([e for e in paved if e.number == 8]), whole([lots.buffer(-0.2), *bays])).buffer(1.6).buffer(-1.6), 0.18))
         # Cars are parked under the large landmarks as well, but nobody sees those.
@@ -208,6 +212,7 @@ class City:
         ways = whole([hard, walk, plaza, path, verge, river, aloft]).buffer(0.2); shapely.prepare(ways)
         plots = P.gardens(self.houses, wide, box, ways, walls)
         garden, drives = P.fences(self.houses, plots, box, ways, walls)
+        if not INVENT: garden, drives = [q for q in garden if q[0] == P.SIDE], []
         if drives: path = less(grid(shapely.union(path, whole(drives))), hard, plaza, walk, verge, river, walls)
         surfaces = [(ROAD, road), (WALK, walk), (PLAZA, plaza), (LOT, lot), (DIRT, dirt), (VERGE, verge), (PATH, path), (BALLAST, rail),
                     (WATER, river.buffer(2.5) if not river.is_empty else river)]
@@ -465,12 +470,13 @@ class City:
                 for s in np.arange(0, g.length, 7): q = g.interpolate(s); trees.append((q.x, q.y, 1, rng.integers(50, 80)))
         if real:
             # Every one of them stands where it was seen from above, except in the woods, which the game grows by itself.
-            c = self.seen.crowns; k = self.seen.tree.query_ball_point((x0 + TILE / 2, z0 + TILE / 2), TILE * 0.72); c = c[np.sort(k)]
+            c = self.seen.crowns; k = self.seen.tree.query_ball_point((x0 + TILE / 2, z0 + TILE / 2), TILE * 0.72); c = c[np.sort(k).astype(int)]
             c = c[inside(c)] if len(c) else c
             if len(c):
                 what = np.frombuffer(a['land'], np.uint8).reshape(TILE // 4, -1)[((c[:, 1] - z0) // 4).astype(int), ((c[:, 0] - x0) // 4).astype(int)]
                 c = c[~np.isin(what, (WOOD, SCRUB, ORCHARD, VINES)) & (self.seen.is_green(c[:, 0], c[:, 1]) > 0.24)]
             # What stands half in a wall or on the edge of a road is moved off it, as nobody measures to the metre from up there.
+            c = np.vstack([self.seen.planted[inside(self.seen.planted)], c]) if len(self.seen.planted) else c
             trees += [(x, z, 1 if t > 7 else 0, int(np.clip(t * 9, 24, 255))) for x, z, t in c]
         else:
             for g in flat(a['verge'].buffer(-1.1)):
@@ -482,14 +488,14 @@ class City:
         def free(p, r=0.0):
             p = np.atleast_2d(p)
             return ~shapely.contains_xy(firm, p[:, 0], p[:, 1]) if not r else ~shapely.dwithin(firm, shapely.points(p), r)
-        masts, wires = P.poles(self, near, box, free)
+        masts, wires = P.poles(self, near, box, free) if INVENT else ([], [])
         stops = []
         for i in self.thing_tree.query(box, predicate='intersects'):
             c, _, g = self.things[i]
             if c != 'bus_stop': continue
             q = self.halt(g.centroid, a['walls'])
             if q: stops.append(q)
-        more, sights = P.clutter(self, near, box, free, stops)
+        more, sights = P.clutter(self, near, box, free, stops) if INVENT else ([], [])
         big = whole([shapely.Point(q[1], q[2]).buffer(1.6 if q[0] == P.CONTAINER else 3) for q in more] + [shapely.Point(q[0], q[1]).buffer(1.1) for q in masts])
         # Boards have to be seen from the road.
         views = [strip(np.array([[sx - np.cos(v) * 45, sz - np.sin(v) * 45], [sx, sz]]) + np.array([-np.sin(v), np.cos(v)]) * (half + 2.8), 3.4)
@@ -528,6 +534,8 @@ class City:
             if not inside(p)[0]: continue
             if c in ('power_tower', 'silo', 'storage_tank', 'communication_tower') and shapely.dwithin(a['hard'], shapely.Point(q.x, q.y), 3.2): continue
             if shapely.contains_xy(kerb, q.x, q.y) and c != 'fountain': continue
+            # On a roof or in a hall; and over a street, where that runs through the house.
+            if not SKOPJE and c in ('fountain', 'artwork', 'monument') and (shapely.contains_xy(kerb, q.x, q.y) or shapely.dwithin(a['walls'], g, 0.1)): continue
             k = self.tree.nearest(q); e = self.edges[k]; s = e.line.project(q); m = e.line.interpolate(s)
             r = min(255, round(np.sqrt(g.area / np.pi) * 4)) if g.geom_type.endswith('Polygon') else 0
             props.append((KIND[c], q.x, q.y, np.arctan2(m.y - q.y, m.x - q.x), r))
