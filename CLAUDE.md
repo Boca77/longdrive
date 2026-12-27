@@ -74,7 +74,7 @@ Examples to follow: `cyril.ts` (Ragusa, Diamond Mall, Ramstore), `zoofront.ts`, 
 
 ## A new city
 
-There is no switch for this yet: the tools and `src/skopje` hold Skopje's numbers themselves. **All tools write into `public/skopje`. Give the new city its own folder before running anything, or Skopje is overwritten.**
+How the tools and the game need to be changed for this, file by file: `docs/other-cities.md`. **It is a plan and not built yet.** Until then the tools and `src/skopje` hold Skopje's numbers themselves. **All tools write into `public/skopje`. Give the new city its own folder before running anything, or Skopje is overwritten.**
 
 Do it in this order, and commit after each step:
 
@@ -85,18 +85,23 @@ Do it in this order, and commit after each step:
 ```python
 import math
 lat, lon = 41.1130, 20.8010                  # the middle of the new city; here Ohrid
-east, west, north, south = 4, 4, 3, 3        # how far the map goes from there, in km
-kx = 111320 * math.cos(math.radians(lat)); w, e = lon - west * 1000 / kx, lon + east * 1000 / kx
-s, n = lat - south * 1000 / 111132, lat + north * 1000 / 111132
+east, west, north, south = 2, 2, 2, 2        # how far the map goes from there, in sheets of 1024 m; halves are allowed
+kx, ky = 111320 * math.cos(math.radians(lat)), 111132
+def box(e, w, n, s): return lon - w / kx, lon + e / kx, lat - s / ky, lat + n / ky   # from metres to W, E, S, N
 def key(a, o, z=10):                         # the squares that tree heights come in
     x = int((o + 180) / 360 * 2**z); y = int((1 - math.asinh(math.tan(math.radians(a))) / math.pi) / 2 * 2**z)
     return ''.join(str((x >> i & 1) + 2 * (y >> i & 1)) for i in range(z - 1, -1, -1))
-corners = [(a, o) for a in (s, n) for o in (w, e)]
+def squares(b, step): return [(a, o) for a in step(b[2], b[3]) for o in step(b[0], b[1])]
+near = box(*(1024 * v + 1000 for v in (east, west, north, south)))   # a kilometre more on each side
+far = box(*[25600] * 4)                      # the mountains on the horizon
+whole = lambda a, b: range(math.floor(a), math.floor(b) + 1)
+assert (east + west) % 1 == 0 and (north + south) % 1 == 0, 'whole sheets only'
+print('frame     ', *(int(1024 * v) for v in (-west, east, -north, south)))
 print('KX        ', round(kx))
-print('W, E, S, N', *(round(v, 3) for v in (w, e, s, n)))
-print('elevation ', sorted({f"{'NS'[a < 0]}{abs(math.floor(a)):02}{'EW'[o < 0]}{abs(math.floor(o)):03}" for a, o in corners}))
+print('W, E, S, N', *(round(v, 3) for v in near))
+print('elevation ', [f"{'NS'[a < 0]}{abs(a):02}{'EW'[o < 0]}{abs(o):03}" for a, o in squares(far, whole)])
 print('UTM       ', f'EPSG:{326 if lat >= 0 else 327}{int((lon + 180) // 6) + 1:02}')
-print('trees     ', sorted({key(a, o) for a, o in corners}))
+print('trees     ', sorted({key(a, o) for a, o in squares(near, lambda a, b: (a, b))}))
 ```
 
 4. **Take what is general out of what is Skopje.** Put the middle, the frame, the boxes and both folders into one file per city, and have the tools read it. This is where they are now:
@@ -107,14 +112,21 @@ print('trees     ', sorted({key(a, o) for a, o in corners}))
 | 82736, metres in a degree of longitude       | `lanes.py`, `harvest.py`, `mapped.py`, `missing.py`, `places.py` (`common.py` works it out as 82731, half a metre apart at the edge of the map) |
 | Frame `X0, X1, Z0, Z1`                       | `common.py`, `sheets.py`, `AREA` in `src/skopje/lie.ts`: all three must agree                                                                   |
 | Box to download                              | `fetch.py`, `images.py`, `lanes.py`, `places.py`, `sites.py`                                                                                    |
-| Elevation squares                            | `ground.py`, `around.py`, and the `curl` in the README of the tools                                                                             |
+| Elevation squares                            | `ground.py`, `around.py` (which looks 25.6 km far), and the `curl` in the README of the tools                                                   |
 | Sentinel-2 square `34TEM` and its clear days | `images.py`: look up the square and choose days without clouds                                                                                  |
 | Tree heights, `chm_`                         | `images.py`                                                                                                                                     |
+| Rivers, streets and quarters by name         | `water.py`, `streets.py`, `houses.py`, `whole.py`                                                                                               |
 | UTM zone `EPSG:32634`                        | `seen.py`                                                                                                                                       |
 | Folder written to                            | `OUT` in `common.py` and `sheets.py`                                                                                                            |
 | Folder read by the game                      | `src/skopje/region.ts`, `src/skopje/city.ts`                                                                                                    |
 | Its name, places to start, workers, races    | `src/world/which.ts`, `src/game/game.ts`, `src/build/hire.ts`, `src/race/courses.ts`, `src/skopje/places.ts`                                    |
 
-Skopje must come out the same as before: `git status` shows no change in `public/skopje`, and all tests pass. 5. **Run the general tools:** `fetch.py`, `images.py`, `seen.py`, `build.py`, `around.py`, `far.*`, then `harvest.py`, `colours.py`, `mapped.py` with the Mapillary token, then `places.py`, `known.py`, `lanes.py`, `avenues.py`. Empty `BY_HAND` and `TALL` in `whole.py` first. 6. **Leave out what is about Skopje:** `quay.py`, `station.py`, `square.py`, `vlae.py`, `marks.py`, `boulevards.py`, `corners.py`, `parks.py`, `cyril.py`, the hand-written lists in `looks.ts`, and all landmarks and monuments in `src/skopje`. Read `mend.py`, `level.py`, `homes.py`, `halls.py` and `edges.py` before running them: they are partly general. 7. **Drive it.** `roads.mjs` drives every lane and lists what stands in the way. Mend that before any landmark. 8. **Build landmarks**, the ten that people know first, as described under [Building a place by hand](#building-a-place-by-hand). 9. **Credits.** Every source used is named beside the big map and in the README of the tools.
+Skopje must come out the same as before: `git status` shows no change in `public/skopje`, and all tests pass.
+
+5. **Run the general tools:** `fetch.py`, `images.py`, `seen.py`, `build.py`, `around.py`, `far.*`, then `harvest.py`, `colours.py`, `mapped.py` with the Mapillary token, then `places.py`, `known.py`, `lanes.py`, `avenues.py`. Empty `BY_HAND` and `TALL` in `whole.py` first.
+6. **Leave out what is about Skopje:** `quay.py`, `station.py`, `square.py`, `vlae.py`, `marks.py`, `boulevards.py`, `corners.py`, `parks.py`, `cyril.py`, the hand-written lists in `looks.ts`, and all landmarks and monuments in `src/skopje`. Read `mend.py`, `level.py`, `homes.py`, `halls.py` and `edges.py` before running them: they are partly general.
+7. **Drive it.** `roads.mjs` drives every lane and lists what stands in the way. Mend that before any landmark.
+8. **Build landmarks**, the ten that people know first, as described under [Building a place by hand](#building-a-place-by-hand).
+9. **Credits.** Every source used is named beside the big map and in the README of the tools.
 
 What to ask the user for: the name of the city and its middle, how large the map should be, ten places that must be right, and for each of those four to eight photographs with the place they were taken from: straight on, both corners, along the street, and details such as signs. Photographs of their own or from Mapillary are best.
