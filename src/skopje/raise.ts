@@ -3,7 +3,7 @@ import { putNets } from './stadiums';
 import { ShapeUtils, Vector2 } from 'three';
 import { hash2 } from '../core/math';
 import { type Bare, strip } from '../render/bake';
-import { BAYS, BLANK, FacadeBuilder, HOLLOW, PANELS, PLAIN, SHOPS } from '../render/city/facade';
+import { BAYS, BLANK, FacadeBuilder, OWNERS, HOLLOW, PANELS, PLAIN, SHOPS } from '../render/city/facade';
 import { Springs } from '../render/springs';
 import { blend, type Cast, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { CANVAS, inBazaar, WOODS } from './bazaar';
@@ -672,7 +672,9 @@ function put(y: Yard, h: House, p: Plot): void {
         ? PLAIN + HOLLOW
         : h.kind === Kind.Bazaar || h.kind === Kind.Public
           ? PLAIN
-          : PANELS);
+          : (h.kind === Kind.Flats || h.kind === Kind.Wall) && SKOPJE
+            ? PANELS + OWNERS
+            : PANELS);
     y.round(p.rings, from + shop, p.top, 1, 1 + n, look.style, made, wall);
   }
   if (!SKOPJE && h.kind === Kind.Tower) crowned(y, p, wall);

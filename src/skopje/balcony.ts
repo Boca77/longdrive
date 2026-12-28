@@ -112,8 +112,12 @@ function posts(g: GeoBuilder, b: Balcony, y0: number, y1: number, each: number, 
   }
 }
 
+/** Paint that is as green as a hedge would be given leaves, see `ROOFS` in materials.ts. */
+const paint = (c: Rgb): Rgb => [c[0], c[1], Math.max(c[2], c[1] / 1.22)];
+
 /** The slab, the rail on it and all that. `fine` if it is low enough for anyone to count the bars. */
-export function balcony(g: GeoBuilder, b: Balcony, kind: Rail, fine = true): void {
+export function balcony(g: GeoBuilder, of: Balcony, kind: Rail, fine = true): void {
+  const b = { ...of, rail: paint(of.rail), slab: paint(of.slab) };
   const { l, r, y, d, slab, rail } = b;
   // The edge of the slab, its floor, and its underside with the groove that keeps drips off the wall.
   strip(g, l, r, d, y - THICK, y, shade(slab, 0.96), shade(slab, 0.8));
