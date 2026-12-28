@@ -134,6 +134,8 @@ export interface Design {
   core: Triple;
   /** Where the seats and driver go, and how they are scaled. */
   cockpit: { at: P3; scale: P3 };
+  /** How far the driver has to move where the wheel is elsewhere: only for cars out of a file, see `scan.ts`. */
+  seat: P3;
   wheels: WheelStyle;
   /** Where lamps shine from at night: how far forward, back and up from the road, and out to the side. */
   glow: { front: number; back: number; low: number; high: number; side: number };
@@ -246,6 +248,7 @@ const RONDINE: Design = {
   crestY: 0.735,
   core: [-1.72, 1.74, 0.66],
   cockpit: { at: [0, 0, 0], scale: [1, 1, 1] },
+  seat: [0, 0, 0],
   wheels: { color: GOLD, spokes: 8, thick: 1, wide: 1, cap: 0, knobbly: false },
   glow: { front: 1.78, back: 1.8, low: 0.55, high: 0.6, side: 0.55 },
   eye: [0.42, 1.245, 0],
@@ -756,6 +759,89 @@ const NONNA: Design = {
   chase: 1.16,
 };
 
+/**
+ * What stands in for the model in `skyline.car` until that has arrived, casts its shadow, and says where its lamps and
+ * its driver are: a square coupe with round lamps behind and a large wing.
+ */
+const SKYLINE: Design = {
+  ...TORO,
+  ...axles('skyline', 0.05),
+  nose: 2.22,
+  tail: -2.24,
+  front: 1.62,
+  rear: -1.75,
+  squareF: 4.4,
+  squareR: 5,
+  belt: curve([
+    [-2.24, 0.9],
+    [-1.8, 0.935],
+    [-1.3, 0.925],
+    [-0.6, 0.875],
+    [0, 0.85],
+    [0.8, 0.83],
+    [1.4, 0.78],
+    [1.9, 0.71],
+    [2.22, 0.63],
+  ]),
+  waist: 0.87,
+  waistY: 0.6,
+  haunch: [0.03, 0.04],
+  flare: [0.03, 0.2],
+  sill: [0.16, 0.04, 0.04],
+  leanF: [0.5, -0.4, -0.5],
+  leanR: [0.66, 0.3, 0.5],
+  bulge: 0.035,
+  cabin: {
+    front: [0.86, 0.02],
+    rear: [-1.72, -1.0],
+    z: [0.765, 0.58],
+    y: [0.85, 1.225],
+    cornerF: 0.36,
+    cornerR: 0.4,
+    square: 3,
+    bow: [0.035, 0.03, 0.03],
+    rake: 0,
+    roof: { y: 1.29, mid: -0.45, half: 0.6, drop: 0.04, side: 0.53 },
+    windows: [
+      [-1.2, -0.86, -0.6, -0.55],
+      [-0.54, -0.5, 0.56, 0.02],
+    ],
+    screens: [0.88, 0.8],
+    divided: false,
+  },
+  bright: shade(BLACK, 1.4),
+  door: { front: 0.6, rear: -0.55, low: 0.25, handle: [-0.42, 0.76], second: null },
+  repeater: [0.8, 0.64],
+  gutter: false,
+  mirror: [0.52, 0.94, 0.9],
+  moulding: null,
+  grille: { half: 0.34, low: 0.5, high: 0.58, bars: 2, upright: false },
+  headLamps: [
+    [0.66, 0.6, 0.066],
+    [0.5, 0.6, 0.06],
+  ],
+  indicator: { z: [0.56, 0.7], y: 0.43 },
+  bumpers: { front: null, rear: null },
+  chin: [0.17, 0.86],
+  panel: null,
+  tailLamps: [
+    [0.64, 0.8, 0.085],
+    [0.46, 0.79, 0.07],
+  ],
+  tailBlocks: [],
+  pipes: [],
+  lip: 0.4,
+  plates: { front: [0.36, 0.02], rear: [0.47, 0.012] },
+  crestY: 0.62,
+  core: [-1.9, 1.85, 0.62],
+  cockpit: { at: [-0.12, -0.05, 0], scale: [1, 1, 1.04] },
+  seat: [-0.03, -0.07, 0.73],
+  wheels: { color: shade(BLACK, 1.3), spokes: 5, thick: 1.6, wide: 1.25, cap: 0.05, knobbly: false },
+  glow: { front: 2.05, back: 2.15, low: 0.6, high: 0.81, side: 0.64 },
+  eye: [0.38, 1.2, 0],
+  chase: 1.03,
+};
+
 export const DESIGNS: Record<CarId, Design> = {
   rondine: RONDINE,
   cicala: CICALA,
@@ -764,4 +850,5 @@ export const DESIGNS: Record<CarId, Design> = {
   mulo: MULO,
   colosso: COLOSSO,
   nonna: NONNA,
+  skyline: SKYLINE,
 };

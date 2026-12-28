@@ -345,6 +345,57 @@ describe('Skopje', () => {
     expect(decks.runs.filter((r) => r.fork).length).toBeGreaterThan(20);
   });
 
+  it('leads streets over the river, not along its bed, and its bridges to both banks', () => {
+    const { runs } = new Decks(lie);
+    for (const [x, z] of [
+      [-4636, -483],
+      [-4263, -1804],
+      [-8296, -1008],
+      [-7554, -177],
+      [-5878, -404],
+      // Both ends of the bridge of the civilizations.
+      [80, 50],
+      [36, 109],
+    ] as const) {
+      const near = runs.some((r) =>
+        Array.from(r.x).some(
+          (u, i) => i < r.n && Math.hypot(u - x, r.z[i]! - z) < 6 && r.y[i]! > lie.height(x, z) + 1,
+        ),
+      );
+      expect(near, `${x}, ${z}`).toBe(true);
+    }
+  });
+
+  it('has no plain house where a monument stands, and no hedge between the pumps', () => {
+    const plain = tiles.flatMap((t) => t.houses).filter((h) => !h.mark);
+    for (const [x, z] of [
+      [-65, 291],
+      [-132, 47],
+      [50, -24],
+      [109, -68],
+      [-1283, -325],
+      [-1124, -1338],
+    ] as const) {
+      const on = plain.filter(({ rings: [r] }) => {
+        const n = r!.length / 2;
+        const mean = (k: number): number => r!.reduce((s, v, i) => (i % 2 === k ? s + v : s), 0) / n;
+        return Math.hypot(mean(0) - x, mean(1) - z) < 3;
+      });
+      expect(on, `${x}, ${z}`).toHaveLength(0);
+    }
+    for (const t of tiles)
+      for (const p of t.pumps)
+        for (const { kind, line } of t.fences) {
+          if (kind > Fence.Side) continue;
+          for (let i = 0; i < line.length; i += 2) {
+            const [dx, dz] = [line[i]! - p.x, line[i + 1]! - p.z];
+            const u = dx * Math.cos(p.angle) + dz * Math.sin(p.angle);
+            const v = dz * Math.cos(p.angle) - dx * Math.sin(p.angle);
+            expect(Math.abs(u) < p.long && Math.abs(v) < p.wide, `${p.brand} ${p.x}, ${p.z}`).toBe(false);
+          }
+        }
+  });
+
   it('hangs two of its footbridges from cables', () => {
     expect(new Decks(lie).runs.filter(isHung)).toHaveLength(2);
   });

@@ -1,6 +1,11 @@
-"""Cuts the engines, the horns and the tyres out of recordings from Freesound (all CC0) for `src/game/sounds`.
+"""Cuts the engines, the horns and the tyres out of recordings for `src/game/sounds`.
 
-    python tools/sounds/build.py <folder for the downloads>
+    python tools/sounds/build.py <folder for the downloads> [engines]
+
+The horns and the tyres come from Freesound (all CC0) and are fetched. The engine comes from Pixabay, under its own
+licence, and has to be put into the folder by hand, under the name it is downloaded with:
+https://pixabay.com/sound-effects/city-car-engine-revving-94831/
+With `engines`, only those are made anew.
 
 Needs numpy, and ffmpeg on the path. Engines come out as loops of an even speed without a seam: a steady stretch
 is taken apart into grains, brought to one pitch, and laid end to end where the waves of both agree.
@@ -18,8 +23,6 @@ RATE = 32000
 OUT = pathlib.Path(__file__).resolve().parents[2] / 'src/game/sounds'
 # Number of the sound, and of who recorded it.
 SOURCES = {
-    'ranger': (779214, 6921828),
-    'renault': (141240, 581937),
     'fiesta': (732545, 9898393),
     'truck': (570603, 754558),
     'klaxon': (719876, 13999124),
@@ -28,9 +31,13 @@ SOURCES = {
     'ship': (636075, 3320549),
     'volvo': (76804, 995351),
 }
-# Where it comes from, from when to when, and about how many times a second a cylinder fires there.
-ENGINES = [('ranger', 40, 52, 28), ('ranger', 80, 92, 69), ('ranger', 150, 162, 98), ('renault', 37.9, 38.45, 161), ('renault', 43.0, 43.5, 200)]
+ENGINE = 'freesound_community-car-engine-revving-94831.mp3'
+# From when to when, how many times a second a cylinder fires at the start, and when to start listening for that.
+# But for the first, the engine is slowing down all the while.
+ENGINES = [(0.3, 1.2, 48.5, 0.3), (6.45, 6.92, 190, 5.92), (3.62, 3.95, 188, 3.62)]
 LOOP = 3.0
+# How loud the octave around each of these is to be against the whole, in decibels.
+BALANCE = [(450, -12), (900, -11), (1800, -12), (3600, -14), (7200, -20)]
 # So much of a loop is heard again at either end, as decoders add a little silence to files like these.
 SPARE = 0.12
 HORNS = {
@@ -50,6 +57,10 @@ def fetch(name, cache):
         url = f'https://cdn.freesound.org/previews/{number // 1000}/{number}_{who}-hq.mp3'
         ask = urllib.request.Request(url, headers={'User-Agent': 'asset-fetch/1.0'})
         file.write_bytes(urllib.request.urlopen(ask, timeout=60).read())
+    return read(file)
+
+
+def read(file):
     raw = subprocess.run(
         ['ffmpeg', '-v', 'error', '-i', str(file), '-ac', '1', '-ar', str(RATE), '-f', 'f32le', '-'],
         capture_output=True, check=True,
@@ -84,6 +95,24 @@ def steady(x, near):
     return np.interp(np.arange(0, turned[-1]), turned, x), even
 
 
+def falling(x, a, b, near, since):
+    """The same for an engine that slows down by a lot: follows the note from `since`, a little at a time."""
+    size, at, found = int(RATE * 0.07), np.arange(since, b, 0.01), []
+    freq = np.fft.rfftfreq(16 * size, 1 / RATE)
+    for t in at:
+        s = int(t * RATE) - size // 2
+        power = np.abs(np.fft.rfft(x[s : s + size] * np.hanning(size), 16 * size))
+        tries = np.linspace(near * 0.94, near * 1.06, 121)
+        near = tries[int(np.argmax(sum(np.interp(tries * k, freq, power) for k in (1, 2, 3))))]
+        found.append(near)
+    fit = np.poly1d(np.polyfit(at, found, 4))
+    n = np.arange(int(a * RATE), int(b * RATE))
+    speed = fit(n / RATE)
+    even = float(np.median(speed))
+    turned = np.cumsum(speed / even)
+    return np.interp(np.arange(0, turned[-1] - turned[0]), turned - turned[0], x[n]), even
+
+
 def loop(x, firing, rng):
     """Lays grains end to end, each where it goes on from the last one, and closes the ring."""
     fade = int(RATE * 0.05)
@@ -110,6 +139,23 @@ def loop(x, firing, rng):
     return out[:total]
 
 
+def bright(x):
+    """
+    Brings out the upper notes where they are faint, so that the engine is heard on small loudspeakers too and
+    does not change its tone from one loop to the next. Goes round the ring, so it leaves no seam.
+    """
+    freq = np.fft.rfftfreq(len(x), 1 / RATE)
+    wave = np.fft.rfft(x)
+    power = np.abs(wave) ** 2
+    lifts = []
+    for middle, want in BALANCE:
+        band = (freq >= middle / 2**0.5) & (freq < middle * 2**0.5)
+        lifts.append(np.clip(want - 10 * np.log10(power[band].sum() / power.sum()), 0, 12))
+    octaves = np.log2(np.maximum(freq, 1))
+    lift = np.interp(octaves, np.log2([225] + [m for m, _ in BALANCE]), [0] + lifts)
+    return np.fft.irfft(wave * 10 ** (lift / 20), len(x))
+
+
 def save(name, x):
     OUT.mkdir(parents=True, exist_ok=True)
     subprocess.run(
@@ -128,19 +174,34 @@ def ringed(name, x, level):
     return round(len(x) / RATE, 5)
 
 
+def engines(cache):
+    whole, loops = read(cache / ENGINE), []
+    for i, (a, b, near, since) in enumerate(ENGINES):
+        if i:
+            x, firing = falling(whole, a, b, near, since)
+        else:
+            x, firing = steady(whole[int(a * RATE) : int(b * RATE)], near)
+        long = ringed(f'engine{i}', bright(loop(x, firing, np.random.default_rng(7))), 0.16)
+        # Four cylinders fire twice a turn.
+        loops.append({'rpm': round(firing * 30), 'long': long})
+        print(a, f'{firing:.1f} a second, {firing * 30:.0f} rpm, {long} s')
+    return loops
+
+
+def note(**what):
+    """Writes down what is new about the loops, and leaves the rest as it is."""
+    file = OUT / 'loops.json'
+    old = json.loads(file.read_text()) if file.exists() else {}
+    file.write_text(json.dumps({'spare': SPARE, **old, **what}, indent=2) + '\n', newline='\n')
+
+
 def main():
     cache = pathlib.Path(sys.argv[1])
     cache.mkdir(parents=True, exist_ok=True)
+    note(engine=engines(cache))
+    if 'engines' in sys.argv[2:]:
+        return
     rng = np.random.default_rng(7)
-    loops = []
-    for i, (name, a, b, near) in enumerate(ENGINES):
-        x = fetch(name, cache)[int(a * RATE) : int(b * RATE)]
-        x, firing = steady(x, near)
-        made = loop(x, firing, rng)
-        long = ringed(f'engine{i}', made, 0.16)
-        # Four cylinders fire twice a turn.
-        loops.append({'rpm': round(firing * 30), 'long': long})
-        print(name, a, f'{firing:.1f} a second, {firing * 30:.0f} rpm, {long} s')
     volvo = fetch('volvo', cache)[int(7.75 * RATE) : int(8.95 * RATE)]
     squeal = {'long': ringed('squeal', loop(volvo, 60, rng), 0.16)}
     for name, (a, b) in HORNS.items():
@@ -152,7 +213,7 @@ def main():
         x[-tail:] *= np.linspace(1, 0, tail) ** 1.5
         save(name, x * 0.7 / np.abs(x).max())
         print(name, round(len(x) / RATE, 2), 's')
-    (OUT / 'loops.json').write_text(json.dumps({'spare': SPARE, 'engine': loops, 'squeal': squeal}, indent=2) + '\n', newline='\n')
+    note(squeal=squeal)
 
 
 main()

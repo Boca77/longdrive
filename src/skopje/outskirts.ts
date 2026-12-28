@@ -7,7 +7,7 @@
 import { type GeoBuilder, type P3, type Rgb, rgb, shade } from '../render/geo';
 import { flag } from './classical';
 import { rider } from './figures';
-import { from, type Spot, stop, within } from './masonry';
+import { arcade, from, type Spot, stop, within } from './masonry';
 import type { Yard } from './raise';
 import { signOn } from './signs';
 
@@ -16,6 +16,7 @@ const PANE = rgb(0x3d474e);
 const ZINC = rgb(0xe6e8e6);
 const HALL = rgb(0x9db0bd);
 const MARBLE = rgb(0xb9b9b5);
+const WHITE = rgb(0xf6f5f1);
 const PALE = rgb(0xe9e9e6);
 const STEEL = rgb(0x9ba0a3);
 const RED = rgb(0xc8281f);
@@ -364,6 +365,7 @@ function pears(y: Yard, p: Spot, h: number): void {
 
 const GRANITE = rgb(0x8b8b88);
 const BRICK = rgb(0x9a4b38);
+const OLD_BRICK = rgb(0x93624a);
 const TRUSS = rgb(0xd99a6a);
 const GLASS = rgb(0xb4c4c8);
 const IRON = rgb(0x2b2c2f);
@@ -474,90 +476,178 @@ function fallen(y: Yard, p: Spot, h: number): void {
   stop(y, p, -1.1, -0.6, 1.1, 0.6, h - 1, h + 3.4);
 }
 
+/** An opening with a round head on a wall that looks along `z`. */
+function arched(g: GeoBuilder, u: number, w: number, y0: number, y1: number, z: number, c: Rgb): void {
+  const s = y1 - w;
+  g.quad([u - w, y0, z], [u + w, y0, z], [u + w, s, z], [u - w, s, z], shade(c, 0.85), c);
+  for (let i = 0; i < 6; i++) {
+    const [a, b] = [(Math.PI * i) / 6, (Math.PI * (i + 1)) / 6];
+    g.tri(
+      [u, s, z],
+      [u + Math.cos(a) * w, s + Math.sin(a) * w, z],
+      [u + Math.cos(b) * w, s + Math.sin(b) * w, z],
+      c,
+    );
+  }
+}
+
+/** One of the four towers of Vlajko: a foot of yellow stone with arches in it, brick over that, and a roof like a hat. */
+function turret(y: Yard, p: Spot, floor: number, roof: Rgb): void {
+  const e = y.lie.height(p.x, p.z);
+  const sand = shade(STONE, 0.78);
+  const cornice = shade(STONE, 0.95);
+  const h = floor - 0.2;
+  within(y, p, 0, (g) => {
+    g.box(-2.1, e - 1, -2.1, 2.1, e + 0.5, 2.1, shade(sand, 0.8));
+    g.box(-2, e + 0.5, -2, 2, h, 2, sand, { base: shade(sand, 0.85) });
+    g.box(-2.3, h, -2.3, 2.3, h + 0.3, 2.3, cornice, { bottom: true });
+    g.box(-1.7, h + 0.3, -1.7, 1.7, h + 4, 1.7, OLD_BRICK, { base: shade(OLD_BRICK, 0.9) });
+    g.box(-1.95, h + 3, -1.95, 1.95, h + 3.35, 1.95, cornice, { bottom: true });
+    g.box(-2.45, h + 4, -2.45, 2.45, h + 4.15, 2.45, shade(roof, 0.8), { bottom: true });
+    for (const [i, [u0, v0, u1, v1]] of (
+      [
+        [-1, 1, 1, 1],
+        [1, 1, 1, -1],
+        [1, -1, -1, -1],
+        [-1, -1, -1, 1],
+      ] as const
+    ).entries()) {
+      const c = shade(roof, i % 2 ? 0.94 : 1);
+      g.quad(
+        [u0 * 2.55, h + 4.15, v0 * 2.55],
+        [u1 * 2.55, h + 4.15, v1 * 2.55],
+        [u1 * 0.25, h + 6, v1 * 0.25],
+        [u0 * 0.25, h + 6, v0 * 0.25],
+        c,
+      );
+      for (const k of [-1, -0.5, 0, 0.5]) {
+        const at = (r: number, y0: number): P3 => {
+          const m = (k + 1) / 2;
+          return [(u0 + (u1 - u0) * m) * r, y0, (v0 + (v1 - v0) * m) * r];
+        };
+        g.beam(at(2.55, h + 4.2), at(0.25, h + 6.03), 0.04, shade(roof, 0.82));
+      }
+    }
+    g.cylinder(0, h + 5.9, 0, 0.34, h + 6.3, 0.1, 6, shade(roof, 0.8));
+    g.cylinder(0, h + 6.2, 0, 0.04, h + 7, 0.02, 5, IRON);
+  });
+  for (let q = 0; q < 4; q++)
+    within(y, { x: p.x, z: p.z, angle: p.angle + (q * Math.PI) / 2 }, 0, (g) => {
+      // Below, a blind arch between two of brick, and slots under the edge.
+      arched(g, 0, 0.72, e + 0.5, h - 1.7, 2.02, shade(sand, 1.12));
+      arched(g, 0, 0.5, e + 0.5, h - 1.95, 2.05, q % 2 ? shade(OLD_BRICK, 0.8) : rgb(0x4a3a34));
+      for (let i = -2; i <= 2; i++)
+        g.box(i * 0.68 - 0.16, h - 1.25, 1.9, i * 0.68 + 0.16, h - 0.3, 2.03, OLD_BRICK);
+      // Above, corners that stand out, and a small window with a round head.
+      for (const s of [-1, 1])
+        g.box(s * 1.5 - 0.25, h + 0.3, 1.6, s * 1.5 + 0.25, h + 3, 1.78, shade(OLD_BRICK, 1.12));
+      for (const u of [-0.75, 0, 0.75]) arched(g, u, 0.24, h + 0.8, h + 2.5, 1.72, shade(OLD_BRICK, 0.72));
+      arched(g, 0, 0.17, h + 1.1, h + 2.3, 1.74, PANE);
+    });
+  stop(y, p, -2.1, -2.1, 2.1, 2.1, e - 2, h + 4);
+}
+
 /**
- * The footbridge they call Vlajko: a gable of glass over it from end to end, beams of steel in triangles along its
- * sides, and towers of brick where it lands.
+ * The footbridge they call Vlajko, level from one side of the boulevard to the other: white beams in triangles with
+ * boards behind them, rusty ones below, a long gable of cloudy glass over it, and two towers where it lands.
  */
 function vlajko(y: Yard, p: Spot): void {
-  const L = 18.2;
-  const deck = y.lie.edges.filter((e) => e.deck && e.name === 'Влајко');
-  /** How high one walks there. */
-  const floor = (u: number): number => {
-    const [x, z] = from(p, u, 0);
-    let best: [number, number] = [6, NaN];
-    for (const { line, deck: d } of deck)
-      for (let i = 0; i + 1 < d!.length; i++) {
-        const [ax, az, bx, bz] = [line[i * 2]!, line[i * 2 + 1]!, line[i * 2 + 2]!, line[i * 2 + 3]!];
-        const l = (bx - ax) ** 2 + (bz - az) ** 2 || 1;
-        const t = Math.min(1, Math.max(0, ((x - ax) * (bx - ax) + (z - az) * (bz - az)) / l));
-        const far = Math.hypot(ax + (bx - ax) * t - x, az + (bz - az) * t - z);
-        const h = d![i]! + (d![i + 1]! - d![i]!) * t;
-        if (far < best[0] && !Number.isNaN(h)) best = [far, h];
-      }
-    return best[1];
-  };
-  const n = 12;
-  const f = Array.from({ length: n + 1 }, (_, i) => floor(-L + (2 * L * i) / n));
-  if (f.some(Number.isNaN)) return;
-  const w = 2.3;
+  const over = y.lie.edges.find((e) => e.deck && e.name === 'Влајко');
+  const h = over?.deck?.[2];
+  if (!h) return;
+  // Its towers stand behind the pavement on either side.
+  const [a, b] = [-21.4, 11.4];
+  const w = 2.2;
+  const rust = shade(TRUSS, 0.62);
   within(y, p, 0, (g) => {
-    const both = (a: P3, b: P3, c: P3, d: P3, k: Rgb): void => {
-      g.quad(a, b, c, d, k);
-      g.quad(d, c, b, a, k);
-    };
-    for (let i = 0; i < n; i++) {
-      const [u0, u1] = [-L + (2 * L * i) / n, -L + (2 * L * (i + 1)) / n];
-      const [h0, h1] = [f[i]!, f[i + 1]!];
-      // At its two ends the ridge comes down with the stairs.
-      const [r0, r1] = [i === 0 ? 2.9 : 5.1, i === n - 1 ? 2.9 : 5.1];
-      for (const s of [-1, 1]) {
-        both([u0, h0 + 2.8, s * w], [u1, h1 + 2.8, s * w], [u1, h1 + r1, 0], [u0, h0 + r0, 0], GLASS);
-        const at = (u: number, h: number): P3 => [u, h, s * w];
-        g.beam(at(u0, h0 + 2.8), at(u1, h1 + 2.8), 0.13, TRUSS);
-        g.beam(at(u0, h0 - 0.15), at(u1, h1 - 0.15), 0.16, TRUSS);
-        g.beam(at(u0, h0 - 0.15), at(u0, h0 + 2.8), 0.07, TRUSS);
-        g.beam(
-          i % 2 ? at(u0, h0 + 2.8) : at(u0, h0 - 0.15),
-          i % 2 ? at(u1, h1 - 0.15) : at(u1, h1 + 2.8),
-          0.1,
-          TRUSS,
-        );
-        // The bars between the panes.
-        for (const t of [0, 0.5]) {
-          const [u, h, r] = [u0 + (u1 - u0) * t, h0 + (h1 - h0) * t, r0 + (r1 - r0) * t];
-          g.beam([u, h + 2.84, s * w], [u, h + r + 0.04, 0], 0.035, PALE);
-        }
-      }
-      g.beam([u0, h0 + r0, 0], [u1, h1 + r1, 0], 0.06, PALE);
-    }
-  });
-  for (const [u, high] of [
-    [-L - 0.4, 0.4],
-    [L + 0.4, 5.6],
-  ] as const)
+    const [u0, u1] = [a + 1.9, b - 1.9];
+    const n = 10;
+    const at = (i: number): number => u0 + ((u1 - u0) * i) / n;
     for (const s of [-1, 1]) {
-      const [x, z] = from(p, u, s * (w + 1.7));
-      const e = y.lie.height(x, z);
-      const top = (u < 0 ? f[0]! : f[n]!) + high;
-      within(y, { x, z, angle: p.angle }, 0, (g) => {
-        g.box(-1.35, e - 1, -1.35, 1.35, top, 1.35, BRICK);
-        for (const [a, b, c, d] of [
-          [-0.35, -1.4, 0.35, 1.4],
-          [-1.4, -0.35, 1.4, 0.35],
-        ] as const)
-          g.box(a, e + 1.4, b, c, e + 3, d, shade(PANE, 0.8), { bottom: true });
-        g.box(-1.55, top, -1.55, 1.55, top + 0.25, 1.55, shade(BRICK, 1.25), { bottom: true });
-        if (high < 1) return;
-        g.cylinder(0, top + 0.25, 0, 1.9, top + 2, 0.05, 4, rgb(0x6d6a66), { cap: false });
-        g.cylinder(0, top + 1.9, 0, 0.04, top + 3, 0.04, 5, IRON);
-        for (const [a, b, c, d] of [
-          [-0.5, -1.4, 0.5, 1.4],
-          [-1.4, -0.5, 1.4, 0.5],
-        ] as const)
-          g.box(a, top - 2.2, b, c, top - 0.7, d, PANE, { bottom: true });
-      });
-      stop(y, { x, z, angle: p.angle }, -1.35, -1.35, 1.35, 1.35, e - 2, top);
+      const v = s * w;
+      const flat = (l: number, r: number, lo: number, hi: number, d: number, c: Rgb): void =>
+        g.box(l, h + lo, Math.min(d, d + 0.05), r, h + hi, Math.max(d, d + 0.05), c, { bottom: true });
+      // Boards as high as one's chest, and panes over them.
+      flat(at(0) + 0.9, at(n) - 0.9, -0.1, 1.5, v - s * 0.2, PALE);
+      flat(at(0) + 0.9, at(n) - 0.9, 1.5, 2.6, v - s * 0.2, shade(GLASS, 0.62));
+      g.beam([u0, h - 0.25, v], [u1, h - 0.25, v], 0.17, PALE);
+      g.beam([at(1) - 0.9, h + 2.65, v], [at(n - 1) + 0.9, h + 2.65, v], 0.14, PALE);
+      // The first and the last lean inwards.
+      g.beam([u0, h - 0.25, v], [at(1) - 0.9, h + 2.65, v], 0.16, PALE);
+      g.beam([u1, h - 0.25, v], [at(n - 1) + 0.9, h + 2.65, v], 0.16, PALE);
+      for (let i = 1; i < n; i++) {
+        g.beam([at(i), h - 0.25, v], [at(i), h + 2.65, v], 0.1, PALE);
+        if (i + 1 === n) continue;
+        const up = i % 2 ? [2.65, -0.25] : [-0.25, 2.65];
+        g.beam([at(i), h + up[0]!, v], [at(i + 1), h + up[1]!, v], 0.09, PALE);
+      }
+      // Cloth with a picture, for whoever pays for it.
+      for (const [l, r, c] of [
+        [5.1, 7.6, WHITE],
+        [7.8, 9.6, rgb(0xe9ecef)],
+      ] as const) {
+        const [p0, p1] = s > 0 ? [at(l), at(r)] : [at(n - r), at(n - l)];
+        g.box(p0, h - 0.05, Math.min(v, v + s * 0.2), p1, h + 2.1, Math.max(v, v + s * 0.2), c, {
+          bottom: true,
+        });
+      }
     }
+    // What carries the floor, long rusty beams with crosses between them.
+    for (const v of [-w, -w * 0.4, w * 0.4, w]) g.beam([u0, h - 0.6, v], [u1, h - 0.6, v], 0.1, rust);
+    for (let i = 0; i < n; i++) {
+      g.beam([at(i), h - 0.6, -w - 0.5], [at(i), h - 0.6, w + 0.5], 0.1, rust);
+      g.beam([at(i), h - 0.62, -w], [at(i + 1), h - 0.62, w], 0.07, rust);
+      g.beam([at(i), h - 0.62, w], [at(i + 1), h - 0.62, -w], 0.07, rust);
+    }
+    // The roof, with ribs, from behind the one pair of towers to behind the other.
+    const [r0, r1, low, high, out] = [a - 2.2, b + 2.2, h + 2.8, h + 4.7, w + 0.25];
+    const cloud = rgb(0xaeb09f);
+    const ribs = Math.round((r1 - r0) / 1.05);
+    for (let i = 0; i < ribs; i++) {
+      const [l, r] = [r0 + ((r1 - r0) * i) / ribs, r0 + ((r1 - r0) * (i + 1)) / ribs];
+      const c = shade(cloud, [1, 0.93, 1.05, 0.97][i % 4]!);
+      for (const s of [-1, 1]) {
+        const q: [P3, P3, P3, P3] = [
+          [l, low, s * out],
+          [r, low, s * out],
+          [r, high, 0],
+          [l, high, 0],
+        ];
+        g.quad(q[0], q[1], q[2], q[3], shade(c, 0.94), c);
+        g.quad(q[3], q[2], q[1], q[0], shade(c, 0.8));
+        g.beam([l, low, s * (out + 0.03)], [l, high + 0.04, 0], 0.035, PALE);
+      }
+    }
+    g.beam([r0, high + 0.02, 0], [r1, high + 0.02, 0], 0.08, PALE);
+    for (const s of [-1, 1]) g.beam([r0, low, s * out], [r1, low, s * out], 0.09, rust);
+    for (const u of [r0, r1]) {
+      g.tri([u, low, -out], [u, low, out], [u, high, 0], PALE);
+      g.tri([u, low, out], [u, low, -out], [u, high, 0], PALE);
+    }
+    // Posts under it where there is no truss.
+    for (const u of [r0 + 0.1, a - 0.6, a + 1.6, b - 1.6, b + 0.6, r1 - 0.1])
+      for (const s of [-1, 1]) g.beam([u, h, s * (w - 0.1)], [u, low, s * (w - 0.1)], 0.07, rust);
+  });
+  const g = y.solid;
+  for (const s of [-1, 1]) {
+    const m = s > 0 ? 6.35 : -16.35;
+    const [x, z] = from(p, m, 0);
+    const angle = s > 0 ? p.angle : p.angle + Math.PI;
+    signOn(g, { x, y: h + 0.95, z, angle, out: w + 0.24 }, 'TINEX', 3.4, 1.1, rgb(0x1d2b52));
+    signOn(g, { x, y: h + 0.1, z, angle, out: w + 0.24 }, 'ПОЛНА ТОРБА', 5, 0.8, BLACK);
+  }
+  for (const u of [a, b]) {
+    for (const s of [-1, 1]) {
+      const [x, z] = from(p, u, s * 4.6);
+      turret(y, { x, z, angle: p.angle }, h, u < 0 ? rgb(0x5d3f38) : rgb(0x5c625f));
+    }
+    // An arch of brick from the one tower to the other, under the way.
+    const [x, z] = from(p, u, 0);
+    const e = y.lie.height(x, z);
+    within(y, { x, z, angle: p.angle + Math.PI / 2 }, 0, (q) =>
+      arcade(q, -2.65, 2.65, -0.7, 0.7, e - 0.5, h - 0.45, 1, OLD_BRICK, { pier: 0.12, spring: e + 2 }),
+    );
+  }
 }
 
 export const OUTSKIRTS = [
@@ -567,5 +657,5 @@ export const OUTSKIRTS = [
   { x: -5602, z: -1127, angle: -2, clear: [-6, -4, 6, 4], build: vanguard },
   { x: -5806.5, z: -1220.8, angle: 2.724, clear: [-10, -2, 10, 2], build: pampurche },
   { x: -5781, z: -1186.5, angle: Math.PI, clear: [-5, -4, 5, 4], build: fallen },
-  { x: -4757.7, z: -1062.4, angle: 1.894, build: vlajko },
+  { x: -4757.7, z: -1062.4, angle: 1.894, clear: [-24, -7, 14, 7], build: vlajko },
 ] as const;

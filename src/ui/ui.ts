@@ -803,6 +803,8 @@ export class Ui {
     const metric = this.settings.units === 'kmh';
     el('card-name').textContent = name;
     el('card-kind').textContent = kind;
+    // Whoever modelled it wants to be named.
+    el('card-credit').hidden = this.settings.car !== 'skyline';
     const scores = ratings(figures);
     for (const key of Object.keys(RATINGS) as Rating[]) {
       const bar = el(`bar-${key}`);

@@ -18,7 +18,7 @@ import {
 import { clamp, lerp } from '../core/math';
 import type { StickerId } from '../game/garage';
 import { CARS, type CarId } from '../vehicle/specs';
-import { buildBody, buildInterior, type CarParts, SIDES } from './car/body';
+import { buildBody, buildDriver, buildInterior, type CarParts, SIDES } from './car/body';
 import { METAL_GLSL } from './materials';
 import { openAir } from './openAir';
 import { mirrorSurroundings } from './probe';
@@ -26,6 +26,7 @@ import type { Knock } from '../vehicle/tumble';
 import { type Blow, Shell } from './car/dents';
 import { DESIGNS } from './car/design';
 import { across, beltLine, D, flank, shaped, sill } from './car/shape';
+import { type Scan, scanOf } from './car/scan';
 import { stickerTexture } from './car/stickers';
 import { caliperGeometry, kerbWheel, wheelGeometry } from './car/wheel';
 import { sheet, type Spot } from './curves';
@@ -156,6 +157,9 @@ function mirrorArt(geometry: BufferGeometry): void {
 const SOOT = 0x2a2422;
 const CHARRED = 0x3d3632;
 
+/** Where the model of the Skyline has a hollow for its plate. */
+const PLATE = { x: -2.347, y: 0.42 };
+
 export class CarModel {
   /** Origin at ride height, matching the simulated body. */
   readonly root = new Group();
@@ -168,6 +172,9 @@ export class CarModel {
   private readonly size = new Box3();
   private dented = false;
   private burnt = false;
+  private haunted = false;
+  /** Puts on what somebody has modelled. */
+  private dress: (scan: Scan) => void = () => {};
   private readonly chars: { color: Color }[] = [];
   private hex = 0xffffff;
   private metal = 0;
@@ -219,6 +226,11 @@ export class CarModel {
 
   constructor(readonly id: CarId = 'rondine') {
     shaped(DESIGNS[id], () => this.build());
+    void scanOf(id).then((scan) => {
+      if (!scan) return;
+      shaped(DESIGNS[id], () => this.dress(scan));
+      if (this.haunted) this.haunt();
+    });
   }
 
   private build(): void {
@@ -255,6 +267,7 @@ export class CarModel {
     // It is on the move, so nothing settles on it.
     for (const m of [this.paint, trim, glass, inside]) openAir(m, { snow: 0, soak: 0 });
     this.chars.push(trim, inside);
+    const cage = new Group();
     const seats = new Mesh(
       cockpit
         .build()
@@ -263,15 +276,16 @@ export class CarModel {
       inside,
     );
     this.fine.push(seats);
-    this.body.add(
-      new Mesh(parts.paint.build(), this.paint),
-      new Mesh(parts.trim.build(), trim),
-      seats,
-      new Mesh(parts.brakeLamps.build(), this.brakeLamps),
-      new Mesh(parts.headLamps.build(), this.headLamps),
-      new Mesh(parts.glass.build(), glass),
-      ...parts.blinkers!.map((g, i) => new Mesh(g.build(), this.blinkers[i])),
-    );
+    const panels = {
+      paint: new Mesh(parts.paint.build(), this.paint),
+      trim: new Mesh(parts.trim.build(), trim),
+      brakeLamps: new Mesh(parts.brakeLamps.build(), this.brakeLamps),
+      headLamps: new Mesh(parts.headLamps.build(), this.headLamps),
+      glass: new Mesh(parts.glass.build(), glass),
+      right: new Mesh(parts.blinkers![0]!.build(), this.blinkers[0]),
+      left: new Mesh(parts.blinkers![1]!.build(), this.blinkers[1]),
+    };
+    this.body.add(seats, cage, ...Object.values(panels));
 
     if (parts.art) {
       this.art = new Mesh(parts.art.build(), trim);
@@ -280,6 +294,7 @@ export class CarModel {
 
     const plate = new MeshLambertMaterial({ map: plateTexture('CR·077') });
     this.chars.push(plate);
+    const plates: Mesh[] = [];
     for (const front of [true, false]) {
       const w = 0.4;
       const h = 0.1;
@@ -289,6 +304,7 @@ export class CarModel {
         decal((a, b) => across(-s * lerp(-w / 2, w / 2, a), y + lerp(-h / 2, h / 2, b), front, out), 6),
         plate,
       );
+      plates.push(mesh);
       this.fine.push(mesh);
       this.body.add(mesh);
     }
@@ -336,6 +352,7 @@ export class CarModel {
     const tyre = wheelGeometry(spec.wheelRadius, D.wheels);
     const caliper = caliperGeometry().scale(spec.wheelRadius / 0.315, spec.wheelRadius / 0.315, 1);
     const rubber = metals(new MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }), 0.2);
+    const [tyres, clamps]: [Mesh[], Mesh[]] = [[], []];
     for (let i = 0; i < 4; i++) {
       const steer = new Group();
       const mesh = new Mesh(tyre, rubber);
@@ -344,6 +361,8 @@ export class CarModel {
       const spin = new Group();
       if (i % 2 === 0) mesh.rotation.y = clamp.rotation.y = Math.PI;
       spin.add(mesh);
+      tyres.push(mesh);
+      clamps.push(clamp);
       this.fine.push(clamp);
       steer.add(spin, clamp);
       this.wheels.push({ steer, spin });
@@ -365,6 +384,49 @@ export class CarModel {
       mesh.castShadow = true;
       this.body.add(mesh);
     }
+
+    this.dress = (scan) => {
+      this.shells.length = 0;
+      this.dented = false;
+      const put = (mesh: Mesh, geometry: BufferGeometry, scuffs = false): void => {
+        mesh.geometry.dispose();
+        mesh.geometry = geometry;
+        this.shells.push(new Shell(geometry, scuffs));
+      };
+      for (const [name, mesh] of Object.entries(panels) as [keyof typeof panels, Mesh][])
+        put(mesh, scan[name], name === 'paint');
+      this.size.copy(scan.paint.boundingBox!);
+      [scan.stickerRight, scan.stickerLeft].forEach((geometry, i) => {
+        const mesh = this.stickers.children[i] as Mesh;
+        geometry.setAttribute('uv', mesh.geometry.getAttribute('uv'));
+        put(mesh, geometry);
+      });
+      // Its doors are lined, and the lining gives way with them.
+      put(seats, scan.inside);
+      // Whoever drives sits where the wheel is.
+      const driver = new GeoBuilder();
+      buildDriver(driver);
+      const { seat } = D;
+      const at = new Mesh(driver.build().translate(...seat), inside);
+      at.receiveShadow = true;
+      cage.add(at);
+      this.fine.push(cage);
+      // It has a plate only behind.
+      plates[0]!.removeFromParent();
+      const back = new GeoBuilder();
+      sheet(
+        back,
+        2,
+        2,
+        (i, j) => ({ p: [PLATE.x, PLATE.y + (i - 0.5) * 0.1, (j - 0.5) * 0.4], n: [-1, 0, 0] }),
+        WHITE,
+      );
+      const card = back.build();
+      card.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2));
+      put(plates[1]!, card);
+      for (const mesh of tyres) mesh.geometry = scan.wheel;
+      for (const mesh of clamps) mesh.geometry = scan.brake;
+    };
   }
 
   /**
@@ -419,6 +481,7 @@ export class CarModel {
 
   /** Makes it a see-through likeness of itself, for good. */
   haunt(): void {
+    this.haunted = true;
     this.root.traverse((o) => {
       if (!(o instanceof Mesh)) return;
       if (o.castShadow) o.visible = false;

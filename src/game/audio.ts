@@ -363,7 +363,7 @@ export class Sound {
     // A little of it stays, as that is what tells one car from another.
     this.made.gain.setTargetAtTime(0.14, ctx.currentTime, 0.2);
     this.squeal = voiced(samples.squeal(ctx), this.master);
-    const other = voiced(samples.engine(ctx, 1), this.passingTone);
+    const other = voiced(samples.engine(ctx, 0), this.passingTone);
     other.loud.gain.value = 2.4;
     this.other = other.source;
     this.drone.gain.value = 0.12;
@@ -503,7 +503,7 @@ export class Sound {
     this.passing.gain.setTargetAtTime(s.passing * 0.55, t, 0.09);
     this.passingPan.pan.setTargetAtTime(s.passingPan * 0.8, t, 0.06);
     this.passingTone.frequency.setTargetAtTime(420 + 900 * s.passing, t, 0.08);
-    this.other?.playbackRate.setTargetAtTime(0.85 * s.passingPitch, t, 0.06);
+    this.other?.playbackRate.setTargetAtTime((1750 / SPEEDS[0]!) * s.passingPitch, t, 0.06);
     this.passingOsc.forEach((o, i) => o.frequency.setTargetAtTime((62 + 63 * i) * s.passingPitch, t, 0.06));
 
     // The murmur of a busy street, one half-heard word at a time.

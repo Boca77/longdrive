@@ -1,4 +1,4 @@
-/** What was recorded rather than worked out: engines at several speeds, tyres and horns. See `tools/sounds`. */
+/** What was recorded rather than worked out: an engine at several speeds, tyres and horns. See `tools/sounds`. */
 import { clamp01, smoothstep } from '../core/math';
 import type { HornId } from './garage';
 import LOOPS from './sounds/loops.json';

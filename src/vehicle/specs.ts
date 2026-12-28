@@ -97,7 +97,16 @@ const COUPE: CarSpec = {
   top: [-0.92, 0.32, 0.52, 1.338],
 };
 
-export const CAR_IDS = ['rondine', 'cicala', 'toro', 'saetta', 'mulo', 'colosso', 'nonna'] as const;
+export const CAR_IDS = [
+  'rondine',
+  'cicala',
+  'toro',
+  'saetta',
+  'mulo',
+  'colosso',
+  'nonna',
+  'skyline',
+] as const;
 export type CarId = (typeof CAR_IDS)[number];
 
 export interface CarEntry {
@@ -323,6 +332,42 @@ export const CARS: Record<CarId, CarEntry> = {
     },
     figures: { top: 113, sprint: 16.4, corner: 0.87, stop: 45, field: 0.24 },
     voice: { pitch: 0.8, mix: [0.46, 0.24, 0.12, 0.13, 0.14], bright: 0.65 },
+  },
+  skyline: {
+    name: 'Skyline',
+    kind: 'GT-R R34, four driven wheels',
+    spec: {
+      ...COUPE,
+      mass: 1560,
+      yawInertia: 2350,
+      front: 1.3,
+      rear: 1.365,
+      halfTrack: 0.765,
+      wheelRadius: 0.32,
+      ride: 0.32,
+      cgHeight: 0.45,
+      springRate: 58000,
+      damping: 5400,
+      travel: 0.14,
+      pitchInertia: 2150,
+      rollInertia: 650,
+      power: 300_000,
+      maxDriveForce: 14_000,
+      driveFront: 0.4,
+      brakeForce: 20_500,
+      dragArea: 0.52,
+      topSpeed: 74,
+      gripFront: 1.38,
+      gripRear: 1.41,
+      offroad: -0.6,
+      steering: 1.02,
+      stability: 0.95,
+      collisionRadius: 0.9,
+      collisionOffsets: [1.34, 0, -1.4],
+      top: [-0.95, 0.05, 0.54, 1.29],
+    },
+    figures: { top: 258, sprint: 3.4, corner: 1.29, stop: 31, field: 0.42 },
+    voice: { pitch: 0.95, mix: [0.34, 0.38, 0.34, 0.1, 0.3], bright: 1.2 },
   },
 };
 

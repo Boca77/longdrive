@@ -1,6 +1,9 @@
+import { readFileSync } from 'node:fs';
+import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { Box3, type BufferGeometry, Vector3 } from 'three';
 import { buildBody, buildInterior, type CarParts } from '../src/render/car/body';
+import { carve, PARTS } from '../src/render/car/scan';
 import { DESIGNS } from '../src/render/car/design';
 import { shaped } from '../src/render/car/shape';
 import { GeoBuilder } from '../src/render/geo';
@@ -167,6 +170,36 @@ describe.each(CAR_IDS)('the %s', (id) => {
     expect(inside.max.y).toBeLessThan(DESIGNS[id].cabin.roof.y);
     expect(inside.max.x).toBeLessThan(DESIGNS[id].cabin.front[0] + 0.05);
     expect(paint.getSize(new Vector3()).x).toBeGreaterThan(2.8);
+  });
+});
+
+describe('the car that somebody modelled', () => {
+  const scan = carve(new Uint8Array(gunzipSync(readFileSync('src/render/car/skyline.car'))));
+
+  it('has every part, all of it sound', () => {
+    expect(Object.keys(scan).sort()).toEqual([...PARTS].sort());
+    for (const [name, g] of Object.entries(scan)) {
+      const corners = g.getAttribute('position').count;
+      const index = Array.from(g.index!.array);
+      expect(index.length % 3, name).toBe(0);
+      expect(
+        index.reduce((a, b) => Math.max(a, b), 0),
+        name,
+      ).toBeLessThan(corners);
+      for (const key of ['normal', 'color']) expect(g.getAttribute(key).count, name).toBe(corners);
+    }
+  });
+
+  it('is as long, wide and high as what stands in for it, and on wheels of the right size', () => {
+    const { spec } = CARS.skyline;
+    const { min, max } = scan.paint.boundingBox!;
+    expect(Math.abs(max.x - DESIGNS.skyline.nose)).toBeLessThan(0.16);
+    expect(Math.abs(min.x - DESIGNS.skyline.tail)).toBeLessThan(0.16);
+    expect(Math.abs(max.y - DESIGNS.skyline.cabin.roof.y)).toBeLessThan(0.05);
+    // Mirrors and all, it is alike on both sides.
+    expect(Math.abs(max.z + min.z)).toBeLessThan(0.02);
+    expect(min.y).toBeGreaterThan(0.08);
+    expect(scan.wheel.boundingBox!.max.y).toBeCloseTo(spec.wheelRadius, 2);
   });
 });
 

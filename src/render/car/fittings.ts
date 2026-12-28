@@ -771,6 +771,27 @@ function colosso(c: CarParts, n: Count): void {
   for (const z of [-0.48, -0.16, 0.16, 0.48]) spot(c, [hoop + 0.04, 2.6, z], 0.1, n);
 }
 
+/** A wing on two thin legs, and round lamps with a ring about them. */
+function skyline(c: CarParts, n: Count): void {
+  for (const s of [-1, 1]) {
+    c.trim.beam([-2.02, 0.93, s * 0.48], [-2.2, 1.2, s * 0.48], 0.014, BLACK);
+    c.trim.beam([-2.12, 0.93, s * 0.48], [-2.2, 1.2, s * 0.48], 0.014, BLACK);
+    c.paint.box(-2.38, 1.14, s * 0.86 - 0.012, -2.08, 1.28, s * 0.86 + 0.012, [1, 1, 1], { bottom: true });
+  }
+  c.trim.box(-2.34, 1.2, -0.86, -2.1, 1.225, 0.86, BLACK, { bottom: true });
+  // One wide pipe.
+  bar(
+    c.trim,
+    [
+      [-2.0, 0.27, 0.52],
+      [-2.32, 0.28, 0.52],
+    ],
+    0.055,
+    CHROME,
+    n(16, 8),
+  );
+}
+
 const FITTINGS: Record<CarId, ((c: CarParts, n: Count) => void) | null> = {
   rondine: null,
   cicala,
@@ -779,6 +800,7 @@ const FITTINGS: Record<CarId, ((c: CarParts, n: Count) => void) | null> = {
   mulo,
   colosso,
   nonna,
+  skyline,
 };
 
 export function fit(c: CarParts, n: Count): void {
