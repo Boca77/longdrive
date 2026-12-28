@@ -38,7 +38,7 @@ The photographs are from [Poly Haven](https://polyhaven.com), and the recordings
 
 ## Stunts
 
-Jumps, slides on the handbrake, near misses with other traffic and hoops from the ramp studio earn points. Another one within four seconds multiplies the lot, up to five times, and a crash loses what is not in the bank yet. The pause menu keeps the total, and **Points for stunts** there switches it off. Ordinary driving, however brisk, never sets it off.
+Jumps, slides on the handbrake or in perma drift, near misses with other traffic and hoops from the ramp studio earn points. Another one within four seconds multiplies the lot, up to five times, and a crash loses what is not in the bank yet. The pause menu keeps the total, and **Points for stunts** there switches it off. Ordinary driving, however brisk, never sets it off.
 
 ## The ramp studio
 
@@ -133,6 +133,7 @@ Then open the address it prints. The game needs WebGL 2.
 | Brake, reverse   | S or Down             | LT          | Brake          |
 | Steer            | A and D or Left/Right | Left stick  | Tilt phone     |
 | Handbrake        | Space                 | A, B or RB  | Drift          |
+| Perma drift      | X                     | Pause menu  | Pause menu     |
 | Cruise control   | F                     | D-pad down  | Cruise         |
 | Cruise speed     | Q and E               | D-pad sides | − and +        |
 | Change camera    | C                     | Y           | Camera icon    |
@@ -149,6 +150,8 @@ Then open the address it prints. The game needs WebGL 2.
 | Next station     | T                     | Right stick | Note icon      |
 | Live radio       | L                     | Pause menu  | Aerial icon    |
 | Mute             | N                     |             | Pause menu     |
+
+For **donuts**, hold the gas and full lock at walking pace and pull the handbrake (Drift on phones). Once the car spins you can let go of the handbrake, and it goes on for as long as you hold the other two. In **perma drift** the tail is always out: the further you steer, the further the car hangs sideways, steering the other way swings it over, and letting go straightens it up. Donuts need no handbrake then. On a controller or a phone, switch it on in the pause menu. While rolling backwards the gas brakes first; the handbrake with a turn of the wheel swings the car round.
 
 Cruise control holds the speed you are doing, or 5 from a standstill. A tap changes it by one and holding by fives. It only works the gas, and the brake, the handbrake or the gas pedal turns it off.
 

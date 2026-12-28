@@ -42,6 +42,8 @@ export interface Settings {
   map: boolean;
   /** Points for jumps, slides and near misses. */
   stunts: boolean;
+  /** Perma drift: the car is always sideways. */
+  drift: boolean;
   /** Whether knocks leave dents in the car and cost it power. */
   carDamage: boolean;
   /** Whether lamps, trees, fences and the like give way to it. */
@@ -85,6 +87,7 @@ export const defaults = (reducedMotion = false): Settings => ({
   vibration: true,
   map: true,
   stunts: true,
+  drift: false,
   carDamage: false,
   sceneryDamage: false,
   traffic: 'normal',
@@ -135,6 +138,7 @@ export function sanitise(raw: unknown, base: Settings): Settings {
   out.vibration = bool(r['vibration'], base.vibration);
   out.map = bool(r['map'], base.map);
   out.stunts = bool(r['stunts'], base.stunts);
+  out.drift = bool(r['drift'], base.drift);
   out.carDamage = bool(r['carDamage'], base.carDamage);
   out.sceneryDamage = bool(r['sceneryDamage'], base.sceneryDamage);
   const within = (v: unknown, low: number, high: number, fallback: number): number =>

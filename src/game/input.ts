@@ -15,6 +15,7 @@ export type Action =
   | 'radio'
   | 'live'
   | 'horn'
+  | 'drift'
   | 'build';
 
 const DRIVE_KEYS: Record<string, 'up' | 'down' | 'left' | 'right' | 'hand' | 'behind' | 'slower' | 'faster'> =
@@ -44,6 +45,7 @@ const ACTION_KEYS: Record<string, Action> = {
   KeyT: 'radio',
   KeyL: 'live',
   KeyH: 'horn',
+  KeyX: 'drift',
   Enter: 'accept',
   KeyG: 'trial',
   KeyV: 'build',

@@ -9,7 +9,7 @@ const open = { blocks: () => false } as unknown as ColliderGrid;
 /** A car heading east. */
 const at = (speed: number): Target => ({
   ...{ x: 0, y: 0, z: 0, yaw: 0, pitch: 0, roll: 0, vx: speed, vz: 0, forward: speed, speed },
-  ...{ rough: 0, loose: false },
+  ...{ rough: 0, loose: false, donut: 0 },
 });
 
 describe('looking around with the mouse', () => {

@@ -862,6 +862,7 @@ export class Ui {
       s.music = Number(el<HTMLInputElement>('set-music').value) / 100;
       s.map = el<HTMLInputElement>('set-map').checked;
       s.stunts = el<HTMLInputElement>('set-stunts').checked;
+      s.drift = el<HTMLInputElement>('set-drift').checked;
       s.carDamage = el<HTMLInputElement>('set-car-damage').checked;
       s.sceneryDamage = el<HTMLInputElement>('set-scenery-damage').checked;
       s.blur = el<HTMLInputElement>('set-blur').checked;
@@ -1199,6 +1200,7 @@ export class Ui {
     el('btn-live').setAttribute('aria-pressed', String(s.onAir));
     el<HTMLInputElement>('set-map').checked = s.map;
     el<HTMLInputElement>('set-stunts').checked = s.stunts;
+    el<HTMLInputElement>('set-drift').checked = s.drift;
     el<HTMLInputElement>('set-car-damage').checked = s.carDamage;
     el<HTMLInputElement>('set-scenery-damage').checked = s.sceneryDamage;
     el<HTMLInputElement>('set-blur').checked = s.blur;

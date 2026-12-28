@@ -208,6 +208,7 @@ export class Game {
     speed: 0,
     rough: 0,
     loose: false,
+    donut: 0,
   };
   /** Which way the camera looks while the car is off its wheels. */
   private heading = 0;
@@ -673,6 +674,17 @@ export class Game {
       case 'horn':
         if (mode === 'drive') this.honk();
         break;
+      case 'drift':
+        if (mode !== 'drive') break;
+        this.settings.drift = !this.settings.drift;
+        this.applySettings();
+        this.ui.hint(
+          this.settings.drift
+            ? 'Perma drift on: steer to slide, and full gas with full lock from a standstill for donuts'
+            : 'Perma drift off',
+          this.settings.drift ? 4 : 1.4,
+        );
+        break;
       case 'radio': {
         if (mode !== 'drive') break;
         if (this.settings.onAir) {
@@ -1054,7 +1066,7 @@ export class Game {
   private score(dt: number, handbrake: boolean, hit: number): void {
     const { stunts, ui, car } = this;
     if (!this.settings.stunts || this.teleport || this.blown || this.racing.race?.phase === 'count') return;
-    const news = stunts.update(dt, car, handbrake, this.world.movers, hit);
+    const news = stunts.update(dt, car, handbrake || car.drifty, this.world.movers, hit);
     if (!news.length && stunts.sliding > 8) ui.showStunt(`Slide, ${ui.span(stunts.sliding)}`, '', 1);
     for (const n of news) this.tellStunt(n);
   }
@@ -1559,6 +1571,7 @@ export class Game {
     this.world.smash = s.sceneryDamage ? (c, vx, vz) => this.broke(c, vx, vz) : null;
     if (!s.sceneryDamage) this.wreckage.restore();
     this.car.crash = s.carDamage;
+    this.car.drifty = s.drift;
     this.scenery.life.traffic.setCrash(s.carDamage);
     for (const { rival, model } of this.field) {
       rival.car.crash = s.carDamage;
@@ -2338,6 +2351,7 @@ export class Game {
     t.speed = car.speed;
     t.rough = car.grounded ? SURFACES[car.wheels[2].surface].rough : 0;
     t.loose = car.tumbling;
+    t.donut = car.donut;
     if (t.loose) {
       // Going over, its angles jump from one step to the next, so there is nothing in between.
       this.model.setPose(t.x, t.y, t.z, car.yaw, car.pitch, car.roll);

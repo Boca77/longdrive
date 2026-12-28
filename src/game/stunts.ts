@@ -125,7 +125,7 @@ export class Stunts {
     if (this.air > 0) this.hoops++;
   }
 
-  /** Once a frame. `hit` is the hardest knock since the last, `handbrake` whether it is pulled. */
+  /** Once a frame. `hit` is the hardest knock since the last, `handbrake` whether it is pulled, or the car always slides. */
   update(dt: number, car: Driving, handbrake: boolean, movers: readonly Mover[], hit: number): StuntNews[] {
     const news: StuntNews[] = [];
     if (hit > CRASH || car.tumbling) {
