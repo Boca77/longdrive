@@ -162,7 +162,8 @@ float paneKeep = 0.0;
          : vec4(2.0, 3.0, 2.0, 3.0);
   // In plain walls the sills are as high as a table, and behind some of the windows there is but a bathroom.
   if (plain + panels > 0.5 && style > 0.5 && style < 2.5) {
-    float half_ = mix(0.2, 0.29, house);
+    // halfOf in fittings.ts has to come to the same.
+    float half_ = mix(0.2, 0.29, hash12(vec2(seed * 1.3, 7.0)));
     r = vec4(0.5 - half_, 0.5 + half_, 0.32, 0.82);
     if (hash12(vec2(room.x * 1.7, seed * 3.1)) < 0.14) r = vec4(0.39, 0.61, 0.52, 0.82);
   }

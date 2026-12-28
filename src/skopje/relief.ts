@@ -22,6 +22,7 @@ export interface Front {
 export type Manner = 'slabs' | 'panels' | 'framed' | 'grid';
 
 const PALE = rgb(0xe6e0d4);
+const WARM = rgb(0xa8917a);
 /** Colours that panels of concrete were painted in. */
 const PAINTS = [0xa4573f, 0xc08a45, 0x6d7f6a, 0x5f7486, 0x8c4a40, 0xb39a72, 0x7a7d80].map(rgb);
 
@@ -31,10 +32,16 @@ export function mannerOf(seed: number): Manner {
   return n < 0.3 ? 'slabs' : n < 0.58 ? 'panels' : n < 0.8 ? 'framed' : 'grid';
 }
 
+/** What stands out from a wall: paler than it, or darker where the wall is pale itself. */
+export function against(wall: Rgb): Rgb {
+  const bright = wall[0] * 0.3 + wall[1] * 0.59 + wall[2] * 0.11;
+  return bright > 0.4 ? shade(blend(wall, WARM, 0.3), 0.58) : blend(wall, PALE, 0.72);
+}
+
 /** Lighter than the wall, and a colour that goes with it. */
 export function coloursOf(wall: Rgb, seed: number): { light: Rgb; deep: Rgb } {
   const paint = PAINTS[Math.floor(hash2(seed, 62, 19) * PAINTS.length)]!;
-  const light = blend(wall, PALE, 0.72);
+  const light = against(wall);
   return { light, deep: hash2(seed, 63, 19) < 0.3 ? shade(wall, 0.62) : blend(wall, paint, 0.62) };
 }
 

@@ -8,7 +8,9 @@ import { BAYS, BLANK, PANELS, PLAIN, SHOPS } from '../render/city/facade';
 import { blend, frame, type GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { balcony } from './balcony';
 import { DARK_GLASS } from './look';
+import { FULL, halfOf, ledge as sill } from './fittings';
 import type { Look } from './looks';
+import { against, mannerOf, surround } from './relief';
 import { type Plot, shelf, walls, type Yard } from './raise';
 import { signOn } from './signs';
 import type { House, Rings } from './tile';
@@ -218,12 +220,61 @@ export function putSeen(y: Yard, h: House, p: Plot, look: Look, from: number): v
         before(g, r, u, y0 + f * step);
         balcony(g, { l: -wide / 2, r: wide / 2, y: 0, d: 1.2, rail: second, slab: second }, 'wall');
       }
-    if (order !== 'classical' && order !== 'city') ledge(g, r, y1 - 0.05, y1 + 0.2, 0.3, shade(second, 0.95));
+    if (order === 'boxes' || order === 'bare') plainFront(g, r, h, look, from, y0, y1, step, bays);
+    if (order === 'stripes')
+      for (let f = 0; f < look.floors; f++)
+        ledge(g, r, y0 + f * step - 0.12, y0 + f * step + 0.08, 0.1, shade(second, 0.95));
+    if (order !== 'classical' && order !== 'city') {
+      // A cornice in two steps, up to the rim of the roof.
+      ledge(g, r, y1 - 0.12, y1 + 0.14, 0.22, shade(second, 0.88));
+      ledge(g, r, y1 + 0.14, y1 + 0.52, 0.48, shade(second, 0.97));
+    }
   }
   g.reset();
   if (look.mansard && y.sloped(p.rings, p.top, 1.1, look.mansard)) return;
   y.round(p.rings, y1, y1 + 0.5, 0, 1, BLANK, h.seed, shade(order === 'city' ? second : wall, 0.93));
   y.cap(p.rings, y1 + 0.5, shade(rgb(0x958a80), 0.9 + 0.2 * hash2(h.seed, 5, 3)));
+}
+
+/**
+ * Depth for walls that were written down as having nothing but windows and balconies. Storeys and colours are as
+ * they were seen; that the floors, the piers or the panels stand out, and which of them, is made up.
+ */
+function plainFront(
+  g: GeoBuilder,
+  r: Run,
+  h: House,
+  look: Look,
+  from: number,
+  y0: number,
+  y1: number,
+  step: number,
+  bays: number,
+): void {
+  const { wall } = look;
+  const bay = r.long / bays;
+  const manner = mannerOf(h.seed);
+  const pale = against(wall);
+  const deep = shade(wall, 0.66);
+  ledge(g, r, y0 - 0.16, y0 + 0.1, 0.2, pale);
+  if (look.foot === 'plain') ledge(g, r, from, from + 0.6, 0.07, shade(look.base, 0.6));
+  const upright = (every: number, half: number, d: number): void => {
+    const n = Math.max(1, Math.round(bays / every));
+    for (let i = 0; i <= n; i++) {
+      const u = Math.round((i * bays) / n) * bay;
+      before(g, r, Math.min(r.long - half, Math.max(half, u)), 0);
+      shelf(g, -half, y0, half, y1, d, pale);
+    }
+  };
+  if (manner === 'slabs' || manner === 'grid')
+    for (let f = 1; f < look.floors; f++) ledge(g, r, y0 + f * step - 0.14, y0 + f * step + 0.08, 0.22, pale);
+  if (manner === 'grid') upright(3, 0.16, 0.3);
+  if (manner === 'framed') upright(4, 0.3, 0.2);
+  if (manner === 'panels') {
+    for (let f = 0; f < look.floors; f++)
+      ledge(g, r, y0 + f * step + 0.1, y0 + (f + 0.27) * step, 0.09, deep, 0);
+    upright(2, 0.17, 0.24);
+  }
 }
 
 /** Balconies, one to a flat and one over the other: how far along, on which floor and how wide. */
@@ -362,6 +413,20 @@ export function trimSeen(g: GeoBuilder, h: House, p: Plot, look: Look, from: num
       for (let u = 0.5; u < r.long - 0.3; u += 0.95) {
         before(g, r, u, p.top);
         shelf(g, -0.14, -0.72, 0.14, -0.45, 0.52, shade(second, 0.9));
+      }
+    }
+    if (look.style === 2 && (order === 'boxes' || order === 'bare' || order === 'stripes')) {
+      // A frame round each window, or a sill below it, as far up as one can tell.
+      const framed = order !== 'stripes' && mannerOf(h.seed) === 'framed';
+      const pale = against(look.wall);
+      for (let i = 0; i < bays; i++) {
+        const part = halfOf(h.seed, i);
+        const [w, low] = [part * bay, part < FULL ? 0.52 : 0.32];
+        for (let f = 0; f < Math.min(look.floors, 8); f++) {
+          before(g, r, (i + 0.5) * bay, y0 + f * step);
+          if (framed) surround(g, -w, low * step, w, 0.82 * step, pale);
+          sill(g, -w - 0.05, low * step - 0.055, w + 0.05, low * step, 0.13, pale);
+        }
       }
     }
     if (order === 'slabs' || order === 'boxes') {

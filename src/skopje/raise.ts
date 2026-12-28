@@ -25,7 +25,7 @@ import { putSites } from './sites';
 import { signOn } from './signs';
 import { tag } from './tags';
 import { SKOPJE } from './where';
-import { homelyRelief, mannerOf, shaped } from './relief';
+import { coloursOf, homelyRelief, mannerOf, shaped } from './relief';
 import { type House, Kind, type Rings, Roof, type Tile, Tint } from './tile';
 
 export { LEAD, STONE };
@@ -698,7 +698,8 @@ function put(y: Yard, h: House, p: Plot): void {
     } else y.round(p.rings, base, p.top, 1, 1 + n, look.style, made, wall);
   }
   if (!SKOPJE && h.kind === Kind.Tower) crowned(y, p, wall);
-  else if (h.kind === Kind.Tower || h.kind === Kind.Wall) ribs(y, p, from + shop, wall);
+  else if (h.kind === Kind.Tower || h.kind === Kind.Wall)
+    ribs(y, p, from + shop, wall, rest / Math.max(1, Math.round(rest / look.storey)));
   const pitch = h.roof === Roof.Hip || h.roof === Roof.Gable;
   if (pitch && p.square && p.wide < 13) y.pitched(p, p.top, SLOPE, h.roof === Roof.Gable, roof, wall);
   else if (pitch && y.sloped(p.rings, p.top, SLOPE, roof)) return;
@@ -807,10 +808,11 @@ function crowned(y: Yard, p: Plot, wall: Rgb): void {
 const FLAT_WIDE = 6.4;
 
 /** What makes a tower more than a box: upright walls that stand out from it, and steps at the top. */
-function ribs(y: Yard, p: Plot, foot: number, wall: Rgb): void {
+function ribs(y: Yard, p: Plot, foot: number, wall: Rgb, step: number): void {
   const brick = wall[1] < wall[0] * 0.55;
   const c = brick ? CREAM : shade(wall, 1.06);
   const g = y.solid;
+  const deep = brick ? CREAM : coloursOf(wall, p.house.seed).deep;
   for (const w of walls(p.rings)) {
     if (w.long < 4) continue;
     g.at = frame(
@@ -824,8 +826,17 @@ function ribs(y: Yard, p: Plot, foot: number, wall: Rgb): void {
       const u = -w.long / 2 + 0.16 + ((w.long - 0.32) * i) / n;
       g.box(u - 0.16, foot, -0.1, u + 0.16, p.top + (i % 2 ? 1.5 : 0.7), 0.85, brick ? wall : c);
     }
-    if (brick)
-      for (let h = foot + 6; h < p.top; h += 6) g.box(-w.long / 2, h - 0.2, 0, w.long / 2, h + 0.15, 0.12, c);
+    // Slabs at every floor, and between every other pair of walls panels under the windows.
+    const flat = (w.long - 0.32) / n;
+    const half = w.long / 2;
+    shelf(g, -half - 0.2, p.top + 0.1, half + 0.2, p.top + 0.5, 0.45, c);
+    for (let h = foot, f = 0; h < p.top - 1; h += step, f++) {
+      shelf(g, -half, h - 0.16, half, h + 0.1, 0.3, c);
+      for (let i = 0; i < n; i++) {
+        const u = 0.32 - half + flat * i;
+        if (i % 2 === 0) shelf(g, u, h + 0.1, u + flat - 0.32, h + 0.27 * step, 0.12, deep);
+      }
+    }
   }
   g.reset();
   if (!p.square || p.wide < 6) return;

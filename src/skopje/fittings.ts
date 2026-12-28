@@ -49,13 +49,30 @@ function luckOf(x: number, y: number): number {
   return fract((a + b) * c);
 }
 
+/** How much of its bay a window takes up to either side of its middle, in the house of that number. */
+export function halfOf(own: number, i: number): number {
+  // Behind the small ones is but a bathroom.
+  if (luckOf(i * 1.7, own * 0.371 * 3.1) < 0.14) return 0.11;
+  return 0.2 + 0.09 * luckOf(own * 0.371 * 1.3, 7);
+}
+/** The narrowest that is not one of a bathroom. */
+export const FULL = 0.15;
+
 /** A tube with six sides that stands upright in front of a wall. */
 function pipe(g: GeoBuilder, u: number, y0: number, y1: number, z: number, r: number, c: Rgb): void {
   g.cylinder(u, y0, z, r, y1, r, 6, c, { cap: false });
 }
 
 /** A ledge of which one sees the front, the top and the bottom, and its ends. */
-function ledge(g: GeoBuilder, u0: number, y0: number, u1: number, y1: number, d: number, c: Rgb): void {
+export function ledge(
+  g: GeoBuilder,
+  u0: number,
+  y0: number,
+  u1: number,
+  y1: number,
+  d: number,
+  c: Rgb,
+): void {
   g.quad([u0, y0, d], [u1, y0, d], [u1, y1, d], [u0, y1, d], c);
   g.quad([u0, y1, d], [u1, y1, d], [u1, y1, 0], [u0, y1, 0], c);
   g.quad([u0, y0, 0], [u1, y0, 0], [u1, y0, d], [u0, y0, d], shade(c, 0.6));
@@ -140,9 +157,9 @@ export function fitted(g: GeoBuilder, w: Grid, busy: number): void {
     for (let i = 0; i < bays; i++) {
       if (f === 0 && i === w.door) continue;
       const u = (i + 0.5) * bay - long / 2;
-      // Behind the small ones is but a bathroom.
-      const small = style < 3 && luckOf(i * 1.7, w.own * 0.371 * 3.1) < 0.14;
-      const half = small ? 0.12 * bay : 0.29 * bay;
+      const part = style < 3 ? halfOf(w.own, i) : 0.29;
+      const small = part < FULL;
+      const half = part * bay;
       if (style < 3 && !small) {
         const y = (f + 0.32) * step;
         ledge(g, u - half - 0.05, y - 0.055, u + half + 0.05, y, 0.12, sill);
