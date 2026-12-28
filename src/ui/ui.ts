@@ -21,6 +21,7 @@ import type { LiveState } from '../radio/live';
 import { STATION_NAMES, STATIONS } from '../radio/score';
 import { LIVE, type LiveId, type LiveStation, type Region, REGIONS } from '../radio/stations';
 import { measure } from '../vehicle/proving';
+import { CREDITS, modelPage, termsName, termsPage } from '../render/car/credits';
 import { CAR_IDS, type CarId, CARS, type Figures, type Rating, RATINGS, ratings } from '../vehicle/specs';
 import { KNOB_IDS, KNOBS, type Part, readKnobs } from '../vehicle/tuning';
 import { clamp } from '../core/math';
@@ -804,7 +805,14 @@ export class Ui {
     el('card-name').textContent = name;
     el('card-kind').textContent = kind;
     // Whoever modelled it wants to be named.
-    el('card-credit').hidden = this.settings.car !== 'skyline';
+    const credit = CREDITS[this.settings.car];
+    el('card-credit').hidden = !credit;
+    if (credit) {
+      const [model, terms] = [el<HTMLAnchorElement>('credit-model'), el<HTMLAnchorElement>('credit-terms')];
+      [model.href, model.textContent] = [modelPage(credit), credit.title];
+      [terms.href, terms.textContent] = [termsPage(credit), termsName(credit)];
+      el('credit-by').textContent = credit.by;
+    }
     const scores = ratings(figures);
     for (const key of Object.keys(RATINGS) as Rating[]) {
       const bar = el(`bar-${key}`);

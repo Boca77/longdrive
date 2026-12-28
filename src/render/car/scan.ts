@@ -21,12 +21,19 @@ export const PARTS = [
   'brake',
   'stickerRight',
   'stickerLeft',
+  'shadow',
 ] as const;
-export type Scan = Record<(typeof PARTS)[number], BufferGeometry>;
+export interface Scan extends Record<(typeof PARTS)[number], BufferGeometry> {
+  /** Where the wheels behind are not like those in front. */
+  wheelRear?: BufferGeometry;
+  /** Where the plate goes behind: how far back, and how high. */
+  plate: readonly [number, number];
+}
 
 interface Head {
   /** Steps in a metre. */
   fine: number;
+  plate: readonly [number, number];
   /** Corners, and three for each triangle. */
   parts: Record<string, [corners: number, index: number]>;
 }
@@ -38,17 +45,20 @@ export function carve(bytes: Uint8Array): Scan {
   let at = 4 + long;
   /** The next so many bytes, moved to where numbers of any size may begin. */
   const next = (n: number): ArrayBuffer => bytes.slice(at, (at += n)).buffer;
-  const out: Partial<Scan> = {};
+  const out: Partial<Scan> = { plate: head.plate };
   for (const [name, [corners, index]] of Object.entries(head.parts)) {
     const n = corners * 3;
     const place = Float32Array.from(new Int16Array(next(n * 2)), (v) => v / head.fine);
     const normal = Float32Array.from(new Int8Array(next(n)), (v) => v / 127);
     // Kept as roots, so that what is dark has as many shades as what is light.
-    const color = Float32Array.from(new Uint8Array(next(n)), (v) => (v / 255) ** 2);
+    const roots = new Uint8Array(next(n));
+    // With a fourth number, as built cars have it, or it would take shaders of its own: half a second of waiting.
+    const color = new Float32Array(corners * 4).fill(1);
+    for (let i = 0; i < n; i++) color[Math.floor(i / 3) * 4 + (i % 3)] = (roots[i]! / 255) ** 2;
     const g = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(place, 3));
     g.setAttribute('normal', new BufferAttribute(normal, 3));
-    g.setAttribute('color', new BufferAttribute(color, 3));
+    g.setAttribute('color', new BufferAttribute(color, 4));
     g.setIndex(
       new BufferAttribute(
         corners < 65536 ? new Uint16Array(next(index * 2)) : new Uint32Array(next(index * 4)),
@@ -57,7 +67,7 @@ export function carve(bytes: Uint8Array): Scan {
     );
     g.computeBoundingBox();
     g.computeBoundingSphere();
-    out[name as keyof Scan] = g;
+    out[name as (typeof PARTS)[number]] = g;
   }
   return out as Scan;
 }

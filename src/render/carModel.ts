@@ -56,21 +56,6 @@ function plateTexture(text: string): CanvasTexture {
   return t;
 }
 
-function numberTexture(text: string): CanvasTexture {
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = 128;
-  const c = canvas.getContext('2d')!;
-  c.fillStyle = '#2f2838';
-  c.font = '600 112px "Barlow Condensed", "Arial Narrow", sans-serif';
-  c.textAlign = 'center';
-  c.textBaseline = 'middle';
-  c.fillText(text, 64, 70);
-  const t = new CanvasTexture(canvas);
-  t.colorSpace = SRGBColorSpace;
-  t.anisotropy = 8;
-  return t;
-}
-
 export interface CarGeometry {
   /** White vertex colours, tinted by the paint colour. */
   paint: BufferGeometry;
@@ -157,9 +142,6 @@ function mirrorArt(geometry: BufferGeometry): void {
 const SOOT = 0x2a2422;
 const CHARRED = 0x3d3632;
 
-/** Where the model of the Skyline has a hollow for its plate. */
-const PLATE = { x: -2.347, y: 0.42 };
-
 export class CarModel {
   /** Origin at ride height, matching the simulated body. */
   readonly root = new Group();
@@ -179,8 +161,6 @@ export class CarModel {
   private hex = 0xffffff;
   private metal = 0;
   private readonly stickers = new Group();
-  /** What the works had painted on, where stickers go. */
-  private art: Mesh | null = null;
   private readonly stuck = new MeshStandardMaterial({
     transparent: true,
     roughness: 0.45,
@@ -243,7 +223,6 @@ export class CarModel {
       brakeLamps: new GeoBuilder(),
       blinkers: [new GeoBuilder(), new GeoBuilder()],
     };
-    if (this.id === 'colosso') parts.art = new GeoBuilder();
     buildBody(parts, { livery: true, detail: 1 });
     const cockpit = new GeoBuilder();
     buildInterior(cockpit);
@@ -287,11 +266,6 @@ export class CarModel {
     };
     this.body.add(seats, cage, ...Object.values(panels));
 
-    if (parts.art) {
-      this.art = new Mesh(parts.art.build(), trim);
-      this.body.add(this.art);
-    }
-
     const plate = new MeshLambertMaterial({ map: plateTexture('CR·077') });
     this.chars.push(plate);
     const plates: Mesh[] = [];
@@ -308,23 +282,6 @@ export class CarModel {
       this.fine.push(mesh);
       this.body.add(mesh);
     }
-    if (this.id === 'rondine') {
-      const digits = new MeshLambertMaterial({
-        map: numberTexture('77'),
-        transparent: true,
-        polygonOffset: true,
-        polygonOffsetFactor: -2,
-      });
-      this.chars.push(digits);
-      for (const s of [1, -1]) {
-        const at = (a: number, b: number): Spot =>
-          flank(0.05 + s * (a - 0.5) * 0.27, 0.583 + (b - 0.5) * 0.27, s, 0.0085);
-        const mesh = new Mesh(decal(at, 6), digits);
-        mesh.renderOrder = 1;
-        this.body.add(mesh);
-      }
-    }
-
     // Between the wheels, and under the windows.
     const [from, to] = [D.axleR + D.archR + 0.05, D.axleF - D.archR - 0.05];
     for (const s of [1, -1]) {
@@ -379,11 +336,12 @@ export class CarModel {
     // A much simpler body casts the shadow. It is open underneath, so its outer faces cast too.
     const proxy = parkedCarGeometry(0.3);
     const unseen = new MeshLambertMaterial({ colorWrite: false, depthWrite: false, shadowSide: DoubleSide });
-    for (const geometry of [proxy.paint, proxy.trim]) {
+    const shades = [proxy.paint, proxy.trim].map((geometry) => {
       const mesh = new Mesh(geometry, unseen);
       mesh.castShadow = true;
       this.body.add(mesh);
-    }
+      return mesh;
+    });
 
     this.dress = (scan) => {
       this.shells.length = 0;
@@ -418,13 +376,16 @@ export class CarModel {
         back,
         2,
         2,
-        (i, j) => ({ p: [PLATE.x, PLATE.y + (i - 0.5) * 0.1, (j - 0.5) * 0.4], n: [-1, 0, 0] }),
+        (i, j) => ({ p: [scan.plate[0], scan.plate[1] + (i - 0.5) * 0.1, (j - 0.5) * 0.4], n: [-1, 0, 0] }),
         WHITE,
       );
       const card = back.build();
       card.setAttribute('uv', new BufferAttribute(new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), 2));
       put(plates[1]!, card);
-      for (const mesh of tyres) mesh.geometry = scan.wheel;
+      // What was painted on by hand, and what cast the shadow, was for the other body.
+      shades[0]!.geometry = scan.shadow;
+      shades[1]!.removeFromParent();
+      tyres.forEach((mesh, i) => (mesh.geometry = (i > 1 && scan.wheelRear) || scan.wheel));
       for (const mesh of clamps) mesh.geometry = scan.brake;
     };
   }
@@ -518,7 +479,6 @@ export class CarModel {
 
   setSticker(id: StickerId): void {
     this.stickers.visible = id !== 'none';
-    if (this.art) this.art.visible = id === 'none';
     if (id === 'none') return;
     this.stuck.map = stickerTexture(id);
     this.stuck.needsUpdate = true;

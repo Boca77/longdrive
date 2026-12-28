@@ -519,6 +519,8 @@ export class GroundCover {
       },
     ];
     this.layers = specs.map((spec) => this.createLayer(spec));
+    // One of each, unseen, so that their shaders are ready before the first of them comes into view.
+    for (const layer of this.layers) this.slot(layer, false, 0).mesh.visible = false;
   }
 
   private createLayer(spec: LayerSpec): Layer {

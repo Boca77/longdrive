@@ -113,7 +113,8 @@ describe('stunts', () => {
     expect(pass(2.1)).toMatchObject([{ type: 'done', kind: 'near', chain: 1 }]);
     expect(pass(3.2)).toEqual([]);
     expect(pass(1.55)).toEqual([]);
-    expect(gapTo(setOff(world, 0), other(0, 2.65, 0))).toBeCloseTo(1, 5);
+    const car = setOff(world, 0);
+    expect(gapTo(car, other(0, 0.85 + car.spec.collisionRadius + 1, 0))).toBeCloseTo(1, 5);
   });
 
   it('multiplies what comes in quick succession, and loses it in a crash', () => {

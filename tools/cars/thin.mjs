@@ -1,4 +1,4 @@
-/** Thins out meshes for `skyline.py`: `<name>.v` and `<name>.i` in a folder become `<name>.o`, what is left of the triangles. */
+/** Thins out meshes for `build.py`: `<name>.v` and `<name>.i` in a folder become `<name>.o`, what is left of the triangles. */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { argv } from 'node:process';
 import { MeshoptSimplifier as S } from 'three/examples/jsm/libs/meshopt_simplifier.module.js';

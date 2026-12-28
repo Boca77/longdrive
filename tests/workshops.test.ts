@@ -61,7 +61,7 @@ describe('the workshops', () => {
       // Into the bay, nose first, as far as the workbench.
       const door = toWorld(place, (GARAGE.door.x0 + GARAGE.door.x1) / 2, 5.5);
       car.place({ ...door, yaw: place.angle - Math.PI / 2 }, world);
-      drive(id === 'nonna' || id === 'cicala' ? 3.4 : 2.2, 0.35);
+      drive(id === 'cicala' ? 3.4 : 2.2, 0.35);
       drive(1.5, 0);
       const c = Math.cos(place.angle);
       const s = Math.sin(place.angle);

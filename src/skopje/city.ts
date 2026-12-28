@@ -1,7 +1,8 @@
 /** The city round about: squares are fetched, built and put up as one gets near, and cleared away behind. */
 import {
   BackSide,
-  type BufferGeometry,
+  type BufferAttribute,
+  BufferGeometry,
   DataTexture,
   DoubleSide,
   Group,
@@ -9,7 +10,9 @@ import {
   LinearMipmapLinearFilter,
   type Material,
   Mesh,
+  MeshBasicMaterial,
   type MeshLambertMaterial,
+  Sphere,
   SRGBColorSpace,
 } from 'three';
 import type { TierSpec } from '../game/quality';
@@ -59,6 +62,8 @@ export interface Square {
 /** Everything that was put up at once. */
 interface Part {
   group: Group;
+  /** Whether the graphics card has all of it, so that it can be seen. */
+  up: boolean;
   ground: Mesh;
   paint: DataTexture;
   casts: Mesh[];
@@ -77,6 +82,14 @@ const LINGER = 220;
 const SKINS = 1e6;
 /** Fetched files kept for when one comes back. */
 const SHEETS = 48;
+
+/** Bytes handed to the graphics card in one frame. A square has up to twenty million, too many for one. */
+const LOAD = 2.5e6;
+/** Something on its way there: a list of numbers, or what to do once all before it have arrived. */
+type Freight = { part: Part; goods: BufferAttribute | (() => void) };
+/** Nothing is drawn with it, but whatever is meant to be is sent over. */
+const UNSEEN = new MeshBasicMaterial({ visible: false });
+const NOWHERE = new Sphere();
 
 /** Metres from a place to the edge of a square, 0 inside it. */
 const away = (s: { x: number; z: number }, x: number, z: number): number =>
@@ -98,6 +111,11 @@ export class City {
   private readonly sheets = new Map<string, Promise<Uint8Array[]>>();
   /** What has been built, and waits for its turn to be put up. */
   private readonly due: (() => void)[] = [];
+  /** What is on its way to the graphics card, and what goes there with the next picture. */
+  private freight: Freight[] = [];
+  private readonly van = new Group();
+  /** Left behind, to be cleared away one at a time. */
+  private readonly gone: { square: Square; which: 'body' | 'skin' }[] = [];
   private running = 0;
   private readonly eye = { x: Infinity, z: Infinity };
   private wanted: { square: Square; task: 'body' | 'skin'; first: number }[] = [];
@@ -132,7 +150,7 @@ export class City {
     trees: Trees,
   ) {
     this.group.matrixAutoUpdate = false;
-    this.group.add(this.crowd.group);
+    this.group.add(this.crowd.group, this.van);
     const leaf = leafMaterial();
     for (const [kind, models] of Object.entries(trees) as [TreeKind, readonly Bare[]][]) {
       this.crowd.define(kind, treeLevels(models, leaf), true);
@@ -244,15 +262,15 @@ export class City {
     this.wanted.sort((a, b) => a.first - b.first);
     for (const s of this.squares.values()) {
       const d = away(s, x, z);
-      if (s.skin && d > near + LINGER) this.clear(s, 'skin');
-      if (s.body && d > far + LINGER) this.clear(s, 'body');
+      if (s.skin && d > near + LINGER) this.leave(s, 'skin');
+      if (s.body && d > far + LINGER) this.leave(s, 'body');
       if (!s.body && !s.skin && !s.busy.body && !s.busy.skin && d > far + LINGER) this.squares.delete(s.id);
     }
   }
 
   /** Whether nothing is on its way. */
   get idle(): boolean {
-    return !this.running && !this.due.length && !this.wanted.length;
+    return !this.running && !this.due.length && !this.wanted.length && !this.freight.length;
   }
 
   /** Whether everything stands within so many metres of a place. */
@@ -265,27 +283,95 @@ export class City {
         const d = away({ x: AREA.x0 + (tx + 0.5) * TILE, z: AREA.z0 + (tz + 0.5) * TILE }, x, z);
         const s = this.squares.get(tz * TILES_X + tx);
         if (s && s.failed > 3) continue;
-        if (d < reach && !s?.body) return false;
-        if (d < skin && !s?.skin) return false;
+        if (d < reach && !s?.body?.up) return false;
+        if (d < skin && !s?.skin?.up) return false;
       }
     }
     return true;
   }
 
-  /** Sees to whatever is missing about a place. `most` limits what is put up at once. */
-  update(x: number, z: number, most = 1): void {
+  /**
+   * Sees to whatever is missing about a place. Once there are pictures to be drawn it does so a little at a
+   * time; before that, so many squares at once.
+   */
+  update(x: number, z: number, most = 0): void {
     if (Math.hypot(x - this.eye.x, z - this.eye.z) > 24) {
       Object.assign(this.eye, { x, z });
       this.survey(x, z);
       for (const s of this.squares.values()) this.dim(s);
     }
-    for (let i = 0; i < most && this.due.length; i++) this.due.shift()!();
+    if (most) for (let i = 0; i < most && this.due.length; i++) this.due.shift()!();
+    else if (this.freight.length < 60 && this.due.length) this.due.shift()!();
+    else this.tidy();
+    // With nothing there yet to stand on it is dark, and nobody minds a long frame.
+    this.send(most ? Infinity : this.stands(x, z, 60, 40) ? LOAD : LOAD * 10);
     this.cast();
     while (this.wanted.length && this.crew.free > 0 && this.due.length < 6) {
       const { square, task } = this.wanted.shift()!;
       void this.begin(square, task);
       if (this.crew.alone) break;
     }
+  }
+
+  /** Sends over so many bytes with the next picture. What was sent with the last one has arrived. */
+  private send(most: number): void {
+    const { van } = this;
+    van.clear();
+    let bytes = 0;
+    let n = 0;
+    for (; n < this.freight.length && bytes < most; n++) {
+      const { goods } = this.freight[n]!;
+      if (typeof goods === 'function') {
+        // Nothing can be shown in the very picture that brings the last of it.
+        if (van.children.length && most < Infinity) break;
+        goods();
+      } else if (goods.array) {
+        const geometry = new BufferGeometry().setAttribute('position', goods);
+        geometry.boundingSphere = NOWHERE;
+        const mesh = new Mesh(geometry, UNSEEN);
+        mesh.frustumCulled = mesh.matrixAutoUpdate = false;
+        if (most < Infinity) van.add(mesh);
+        bytes += goods.array.byteLength;
+      }
+    }
+    this.freight.splice(0, n);
+  }
+
+  /** Sends over whatever stands already but has not been in view, or it would all go when one turns round. */
+  forward(): void {
+    for (const s of this.squares.values()) for (const part of [s.body, s.skin]) if (part) this.pack(part);
+  }
+
+  private pack(part: Part): void {
+    for (const o of part.group.children)
+      for (const goods of Object.values((o as Mesh).geometry.attributes))
+        this.freight.push({ part, goods: goods as BufferAttribute });
+  }
+
+  /** Has a part sent to the graphics card and then shown. */
+  private dispatch(part: Part, show: () => void): void {
+    part.group.visible = false;
+    this.pack(part);
+    this.freight.push({
+      part,
+      goods: () => {
+        part.up = part.group.visible = true;
+        show();
+      },
+    });
+  }
+
+  private leave(square: Square, which: 'body' | 'skin'): void {
+    if (!this.gone.some((g) => g.square === square && g.which === which)) this.gone.push({ square, which });
+  }
+
+  /** Clears away one of those left behind, unless somebody has come back to it. */
+  private tidy(): void {
+    const next = this.gone.shift();
+    if (!next) return;
+    const { square: s, which } = next;
+    const reach = which === 'body' ? this.far : this.near;
+    if (s[which] && away(s, this.eye.x, this.eye.z) > reach + LINGER) this.clear(s, which);
   }
 
   /** Has the next statues modelled. Houses come first. */
@@ -401,15 +487,15 @@ export class City {
     ].filter((m) => m !== null);
     this.mesh(group, b.water, this.paints.water);
     for (const w of b.springs) for (const m of createFountains(w)) group.add(m);
-    ground.visible = !s.skin;
-    s.body = { group, ground, paint, casts, cells: [] };
+    ground.visible = !s.skin?.up;
+    s.body = { group, up: false, ground, paint, casts, cells: [] };
     s.plants = b.plants;
     s.plan = b.plan;
     this.group.add(group);
     this.foundry.expect(b.casts);
     this.crowd.put(s.id, [...b.plants, ...b.casts]);
     this.world.settle(s.id, b.hard, b.plants);
-    this.distance.show(s.id, true);
+    this.dispatch(s.body, () => this.distance.show(s.id, true));
     this.dim(s);
   }
 
@@ -424,19 +510,22 @@ export class City {
       const at = (n: number): number => ((n + 0.5) / CELLS - 0.5) * TILE;
       return mesh ? [{ mesh, x: s.x + at(i % CELLS), z: s.z + at(Math.floor(i / CELLS)) }] : [];
     });
-    s.skin = { group, ground, paint, casts: [], cells };
+    s.skin = { group, up: false, ground, paint, casts: [], cells };
     this.foundry.expect(k.casts);
     this.crowd.put(s.id + SKINS, k.casts);
     this.group.add(group);
-    if (s.body) s.body.ground.visible = false;
     this.world.lay(s.id, k, k.hard);
-    this.distance.show(s.id, true);
+    this.dispatch(s.skin, () => {
+      if (s.body) s.body.ground.visible = false;
+      this.distance.show(s.id, true);
+    });
     this.dim(s);
   }
 
   private clear(s: Square, which: 'body' | 'skin'): void {
     const part = s[which]!;
     s[which] = null;
+    this.freight = this.freight.filter((f) => f.part !== part);
     this.version++;
     this.group.remove(part.group);
     for (const o of part.group.children) (o as Mesh).geometry.dispose();

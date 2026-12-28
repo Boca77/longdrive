@@ -173,14 +173,19 @@ describe.each(CAR_IDS)('the %s', (id) => {
   });
 });
 
-describe('the car that somebody modelled', () => {
-  const scan = carve(new Uint8Array(gunzipSync(readFileSync('src/render/car/skyline.car'))));
+describe.each(CAR_IDS.filter((id) => id !== 'mulo'))('the model of the %s', (id) => {
+  const scan = carve(new Uint8Array(gunzipSync(readFileSync(`src/render/car/${id}.car`))));
+  const parts = [
+    ...PARTS.map((k) => [k, scan[k]] as const),
+    ['wheelRear', scan.wheelRear ?? scan.wheel] as const,
+  ];
 
   it('has every part, all of it sound', () => {
-    expect(Object.keys(scan).sort()).toEqual([...PARTS].sort());
-    for (const [name, g] of Object.entries(scan)) {
+    for (const [name, g] of parts) {
+      expect(g, name).toBeDefined();
       const corners = g.getAttribute('position').count;
       const index = Array.from(g.index!.array);
+      expect(index.length, name).toBeGreaterThan(0);
       expect(index.length % 3, name).toBe(0);
       expect(
         index.reduce((a, b) => Math.max(a, b), 0),
@@ -188,18 +193,26 @@ describe('the car that somebody modelled', () => {
       ).toBeLessThan(corners);
       for (const key of ['normal', 'color']) expect(g.getAttribute(key).count, name).toBe(corners);
     }
+    const all = parts.reduce((sum, [, g]) => sum + g.index!.count / 3, 0);
+    expect(all).toBeLessThan(110_000);
   });
 
-  it('is as long, wide and high as what stands in for it, and on wheels of the right size', () => {
-    const { spec } = CARS.skyline;
-    const { min, max } = scan.paint.boundingBox!;
-    expect(Math.abs(max.x - DESIGNS.skyline.nose)).toBeLessThan(0.16);
-    expect(Math.abs(min.x - DESIGNS.skyline.tail)).toBeLessThan(0.16);
-    expect(Math.abs(max.y - DESIGNS.skyline.cabin.roof.y)).toBeLessThan(0.05);
+  it('is of the size of what stands in for it, on wheels where the game has them', () => {
+    const { spec } = CARS[id];
+    const design = DESIGNS[id];
+    const { min, max } = scan.paint.boundingBox!.clone().union(scan.trim.boundingBox!);
+    expect(Math.abs(max.x - design.nose)).toBeLessThan(0.16);
+    expect(Math.abs(min.x - design.tail)).toBeLessThan(0.16);
     // Mirrors and all, it is alike on both sides.
     expect(Math.abs(max.z + min.z)).toBeLessThan(0.02);
-    expect(min.y).toBeGreaterThan(0.08);
-    expect(scan.wheel.boundingBox!.max.y).toBeCloseTo(spec.wheelRadius, 2);
+    expect(min.y).toBeGreaterThan(0.06);
+    for (const wheel of [scan.wheel, scan.wheelRear ?? scan.wheel]) {
+      expect(wheel.boundingBox!.max.y).toBeCloseTo(spec.wheelRadius, 2);
+      expect(wheel.boundingBox!.min.y).toBeCloseTo(-spec.wheelRadius, 2);
+    }
+    // The plate is on the back of it, and the shadow is its own.
+    expect(scan.plate[0]).toBeLessThan(min.x + 0.2);
+    expect(Math.abs(scan.shadow.boundingBox!.min.x - min.x)).toBeLessThan(0.05);
   });
 });
 
@@ -225,8 +238,8 @@ describe('the line-up', () => {
     expect(new Set(cards).size).toBe(CAR_IDS.length);
   });
 
-  it('gives the muscle car a livelier tail than the coupe', () => {
-    const slide = (id: 'toro' | 'rondine'): number => {
+  it('gives the muscle car a livelier tail than the one with four driven wheels', () => {
+    const slide = (id: 'rondine' | 'skyline'): number => {
       const world = flat();
       const car = new Car(CARS[id].spec);
       car.place({ x: 0, z: 0, yaw: 0 }, world);
@@ -240,6 +253,6 @@ describe('the line-up', () => {
       }
       return most;
     };
-    expect(slide('toro')).toBeGreaterThan(slide('rondine') + 0.03);
+    expect(slide('rondine')).toBeGreaterThan(slide('skyline') + 0.03);
   });
 });

@@ -169,6 +169,9 @@ export const TIERS: Record<Tier, TierSpec> = {
   },
 };
 
+/** Seconds after which it first tries again what was too much. */
+const PATIENCE = 45;
+
 /** Milliseconds between frames at 30 a second. */
 const HALF_RATE = 1000 / 30;
 
@@ -194,6 +197,9 @@ export function guessTier(renderer: string, touch: boolean, cores: number): Tier
  * It judges by the median of recent frames, waits after each change, and never steps back up to a
  * tier it has already had to leave, so it settles instead of oscillating.
  *
+ * The same goes for the scale: what was too much is not tried again for a while, and for twice as long each
+ * time it turns out to be too much still. Or it would stutter every few seconds for good.
+ *
  * Some screens hold every page to 30 frames a second, for one to save the battery. If frames come at
  * that pace no matter how little there is to draw, it takes that as the best there is.
  */
@@ -206,6 +212,10 @@ export class Governor {
   private long = 0;
   private ceiling: number;
   private capped = false;
+  /** The scale that was too much, and for how many more seconds that is taken to be so. */
+  private tooMuch = Infinity;
+  private wait = 0;
+  private patience = PATIENCE;
 
   constructor(
     tier: Tier,
@@ -226,6 +236,7 @@ export class Governor {
     this.times.push(ms);
     if (this.times.length > 90) this.times.shift();
     this.cooldown -= dt;
+    this.wait -= dt;
     // Where every frame takes an age, nobody can wait for sixty of them.
     const enough = this.times.length >= 60 || (this.times.length >= 6 && this.times.every((t) => t > 250));
     if (this.cooldown > 0 || !enough) return false;
@@ -234,11 +245,17 @@ export class Governor {
     // Vsync hides headroom, so only climb when frames are comfortably on time.
     const quick = median < this.targetMs * 1.06;
     if (slow) {
-      if (this.scale > 0.72) return this.change(this.scale - 0.14);
+      if (this.scale > 0.72) {
+        this.tooMuch = this.scale;
+        this.wait = this.patience;
+        this.patience = Math.min(PATIENCE * 16, this.patience * 2);
+        return this.change(this.scale - 0.14);
+      }
       const i = ORDER.indexOf(this.tier);
       if (this.auto && i > 0) {
         this.ceiling = i - 1;
         this.tier = ORDER[i - 1]!;
+        this.forget();
         return this.change(0.9);
       }
       if (this.scale > 0.5) return this.change(this.scale - 0.1);
@@ -252,7 +269,9 @@ export class Governor {
       return false;
     }
     if (quick && this.scale < 1) {
-      const next = this.change(Math.min(1, this.scale + 0.07));
+      const more = Math.min(1, this.scale + 0.07);
+      if (this.wait > 0 && more > this.tooMuch - 0.01) return false;
+      const next = this.change(more);
       this.cooldown = 6;
       return next;
     }
@@ -260,12 +279,19 @@ export class Governor {
       const i = ORDER.indexOf(this.tier);
       if (i < this.ceiling) {
         this.tier = ORDER[i + 1]!;
+        this.forget();
         const next = this.change(0.86);
         this.cooldown = 5;
         return next;
       }
     }
     return false;
+  }
+
+  /** Of another tier it is not known yet what is too much. */
+  private forget(): void {
+    this.wait = 0;
+    this.patience = PATIENCE;
   }
 
   private change(scale: number): boolean {

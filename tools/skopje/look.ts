@@ -85,7 +85,7 @@ async function look(x: number, up: number, z: number, tx: number, tz: number, ai
   const seen = new Frustum().setFromProjectionMatrix(
     new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
   );
-  for (let i = 0; i < 60; i++) turf.update(camera.position, seen, i ? sown : ++sown);
+  for (let i = 0; i < 60; i++) turf.update(camera.position, seen, i ? sown : ++sown, 1000);
   sun.prepare();
   pipeline.render(scene, camera, 1);
 }

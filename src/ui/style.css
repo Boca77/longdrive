@@ -2438,6 +2438,11 @@ kbd {
     flex-wrap: wrap;
   }
 
+  /* Two rows of three. */
+  .cars label {
+    flex-basis: 30%;
+  }
+
   #card-kind {
     display: none;
   }

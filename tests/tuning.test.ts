@@ -52,10 +52,9 @@ describe.each(CAR_IDS)('tuning the %s', (id) => {
     expect(race.stop).toBeLessThan(now.stop * 0.93);
     const long = measure(tuned(id, { ...STOCK, engine: 'race', gearing: 'long' }));
     expect(long.top).toBeGreaterThan(race.top);
-    // The slowest of them never gets to a hundred in short gears.
     const { sprint } = measure(tuned(id, { ...STOCK, gearing: 'short' }));
-    // The strongest is no quicker for it, having to change up once more.
-    if (id !== 'nonna') expect(sprint).toBeLessThan(now.sprint * (id === 'toro' ? 1.04 : 1));
+    // These two are no quicker for it, having to change up once more.
+    expect(sprint).toBeLessThan(now.sprint * (id === 'rondine' || id === 'cicala' ? 1.04 : 1));
     // A better engine is one on any tyres.
     let last = now.sprint;
     for (const engine of ['street', 'sport', 'race'] as const) {

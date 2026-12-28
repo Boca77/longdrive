@@ -656,7 +656,8 @@ export class Pipeline {
     if (shaftTarget) passes.push([this.shafts, shaftTarget]);
     if (lensTarget) passes.push([this.lensPass, lensTarget]);
     if (bloomA) passes.push([this.bright, bloomA], [this.blur, bloomA]);
-    passes.push([hazeTarget ? this.finish : this.direct, null]);
+    // The last one is for when it has to make do with less, which is no time to be waiting for it.
+    passes.push([this.finish, null], [this.direct, null]);
     for (const [material, target] of passes) {
       quad.material = material;
       on(target, fsScene, fsCamera, fsScene);

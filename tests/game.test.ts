@@ -90,6 +90,27 @@ describe('quality', () => {
     expect(fixed.tier).toBe('low');
   });
 
+  it('settles on a card that is not quite up to it, instead of trying again and again', () => {
+    for (const full of [18, 21, 24, 30]) {
+      const g = new Governor('high', true);
+      let [late, bursts, was] = [0, 0, false];
+      for (let t = 0; t < 300;) {
+        // What a frame costs goes with the number of dots, but for a fixed part, and it waits for the screen.
+        const cost =
+          full * { low: 0.45, medium: 0.7, high: 1, ultra: 1.4 }[g.tier] * (0.35 + 0.65 * g.scale ** 2);
+        const ms = Math.ceil(cost / 16.7) * 16.7;
+        t += ms / 1000;
+        if (ms > 17) late += ms / 1000;
+        if (ms > 17 && !was && t > 30) bursts++;
+        was = ms > 17;
+        g.sample(ms, ms / 1000);
+      }
+      expect(bursts, `${full} ms`).toBeLessThanOrEqual(3);
+      expect(late, `${full} ms`).toBeLessThan(30);
+      expect(g.scale).toBeGreaterThan(0.6);
+    }
+  });
+
   it('ignores one-off stalls', () => {
     const g = new Governor('high', true);
     run(g, 16.6, 5);

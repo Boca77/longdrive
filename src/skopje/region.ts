@@ -109,6 +109,7 @@ export async function raiseSkopje(site: Site): Promise<Region> {
   const eye = new PerspectiveCamera();
   warm(renderer, city.group, scene, eye);
   warm(renderer, distance.group, scene, eye);
+  city.forward();
 
   const turf = new Turf({
     green: (x, z, out) => city.green(x, z, out),

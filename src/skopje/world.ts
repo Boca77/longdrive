@@ -141,6 +141,8 @@ export class SkopjeWorld extends World {
   private readonly floors = new Map<number, Floor>();
   /** By their numbers in `scatter`. */
   private readonly loose = new Map<number, Loose>();
+  /** Their numbers, by square. */
+  private readonly own = new Map<number, number[]>();
   private readonly streets = new Map<number, [Edge, number][]>();
   /** Bus shelters, by the squares they stand in. */
   readonly stops = new Map<number, Standing[]>();
@@ -244,6 +246,8 @@ export class SkopjeWorld extends World {
     const all: Collider[] = [];
     const stops: Standing[] = [];
     this.stops.set(square, stops);
+    const own: number[] = [];
+    this.own.set(square, own);
     const { trees, lamps, benches } = this.scatter;
     for (const b of plants) {
       const m = b.matrices;
@@ -253,6 +257,7 @@ export class SkopjeWorld extends World {
         const yaw = -Math.atan2(-m[o + 2]!, m[o]!);
         const place = (): number => {
           this.loose.set(this.count, { square, kind: b.kind as ModelKind, i });
+          own.push(this.count);
           return this.count++;
         };
         if (b.kind === 'pole') {
@@ -291,11 +296,11 @@ export class SkopjeWorld extends World {
     this.city.drop(`body ${square}`);
     this.stops.delete(square);
     const { trees, lamps, benches } = this.scatter;
-    for (const [id, l] of this.loose) {
-      if (l.square !== square) continue;
+    for (const id of this.own.get(square) ?? []) {
       this.loose.delete(id);
       for (const list of [trees, lamps, benches]) delete list[id];
     }
+    this.own.delete(square);
   }
 
   /** Puts up the traffic lights, which stay where they are. */

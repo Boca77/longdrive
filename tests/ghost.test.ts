@@ -25,7 +25,7 @@ function drive(seconds: number, where = at): Ghost {
   }
   r.update(seconds, where(seconds));
   r.splits.push(seconds / 2, seconds);
-  return r.finish('toro', seconds, 1234);
+  return r.finish('rondine', seconds, 1234);
 }
 
 describe('the ghost', () => {

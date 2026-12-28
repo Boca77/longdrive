@@ -409,8 +409,11 @@ export interface Honk {
 export interface Streets {
   /** All that have been so far. */
   readonly lanes: readonly Lane[];
-  /** The lanes round about a place, or null if they are the same as before. */
-  about(x: number, z: number): readonly Lane[] | null;
+  /**
+   * The lanes round about a place, or null if they are the same as before. With `patient` it may be null
+   * a few times more, until they have been laid out bit by bit.
+   */
+  about(x: number, z: number, patient?: boolean): readonly Lane[] | null;
   /** How often each kind of vehicle turns up there. */
   readonly mix: Partial<Record<LaneKind, Partial<Record<VehicleKind, number>>>>;
 }
@@ -525,8 +528,8 @@ export class Traffic {
     }
   }
 
-  private count(player: Driver): void {
-    const lanes = this.streets?.about(player.x, player.z);
+  private count(player: Driver, patient = false): void {
+    const lanes = this.streets?.about(player.x, player.z, patient);
     if (lanes) {
       this.mark(lanes);
       this.survey();
@@ -632,7 +635,7 @@ export class Traffic {
     if (dt <= 0) return;
     if ((this.census -= dt) <= 0) {
       this.census = 0.2;
-      this.count(player);
+      this.count(player, true);
       if (this.vehicles.length < this.wanted) this.spawn(player, false);
     }
     this.clock += dt;

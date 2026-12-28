@@ -52,6 +52,9 @@ export interface Soil {
 }
 export const lengthOn = (land: number): number => LENGTH[land] ?? 0;
 
+/** Milliseconds of each frame that go into setting out new tufts. */
+const TIME = 1.5;
+
 interface Patch {
   key: number;
   x: number;
@@ -104,12 +107,17 @@ export class Turf {
   private reach = 0;
   private share = 1;
   private version = -1;
+  /** The square being set out, for as many frames as it takes. */
+  private job: { i: number; j: number; k: number; n: number; lo: number; hi: number; patch: Patch } | null =
+    null;
   readonly uReach = { value: 30 };
   /** x, z and heading of the car, that presses it down. */
   readonly uCar = { value: new Vector4(1e6, 0, 1, 0) };
 
   constructor(private readonly soil: Soil) {
     this.group.matrixAutoUpdate = false;
+    // One unseen, so that its shader is ready before the first grass comes into view.
+    this.free.push(this.patch());
   }
 
   /** How far off it is still drawn, and what share of it. */
@@ -120,14 +128,15 @@ export class Turf {
     this.group.visible = reach > 0;
   }
 
-  /** `version` says when the ground has changed. */
-  update(eye: Vector3, frustum: Frustum, version: number): void {
+  /** `version` says when the ground has changed, `time` how many milliseconds this may take. */
+  update(eye: Vector3, frustum: Frustum, version: number, time = TIME): void {
     const { reach, used, free, bare } = this;
     if (!reach) return;
     if (version !== this.version) {
       this.version = version;
       // Squares that had no ground yet may have one now.
       bare.clear();
+      if (this.job) Object.assign(this.job, { k: 0, n: 0, lo: Infinity, hi: -Infinity });
     }
     const n = Math.ceil(reach / SIDE);
     const [ci, cj] = [Math.floor(eye.x / SIDE), Math.floor(eye.z / SIDE)];
@@ -139,9 +148,13 @@ export class Turf {
       p.mesh.visible = false;
       free.push(p);
     }
-    let left = 3;
-    // The nearest first, a few in each frame.
-    while (left-- > 0) {
+    // The nearest first, as many as there is time for.
+    const until = performance.now() + time;
+    while (performance.now() < until) {
+      if (this.job) {
+        this.sow(until);
+        continue;
+      }
       let nearest = reach;
       let best: [number, number] | null = null;
       for (let j = cj - n; j <= cj + n; j++)
@@ -152,7 +165,9 @@ export class Turf {
           if (d < nearest) [nearest, best] = [d, [i, j]];
         }
       if (!best) break;
-      this.sow(best[0], best[1]);
+      const [i, j] = best;
+      const patch = free.pop() ?? this.patch();
+      this.job = { i, j, k: 0, n: 0, lo: Infinity, hi: -Infinity, patch };
     }
     for (const p of used.values()) {
       p.mesh.visible = frustum.intersectsSphere(p.sphere);
@@ -161,15 +176,20 @@ export class Turf {
     }
   }
 
-  private sow(i: number, j: number): void {
+  /** Goes on with the square in hand until it is done, or the time is up. */
+  private sow(until: number): void {
+    const job = this.job!;
+    const { i, j, patch: p } = job;
     const key = (j + 4096) * 8192 + i + 4096;
     const [x0, z0] = [i * SIDE, j * SIDE];
-    const p = this.free.pop() ?? this.patch();
     const [spot, tint] = [p.spot.array as Float32Array, p.tint.array as Float32Array];
     const c: [number, number, number] = [0, 0, 0];
-    let n = 0;
-    let [lo, hi] = [Infinity, -Infinity];
-    for (let k = 0; k < COUNT * this.share; k++) {
+    let { k, n, lo, hi } = job;
+    for (; k < COUNT * this.share; k++) {
+      if (k % 32 === 31 && performance.now() > until) {
+        Object.assign(job, { k, n, lo, hi });
+        return;
+      }
       const x = x0 + hash2(i, j, 100 + k * 2) * SIDE;
       const z = z0 + hash2(i, j, 101 + k * 2) * SIDE;
       const tall = this.soil.green(x, z, c);
@@ -181,6 +201,7 @@ export class Turf {
       tint.set(c, n * 3);
       n++;
     }
+    this.job = null;
     if (!n) {
       this.bare.add(key);
       this.free.push(p);
@@ -206,7 +227,7 @@ export class Turf {
     geometry.setAttribute('aSpot', spot as InstancedBufferAttribute);
     geometry.setAttribute('aTint', tint as InstancedBufferAttribute);
     const mesh = new Mesh(geometry, this.material);
-    mesh.frustumCulled = false;
+    mesh.visible = mesh.frustumCulled = false;
     mesh.matrixAutoUpdate = false;
     mesh.receiveShadow = true;
     this.group.add(mesh);
