@@ -6,9 +6,8 @@ has fetched from Mapillary. Only the colours are kept, five for each square of 2
 import glob, json, os, sys
 from concurrent.futures import ProcessPoolExecutor
 import cv2, numpy as np
-from common import X0, Z0, first
+from where import X0, Z0, first, kept
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 WANT = 5
 
 def walls(path):
@@ -73,7 +72,7 @@ def main(folder):
         out[key] = cols
     if os.environ.get('AROUND'):
         # The squares of the first map stay as they were measured.
-        old = json.load(open(os.path.join(HERE, 'colours.json'))); out = {**{k: v for k, v in old.items() if inside(k)}, **{k: v for k, v in out.items() if not inside(k)}}
-    json.dump(out, open(os.path.join(HERE, 'colours.json'), 'w'), separators=(',', ':')); print(len(jobs), 'squares', len(out), 'with colours')
+        old = json.load(open(kept('colours.json'))); out = {**{k: v for k, v in old.items() if inside(k)}, **{k: v for k, v in out.items() if not inside(k)}}
+    json.dump(out, open(kept('colours.json'), 'w'), separators=(',', ':')); print(len(jobs), 'squares', len(out), 'with colours')
 
 if __name__ == '__main__': main(sys.argv[1])

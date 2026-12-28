@@ -34,6 +34,7 @@ import { type Body, CELLS, COARSE, FINE, inArea, PLAN, type Skin } from './work'
 
 /** For awnings, roofs over platforms and all else that is but one sheet thick: they are seen from below as well. */
 const BOTH = { side: DoubleSide, shadowSide: BackSide } as const;
+import { FOLDER } from './where';
 import type { SkopjeWorld } from './world';
 
 export interface Square {
@@ -327,7 +328,7 @@ export class City {
     if (sheet) this.sheets.delete(name);
     else {
       sheet = (async () => {
-        const answer = await fetch(`${import.meta.env.BASE_URL}skopje/${name}.sk`);
+        const answer = await fetch(`${import.meta.env.BASE_URL}${FOLDER}${name}.sk`);
         if (!answer.ok) throw new Error(`${answer.status} for ${name}`);
         const r = new Reader(await unpack(await answer.arrayBuffer()));
         return Array.from({ length: n * n }, () => r.raw(r.vu()).slice());

@@ -8,11 +8,12 @@ import { raised } from './plateau';
 import { terrace } from './terrace';
 import { Tones } from './tones';
 import { Viaduct } from './viaduct';
+import { type Box, CITY } from './where';
 
-/** The map, in metres from the middle of the Stone Bridge: x to the east, z to the south. */
-export const AREA = { x0: -23552, x1: 13312, z0: -18944, z1: 9728 } as const;
-/** The part of it with the city proper, which is known from afar in finer detail. */
-export const TOWN = { x0: -9216, x1: 9216, z0: -6656, z1: 7680 } as const;
+/** The map, in metres from the middle of the city, in Skopje that of the Stone Bridge: x to the east, z to the south. */
+export const AREA: Box = CITY.area;
+/** The part of it with the city proper, which is known from afar in finer detail; all of it, if the city does not say. */
+export const TOWN: Box = CITY.town ?? AREA;
 /** Metres from one height to the next, across a square of the city, and across what one file holds. */
 export const GRID = 8;
 export const TILE = 512;
@@ -208,7 +209,9 @@ export class Lie {
       });
     }
     this.landings = new Landings(this.edges);
-    if (r.at < bytes.length)
+    // Where a city has no quay there is a nought in its place.
+    if (r.at < bytes.length && !bytes[r.at]) r.at++;
+    else if (r.at < bytes.length)
       this.quay = new Quay(
         r,
         { x0: AREA.x0, z0: AREA.z0, unit: UNIT },

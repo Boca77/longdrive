@@ -13,6 +13,7 @@ export type Action =
   | 'accept'
   | 'trial'
   | 'radio'
+  | 'live'
   | 'horn'
   | 'build';
 
@@ -41,6 +42,7 @@ const ACTION_KEYS: Record<string, Action> = {
   KeyN: 'mute',
   KeyF: 'cruise',
   KeyT: 'radio',
+  KeyL: 'live',
   KeyH: 'horn',
   Enter: 'accept',
   KeyG: 'trial',

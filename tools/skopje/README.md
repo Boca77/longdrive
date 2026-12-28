@@ -18,6 +18,48 @@ The game says so beside the big map, and that must stay.
 
 The landmarks are built by hand in `src/skopje`, and the houses in the middle of the city, and many schools, hospitals, banks and offices elsewhere, after what was seen of them in photographs, written down house by house in `looks.ts`. The oldest of them were made after looking at photographs; the malls and Cevahir Sky City after their outlines and heights and what is commonly known of them. What is in `notable.ts` was measured in photographs on Mapillary, but for St Panteleimon at Nerezi, which follows its outline and descriptions. The benches there were built by hand after what can be seen in Google Street View (May 2025). The entrance to the City Park, with the fountain Lotos, follows the dossier on it by [HERA](https://hera.org.mk/wp-content/uploads/2026/02/lotus-fountain.pdf), the [Museum of Public Art](https://museumofpublicart.com/en/umetnicki-dela/fontana-lotos/) and pictures of the park in [Rizovska Atanasovska et al.](https://doisrpska.nub.rs/index.php/GSFUBL/article/view/6626) No photograph is part of the game.
 
+## San Francisco
+
+`CITY=san-francisco` has the same scripts make San Francisco, in `public/san-francisco`: the whole city, 15 by 15 km from the hills of Marin to the county line and from the ocean to Yerba Buena Island, with Union Square at its nought. See [A new city](../../CLAUDE.md#a-new-city). It is made of Overture Maps, Sentinel-2, the tree heights and Terrain Tiles (`N37W123`, `N38W123`, `N37W122`, `N38W122`, for the horizon only) as above, and of:
+
+- **Heights of the ground:** the laser survey [CA_SanFrancisco_B23](https://www.usgs.gov/3d-elevation-program), one metre apart, courtesy of the U.S. Geological Survey. In the public domain.
+- **Heights of houses that the map has none of, and which have a ridge:** [Building Footprints](https://data.sfgov.org/d/ynuv-fyni), City and County of San Francisco, under the [PDDL](https://opendatacommons.org/licenses/pddl/1-0/).
+- **What stands along the streets, and the colours of walls:** [Mapillary](https://www.mapillary.com), under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/): lamps, poles, traffic signs, hydrants, parking meters, letter boxes, benches, bins, zebras and shops.
+- **Names over doors, courts, and the lanes of main roads:** OpenStreetMap.
+- **Trees along the streets:** [Street Tree Inventory](https://data.sfgov.org/d/tkzw-k3nq), San Francisco Public Works, under the PDDL.
+
+```sh
+export CITY=san-francisco CITY_DATA=/some/folder PYTHONPATH=$PWD/tools/skopje
+# fetch.py as below, in $CITY_DATA, then there as well:
+python $PYTHONPATH/images.py && python $PYTHONPATH/survey.py
+# and back here:
+python tools/skopje/seen.py && python tools/skopje/build.py && python tools/skopje/around.py
+node tools/skopje/far.mjs $CITY_DATA/far.rgb && python tools/skopje/far.py $CITY_DATA/far.rgb
+MAPILLARY_TOKEN=... python tools/skopje/harvest.py $CITY_DATA/seen
+python tools/skopje/colours.py $CITY_DATA/seen
+python tools/skopje/places.py                # the names; and main.json for the lanes, see lanes.py
+python tools/skopje/lanes.py $CITY_DATA/main.json
+# These change the finished squares, in this order, each time that build.py has been run:
+python tools/skopje/mapped.py $CITY_DATA/seen && python tools/skopje/known.py
+python tools/skopje/avenues.py && python tools/skopje/bay.py
+```
+
+The landmarks are in `src/skopje/golden.ts`: Transamerica Pyramid, Coit Tower, Salesforce Tower, 555 California Street, Ferry Building, City Hall, Grace Cathedral, Saints Peter and Paul, the ballpark, the Dragon Gate, Dewey's column, the first tower and the cables of the Bay Bridge, and the bricks of Lombard Street. Their outlines are those of the map, their heights are the published ones, and their fronts were compared with a few pictures on Mapillary. Backs, roofs and details are guesses.
+
+What is measured only in part:
+
+- **The same lamp or bin is often seen several times**, some metres apart. Lamps and poles stand at least 22 m from each other on one side of a street, bins and boxes 14 m, so their number is an estimate.
+- **Bay windows, garages, cornices and fire escapes** (`bayfront.ts`) are on walls that look at a street, but which house has them is made up.
+- **The great bridges** have their towers where the map has them, and their published heights. How high the road runs between those is a smooth line (`spans` in the settings).
+- **Yerba Buena Tunnel** and the short tunnels of the Presidio, of Veterans Boulevard and of Geary Boulevard are open cuts, or run over the land: the game has no tunnels. Those of Broadway, Stockton Street and others are shut.
+- **The hills of Marin** are not in the laser survey, so they come from the coarser heights of the horizon.
+
+Three things are decided otherwise than for Skopje, and are not measured:
+
+- **Tunnels** longer than 150 m are left out, for they would come out on top of the hill: Broadway and Stockton Street end at the portals (`portals` in `streets.py`).
+- **Houses that a street runs through** are opened where it does: the Transit Center, and the towers and the anchorage of the Bay Bridge (`open` in `houses.py`).
+- **Bridges** pass 0.6 m higher than usual (`over` in the file of the city), for wide streets slope under a stiff deck.
+
 ## Making it again
 
 Python 3.12 or later with `numpy scipy shapely pyarrow requests pillow rasterio scikit-learn`, and a folder for the downloads:
@@ -99,6 +141,8 @@ node tools/skopje/roads.mjs
 
 | Script          | What it does                                                                               |
 | --------------- | ------------------------------------------------------------------------------------------ |
+| `where.py`      | Which city it is about: reads `src/cities/<city>.json`                                     |
+| `survey.py`     | Downloads what a city has measured itself: ground, heights of houses, trees                |
 | `fetch.py`      | Downloads the part of one kind of data that covers the city                                |
 | `images.py`     | Downloads the pictures from above                                                          |
 | `ground.py`     | Bare ground, out of heights that have houses and trees in them                             |
@@ -118,6 +162,7 @@ node tools/skopje/roads.mjs
 | `quay.py`       | Both banks of the Vardar: walls, stairs, and the walks along them                          |
 | `harvest.py`    | Downloads what Mapillary knows of each square, and a few small pictures of it              |
 | `colours.py`    | Measures the colours of walls in those, and lists them in `colours.json`                   |
+| `bay.py`        | San Francisco: numbers of its landmarks, lanes of the great bridges, the skyline           |
 | `mapped.py`     | Lamps, poles, wires, signs, posters, bins and shops where they really are                  |
 | `level.py`      | Puts right heights by the water and under bridges, which space cannot measure              |
 | `places.py`     | Fetches what has a name from OpenStreetMap, and lists it in `places.json`                  |

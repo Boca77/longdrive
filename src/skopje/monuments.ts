@@ -1,4 +1,5 @@
 /** What stands in Skopje that is not a house on a plot: statues, arches, the cross, and the GTC. */
+import { SKOPJE } from './where';
 import { BLANK, SHOPS } from '../render/city/facade';
 import { type GeoBuilder, type P3, rgb, shade } from '../render/geo';
 import { AERODROM } from './aerodrom';
@@ -487,6 +488,7 @@ const here = (tile: Tile, p: Spot): boolean =>
 
 /** Makes room for the monuments in a square. */
 export function clearMonuments(tile: Tile): void {
+  if (!SKOPJE) return;
   const [mx, mz] = [tile.x0 + TILE / 2, tile.z0 + TILE / 2];
   for (const m of ALL) {
     if (!m.clear) continue;
@@ -529,6 +531,7 @@ export function clear(tile: Tile, inside: (x: number, z: number, pad: number) =>
 
 /** The small things about them. */
 export function detailMonuments(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBuilder): void {
+  if (!SKOPJE) return;
   for (const m of ALL)
     if (m.detail && here(tile, m)) {
       const g = near(m.x, m.z);
@@ -539,6 +542,7 @@ export function detailMonuments(lie: Lie, tile: Tile, near: (x: number, z: numbe
 
 /** Puts up the monuments whose middle lies in a square. */
 export function putMonuments(lie: Lie, tile: Tile, y: Yard): void {
+  if (!SKOPJE) return;
   for (const m of ALL) if (here(tile, m)) m.build(y, m, lie.height(m.x, m.z));
   aqueduct(y, tile);
   crowds(y, tile);

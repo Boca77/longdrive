@@ -1,4 +1,5 @@
 /** Workshops in Skopje. The city has none in its data, so they stand on empty lots along its streets. */
+import { SKOPJE } from './where';
 import { frame } from '../render/geo';
 import { workshop } from '../render/props/workshop';
 import { GARAGE, toWorld } from '../world/landmarks';
@@ -22,6 +23,7 @@ const LOTS: readonly { name: string; about: string; x: number; z: number; angle:
 const YARD = { x0: -8.2, x1: 11, z0: -10, z1: 10.5 } as const;
 
 export function workshops(lie: Lie): Workshop[] {
+  if (!SKOPJE) return [];
   return LOTS.map(({ name, about, x, z, angle }, seed) => {
     const place: Place = { kind: 'garage', x, y: lie.height(x, z) + 0.04, z, angle, r: 12, seed };
     return { name, about, place };
@@ -37,6 +39,7 @@ const inside = (p: Place, x: number, z: number, pad = 0): boolean => {
 
 /** Clears the lots that lie in a square, and paves them. */
 export function clearLots(lie: Lie, tile: Tile): void {
+  if (!SKOPJE) return;
   for (const { place: p } of workshops(lie)) {
     if (
       Math.abs(p.x - tile.x0 - TILE / 2) > TILE / 2 + 20 ||
@@ -60,6 +63,7 @@ export function clearLots(lie: Lie, tile: Tile): void {
 
 /** Puts up the workshops whose middle lies in a square. */
 export function putWorkshops(lie: Lie, tile: Tile, y: Yard): void {
+  if (!SKOPJE) return;
   for (const { place: p } of workshops(lie)) {
     if (Math.floor((p.x - AREA.x0) / TILE) !== tile.tx || Math.floor((p.z - AREA.z0) / TILE) !== tile.tz)
       continue;

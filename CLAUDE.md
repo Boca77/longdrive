@@ -70,11 +70,19 @@ Examples to follow: `cyril.ts` (Ragusa, Diamond Mall, Ramstore), `zoofront.ts`, 
 - `zoo.ts`, `zoofront.ts`, `malls.ts` and `cyril.ts` are in circles of imports: what runs as a module loads must not call into another of them. Export `function`, not `const`, for builders.
 - A house that gets a `mark` loses its row in `looks.ts`: delete the row, or a test fails.
 - `git checkout public/skopje/<file>.sk` before running a changed script again, for it does nothing the second time. Only do so if nothing else in that file is uncommitted.
+- A whole city takes much memory: `WORKERS=2` for `build.py` if the computer has 16 GB and other things are open. Once it begins to swap, a build of ten minutes takes an hour.
+- `build.py` keeps streets and heights in `city.pkl`: after a change to the settings, `streets.py` or `relief.py` it needs `AFRESH=1`.
 - Run the tests of the city apart from the others; all at once they can run into the time limit.
 
 ## A new city
 
-There is no switch for this yet: the tools and `src/skopje` hold Skopje's numbers themselves. **All tools write into `public/skopje`. Give the new city its own folder before running anything, or Skopje is overwritten.**
+All that is about one city only stands in one file, `src/cities/<city>.json`: the tools read it through `tools/skopje/where.py`, the game through `src/skopje/where.ts`. **Always set `CITY` for the tools: without it they write into `public/skopje`, and Skopje is overwritten.** The files of a city go to `public/<city>`, its downloads to `CITY_DATA`. San Francisco (`src/cities/san-francisco.json`) is the example to follow.
+
+```sh
+export CITY=san-francisco CITY_DATA=/some/folder PYTHONPATH=$PWD/tools/skopje
+```
+
+**In the game** a city is a map like the others: list it in `MAPS` (`src/world/which.ts`), with its file in `CITIES` (`src/skopje/where.ts`), its places to start and its sights (San Francisco's are in `src/skopje/bay.ts`), and its landmarks (`golden.ts`: each city counts its marks from one, see `known` in `marks.ts`). Whatever was built by hand for Skopje stands behind `SKOPJE` from `where.ts`, and so must anything new that only belongs there. `VITE_CITY` chooses the city for tests and tools.
 
 Do it in this order, and commit after each step:
 
@@ -99,22 +107,28 @@ print('UTM       ', f'EPSG:{326 if lat >= 0 else 327}{int((lon + 180) // 6) + 1:
 print('trees     ', sorted({key(a, o) for a, o in corners}))
 ```
 
-4. **Take what is general out of what is Skopje.** Put the middle, the frame, the boxes and both folders into one file per city, and have the tools read it. This is where they are now:
+4. **Write `src/cities/<city>.json`** with those numbers:
 
-| What                                         | Where it is written                                                                                                                             |
-| -------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| Middle (`LON0`, `LAT0`)                      | `common.py`, `lanes.py`, `harvest.py`, `mapped.py`, `missing.py`, `places.py`                                                                   |
-| 82736, metres in a degree of longitude       | `lanes.py`, `harvest.py`, `mapped.py`, `missing.py`, `places.py` (`common.py` works it out as 82731, half a metre apart at the edge of the map) |
-| Frame `X0, X1, Z0, Z1`                       | `common.py`, `sheets.py`, `AREA` in `src/skopje/lie.ts`: all three must agree; `FIRST` in `common.py` is `TOWN` in `lie.ts`                     |
-| Box to download                              | `fetch.py`, `images.py`, `lanes.py`, `places.py`, `sites.py`                                                                                    |
-| Elevation squares                            | `ground.py`, `around.py` (which looks further west), and the `curl` in the README of the tools                                                  |
-| Sentinel-2 square `34TEM` and its clear days | `images.py`: look up the square and choose days without clouds                                                                                  |
-| Tree heights, `chm_`                         | `images.py`                                                                                                                                     |
-| UTM zone `EPSG:32634`                        | `seen.py`                                                                                                                                       |
-| Folder written to                            | `OUT` in `common.py` and `sheets.py`                                                                                                            |
-| Folder read by the game                      | `src/skopje/region.ts`, `src/skopje/city.ts`                                                                                                    |
-| Its name, places to start, workers, races    | `src/world/which.ts`, `src/game/game.ts`, `src/build/hire.ts`, `src/race/courses.ts`, `src/skopje/places.ts`                                    |
+| Key               | What it says                                                                                                                                                                                                                                         |
+| ----------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `middle`, `area`  | Where `x = z = 0` is, and the frame. `kx` is `null`, to be worked out; only Skopje has a rounded one                                                                                                                                                 |
+| `town`            | Only for a large map: the part that is painted in finer detail from afar, and was made first. The rest is then in `wide.webp`                                                                                                                        |
+| `floor`           | Metres over the sea from which the game counts: below the lowest ground or sea bed, for heights on decks cannot be less                                                                                                                              |
+| `boxes`           | West, east, south, north to download: `fetch`, and others only where they differ                                                                                                                                                                     |
+| `ground`          | `skadi` with `bare: false`, or a laser survey with `bare: true`, which needs no guess of what is house and what is hill                                                                                                                              |
+| `horizon`         | Elevation squares, all that lie within `reach` (25600 m, and `step` 256, will do; a wide map needs more)                                                                                                                                             |
+| `utm`, `sentinel` | Zone, square and clear days in winter; the days are only needed where nobody has measured the houses                                                                                                                                                 |
+| `crowns`          | Squares of tree heights                                                                                                                                                                                                                              |
+| `water`           | The names of its river, or how high the `sea` stands                                                                                                                                                                                                 |
+| `streets`         | How steep they are before they are cut into the hill, how stiffly they bend, whether long tunnels are kept (`tunnels`: without, streets end at the portals), which stay open all the same by name (`through`), how much higher bridges pass (`over`) |
+| `spans`           | Great bridges: two points on each, and how high the road runs at so many metres from the first. The tools hold the road there, `spans.ts` hangs it up. `cut`: where it runs through a hill in the open                                               |
+| `houses`          | The highest there are, in metres and floors; anything above is taken for a mistake                                                                                                                                                                   |
+| `invent`          | Whether garden walls, parked rows, poles and containers are made up. `false` for a new city                                                                                                                                                          |
 
-Skopje must come out the same as before: `git status` shows no change in `public/skopje`, and all tests pass. 5. **Run the general tools:** `fetch.py`, `images.py`, `seen.py`, `build.py`, `around.py`, `far.*`, then `harvest.py`, `colours.py`, `mapped.py` with the Mapillary token, then `places.py`, `known.py`, `lanes.py`, `avenues.py`. Empty `BY_HAND` and `TALL` in `whole.py` first. 6. **Leave out what is about Skopje:** `quay.py`, `station.py`, `square.py`, `vlae.py`, `marks.py`, `boulevards.py`, `corners.py`, `parks.py`, `cyril.py`, the hand-written lists in `looks.ts`, and all landmarks and monuments in `src/skopje`. Read `mend.py`, `level.py`, `homes.py`, `halls.py` and `edges.py` before running them: they are partly general. 7. **Drive it.** `roads.mjs` drives every lane and lists what stands in the way. Mend that before any landmark. 8. **Build landmarks**, the ten that people know first, as described under [Building a place by hand](#building-a-place-by-hand). 9. **Credits.** Every source used is named beside the big map and in the README of the tools.
+Look for what the city has measured itself (heights of houses, trees, ground) and add it to `survey.py`: that is far better than anything seen from space. Its licence has to allow it.
+
+Skopje must come out the same as before: `git status` shows no change in `public/skopje`, and all tests pass.
+
+5. **Run the general tools:** `fetch.py`, `images.py`, `survey.py` where there is a survey, `seen.py`, `build.py`, `around.py`, `far.*`, then `harvest.py`, `colours.py`, `mapped.py` with the Mapillary token, then `places.py`, `known.py`, `lanes.py`, `avenues.py`. A city that has landmarks of its own gets a script such as `bay.py`, which comes last. 6. **Leave out what is about Skopje:** (these scripts refuse to run for another city) `quay.py`, `station.py`, `square.py`, `vlae.py`, `marks.py`, `boulevards.py`, `corners.py`, `parks.py`, `cyril.py`, the hand-written lists in `looks.ts`, and all landmarks and monuments in `src/skopje`. Read `mend.py`, `level.py`, `homes.py`, `halls.py` and `edges.py` before running them: they are partly general. 7. **Drive it.** `roads.mjs` drives every lane and lists what stands in the way. Mend that before any landmark. 8. **Build landmarks**, the ten that people know first, as described under [Building a place by hand](#building-a-place-by-hand). 9. **Credits.** Every source used is named beside the big map and in the README of the tools.
 
 What to ask the user for: the name of the city and its middle, how large the map should be, ten places that must be right, and for each of those four to eight photographs with the place they were taken from: straight on, both corners, along the street, and details such as signs. Photographs of their own or from Mapillary are best.

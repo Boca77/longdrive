@@ -1,4 +1,5 @@
 /** Skopje as wheels, feet and cameras know it: only as much of it as has been loaded round about. */
+import { SKOPJE } from './where';
 import { clamp } from '../core/math';
 import { boxCollider, circleCollider, type Collider, ColliderGrid } from '../world/colliders';
 import type { Dressing } from '../world/dressing';
@@ -20,6 +21,7 @@ import { GROWN, PAVED } from './look';
 import type { Batch, ModelKind } from './plant';
 import { isLamp } from './models';
 import { isCar } from './parked';
+import { BAY_FROM } from './bay';
 import { FROM } from './places';
 import { workshops } from './shops';
 import { LAID, Land, LAND_ROW } from './tile';
@@ -444,7 +446,9 @@ export class SkopjeWorld extends World {
   }
 
   override spawn(id: SpawnId): Pose {
-    const from = FROM[id as keyof typeof FROM] ?? FROM.square;
+    const from = SKOPJE
+      ? (FROM[id as keyof typeof FROM] ?? FROM.square)
+      : (BAY_FROM[id as keyof typeof BAY_FROM] ?? BAY_FROM.union);
     if (from.free) return { x: from.x, z: from.z, y: this.lie.height(from.x, from.z) + 1.2, yaw: from.yaw };
     return this.recover(from.x, from.z, from.yaw);
   }

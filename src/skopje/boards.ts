@@ -1,4 +1,5 @@
 /** Names over the doors of Skopje: what is really there, in the colours of whoever it belongs to. */
+import { SKOPJE } from './where';
 import { hash2 } from '../core/math';
 import { frame, type GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import type { Lie } from './lie';
@@ -87,6 +88,7 @@ function teller(g: GeoBuilder, u: number, y: number, c: Rgb): void {
 }
 
 export function putBoards(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBuilder): void {
+  if (!SKOPJE) return;
   for (const { x, z, angle, sort, wide, high, text } of tile.boards) {
     const g = near(x, z);
     const luck = hash2(Math.round(x * 3), Math.round(z * 3), 71);

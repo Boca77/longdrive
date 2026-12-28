@@ -1,10 +1,10 @@
 """What the buildings are like: what they are for, how many floors they have, and what roof."""
-import os, re
+import json, os, re
 import numpy as np, shapely
 from scipy.spatial import cKDTree
 from shapely.strtree import STRtree
 from common import *
-import seen
+import seen, streets
 
 HOUSE, FLATS, TOWER, OFFICE, PUBLIC, WORKS, SHOP, BAZAAR, MOSQUE, CHURCH, SCHOOL, SHED, LANDMARK, CANOPY, WALL = range(15)
 FLAT, HIP, GABLE, SHALLOW = range(4)
@@ -19,7 +19,11 @@ CLASS = {
     'shelter': CANOPY, 'service': SHED, 'guardhouse': SHED, 'parking': SHOP,
 }
 
+if not SKOPJE: CLASS['bridge_structure'] = WORKS
+
 # Old quarters with rows of little shops: the bazaar between the fortress and Bit Pazar.
+HIGHEST, MOST = CITY['houses']['highest'], CITY['houses']['floors']
+
 BAZAAR_AREA = shapely.Polygon([(150, -250), (215, -420), (300, -700), (430, -860), (640, -860), (700, -640), (640, -470), (470, -300), (330, -245)])
 
 class Houses:
@@ -37,6 +41,7 @@ class Houses:
         for i, j in zip(a, b):
             if i != j and ok[i] and ok[j] and (own[j], -j) > (own[i], -i) and geo[i].area < geo[j].area * 1.2: ok[i] = False
         self.rows = [r for r, k in zip(rows, ok) if k]; self.geo = geo[ok]
+        if not SKOPJE: self.open(); c, ok = shapely.centroid(self.geo), slice(None)
         self.area = shapely.area(self.geo); c = c[ok]
         self.xy = np.c_[shapely.get_x(c), shapely.get_y(c)]
         box = shapely.get_coordinates(shapely.get_exterior_ring(shapely.oriented_envelope(shapely.convex_hull(self.geo)))).reshape(-1, 5, 2)
@@ -51,18 +56,50 @@ class Houses:
             i, _ = STRtree(c).query(sel, predicate='contains')[::-1]; self.use[i] = name
         # The bazaar as it is drawn, and what was built round the centre as its wall after the earthquake.
         named = [g for r, g in zip(lu, lug) if ((r['names'] or {}).get('primary') or '') == 'Стара скопска чаршија']
-        self.bazaar = shapely.union_all([BAZAAR_AREA, *named])
+        self.bazaar = shapely.union_all([BAZAAR_AREA, *named] if SKOPJE else named)
         self.wall = np.array([((r['names'] or {}).get('primary') or '').startswith(('Кула Градски', 'Блок Градски')) for r in self.rows])
         self.tint = np.zeros(len(self.rows), int); self.guess = None
         if seen.there():
             d = np.load(seen.FILE)
             if len(d['floors']) == len(self.rows): self.guess, self.tint = d['floors'].astype(float), d['roofs'].astype(int)
-        self.kinds(); self.sign = names(self)
+        self.steep = self.measured(); self.kinds(); self.sign = names(self)
+
+    def open(self):
+        """Leaves room where a street runs through a house: halls stand over it, and towers of bridges on both sides of it."""
+        # Those marked as under ground too: long tunnels are out already, and the others pass below a house at the level of the street.
+        ways = [e for e in streets.read()[0] if e.number < 8]
+        lines = np.array([shapely.LineString(e.pts) for e in ways], object); cut = {}
+        for i, j in zip(*STRtree(lines).query(self.geo, predicate='intersects')):
+            kind, e = self.rows[i]['class'], ways[j]
+            # A roof is high enough as it is, and what stands under a bridge is not in its way.
+            if CLASS.get(kind) == CANOPY or e.bridge.any() and kind != 'bridge_structure': continue
+            if shapely.length(shapely.intersection(self.geo[i], lines[j])) > 1: cut.setdefault(i, []).append(shapely.buffer(lines[j], e.width / 2 + 2.6, cap_style='flat'))
+        rows, geo = [], []
+        for i, (r, g) in enumerate(zip(self.rows, self.geo)):
+            if i not in cut: rows.append(r); geo.append(g); continue
+            left = [p for p in shapely.get_parts(shapely.difference(g, shapely.union_all(cut[i]))) if shapely.get_type_id(p) == 3 and p.area > 9]
+            for k, p in enumerate(sorted(left, key=lambda p: -p.area)): rows.append(r if not k else {**r, 'names': None}); geo.append(p)
+        print('opened', len(cut), 'houses for streets'); self.rows, self.geo = rows, np.array(geo, object)
+
+    def measured(self):
+        """Heights from a laser survey for houses that the map has none of, and which of all of them have a ridge."""
+        file = f'{DATA}/measured.json'
+        if not os.path.exists(file): return None
+        with open(file) as f: rows = json.load(f)
+        geo = shapely.make_valid(proj(shapely.from_geojson([json.dumps(r['shape']) for r in rows]))); of = lambda k: np.array([float(r.get(k) or 0) / 100 for r in rows])
+        mid, most, rough = of('hgt_mediancm'), of('hgt_maxcm'), of('hgt_stdcm'); i, j = STRtree(geo).query(self.geo, predicate='intersects')
+        share = shapely.area(shapely.intersection(self.geo[i], geo[j])) / self.area[i]; steep = np.zeros(len(self.geo), bool); given = 0
+        for a, b, s in zip(i, j, share):
+            if s < 0.6: continue
+            if not self.rows[a]['height'] and not self.rows[a]['num_floors'] and mid[b] > 2.2: self.rows[a]['height'] = float(mid[b]); given += 1
+            # Over a ridge the heights vary, but not as much as they do where there is a tower on a hall.
+            steep[a] = 0.7 < rough[b] < 2.4 and 1.4 < most[b] - mid[b] < 5
+        print('measured', given, 'more heights,', int(steep.sum()), 'with a ridge'); return steep
 
     def kinds(self):
         n = len(self.rows); rng = np.random.default_rng(2)
         floors = np.array([r['num_floors'] or (round(r['height'] / 3.1) if r['height'] else 0) for r in self.rows], float)
-        floors[floors > 45] = 0
+        floors[floors > MOST] = 0
         known = (floors > 0) & (self.area > 230)
         tree = cKDTree(self.xy[known]); kf = floors[known]
         d, k = tree.query(self.xy, k=5, distance_upper_bound=260)
@@ -83,6 +120,8 @@ class Houses:
             if t is None or (t == FLATS and row['class'] == 'residential' and a < 260):
                 works = u in ('industrial', 'works') or (a > 1500 and r[i] > 1800 and u != 'residential')
                 if a < 32: t = SHED
+                # Where heights are measured, those tell more than the area does.
+                elif self.steep is not None and f >= 5 and u not in ('industrial', 'works', 'school', 'hospital', 'university'): t = FLATS if u == 'residential' or a < 650 else OFFICE
                 elif works: t = WORKS if a > 160 else SHED
                 elif old[i] and a < 420: t = BAZAAR
                 elif u in ('school', 'hospital', 'university') and a > 250: t = SCHOOL
@@ -110,7 +149,7 @@ class Houses:
             if t == FLATS and f >= 11 and ratio < 1.9: t = TOWER
             if t == OFFICE and f >= 15: t = TOWER
             h = f * (3.05 if t in (HOUSE, FLATS, TOWER) else 3.5) + (0.5 if t in (HOUSE, BAZAAR) else 0.9)
-            if row['height'] and row['height'] < 170: h = row['height']
+            if row['height'] and row['height'] < HIGHEST: h = row['height']
             if t in (SHED, CANOPY): h = 2.6 if t == SHED else 4.4
             boxy = self.full[i] > 0.8
             if t == HOUSE: q = (HIP if luck[i] * 7 % 1 < 0.62 else GABLE) if boxy and w < 17 else (SHALLOW if luck[i] * 7 % 1 < .5 and w < 17 else FLAT)
@@ -118,6 +157,7 @@ class Houses:
             elif t == WORKS: q = GABLE if boxy and w < 42 else FLAT
             elif t in (FLATS, SCHOOL) and f < 5 and boxy and w < 17: q = HIP if luck[i] < 0.6 else FLAT
             else: q = FLAT
+            if self.steep is not None and q != FLAT and not self.steep[i]: q = FLAT
             if self.wall[i]:
                 t, q = WALL, FLAT
                 if not f or 'Блок' in row['names']['primary'] and not row['num_floors']: h = 8 * 3 + 1

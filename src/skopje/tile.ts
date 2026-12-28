@@ -158,6 +158,11 @@ export const ThingKind = {
   Panel: 16,
   Cabinet: 17,
   Sign: 18,
+  /** What only stands along the streets of America, but for the last. */
+  Hydrant: 19,
+  Meter: 20,
+  Mailbox: 21,
+  Rack: 22,
 } as const;
 /** Fences, in the order of the tools; the first five are in the data of the map. */
 export const Fence = {

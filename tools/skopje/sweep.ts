@@ -11,6 +11,7 @@ import { clearLots, putWorkshops } from '../../src/skopje/shops';
 import { putSigns } from '../../src/skopje/signs';
 import { CityStreets, latsOf } from '../../src/skopje/streets';
 import { LAID, lay, readTile } from '../../src/skopje/tile';
+import { FOLDER } from '../../src/skopje/where';
 import { SkopjeWorld } from '../../src/skopje/world';
 import { boxCollider, circleContact, type Collider, ColliderGrid } from '../../src/world/colliders';
 import { Surface } from '../../src/world/surfaces';
@@ -39,7 +40,7 @@ export interface Trouble {
 }
 
 const open = (name: string): Uint8Array =>
-  new Uint8Array(gunzipSync(readFileSync(`public/skopje/${name}.sk`)));
+  new Uint8Array(gunzipSync(readFileSync(`public/${FOLDER}${name}.sk`)));
 
 /**
  * Drives down every lane of the streets in a strip of the city, from north to south, and between two
@@ -73,7 +74,7 @@ export function sweep(from: number, to: number): { found: Trouble[]; metres: num
   // With what stands a little to either side of it.
   for (let sx = Math.max(0, (from >> 1) - 1); sx < Math.min(TILES_X / 2, (to >> 1) + 1); sx++)
     for (let sz = 0; sz < TILES_Z / 2; sz++) {
-      if (!existsSync(`public/skopje/${sx}-${sz}.sk`)) continue;
+      if (!existsSync(`public/${FOLDER}${sx}-${sz}.sk`)) continue;
       const r = new Reader(open(`${sx}-${sz}`));
       for (let k = 0; k < 4; k++) {
         const [tx, tz] = [sx * 2 + (k % 2), sz * 2 + (k >> 1)];

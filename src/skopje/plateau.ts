@@ -3,6 +3,7 @@
  * `lie.ts` and for whoever builds there; what stands on it is in `lotos.ts`. It falls away as lawn to the north, evenly
  * to the west and to the boulevard, and beside the steps as a bank of grass.
  */
+import { SKOPJE } from './where';
 import { clamp, lerp, smoothstep } from '../core/math';
 
 /** Its corner by the street and the park. `u` runs from the street into the park, and `w` to the right of that. */
@@ -33,6 +34,7 @@ const [WEST, EAST, SOUTH, NORTH] = [78, -12, -44, 26];
 
 /** By how much it lifts the land. */
 export function raised(x: number, z: number): number {
+  if (!SKOPJE) return 0;
   const [u, w] = inPlateau(x, z);
   if (u > WEST || u < EAST || w < SOUTH || w > NORTH) return 0;
   const across = (1 - smoothstep(1, NORTH, w)) * (1 - smoothstep(38, WEST, u));
@@ -53,6 +55,7 @@ export function raised(x: number, z: number): number {
 
 /** Into how many the squares of the land have to be cut there to follow it. */
 export function fineness(x: number, z: number): number {
+  if (!SKOPJE) return 1;
   const [u, w] = inPlateau(x, z);
   if (u > WEST + 4 || u < EAST - 4 || w < SOUTH - 4 || w > NORTH + 4) return 1;
   if (u > -8 && u < 52 && w > -28 && w < -22) return 8;
@@ -61,6 +64,7 @@ export function fineness(x: number, z: number): number {
 
 /** Whether it comes near a square of the city. */
 export function hasPlateau(x0: number, z0: number, size: number): boolean {
+  if (!SKOPJE) return false;
   const reach = 100;
   return (
     ENTRANCE.x > x0 - reach &&

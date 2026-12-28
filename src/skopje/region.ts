@@ -10,7 +10,7 @@ import { Traffic } from '../life/traffic';
 import { Signals } from '../render/city/signals';
 import { warm } from '../render/pipeline';
 import { createSky } from '../render/sky';
-import { SKOPJE_COURSES } from '../race/courses';
+import { SAN_FRANCISCO_COURSES, SKOPJE_COURSES } from '../race/courses';
 import type { SpawnId } from '../world/world';
 import { City } from './city';
 import { Crew } from './crew';
@@ -19,12 +19,14 @@ import { CityLamps } from './lamps';
 import { CityFolk } from './folk';
 import { Lay, Lie, LIFT } from './lie';
 import { SIGHTS } from './places';
+import { BAY_SIGHTS } from './bay';
 import { CityPlan } from './plan';
 import { unpack } from './read';
 import { Turf } from './turf';
 import { Land } from './tile';
 import { CityStreets } from './streets';
 import { Shop } from './work';
+import { CITY, FOLDER, SKOPJE } from './where';
 import { SkopjeWorld } from './world';
 
 const SHOTS: Partial<Record<SpawnId, Shot>> = {
@@ -34,17 +36,17 @@ const SHOTS: Partial<Record<SpawnId, Shot>> = {
 const SHOT: Shot = { yaw: 2.6, pitch: 0.12, distance: 8.6, fov: 46 };
 
 async function fetched(name: string): Promise<Response> {
-  const answer = await fetch(`${import.meta.env.BASE_URL}skopje/${name}`);
+  const answer = await fetch(`${import.meta.env.BASE_URL}${FOLDER}${name}`);
   if (!answer.ok) throw new Error(`${name} is not to be had: ${answer.status}`);
   return answer;
 }
 
 export async function raiseSkopje(site: Site): Promise<Region> {
   const { renderer, scene, settings, helpers, progress } = site;
-  progress(0.05, 'Unfolding the map of Skopje');
+  progress(0.05, `Unfolding the map of ${CITY.name}`);
   const drawn = async (name: string): Promise<ImageBitmap> =>
     createImageBitmap(await (await fetched(name)).blob(), { colorSpaceConversion: 'none' });
-  const [bytes, around, town, all] = await Promise.all([
+  const [bytes, around, town, wide] = await Promise.all([
     fetched('city.sk')
       .then((r) => r.arrayBuffer())
       .then(unpack),
@@ -52,19 +54,19 @@ export async function raiseSkopje(site: Site): Promise<Region> {
       .then((r) => r.arrayBuffer())
       .then(unpack),
     drawn('far.webp'),
-    drawn('wide.webp'),
+    CITY.town ? drawn('wide.webp') : null,
   ]);
   let shop: Shop | null = null;
   const crew = new Crew(helpers, bytes, () => (shop ??= new Shop(new Lie(bytes))));
   const models = crew.ask('models', async () => null);
-  progress(0.2, 'Following the Vardar');
+  progress(0.2, SKOPJE ? 'Following the Vardar' : 'Laying out the streets');
   await breathe();
   const lie = new Lie(bytes);
   const world = new SkopjeWorld(lie);
 
-  progress(0.3, 'Raising Vodno');
+  progress(0.3, SKOPJE ? 'Raising Vodno' : 'Raising the hills');
   await breathe();
-  const pictures = { town, all };
+  const pictures = { town, all: wide ?? town };
   const distance = new Distance(lie, pictures, around);
   const city = new City(world, crew, distance, await models);
   scene.add(distance.group, city.group, createSky());
@@ -80,15 +82,17 @@ export async function raiseSkopje(site: Site): Promise<Region> {
     people,
     animals: new Animals(world, people, true),
     plumes: [],
-    shows: [
-      { x: -110, y: 190, z: 148 },
-      { x: 20, y: 200, z: -470 },
-    ],
+    shows: SKOPJE
+      ? [
+          { x: -110, y: 190, z: 148 },
+          { x: 20, y: 200, z: -470 },
+        ]
+      : [{ x: 1500, y: 160, z: -1300 }],
     above: [],
     below: [],
   });
   scene.add(life.group);
-  const racing = new Racing(streets, SKOPJE_COURSES);
+  const racing = new Racing(streets, SKOPJE ? SKOPJE_COURSES : SAN_FRANCISCO_COURSES);
   const lamps = new CityLamps(world, city);
 
   const from = world.spawn(settings.spawn);
@@ -157,7 +161,7 @@ export async function raiseSkopje(site: Site): Promise<Region> {
     world,
     scenery,
     plan: new CityPlan(lie, city, pictures),
-    sights: SIGHTS,
+    sights: SKOPJE ? SIGHTS : BAY_SIGHTS,
     lamplight: lamps.light,
     lamps,
     alone: false,

@@ -1,11 +1,10 @@
-"""Reads the files in `public/skopje` back, and writes them again just as they were."""
+"""Reads the finished files of a city back, and writes them again just as they were."""
 import gzip, os
 import numpy as np
-from common import first
 from pack import Writer
+from where import OUT, X0, X1, Z0, Z1, first
 
-OUT = os.environ.get('SKOPJE_OUT') or os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'public', 'skopje')
-X0, X1, Z0, Z1, TILE, UNIT = -23552, 13312, -18944, 9728, 512, 16
+TILE, UNIT = 512, 16
 NX, NZ = (X1 - X0) // 8 + 1, (Z1 - Z0) // 8 + 1
 
 # Heights are kept as what is left once a smooth surface over every eighth of them has been taken off. Where nobody

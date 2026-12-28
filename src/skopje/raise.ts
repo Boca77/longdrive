@@ -8,6 +8,8 @@ import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../rend
 import { CANVAS, inBazaar, WOODS } from './bazaar';
 import { greenhouse } from './farm';
 import { garage, over, stand } from './levels';
+import { bayfront } from './bayfront';
+import { putGolden } from './golden';
 import { putSeen, trimSeen } from './fronts';
 import type { Lie } from './lie';
 import { CURTAIN, DARK_GLASS, LEAD, STONE } from './look';
@@ -18,6 +20,7 @@ import { sunned } from './looks';
 import { putSites } from './sites';
 import { signOn } from './signs';
 import { tag } from './tags';
+import { SKOPJE } from './where';
 import { type House, Kind, type Rings, Roof, type Tile, Tint } from './tile';
 
 export { LEAD, STONE };
@@ -63,7 +66,13 @@ const SIGNS = hues(0xc4302b, 0x2f5f9e, 0x2f7d4f, 0xe0a52e, 0x3a3b40, 0xefe8da, 0
 const OFFICES = hues(0xd8d2c6, 0xbcc6c9, 0xc9bda9, 0xb9b2a8);
 const HALLS = hues(0xcfcac0, 0xb8c0c2, 0xa7b3b8, 0xc9b79c, 0xd6cdbd);
 const OLD = hues(0xf1e8d6, 0xe8d8b8, 0xf5eee0, 0xe2cba2, 0xd9c3a5);
-const TILES = hues(0xa9624a, 0x9b5642, 0xb27252, 0x8f5846, 0x82604f, 0xac6d50);
+/** Clay in Skopje; elsewhere shingles, grey and brown. */
+const TILES = SKOPJE
+  ? hues(0xa9624a, 0x9b5642, 0xb27252, 0x8f5846, 0x82604f, 0xac6d50)
+  : hues(0x6f6a66, 0x7d756d, 0x5f5d5e, 0x857a6e, 0x74685e, 0x8b857d);
+/** Glass and stone of the towers downtown. */
+const PANES = hues(0x7f9aa6, 0x6f8794, 0x8ba3a8, 0x5f7680, 0x93a9b3);
+const STONES = hues(0xcfc8ba, 0xbdb6a9, 0xd9d4c9, 0xa8937f, 0x9c8a7c, 0xc7bca8, 0xb3b1ab);
 const TAR = hues(0x94928e, 0x868482, 0xa09e99, 0x8d8a86);
 const SHEETS = hues(0x9fa8aa, 0xb4b5b0, 0x8f9da3, 0xa9927c);
 const PLINTH = rgb(0xa89b8d);
@@ -464,6 +473,15 @@ function usual(h: House, away: number): Dress {
         roof: tar,
       };
     case Kind.Tower:
+      // Offices of glass and stone in San Francisco, and no blocks of concrete.
+      if (!SKOPJE)
+        return {
+          storey: 3.8,
+          style: some(1) < 0.42 ? 0 : some(1) < 0.75 ? 3 : 4,
+          shops: false,
+          wall: some(1) < 0.42 ? pick(PANES, s) : pick(STONES, s),
+          roof: tar,
+        };
       return {
         storey: 3,
         style: some(1) < 0.7 ? 2 : 3,
@@ -510,7 +528,8 @@ function usual(h: House, away: number): Dress {
     case Kind.Works:
       return {
         storey: 5,
-        style: some(1) < 0.45 ? 3 : BLANK,
+        // The towers of a bridge have no windows.
+        style: some(1) < 0.45 && (SKOPJE || h.top < 60) ? 3 : BLANK,
         shops: false,
         wall: pick(HALLS, s),
         roof: pick(SHEETS, s >> 2),
@@ -579,7 +598,7 @@ function named(g: GeoBuilder, h: House, p: Plot): void {
 const SLOPE = 0.42;
 
 /** Houses that nobody has plastered yet. */
-const isBare = (h: House): boolean => h.kind === Kind.House && hash2(h.seed, 41, 7) < 0.13;
+const isBare = (h: House): boolean => SKOPJE && h.kind === Kind.House && hash2(h.seed, 41, 7) < 0.13;
 
 /** Where the ground floor begins: on a slope the upper side is let into the hill. */
 function footOf(p: Plot, shops: boolean): number {
@@ -619,7 +638,8 @@ function put(y: Yard, h: House, p: Plot): void {
     return;
   }
   if (h.kind === Kind.Church) {
-    shrine(y, p, true);
+    if (SKOPJE) shrine(y, p, true);
+    else chapel(y, p);
     return;
   }
   if (h.look) {
@@ -650,7 +670,8 @@ function put(y: Yard, h: House, p: Plot): void {
           : PANELS);
     y.round(p.rings, from + shop, p.top, 1, 1 + n, look.style, made, wall);
   }
-  if (h.kind === Kind.Tower || h.kind === Kind.Wall) ribs(y, p, from + shop, wall);
+  if (!SKOPJE && h.kind === Kind.Tower) crowned(y, p, wall);
+  else if (h.kind === Kind.Tower || h.kind === Kind.Wall) ribs(y, p, from + shop, wall);
   const pitch = h.roof === Roof.Hip || h.roof === Roof.Gable;
   if (pitch && p.square && p.wide < 13) y.pitched(p, p.top, SLOPE, h.roof === Roof.Gable, roof, wall);
   else if (pitch && y.sloped(p.rings, p.top, SLOPE, roof)) return;
@@ -714,6 +735,15 @@ function lanterns(y: Yard, p: Plot, roof: Rgb): void {
     }
   }
   g.reset();
+}
+
+/** What stands on the roof of a tower of offices: machines behind a wall that is set back. */
+function crowned(y: Yard, p: Plot, wall: Rgb): void {
+  if (!p.square || p.wide < 7) return;
+  const [l, w, high] = [p.long * 0.62, p.wide * 0.62, 3.5 + (p.house.seed % 4)];
+  y.solid.at = frame(p.x, p.top, p.z, p.angle);
+  y.solid.box(-l, 0, -w, l, high, w, shade(wall, 0.85), { top: shade(wall, 0.6) });
+  y.solid.reset();
 }
 
 /** How far apart the walls between the flats are that show on the outside of towers. */
@@ -835,6 +865,28 @@ function shrine(y: Yard, p: Plot, church: boolean): void {
   }
 }
 
+/** A church of the west that nobody has built by hand: a hall under a ridge, and a tower with a spire at one end. */
+function chapel(y: Yard, p: Plot): void {
+  const { house: h } = p;
+  const wall = pick(hues(0xd9d2c4, 0xb9a48c, 0xc9c5bd, 0xa8826a), h.seed);
+  const roof = pick(TILES, h.seed);
+  y.stop(p);
+  y.round(p.rings, p.low - 0.5, p.top, 0, Math.max(1, Math.round((p.top - p.low) / 4.5)), 4, h.seed, wall);
+  if (p.square && p.wide < 13) y.pitched(p, p.top, 0.7, true, roof, wall);
+  else if (!y.sloped(p.rings, p.top, SLOPE, roof)) y.cap(p.rings, p.top, roof);
+  if (p.long < 7 || !p.square) return;
+  const [c, s] = [Math.cos(p.angle), Math.sin(p.angle)];
+  const half = Math.min(2.4, p.wide * 0.4);
+  const [x, z] = [p.x + c * (p.long - half - 0.2), p.z + s * (p.long - half - 0.2)];
+  const high = Math.min(p.wide, 13) * 0.7 + 5;
+  y.solid.at = frame(x, p.top - 1, z, p.angle);
+  y.solid.box(-half, 0, -half, half, high, half, wall);
+  y.solid.reset();
+  const up = p.top - 1 + high;
+  y.solid.cylinder(x, up, z, half, up + half * 3, 0.08, 8, roof, { cap: false });
+  y.cross(x, up + half * 3, z, 1.5, p.angle);
+}
+
 /** What a square of the city looks like from any distance. */
 export interface Shell {
   panes: Bare | null;
@@ -853,7 +905,8 @@ export function raise(lie: Lie, tile: Tile): Shell {
   }
   putMonuments(lie, tile, y);
   putSites(tile, y);
-  putNets(tile, y);
+  if (SKOPJE) putNets(tile, y);
+  else putGolden(lie, tile, y);
   return {
     panes: y.panes.empty ? null : strip(y.panes.build()),
     solid: y.solid.empty ? null : strip(y.solid.build()),
@@ -885,6 +938,17 @@ export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBu
         top: rgb(0x4a4446),
       });
       g.reset();
+    }
+    if (!SKOPJE) {
+      const dress = dressOf(h, Math.hypot(p.x, p.z));
+      shopfronts(g, h, p);
+      bayfront(g, lie, h, p, some, {
+        foot: footOf(p, dress.shops),
+        storey: dress.storey,
+        wall: dress.wall,
+        shops: dress.shops,
+      });
+      continue;
     }
     if (h.kind === Kind.House && !h.shops) homely(g, h, p, some);
     const flats = h.kind === Kind.Flats || h.kind === Kind.Tower || h.kind === Kind.Wall;
@@ -967,7 +1031,7 @@ function homely(g: GeoBuilder, h: House, p: Plot, some: (n: number) => number): 
       g.quad([u - 0.5, 0.02, 0.08], [u + 0.5, 0.02, 0.08], [u + 0.5, 2.12, 0.08], [u - 0.5, 2.12, 0.08], c);
       shelf(g, u - 1, 2.4, u + 1, 2.52, 1.1, rgb(0xb0a99d), shade(look.roof, 0.95));
       shelf(g, u - 0.85, -0.5, u + 0.85, 0, 1, rgb(0xa9a297));
-    } else if (w.long > 4 && some(k + 60) < 0.4) {
+    } else if (SKOPJE && w.long > 4 && some(k + 60) < 0.4) {
       cooler(g, w.long * (some(k + 70) - 0.5) * 0.6, step * Math.min(n - 1, 1) + 1.9);
     }
     g.reset();
