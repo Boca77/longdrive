@@ -5,6 +5,10 @@ import type { Water } from '../render/springs';
 import { layTrees, type Trees } from '../render/foliage';
 import { Decks, layDecks } from './deck';
 import { AREA, Lay, type Lie, TILE } from './lie';
+import { fire } from './clay';
+import { gather } from './gather';
+import type { Mould } from './casts';
+import { mould } from './sculptures';
 import { enclose } from './garden';
 import { layGround, layStreets, picture, stepFor } from './pave';
 import { type Batch, crowded, erect, fence, plant, TAKEN } from './plant';
@@ -39,6 +43,8 @@ export interface Body {
   hard: Float32Array;
   /** Fountains, by the yard they were built in. */
   springs: Water[];
+  /** Statues, see `casts.ts`. */
+  casts: Batch[];
   /** For the map in the corner, {@link PLAN} dots to the side. */
   plan: Uint8ClampedArray<ArrayBuffer>;
 }
@@ -56,6 +62,7 @@ export interface Skin {
   laid: Uint8Array;
   land: Uint8Array;
   hard: Float32Array;
+  casts: Batch[];
 }
 
 export const CELLS = 4;
@@ -67,6 +74,8 @@ export interface Makes {
   models: { order: null; made: Trees };
   body: { order: Order; made: Body };
   skin: { order: Order; made: Skin };
+  /** The model of a statue, by its name, from close by and from further off. */
+  cast: { order: Mould; made: Bare[] };
 }
 export type Task = keyof Makes;
 export interface Order {
@@ -90,6 +99,11 @@ export class Shop {
 
   do<T extends Task>(task: T, order: Makes[T]['order']): Makes[T]['made'] {
     if (task === 'models') return layTrees() as Makes[T]['made'];
+    if (task === 'cast') {
+      const { name, fine } = order as Mould;
+      const clay = mould(name);
+      return (fine ? [1] : [2.1, 4.3]).map((coarse) => fire(clay, coarse)) as Makes[T]['made'];
+    }
     const o = order as Order;
     return (task === 'body' ? this.body(o) : this.skin(o)) as Makes[T]['made'];
   }
@@ -139,6 +153,7 @@ export class Shop {
       plants: plant(lie, tile, laid),
       hard: new Float32Array([...shell.hard, ...old.hard, ...decks.hard]),
       springs: [shell.springs.all, old.springs.all],
+      casts: gather([...shell.casts, ...old.solid.casts]),
       plan: chart(tile, laid),
     };
   }
@@ -173,6 +188,7 @@ export class Shop {
       laid: laid.slice(),
       land: tile.land.slice(),
       hard: new Float32Array(cells.flatMap((c) => c.hard)),
+      casts: gather(cells.flatMap((c) => c.solid.casts)),
     };
   }
 }

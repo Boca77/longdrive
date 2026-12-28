@@ -20,7 +20,16 @@ import {
 } from 'three';
 
 /** The layers, and how many metres each goes on for before it starts again. */
-export const GRAINS = { tar: 0, wall: 1, turf: 2, soil: 3, concrete: 4, rock: 5, bark: 6 } as const;
+export const GRAINS = {
+  tar: 0,
+  wall: 1,
+  turf: 2,
+  soil: 3,
+  concrete: 4,
+  rock: 5,
+  bark: 6,
+  gravel: 7,
+} as const;
 export type Grain = keyof typeof GRAINS;
 export const SPAN: Record<Grain, number> = {
   tar: 3.4,
@@ -30,6 +39,7 @@ export const SPAN: Record<Grain, number> = {
   concrete: 3,
   rock: 7,
   bark: 1.5,
+  gravel: 1.7,
 };
 /** The colours that a photograph varies between, as `build.py` tells them: how much of each comes and goes. */
 const TINT: Record<Grain, readonly [number, number, number]> = {
@@ -40,6 +50,7 @@ const TINT: Record<Grain, readonly [number, number, number]> = {
   concrete: [0.092, 0.012, -0.104],
   rock: [1.197, 0.218, -1.415],
   bark: [1.072, -0.121, -0.951],
+  gravel: [0.288, 0.005, -0.293],
 };
 /** How deep the bumps are, and how far light and dark lie apart. */
 const DEPTH: Record<Grain, readonly [number, number]> = {
@@ -50,6 +61,7 @@ const DEPTH: Record<Grain, readonly [number, number]> = {
   concrete: [0.8, 1.1],
   rock: [1.1, 1.5],
   bark: [0.9, 1.5],
+  gravel: [1.0, 1.7],
 };
 
 const VERT = /* glsl */ `
@@ -213,8 +225,8 @@ export function layGrain(renderer: WebGLRenderer, data: Uint8Array, size: number
   uGrain.value = texture;
 }
 
-/** What each layer is drawn as: concrete as plaster, rock and bark as soil. */
-const DRAWN = [0, 1, 2, 3, 1, 3, 3];
+/** What each layer is drawn as: concrete as plaster, rock, bark and gravel as soil. */
+const DRAWN = [0, 1, 2, 3, 1, 3, 3, 3];
 
 /** Draws them all. `size` is the number of dots to the side. */
 export function drawGrain(renderer: WebGLRenderer, size: number): void {

@@ -9,6 +9,7 @@ import { type GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { BRONZE, figure, lion, MARBLE, rider, throned } from './figures';
 import { COBBLES, HERO } from './inlay';
 import { candelabra, columns, DARK, type Spot, stop, within } from './masonry';
+import { pedestal, relief, rotund } from './plinths';
 import type { Yard } from './raise';
 import { BRICK, first, FIRST, foot, GAP, HEAD, ofSquare, RUN, second, SHORE, SQUARE } from './terrace';
 
@@ -19,7 +20,6 @@ const LEDGE = rgb(0xcfc8ba);
 const LIMESTONE = rgb(0xc9c0ab);
 const VAULT = rgb(0xa8604a);
 const ORANGE = rgb(0xc08e69);
-const RELIEF = rgb(0x3d3a36);
 const WATER = rgb(0x6fc3c8);
 const GRATE = rgb(0x5d5f60);
 const IRON = rgb(0x26332d);
@@ -290,16 +290,7 @@ const warrior: Put = (y, p, h) => {
     // The drum with the battles on it, and eight soldiers round its foot.
     g.cylinder(0, 1.2, 0, 4.3, 1.9, 4.1, 24, shade(BRONZE, 0.7));
     g.cylinder(0, 1.9, 0, 3.75, 3.8, 3.6, 24, shade(BRONZE, 0.62));
-    for (let i = 0; i < 20; i++) {
-      const a = (i / 20) * Math.PI * 2;
-      const [c, s] = [Math.cos(a) * 3.72, Math.sin(a) * 3.72];
-      g.beam(
-        [c, 2, s],
-        [c * 0.985, 3.5 - (i % 3) * 0.25, s * 0.985],
-        0.2,
-        shade(BRONZE, 0.74 + (i % 2) * 0.14),
-      );
-    }
+    relief(g, 3.66, 1.9, 1.85, 28, shade(BRONZE, 0.85));
     g.cylinder(0, 3.8, 0, 3.8, 4.05, 3.8, 24, shade(BRONZE, 0.8));
     for (let i = 0; i < 8; i++) {
       const a = ((i + 0.5) / 8) * Math.PI * 2;
@@ -313,16 +304,15 @@ const warrior: Put = (y, p, h) => {
       [8.6, 9.5],
       [11.1, 12],
     ] as const)
-      g.cylinder(0, a, 0, 2.38, b, 2.36, 24, RELIEF, { cap: false });
+      g.cylinder(0, a, 0, 2.38, b, 2.36, 32, shade(BRONZE, 0.55), { cap: false });
     // Reliefs between the rings.
-    for (let i = 0; i < 14; i++)
-      for (const u of [7.2, 9.7, 12.2]) {
-        const a = ((i + (u > 9 ? 0.5 : 0)) / 14) * Math.PI * 2;
-        const [c, s] = [Math.cos(a) * 2.24, Math.sin(a) * 2.24];
-        g.beam([c, u, s], [c, u + 1.1 + (i % 3) * 0.07, s], 0.12, shade(white, 0.88));
-      }
+    for (const [u, n] of [
+      [7.05, 18],
+      [9.55, 17],
+    ] as const)
+      relief(g, 2.2, u, 1.5, n, shade(white, 0.9));
     // The disc he stands on, fluted round its edge and dark below.
-    g.cylinder(0, 13.2, 0, 2.3, 14, 4.9, 32, RELIEF, { cap: false });
+    g.cylinder(0, 13.2, 0, 2.3, 14, 4.9, 32, shade(stone, 0.62), { cap: false });
     g.cylinder(0, 14, 0, 4.9, 14.25, 5.7, 32, stone, { cap: false });
     g.cylinder(0, 14.25, 0, 5.7, 15.25, 5.8, 32, white);
     for (let i = 0; i < 40; i++) {
@@ -330,7 +320,7 @@ const warrior: Put = (y, p, h) => {
       const [c, s] = [Math.cos(a) * 5.76, Math.sin(a) * 5.76];
       g.beam([c, 14.35, s], [c, 15.1, s], 0.1, shade(white, 0.86));
     }
-    rider(g, -0.8, 15.25, 0, 7, 0.55, 0, BRONZE);
+    rider(g, -0.8, 15.25, 0, 7, 0.55, 0, BRONZE, true, true);
     for (let i = 0; i < 4; i++) {
       // Lions that sit on the steps and look out, and lions on volutes that spit into the water.
       const a = ((i + 0.5) / 4) * Math.PI * 2;
@@ -341,7 +331,8 @@ const warrior: Put = (y, p, h) => {
       const b = a + Math.PI / 4;
       const [e, f] = [Math.cos(b), Math.sin(b)];
       g.beam([e * 11.6, 0.9, f * 11.6], [e * 8.6, 1.9, f * 8.6], 0.75, white);
-      g.cylinder(e * 8.5, 0.9, f * 8.5, 0.95, 2.4, 0.85, 12, white);
+      g.cylinder(e * 8.5, 0.9, f * 8.5, 0.95, 2.4, 0.85, 20, white);
+      g.beam([e * 8.5, 1.6, f * 8.5], [e * 11.1, 1.6, f * 11.1], 0.74, white);
       lion(g, e * 9.6, 2.35, f * 9.6, 1.6, b + Math.PI, BRONZE);
       arc([e * 8.2, 3.6, f * 8.2], [e * 5.6, 1.5, f * 5.6], 0.25);
     }
@@ -418,34 +409,12 @@ const banner: Put = (y, p, h) => {
   y.block(p.x, p.z, 0.6, 0.6, 0, h - 1, h + 25);
 };
 
-/** A round foot of orange marble with a band of bronze about it. */
-function drum(g: GeoBuilder, high: number, r: number): void {
-  g.cylinder(0, -0.8, 0, r + 0.55, 0.3, r + 0.55, 24, shade(ORANGE, 0.8));
-  g.cylinder(0, 0.3, 0, r + 0.3, 0.55, r + 0.12, 24, ORANGE, { cap: false });
-  g.cylinder(0, 0.55, 0, r, high * 0.3, r, 24, ORANGE, { cap: false });
-  g.cylinder(0, high * 0.3, 0, r + 0.02, high * 0.64, r + 0.02, 24, RELIEF, { cap: false });
-  for (let i = 0; i < 16; i++) {
-    const a = (i / 16) * Math.PI * 2;
-    const [c, s] = [Math.cos(a) * r, Math.sin(a) * r];
-    g.beam(
-      [c, high * 0.33, s],
-      [c, high * 0.6 - (i % 3) * 0.1, s],
-      0.12,
-      shade(BRONZE, 0.5 + (i % 2) * 0.15),
-    );
-  }
-  g.cylinder(0, high * 0.62, 0, r + 0.12, high * 0.68, r + 0.12, 24, ORANGE, { cap: false });
-  g.cylinder(0, high * 0.68, 0, r * 0.97, high - 0.45, r * 0.94, 24, shade(ORANGE, 1.05), { cap: false });
-  g.cylinder(0, high - 0.45, 0, r * 0.94, high - 0.25, r + 0.22, 24, ORANGE, { cap: false });
-  g.cylinder(0, high - 0.25, 0, r + 0.22, high, r + 0.22, 24, shade(ORANGE, 1.08));
-}
-
 /** Goce Delčev and Dame Gruev, on horseback. They look at the warrior. */
 const revolutionary =
   (arm: 'up' | 'down'): Put =>
   (y, p, h) => {
     within(y, p, h, (g) => {
-      drum(g, 3.7, 1.65);
+      rotund(g, 1.6, 3.7, ORANGE, true);
       rider(g, -0.25, 3.7, 0, 2.75, 0, 0, shade(BRONZE, 0.86), arm === 'up');
     });
     y.block(p.x, p.z, 1.7, 1.7, p.angle, h - 1, h + 7);
@@ -456,7 +425,7 @@ const standing =
   (tall: number, high = 2.6): Put =>
   (y, p, h) => {
     within(y, p, h, (g) => {
-      drum(g, high, 1.05);
+      rotund(g, 0.98, high, ORANGE, true);
       figure(g, 0, high, 0, tall, 0, shade(BRONZE, 0.86));
     });
     y.block(p.x, p.z, 1.2, 1.2, p.angle, h - 1, h + high + tall);
@@ -468,14 +437,7 @@ const emperor =
   (y, p, h) => {
     const w = size * 0.62;
     within(y, p, h, (g) => {
-      for (const [d, a, b] of [
-        [0.9, -0.8, 0.25],
-        [0.55, 0.25, 0.5],
-      ] as const)
-        g.box(-w - d, a, -w - d, w + d, b, w + d, shade(MARBLE, 0.9));
-      g.box(-w, 0.5, -w, w, high - 0.3, w, MARBLE, { base: shade(MARBLE, 0.88) });
-      g.box(w, high * 0.3, -w * 0.7, w + 0.04, high * 0.75, w * 0.7, shade(MARBLE, 0.8));
-      g.box(-w - 0.2, high - 0.3, -w - 0.2, w + 0.2, high, w + 0.2, MARBLE, { bottom: true });
+      pedestal(g, w, w, high, MARBLE, { steps: 3 });
       throned(g, 0, high, 0, size, 0, shade(MARBLE, 1.02));
     });
     y.block(p.x, p.z, w + 0.3, w + 0.3, p.angle, h - 1, h + high + size);
@@ -485,7 +447,7 @@ const emperor =
 const boatmen: Put = (y, p, h) => {
   within(y, p, h, (g) => {
     g.cylinder(0, -0.6, 0, 3, 0.35, 2.9, 18, shade(MARBLE, 0.8));
-    drum(g, 2.3, 1.9);
+    rotund(g, 1.85, 2.3, ORANGE, true);
     const pose = ['up', 'point', 'down', 'fist', 'down', 'up'] as const;
     pose.forEach((arm, i) => {
       const a = (i / 6) * Math.PI * 2;

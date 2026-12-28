@@ -252,7 +252,7 @@ export class SkopjeWorld extends World {
         const [x, y, z] = [m[o + 12]!, m[o + 13]!, m[o + 14]!];
         const yaw = -Math.atan2(-m[o + 2]!, m[o]!);
         const place = (): number => {
-          this.loose.set(this.count, { square, kind: b.kind, i });
+          this.loose.set(this.count, { square, kind: b.kind as ModelKind, i });
           return this.count++;
         };
         if (b.kind === 'pole') {

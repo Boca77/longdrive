@@ -152,7 +152,7 @@ vec4 hazed() {
     #endif
     // Exponential haze that thins with altitude, taking on the colour of the sky behind it.
     float y = uEye.y + dir.y * dist * 0.5;
-    float density = 0.00062 * uHaze * exp(-max(y, 0.0) * 0.006);
+    float density = 0.0005 * uHaze * exp(-max(y, 0.0) * 0.006);
     float f = 1.0 - exp(-pow(dist * density, 1.18));
     vec3 haze = skyColor(normalize(vec3(dir.x, abs(dir.y) * 0.35 + 0.015, dir.z)));
     c = mix(c, haze * vec3(0.94, 0.98, 1.04), f * 0.94);
@@ -190,7 +190,7 @@ void main() {
   vec3 dx = abs(l - z) < abs(r - z) ? p - spot(here - ex, l) : spot(here + ex, r) - p;
   vec3 dy = abs(b - z) < abs(t - z) ? p - spot(here - ey, b) : spot(here + ey, t) - p;
   vec3 n = normalize(cross(dx, dy));
-  float reach = clamp(0.55 + z * 0.028, 0.55, 4.5);
+  float reach = clamp(0.6 + z * 0.036, 0.6, 6.0);
   float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float angle = turn * 6.28318;
   float hidden = 0.0;
@@ -210,7 +210,7 @@ void main() {
     jut += max(-up - 0.08, 0.0) * counts * step(far, reach);
   }
   float fade = 1.0 - smoothstep(260.0, 420.0, z);
-  float open = 1.0 - clamp(hidden / 12.0 * 2.5, 0.0, 1.0) * fade;
+  float open = 1.0 - clamp(hidden / 12.0 * 3.1, 0.0, 1.0) * fade;
   outColor = vec4(open, min(jut / 12.0 * 0.5, 0.16) * fade * open, 0.0, 1.0);
 }
 `;
@@ -338,8 +338,8 @@ vec3 film(vec3 c) {
   vec3 x4 = x2 * x2;
   c = 15.5 * x4 * x2 - 40.14 * x4 * c + 31.96 * x4 - 6.868 * x2 * c + 0.4298 * x2 + 0.1191 * c - 0.00232;
   // Developed with more bite and a little more colour than the plain curve, as a camera would.
-  c = pow(max(c, 0.0), vec3(1.55));
-  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.16);
+  c = pow(max(c, 0.0), vec3(1.72));
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.12);
   c = mat3(1.127101, -0.141330, -0.141330, -0.110607, 1.157824, -0.110607, -0.016494, -0.016494, 1.251936) * c;
   c = pow(max(c, 0.0), vec3(2.2));
   return clamp(mat3(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187) * c, 0.0, 1.0);

@@ -5,12 +5,13 @@ import { hash2 } from '../core/math';
 import { type Bare, strip } from '../render/bake';
 import { BLANK, FacadeBuilder, HOLLOW, PANELS, PLAIN, SHOPS } from '../render/city/facade';
 import { Springs } from '../render/springs';
-import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
+import { blend, type Cast, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { CANVAS, inBazaar, WOODS } from './bazaar';
 import { greenhouse } from './farm';
 import { garage, over, stand } from './levels';
 import { bayfront } from './bayfront';
 import { putGolden } from './golden';
+import { aloft, cooler, coping, dish, fitted, flowers, gutter, plumbed, washing } from './fittings';
 import { putSeen, trimSeen } from './fronts';
 import type { Lie } from './lie';
 import { CURTAIN, DARK_GLASS, LEAD, STONE } from './look';
@@ -896,6 +897,8 @@ export interface Shell {
   /** See `Yard.hard`. */
   hard: Float32Array;
   springs: Springs;
+  /** See `GeoBuilder.cast`. */
+  casts: Cast[];
 }
 
 export function raise(lie: Lie, tile: Tile): Shell {
@@ -915,6 +918,7 @@ export function raise(lie: Lie, tile: Tile): Shell {
     solid: y.solid.empty ? null : strip(y.solid.build()),
     hard: new Float32Array(y.hard),
     springs: y.springs,
+    casts: y.solid.casts,
   };
 }
 
@@ -927,6 +931,7 @@ export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBu
     const g = near(p.x, p.z);
     if (h.name) named(g, h, p);
     sprayed(g, h, p);
+    fittings(g, h, p);
     if (h.look) {
       trimSeen(g, h, p, h.look, footOf(p, h.look.foot === 'shops'));
       if (h.look.foot === 'plain') entrances(g, h, p);
@@ -967,6 +972,7 @@ export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBu
       g.box(u - 2.2, 0, -1.6, u + 2.2, 2.4, 1.6, shade(CREAM, 0.9), { top: pick(TAR, h.seed) });
       if (some(5) < 0.6) g.box(-u - 0.9, 0, 0.5, -u + 0.6, 1.1, 1.5, rgb(0x8f979a));
       if (some(6) < 0.5) g.beam([u, 2.4, 0], [u, 6.2, 0], 0.05, IRON);
+      aloft(g, p.long, p.wide, h.seed + Math.round(p.x));
       g.reset();
     }
     if (flats) balconies(g, lie, h, p, some, bannerOn(h, p, tile.houses));
@@ -986,7 +992,6 @@ const SPRAYED: Partial<Record<number, number>> = {
   [Kind.House]: 0.035,
 };
 const DOORS = hues(0x6a4630, 0x54382a, 0x8a8d8f, 0xe9e6df, 0x3f4a50);
-const COOLER = rgb(0xe9e6df);
 
 /** Stands a wall up: along x, with z out of it, from the height of its foot. */
 function face(g: GeoBuilder, w: ReturnType<typeof walls>[number], y: number): void {
@@ -994,17 +999,68 @@ function face(g: GeoBuilder, w: ReturnType<typeof walls>[number], y: number): vo
   g.at = frame(x, y, z, Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]));
 }
 
-/** The box outside that cools a room, with its fan. */
-function cooler(g: GeoBuilder, u: number, y: number): void {
-  shelf(g, u, y, u + 0.8, y + 0.55, 0.32, COOLER);
-  g.quad(
-    [u + 0.12, y + 0.08, 0.33],
-    [u + 0.52, y + 0.08, 0.33],
-    [u + 0.52, y + 0.47, 0.33],
-    [u + 0.12, y + 0.47, 0.33],
-    rgb(0x8c9092),
-  );
+/** Sorts of building that people live in, by how much they have hung on them. */
+const BUSY: Partial<Record<number, number>> = {
+  [Kind.Flats]: 1,
+  [Kind.Tower]: 1,
+  [Kind.Wall]: 1,
+  [Kind.House]: 0.35,
+  [Kind.Shop]: 0.5,
+  [Kind.Office]: 0.4,
+  [Kind.School]: 0.15,
+  [Kind.Public]: 0.15,
+  [Kind.Bazaar]: 0.2,
+};
+
+/** Sills, pipes, gutters and all the rest that is fixed to a house, see `fittings.ts`. */
+function fittings(g: GeoBuilder, h: House, p: Plot): void {
+  const busy = BUSY[h.kind];
+  if (busy === undefined || p.top - p.high < 2.4) return;
+  const look = dressOf(h, Math.hypot(p.x, p.z));
+  const from = footOf(p, look.shops);
+  const all = p.top - from;
+  const shop = look.shops && all > 3 ? Math.min(3.5, all) : 0;
+  const floors = Math.max(1, Math.round((all - shop) / look.storey));
+  const style = h.look ? 0 : look.style;
+  const pitch = h.roof === Roof.Hip || h.roof === Roof.Gable;
+  const square = p.square && (h.roof === Roof.Shallow || (pitch && p.wide < 13));
+  walls(p.rings).forEach((w, k) => {
+    if (w.long < 1.8) return;
+    face(g, w, from + shop);
+    const grid = {
+      long: w.long,
+      foot: shop + (from - p.low > 0.3 ? from - p.low : 0),
+      top: all - shop,
+      floors,
+      step: (all - shop) / floors,
+      style,
+      seed: h.seed + Math.round(p.x),
+      k,
+      own: h.seed,
+      wall: look.wall,
+    };
+    if (all - shop > 0.8) fitted(g, grid, SKOPJE ? busy : 0);
+    if (SKOPJE || !fronted(h)) plumbed(g, grid, SKOPJE ? busy : 0);
+    if (!pitch && !square && !h.look) coping(g, w.long, grid.top + 0.45);
+    if (pitch && !square) gutter(g, -w.long / 2 - 0.3, w.long / 2 + 0.3, grid.top - 0.15, 0.35);
+    g.reset();
+  });
+  if (!square) return;
+  const [slope, eaves] = pitch ? [SLOPE, 0.42] : [0.14, 0.2];
+  for (const [turn, l, d] of [
+    [0, p.long, p.wide],
+    [Math.PI, p.long, p.wide],
+    [Math.PI / 2, p.wide, p.long],
+    [-Math.PI / 2, p.wide, p.long],
+  ] as const) {
+    if (d === p.long && h.roof !== Roof.Hip) continue;
+    g.at = frame(p.x, p.top, p.z, p.angle + turn);
+    gutter(g, -l - eaves, l + eaves, -eaves * slope + 0.01, d + eaves);
+  }
+  g.reset();
 }
+/** Houses in San Francisco have fronts of their own, see `bayfront.ts`. */
+const fronted = (h: House): boolean => h.kind === Kind.House || h.kind === Kind.Flats;
 
 /** A front door under a little roof, floors that show in bare brick, and boxes that cool the rooms. */
 function homely(g: GeoBuilder, h: House, p: Plot, some: (n: number) => number): void {
@@ -1260,10 +1316,54 @@ function balconies(
           g.quad([a, l, d + 0.45], [b, l, d + 0.45], [b, t, 0.02], [a, t, 0.02], c);
           g.quad([b, l, d + 0.45], [a, l, d + 0.45], [a, t, 0.02], [b, t, 0.02], shade(c, 0.6));
         }
-        if (luck < 0.45) cooler(g, r + 0.25, y + 0.6);
+        if (luck < 0.45) cooler(g, r + 0.25, y + 0.6, i + f);
+        lived(g, l, r, y, d, step, h.seed * 5 + i * 31 + f * 7 + k, house || more >= 0.46);
       }
     }
     g.reset();
   });
   void lie;
 }
+
+/** What people keep on a balcony: washing, flowers, a rug over the rail, a dish. `open` if it has not been glazed in. */
+function lived(
+  g: GeoBuilder,
+  l: number,
+  r: number,
+  y: number,
+  d: number,
+  step: number,
+  seed: number,
+  open: boolean,
+): void {
+  const luck = hash2(seed, 3, 19);
+  const more = hash2(seed, 4, 19);
+  if (luck < 0.24)
+    washing(g, l + 0.1, l + 0.1 + (r - l - 0.2) * (0.5 + more * 0.5), y + 0.86, d + 0.06, seed);
+  else if (luck < 0.44)
+    flowers(g, l + 0.2, l + 0.2 + (r - l - 0.4) * (0.35 + 0.65 * more), y + 0.95, d - 0.05, seed);
+  else if (luck < 0.52) {
+    // A rug to be beaten.
+    const u = l + 0.3 + more * Math.max(0, r - l - 1.6);
+    const c = pick(RUGS, seed);
+    for (const [e, tone] of [
+      [0, c],
+      [0.12, shade(CREAM, 0.8)],
+      [0.16, shade(c, 0.8)],
+    ] as const)
+      g.quad(
+        [u + e, y + 0.2 + e, d + 0.02 + e * 0.03],
+        [u + 1 - e, y + 0.2 + e, d + 0.02 + e * 0.03],
+        [u + 1 - e, y + 0.99 - e, d + 0.02 + e * 0.03],
+        [u + e, y + 0.99 - e, d + 0.02 + e * 0.03],
+        tone,
+      );
+  } else if (luck < 0.6) dish(g, more < 0.5 ? l + 0.3 : r - 0.3, y + 1.25, d - 0.1);
+  if (!open || more < 0.35) return;
+  // Chairs, crates and a cupboard that found no room inside, of which one sees the tops.
+  const u = l + 0.25 + more * Math.max(0, r - l - 1.4);
+  const high = 0.8 + 0.9 * hash2(seed, 5, 19);
+  g.box(u, y, 0.06, u + 0.5 + 0.4 * luck, y + Math.min(high, step - 0.7), 0.5, pick(JUNK, seed));
+}
+const RUGS = hues(0x8c3a30, 0x3d4f6b, 0x7a6a45, 0x5a2f3a);
+const JUNK = hues(0xd8d2c4, 0x7a5236, 0x8c9092, 0x4d5b52, 0xb08f62);

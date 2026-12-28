@@ -5,6 +5,7 @@ import { frame, type GeoBuilder, type P3, type Rgb, rgb, shade } from '../render
 import { SPECIES } from '../render/foliage';
 import type { TreeKind } from '../world/scatter';
 import { figure } from './figures';
+import { pedestal } from './plinths';
 import { Lay, LIFT, type Lie, TILE } from './lie';
 import { CONCRETE, STEEL } from './look';
 import { CARS } from './parked';
@@ -32,9 +33,12 @@ export const MODELS = [
 ] as const;
 export type ModelKind = (typeof MODELS)[number] | TreeKind;
 
+/** A statue by the name of its model, and how many times as large as life it is in powers of two. */
+export type CastKind = `cast:${string}@${number}`;
+
 /** Copies of one model, sorted by the small squares of the map they stand in. */
 export interface Batch {
-  kind: ModelKind;
+  kind: ModelKind | CastKind;
   /** Sixteen numbers for each. */
   matrices: Float32Array;
   colors: Float32Array | null;
@@ -433,7 +437,7 @@ export function erect(lie: Lie, tile: Tile, y: Yard): void {
         const tall = 1.9 + 1.2 * hash2(Math.round(t.x), Math.round(t.z), 4);
         const bronze = rgb(0x5c5140);
         g.at = frame(t.x, h, t.z, t.angle);
-        g.box(-0.75, -0.3, -0.75, 0.75, 1.35, 0.75, rgb(0xd9d0c2), { base: rgb(0xbdb3a4) });
+        pedestal(g, 0.52, 0.52, 1.35, rgb(0xd9d0c2));
         const luck = hash2(Math.round(t.x), Math.round(t.z), 5);
         const arm = luck < 0.5 ? 'down' : luck < 0.7 ? 'point' : luck < 0.85 ? 'fist' : 'up';
         figure(g, 0, 1.35, 0, tall, 0, bronze, { arm, robe: luck * 7 - Math.floor(luck * 7) < 0.2 });

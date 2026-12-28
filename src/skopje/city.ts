@@ -20,6 +20,7 @@ import { createFountains } from '../render/fountains';
 import { handOver } from '../render/lod';
 import { surfaceMaterial } from '../render/materials';
 import { TREE_KINDS, type TreeKind } from '../world/scatter';
+import { Foundry } from './casts';
 import type { Crew } from './crew';
 import { Crowd } from './crowd';
 import type { Distance } from './distance';
@@ -72,6 +73,8 @@ const FLAT = Float32Array.from({ length: 256 }, (_, i) =>
 const LOW: readonly TreeKind[] = ['bush', 'vine', 'oleander'];
 /** Metres past where it is wanted at which a square is cleared away. */
 const LINGER = 220;
+/** Added to the number of a square for the statues that come with its skin. */
+const SKINS = 1e6;
 /** Fetched files kept for when one comes back. */
 const SHEETS = 48;
 
@@ -83,6 +86,8 @@ export class City {
   readonly group = new Group();
   readonly squares = new Map<number, Square>();
   readonly crowd = new Crowd();
+  private readonly foundry = new Foundry(this.crowd);
+  private casting = 0;
   /** Goes up whenever a square comes or goes. */
   version = 0;
   private near = 220;
@@ -167,6 +172,7 @@ export class City {
     this.shade = t.shadowDistance;
     this.fine = this.near * 0.85;
     const { crowd } = this;
+    this.foundry.setTier(t);
     for (const kind of TREE_KINDS) {
       const k = LOW.includes(kind) ? 0.6 : 1;
       crowd.setLimits(
@@ -274,9 +280,25 @@ export class City {
       for (const s of this.squares.values()) this.dim(s);
     }
     for (let i = 0; i < most && this.due.length; i++) this.due.shift()!();
+    this.cast();
     while (this.wanted.length && this.crew.free > 0 && this.due.length < 6) {
       const { square, task } = this.wanted.shift()!;
       void this.begin(square, task);
+      if (this.crew.alone) break;
+    }
+  }
+
+  /** Has the next statues modelled. Houses come first. */
+  private cast(): void {
+    while (this.crew.free > (this.wanted.length ? 2 : 0) && this.casting < (this.wanted.length ? 1 : 4)) {
+      const mould = this.foundry.next(this.eye.x, this.eye.z);
+      if (!mould) break;
+      this.casting++;
+      this.crew
+        .ask('cast', () => Promise.resolve(mould))
+        .then((levels) => this.due.push(() => this.foundry.arrive(mould, levels)))
+        .catch((error: unknown) => console.warn(`${mould.name} is not to be had:`, error))
+        .finally(() => this.casting--);
       if (this.crew.alone) break;
     }
   }
@@ -384,7 +406,8 @@ export class City {
     s.plants = b.plants;
     s.plan = b.plan;
     this.group.add(group);
-    this.crowd.put(s.id, b.plants);
+    this.foundry.expect(b.casts);
+    this.crowd.put(s.id, [...b.plants, ...b.casts]);
     this.world.settle(s.id, b.hard, b.plants);
     this.distance.show(s.id, true);
     this.dim(s);
@@ -402,6 +425,8 @@ export class City {
       return mesh ? [{ mesh, x: s.x + at(i % CELLS), z: s.z + at(Math.floor(i / CELLS)) }] : [];
     });
     s.skin = { group, ground, paint, casts: [], cells };
+    this.foundry.expect(k.casts);
+    this.crowd.put(s.id + SKINS, k.casts);
     this.group.add(group);
     if (s.body) s.body.ground.visible = false;
     this.world.lay(s.id, k, k.hard);
@@ -419,6 +444,7 @@ export class City {
     this.grounds.push(part.ground.material as MeshLambertMaterial);
     if (which === 'skin') {
       this.world.lift(s.id);
+      this.crowd.drop(s.id + SKINS);
       if (s.body) s.body.ground.visible = true;
     } else {
       this.world.unsettle(s.id);

@@ -11,7 +11,7 @@ import {
 } from 'three';
 import type { Spot } from '../curves';
 import type { Frame, Rgb } from '../geo';
-import { SKY_GLSL, skyUniforms } from '../light';
+import { MIRRORED_GLSL, SKY_GLSL, skyUniforms } from '../light';
 import { surfaceMaterial } from '../materials';
 
 /** Beyond the styles of `TowerStyle`: the shops at the foot, and wall without windows. */
@@ -233,11 +233,20 @@ float paneKeep = 0.0;
     }
     float dim_ = exp(-there.z * 0.55);
     vec3 glass = inside * (0.05 + 0.3 * dim_);
-    if (style < 0.5) glass = wall * mix(0.42, 0.95, g.y) * (0.72 + 0.56 * h);
+    if (style < 0.5) {
+      // Tinted panes: a dim office, its lit ceiling, and blinds that somebody has let down.
+      glass = mix(vec3(0.05, 0.055, 0.06), wall, 0.22) * (0.75 + 0.5 * h) + inside * dim_ * 0.12;
+      float hung = step(0.72, k) * step(1.0 - (0.25 + 0.6 * h), g.y);
+      float slat = 0.85 + 0.15 * step(0.5, fract(at.y * size.y / 0.08));
+      glass = mix(glass, vec3(0.42, 0.42, 0.4) * slat * shadeOn, hung * 0.75);
+      // The floor between two storeys is closed with a darker pane.
+      glass = mix(glass, wall * 0.2, 1.0 - smoothstep(0.13, 0.15, g.y));
+    }
     float warmth = 0.55 + 0.6 * dot(inside, vec3(0.8));
 
     float cover = 0.0;
     float goods = 0.0;
+    float closed = 0.0;
     if (style > 0.5 && style < 4.5) {
       // Net curtains behind most windows, and heavier ones drawn to the sides.
       float fold = 0.5 + 0.5 * sin(g.x * whole.x * 46.0 + 3.0 * sin(g.x * 7.0 + k * 20.0));
@@ -250,34 +259,99 @@ float paneKeep = 0.0;
       }
     }
     if (style > 4.5) {
-      // Shops: shelves along the back and the sides, a counter, and lamps in rows on the ceiling.
-      float shop = hash12(vec2(room.x, seed * 9.0));
-      vec3 skin = shop < 0.4 ? vec3(0.62, 0.6, 0.55) : shop < 0.7 ? vec3(0.5, 0.42, 0.33) : vec3(0.36, 0.4, 0.42);
-      inside = far.y <= min(far.x, far.z) ? (way.y > 0.0 ? vec3(0.7) : vec3(0.32, 0.28, 0.24)) : skin;
+      // Shops, each of its own trade, as wide as the board over them: groceries, clothes, a bar, a chemist, or shut.
+      float shop = hash12(vec2(floor(room.x * 0.5), seed * 4.0));
+      float trade = floor(fract(shop * 13.0) * 5.0);
+      float grocer = float(trade < 0.5), clothes = float(trade > 0.5 && trade < 1.5), bar_ = float(trade > 1.5 && trade < 2.5);
+      float shut = float(trade > 3.5) * step(0.45, fract(shop * 29.0));
+      vec3 skin = mix(mix(vec3(0.62, 0.6, 0.55), vec3(0.55, 0.5, 0.43), clothes), vec3(0.2, 0.12, 0.075), bar_);
+      float blur = 1.0 - smoothstep(0.03, 0.14, max(pm.x, pm.y));
+      inside = far.y <= min(far.x, far.z) ? (way.y > 0.0 ? mix(vec3(0.7), vec3(0.12, 0.09, 0.07), bar_) : mix(vec3(0.34, 0.31, 0.28), vec3(0.22, 0.13, 0.08), bar_ + 0.5 * clothes)) : skin;
+      vec3 lamps = vec3(0.0);
       if (far.y > min(far.x, far.z)) {
         vec2 b = far.z < far.x ? there.xy : vec2(there.z + 7.0, there.y);
-        // Clothes hang in long rows, and everything else stands on shelves.
-        vec2 cell = shop > 0.55 ? vec2(0.13, 1.1) : vec2(0.24, 0.42);
+        // Shirts hang in two rows, bottles stand close together, and everything else fills its shelf.
+        vec2 cell = clothes > 0.5 ? vec2(0.09, 1.05) : bar_ > 0.5 ? vec2(0.1, 0.45) : vec2(0.15 + 0.1 * grocer, 0.38);
         vec2 key = floor(b / cell);
         vec2 o = fract(b / cell);
         float each = hash12(key + seed + room.x * 7.0);
-        float blur = 1.0 - smoothstep(0.04, 0.16, max(pm.x, pm.y));
-        float what = step(b.y, 2.2) * step(0.22, each) * step(abs(o.x - 0.5), 0.26 + 0.2 * each) * step(0.08, o.y) * step(o.y, 0.36 + 0.5 * fract(each * 7.0));
-        vec3 tint = 0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.33, 0.62) + floor(each * 5.0 + shop * 9.0) * 0.21));
-        tint = mix(vec3(dot(tint, vec3(0.33))), tint, 0.3);
-        inside = mix(inside, tint * (0.25 + 0.55 * fract(each * 13.0)), what * blur);
-        inside = mix(inside, skin * 0.45, step(o.y, 0.07) * step(b.y, 2.3) * blur);
-        inside = mix(inside, mix(skin, vec3(0.34, 0.27, 0.22), 0.55), (1.0 - blur) * 0.6 * step(b.y, 2.2));
+        float same = hash12(vec2(floor(key.x / 5.0), key.y) + seed);
+        float high = clothes > 0.5 ? 0.62 + 0.3 * same : 0.45 + 0.42 * mix(each, same, 0.7);
+        float what = step(b.y, 2.3) * step(0.08, each) * step(abs(o.x - 0.5), 0.42 - 0.1 * each) * step(clothes > 0.5 ? 1.0 - high : 0.09, o.y) * step(o.y, clothes > 0.5 ? 0.93 : high);
+        // Packets are red, yellow, white and brown far more often than anything else.
+        vec3 tint = 0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.17, 0.36) + 0.62 * same * same - 0.08 + 0.1 * each));
+        tint = mix(vec3(dot(tint, vec3(0.33))), tint, step(0.3, fract(same * 9.0)) * (grocer > 0.5 ? 0.62 : 0.32)) * (0.3 + 0.6 * fract(each * 13.0));
+        // Folds of cloth, and labels.
+        tint *= clothes > 0.5 ? 0.7 + 0.4 * o.x : 1.0 + 0.5 * step(abs(o.y - high * 0.55), 0.1) * grocer;
+        inside = mix(inside, tint, what * blur);
+        inside = mix(inside, skin * 0.4, step(o.y, 0.06) * step(b.y, 2.4) * blur * (1.0 - clothes));
+        inside = mix(inside, mix(skin, vec3(0.34, 0.27, 0.22), 0.55), (1.0 - blur) * 0.6 * step(b.y, 2.3));
+        // A lit strip over the shelves.
+        lamps += vec3(1.5, 1.42, 1.25) * step(abs(b.y - 2.5), 0.05) * (1.0 - bar_) * step(0.4, fract(shop * 7.0));
         goods = what * blur;
       } else if (way.y > 0.0) {
         vec2 b = abs(fract(there.xz / vec2(1.4, 1.6)) - 0.5);
-        inside = mix(inside, vec3(3.2, 2.9, 2.4), step(b.x, 0.32) * step(b.y, 0.05));
+        lamps += vec3(3.2, 2.95, 2.5) * step(b.x, 0.34) * step(b.y, 0.055) * (1.0 - bar_);
       }
-      glass = inside * (0.13 + 0.26 * dim_);
-      // Posters stuck on the pane from inside.
-      if (shop > 0.55 && g.y < 0.5 && g.y > 0.16) {
-        vec2 b = vec2(fract(g.x * 2.0), g.y);
-        glass = mix(glass, mix(vec3(0.6, 0.12, 0.08), vec3(0.65, 0.55, 0.2), step(0.8, shop)) * (0.7 + 0.3 * step(0.03, abs(b.y - 0.32))), step(abs(b.x - 0.3), 0.13) * near);
+      // Light pools under the lamps.
+      inside *= 0.8 + 0.5 * smoothstep(0.0, 2.6, there.y) * (0.7 + 0.3 * cos(there.x * 4.5) * cos(there.z * 3.9));
+      glass = inside * (0.15 + 0.3 * dim_) + lamps * 0.3;
+      // What stands in the window, on the street side of all that.
+      vec3 front = inRoom + way * (bar_ > 0.5 ? 1.1 : 0.45);
+      if (abs(front.x - size.x * 0.5) < size.x * 0.5 && front.y > 0.0 && blur > 0.0 && shut < 0.5) {
+        float unit_ = clothes > 0.5 ? 0.95 : bar_ > 0.5 ? 1.7 : 0.6;
+        float n = floor(front.x / unit_);
+        float own = hash12(vec2(n + room.x * 5.0, seed * 7.0));
+        vec2 q = vec2((fract(front.x / unit_) - 0.5) * unit_, front.y);
+        float is = 0.0;
+        vec3 of = vec3(0.6);
+        if (clothes > 0.5) {
+          // Dummies on their stands.
+          q.y -= 0.32;
+          float trunk = step(abs(q.x), 0.115 + 0.075 * smoothstep(0.95, 1.38, q.y) - 0.05 * smoothstep(1.36, 1.46, q.y) + 0.12 * own * smoothstep(1.0, 0.5, q.y)) * step(0.45 * own + 0.1, q.y) * step(q.y, 1.44);
+          float arms = step(abs(abs(q.x) - 0.2 - 0.03 * sin(q.y * 5.0)), 0.035) * step(0.72, q.y) * step(q.y, 1.36);
+          float legs = step(abs(abs(q.x) - 0.065), 0.045) * step(0.0, q.y) * step(q.y, 0.8);
+          float head_ = step(length((q - vec2(0.0, 1.6)) * vec2(1.35, 1.0)), 0.115) + step(abs(q.x), 0.035) * step(1.4, q.y) * step(q.y, 1.55);
+          is = step(0.25, own) * max(max(trunk, arms), max(legs, head_));
+          vec3 dye = 0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.3, 0.6) + own * 3.7));
+          of = trunk > 0.5 ? mix(vec3(dot(dye, vec3(0.33))), dye, 0.45) * (q.y > 0.98 ? 0.75 : 0.35) * (0.85 + 0.15 * sin(q.x * 70.0)) : vec3(0.68, 0.62, 0.56);
+        } else if (bar_ > 0.5) {
+          // Small tables with chairs to them, and lamps that hang low.
+          float top = step(abs(q.x), 0.38) * step(abs(q.y - 0.74), 0.022) + step(abs(q.x), 0.025) * step(q.y, 0.74);
+          float chair = step(abs(abs(q.x) - 0.6), 0.18) * step(abs(q.y - 0.45), 0.02) + step(abs(abs(q.x) - 0.77), 0.018) * step(q.y, 0.92) + step(abs(abs(q.x) - 0.44), 0.015) * step(q.y, 0.45);
+          is = max(top, chair);
+          of = vec3(0.1, 0.06, 0.035);
+          float bowl = length((q - vec2(0.0, 2.05)) * vec2(1.0, 1.5));
+          glass += vec3(1.0, 0.62, 0.28) * (0.7 * step(bowl, 0.13) + 0.1 * exp(-bowl * 3.0));
+          is = max(is, step(abs(q.x), 0.008) * step(2.1, q.y));
+        } else {
+          // Boxes and crates in heaps.
+          float heap = 0.35 + 0.75 * own;
+          is = step(abs(q.x), 0.27) * step(q.y, heap);
+          vec2 crate = vec2(q.x / 0.27, q.y / 0.24);
+          float mine = hash12(vec2(floor(crate.x * 1.5 + own), floor(crate.y)) + n);
+          vec3 dye = 0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.15, 0.32) + mine * mine * 0.6 - 0.05));
+          of = mix(vec3(dot(dye, vec3(0.33))), dye, 0.45 * grocer + 0.1) * 0.55 * (0.6 + 0.4 * step(0.08, fract(crate.y)) * step(0.06, fract(crate.x * 1.5 + own)));
+        }
+        glass = mix(glass, of * (0.2 + 0.25 * shadeOn), is * blur);
+      }
+      // Notices stuck on the pane from inside, hours on the door, and a sale now and then.
+      float paper = hash12(vec2(floor(g.x * 3.0) + room.x * 3.0, seed * 11.0));
+      vec2 b = vec2((fract(g.x * 3.0) - 0.5) * whole.x / 3.0, (g.y - 0.3 - 0.3 * fract(paper * 7.0)) * whole.y);
+      vec2 sheet = paper > 0.9 ? vec2(0.24, 0.34) : vec2(0.105, 0.15);
+      if (paper > 0.68 && all(lessThan(abs(b), sheet))) {
+        float lines = step(0.5, fract(b.y / sheet.y * 4.0)) * step(abs(b.x), sheet.x * 0.75) * blur;
+        glass = mix(glass, (paper > 0.95 ? vec3(0.55, 0.07, 0.05) : paper > 0.9 ? vec3(0.6, 0.5, 0.16) : vec3(0.62)) * (1.0 - 0.45 * lines) * shadeOn, near);
+      }
+      // Those that have shut let a grating down, and somebody has painted on it.
+      if (shut > 0.5) {
+        float rib = fract(at.y * size.y / 0.085);
+        vec3 tin = vec3(0.36, 0.37, 0.38) * (0.8 + 0.3 * rib * (1.0 - smoothstep(0.02, 0.05, pm.y))) * (0.75 + 0.4 * texture2D(uBrush, metre * 0.21 + seed).a);
+        float scrawl = texture2D(uBrush, metre * vec2(0.23, 0.31) + seed * 3.0).r;
+        vec3 spray = 0.5 + 0.5 * cos(6.283 * (vec3(0.0, 0.33, 0.67) + shop * 5.0));
+        tin = mix(tin, spray * 0.45, smoothstep(0.012, 0.004, abs(scrawl - 0.52)) * step(0.15, g.y) * step(g.y, 0.75) * near);
+        glass = tin * shadeOn;
+        closed = 1.0;
       }
     }
 
@@ -300,6 +374,13 @@ float paneKeep = 0.0;
     float seam = (1.0 - smoothstep(0.004, 0.008 + soft, abs(min(rim_, mid + 0.028) - 0.045))) * (1.0 - smoothstep(0.004, 0.03, soft)) * step(0.5, style) * step(style, 4.5);
     vec3 framing = frame_ * (1.0 - 0.45 * seam) * shadeOn;
     glass *= 1.0 - 0.5 * near * (1.0 - smoothstep(thick, thick + 0.05, min(rim_, mid)));
+    // Half of every other bay is a door, with a kicking plate and a bar to push.
+    if (style > 4.5) {
+      float door = step(0.5, fract(room.x * 0.5)) * step(0.5, g.x);
+      vec2 b = vec2((g.x - 0.5) * whole.x, g.y * whole.y);
+      bars = max(bars, door * max(step(b.y, 0.16), step(abs(b.x - 0.13), 0.018) * step(abs(b.y - 1.05), 0.28)));
+      bars *= 1.0 - closed;
+    }
     glass = mix(glass, framing, bars * near);
 
     // --- Roller shutters, part way down, in a box under the lintel ---
@@ -315,7 +396,7 @@ float paneKeep = 0.0;
       slats *= 1.0 - 0.3 * step(g.y, drop + 0.02);
       glass = mix(glass, slats * shadeOn, blind);
     }
-    cover = max(bars * near, blind);
+    cover = max(max(bars * near, blind), closed);
 
     // --- The sides of the opening ---
     vec3 reveal = wall * (style > 4.5 ? 0.8 : 1.05);
@@ -368,9 +449,14 @@ float paneKeep = 0.0;
       wall *= 1.0 - 0.4 * near * (1.0 - smoothstep(0.0, 0.025, abs(f.y - r.w - 0.03)));
       wall *= mix(1.0, 0.7, step(f.y, r.z) * near);
     }
+    // It stays damp and dirty just above the ground, and soot lies where no rain gets to it.
+    float foot = 1.0 - smoothstep(0.0, 1.1, (vFace.y - (style > 4.5 ? 0.0 : 1.0)) * size.y);
+    wall *= 1.0 - 0.3 * foot * step(-0.05, vFace.y - (style > 4.5 ? 0.0 : 1.0)) * (0.5 + texture2D(uBrush, metre * 0.11 + seed).a);
+    float grime = smoothstep(0.5, 0.8, texture2D(uBrush, metre * vec2(0.09, 0.05) + seed * 0.7).a);
+    wall *= mix(vec3(1.0), vec3(0.78, 0.76, 0.73), grime * (style < 0.5 ? 0.2 : 0.75));
     // Rain has washed the walls in long streaks.
     float streak = texture2D(uBrush, vec2(vFace.y * 0.035 + seed, vFace.x * 0.42)).r - 0.5;
-    wall *= 1.0 + streak * 0.22 * (style < 0.5 ? 0.3 : 1.0);
+    wall *= 1.0 + streak * 0.36 * (style < 0.5 ? 0.3 : 1.0);
 
     float glassNear = opening * glassy;
     paneAt = mix(share * 0.8, glassNear, near);
@@ -379,7 +465,7 @@ float paneKeep = 0.0;
     grainAt = 1.0 - mix(share, opening, near);
     paneKeep = mix(share, opening, near);
     // The goods in a lit window can be seen by day as well.
-    if (style > 4.5) paneShop = glass * paneAt * (1.0 - bars * near) * 0.35;
+    if (style > 4.5) paneShop = glass * paneAt * (1.0 - bars * near) * (1.0 - closed) * 0.45;
     paneAt *= 1.0 - cover * 0.93;
     // Lights: whole floors at work in the glass towers, a room here and there in the flats.
     float awake = style > 4.5 ? 0.86 : style < 0.5 || (style > 2.5 && style < 4.5)
@@ -400,19 +486,22 @@ const GLOW = /* glsl */ `
   vec3 out_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
   vec3 mirror = reflect(look, out_);
   float graze = pow(1.0 - max(dot(-look, out_), 0.0), 3.0);
-  float strength = paneAt * mix(vFace.z < 0.5 ? 0.5 : vFace.z > 4.5 ? 0.13 : 0.2, 0.85, graze);
+  float strength = paneAt * mix(vFace.z < 0.5 ? 0.62 : vFace.z > 4.5 ? 0.16 : 0.26, 0.9, graze);
   totalEmissiveRadiance += paneShop;
-  // What is reflected from below the horizon is only the street.
-  // Low down there are the houses across the street, each pane tilted a little its own way.
-  float tilt = hash12(floor(vFace.xy) + floor(vFace.w)) - 0.5;
-  mirror = normalize(mirror + vec3(tilt * 0.05, tilt * 0.03, -tilt * 0.05));
-  vec3 seen = skyColor(normalize(vec3(mirror.x, max(mirror.y, 0.0) + 0.02, mirror.z)));
-  float over = mirror.y + 0.12 * (texture2D(uNoise, mirror.xz * 0.05 + vFace.w * 0.013).r - 0.5);
-  seen = mix(vec3(0.17, 0.16, 0.15) * uDay * mix(0.5, 1.0, smoothstep(-0.3, 0.05, mirror.y)), seen, smoothstep(0.12, 0.3, over));
-  // Old glass is a little green, and never as blue as the sky.
-  if (vFace.z > 0.5) seen = mix(vec3(dot(seen, vec3(0.3, 0.55, 0.15))), seen, 0.55) * vec3(0.95, 1.0, 0.97);
-  diffuseColor.rgb *= 1.0 - strength * 0.8;
-  totalEmissiveRadiance += seen * strength * 0.85;
+  if (strength > 0.004) {
+    // Each pane hangs a little its own way, and none of them is quite flat.
+    vec2 own = floor(vFace.xy) + floor(vFace.w);
+    vec2 tilt = vec2(hash12(own), hash12(own + 5.3)) - 0.5;
+    vec2 bulge = fract(vFace.xy) - 0.5 + (texture2D(uNoise, vFace.xy * vSize * 0.004 + tilt).r - 0.5) * 0.9;
+    tilt = tilt * 0.05 + bulge * (vFace.z < 0.5 ? 0.035 : 0.02);
+    vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), out_) + vec3(1e-6, 0.0, 0.0));
+    mirror = normalize(mirror + side * tilt.x + vec3(0.0, tilt.y, 0.0));
+    vec3 seen = across(airAt, mirror, out_, side, airAt.y - max(vFace.y, 0.0) * vSize.y, fract(vFace.w * 0.137));
+    // Old glass is a little green, and never as blue as the sky.
+    seen = mix(vec3(dot(seen, vec3(0.3, 0.55, 0.15))), seen, vFace.z > 0.5 ? 0.55 : 0.72) * vec3(0.95, 1.0, 0.97);
+    diffuseColor.rgb *= 1.0 - strength * 0.8;
+    totalEmissiveRadiance += seen * strength * 0.85;
+  }
   totalEmissiveRadiance += paneGlow * paneLit * uLamps * 0.42 * (0.45 + 1.1 * hash12(floor(vFace.xy) * 1.31 + floor(vFace.w) * 0.17));
 }`;
 
@@ -433,7 +522,7 @@ export function facadeMaterial(): MeshLambertMaterial {
     shader.fragmentShader = shader.fragmentShader
       .replace(
         'void main() {',
-        `varying vec4 vFace;\nvarying vec2 vSize;\nuniform vec3 uDay;\n${SKY_GLSL.replace('uniform vec3 uSunDir;', '')}\n${OPENINGS}\nvoid main() {`,
+        `varying vec4 vFace;\nvarying vec2 vSize;\nuniform vec3 uDay;\n${SKY_GLSL.replace('uniform vec3 uSunDir;', '')}\n${MIRRORED_GLSL}\n${OPENINGS}\nvoid main() {`,
       )
       .replace('#include <color_fragment>', WINDOWS)
       .replace('#include <emissivemap_fragment>', GLOW);

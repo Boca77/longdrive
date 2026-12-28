@@ -2,9 +2,10 @@
  * Bronzes away from the square, and the chimneys of the old works. They stand where OpenStreetMap has them; the one
  * of Todor Aleksandrov is after a photograph, the poses of the others and the heights of the chimneys are guesses.
  */
-import { type GeoBuilder, rgb, type Rgb, shade } from '../render/geo';
+import { rgb, type Rgb, shade } from '../render/geo';
 import { BRONZE, figure, MARBLE, type Pose, rider } from './figures';
 import { type Spot, within } from './masonry';
+import { pedestal, rotund } from './plinths';
 import type { Yard } from './raise';
 
 type Put = (y: Yard, p: Spot, h: number) => void;
@@ -14,25 +15,11 @@ const GILT = rgb(0xb08a3c);
 const RED = rgb(0xb0473a);
 const PALE = rgb(0xd8d4ca);
 
-/** A round foot of light stone, on a step. */
-function drum(g: GeoBuilder, high: number, r: number): void {
-  g.cylinder(0, -0.8, 0, r + 0.75, 0.3, r + 0.7, 18, shade(MARBLE, 0.82));
-  g.cylinder(0, 0.3, 0, r + 0.3, 0.6, r + 0.28, 18, shade(MARBLE, 0.9));
-  g.cylinder(0, 0.6, 0, r * 0.94, high - 0.3, r * 0.9, 18, MARBLE);
-  g.cylinder(0, high - 0.3, 0, r, high, r, 18, shade(MARBLE, 1.02));
-  // Boards with writing on them.
-  for (const a of [-0.5, 0.5]) {
-    const [c, s] = [Math.cos(a) * r * 0.98, Math.sin(a) * r * 0.98];
-    g.beam([c, high * 0.38, s], [c, high * 0.72, s], 0.24, shade(OLD, 0.8));
-  }
-}
-
 const one =
   (tall: number, high: number, pose: Pose = {}, c: Rgb = OLD): Put =>
   (y, p, h) => {
     within(y, p, h, (g) => {
-      g.box(-0.95, -0.8, -0.95, 0.95, 0.22, 0.95, shade(MARBLE, 0.8));
-      g.box(-0.6, 0.22, -0.6, 0.6, high, 0.6, shade(MARBLE, 0.96), { base: shade(MARBLE, 0.84) });
+      pedestal(g, tall * 0.2, tall * 0.2, high, shade(MARBLE, 0.95));
       figure(g, 0, high, 0, tall, 0, c, pose);
     });
     y.block(p.x, p.z, 0.95, 0.95, p.angle, h - 1, h + high + tall, false);
@@ -40,7 +27,7 @@ const one =
 
 const mounted: Put = (y, p, h) => {
   within(y, p, h, (g) => {
-    drum(g, 2.9, 1.55);
+    rotund(g, 1.45, 2.9, MARBLE);
     rider(g, -0.2, 2.9, 0, 2.5, 0, 0, OLD, false);
   });
   y.block(p.x, p.z, 1.9, 1.9, p.angle, h - 1, h + 7);
@@ -49,8 +36,7 @@ const mounted: Put = (y, p, h) => {
 /** Partisans who come down into the city, one ahead of the others. */
 const partisans: Put = (y, p, h) => {
   within(y, p, h, (g) => {
-    g.box(-4.4, -0.8, -3, 4.4, 0.4, 3, shade(MARBLE, 0.78));
-    g.box(-3, 0.4, -1.9, 3, 2.7, 1.9, shade(MARBLE, 0.92), { base: shade(MARBLE, 0.82) });
+    pedestal(g, 3, 1.9, 2.7, shade(MARBLE, 0.92), { steps: 3 });
     const poses = ['up', 'point', 'down', 'fist', 'down', 'up', 'point'] as const;
     poses.forEach((arm, i) =>
       figure(g, 1.9 - i * 0.62, 2.7 + (i % 3) * 0.15, ((i * 2) % 5) * 0.55 - 1.1, 3.3, 0.1 * (i % 3), OLD, {

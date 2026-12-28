@@ -19,6 +19,7 @@ import {
   within,
   candelabra,
 } from './masonry';
+import { pedestal, relief } from './plinths';
 import { STONE, type Yard } from './raise';
 import { signOn } from './signs';
 import { beggar, bull, cleaner, diver, shoppers } from './sights';
@@ -52,10 +53,23 @@ export interface Monument extends Spot {
 function philip(y: Yard, p: Spot, h: number): void {
   within(y, p, h, (g) => {
     g.cylinder(0, -1, 0, 6, 0.9, 5.8, 12, shade(MARBLE, 0.94));
-    g.cylinder(0, 0.9, 0, 2.7, 2.2, 2.4, 20, shade(MARBLE, 0.92));
-    g.cylinder(0, 2.2, 0, 2, 12, 1.8, 20, MARBLE, { cap: false });
-    g.cylinder(0, 6.2, 0, 2.15, 8, 2.12, 20, BRONZE);
-    g.cylinder(0, 12, 0, 1.9, 13, 3, 20, MARBLE);
+    g.cylinder(0, 0.9, 0, 2.7, 1.5, 2.65, 32, shade(MARBLE, 0.92));
+    g.cylinder(0, 1.5, 0, 2.5, 2.2, 2.05, 32, shade(MARBLE, 0.95));
+    g.cylinder(0, 2.2, 0, 2, 12, 1.8, 32, MARBLE, { cap: false });
+    // Fluted above and below a band of bronze that is all soldiers.
+    for (let i = 0; i < 26; i++) {
+      const a = (i / 26) * Math.PI * 2;
+      const [c, s] = [Math.cos(a), Math.sin(a)];
+      g.beam([c * 1.97, 2.4, s * 1.97], [c * 1.89, 5.9, s * 1.89], 0.07, shade(MARBLE, 1.03));
+      g.beam([c * 1.84, 8.3, s * 1.84], [c * 1.78, 11.8, s * 1.78], 0.07, shade(MARBLE, 1.03));
+    }
+    g.cylinder(0, 6.1, 0, 2.02, 8.1, 2, 32, shade(BRONZE, 0.42));
+    g.cylinder(0, 6, 0, 2.15, 6.2, 2.15, 32, MARBLE, { cap: true });
+    g.cylinder(0, 8, 0, 2.12, 8.2, 2.12, 32, MARBLE);
+    relief(g, 1.98, 6.2, 1.85, 18, shade(BRONZE, 0.85));
+    g.cylinder(0, 12, 0, 1.85, 12.35, 2.5, 32, MARBLE, { cap: false });
+    g.cylinder(0, 12.35, 0, 2.5, 12.6, 2.6, 32, MARBLE);
+    g.cylinder(0, 12.6, 0, 2.9, 13, 3, 32, MARBLE);
     figure(g, 0, 13, 0, 13, 0, BRONZE, { arm: 'fist', shield: true });
     for (let i = 0; i < 4; i++) {
       const a = ((i + 0.5) / 4) * Math.PI * 2;
@@ -71,16 +85,14 @@ const plinth =
   (y, p, h) => {
     const long = wide + reach;
     within(y, p, h, (g) => {
-      g.box(-long - 0.4, -1, -wide - 0.4, long + 0.4, 0.4, wide + 0.4, shade(MARBLE, 0.86));
-      g.box(-long, 0.4, -wide, long, high - 0.25, wide, MARBLE, { base: shade(MARBLE, 0.85) });
-      g.box(-long - 0.2, high - 0.25, -wide - 0.2, long + 0.2, high, wide + 0.2, MARBLE, { bottom: true });
+      pedestal(g, long, wide, high, shade(MARBLE, 0.97));
       draw(g, high);
     });
     y.block(p.x, p.z, long + 0.3, wide + 0.3, p.angle, h - 2, h + high);
   };
 
 const horseman = (high = 4, size = 3.2, tip = 0): Monument['build'] =>
-  plinth(high, 1.3, (g, y) => rider(g, -size * 0.1, y, 0, size, tip, 0, BRONZE), 1.8);
+  plinth(high, 1.3, (g, y) => rider(g, size * (tip ? 0.1 : -0.1), y, 0, size, tip, 0, BRONZE), 1.8);
 
 /** Porta Macedonia. The street to the parliament goes through it. */
 function porta(y: Yard, p: Spot, h: number): void {

@@ -82,7 +82,7 @@ All that is about one city only stands in one file, `src/cities/<city>.json`: th
 export CITY=san-francisco CITY_DATA=/some/folder PYTHONPATH=$PWD/tools/skopje
 ```
 
-**In the game** a city is a map like the others: list it in `MAPS` (`src/world/which.ts`), with its file in `CITIES` (`src/skopje/where.ts`), its places to start and its sights (San Francisco's are in `src/skopje/bay.ts`), and its landmarks (`golden.ts`: each city counts its marks from one, see `known` in `marks.ts`). Whatever was built by hand for Skopje stands behind `SKOPJE` from `where.ts`, and so must anything new that only belongs there. `VITE_CITY` chooses the city for tests and tools.
+**In the game** a city is a map like the others: list it in `MAPS` (`src/world/which.ts`), with its file in `CITIES` (`src/skopje/where.ts`), its places to start and its sights (San Francisco's are in `src/skopje/bay.ts`), and its landmarks (`golden.ts`: each city counts its marks from one, see `known` in `marks.ts`). Whatever was built by hand for Skopje stands behind `SKOPJE` from `where.ts`, and so must anything new that only belongs there. **Statues** are asked for by name (`figures.ts`), stand on what `plinths.ts` builds, and are modelled out of soft shapes in `sculptures.ts` and `clay.ts`; `casts.ts` has the nearest made first, rough at once and fine once somebody is close. What hangs on the walls of plain houses, such as rain pipes, coolers and dishes, comes from `fittings.ts`. `VITE_CITY` chooses the city for tests and tools.
 
 Do it in this order, and commit after each step:
 

@@ -17,7 +17,9 @@ import {
 } from 'three';
 import { type Shade, shadesOf } from '../render/field';
 import { LIGHT } from '../render/light';
-import type { Batch, ModelKind } from './plant';
+import type { Batch } from './plant';
+
+type Any = Batch['kind'];
 
 export interface CrowdLevel {
   /** Drawn together. Only the first casts a shadow, and only the first is coloured. */
@@ -54,7 +56,7 @@ const THROW = 20;
 
 export class Crowd {
   readonly group = new Group();
-  private readonly kinds = new Map<ModelKind, Kind>();
+  private readonly kinds = new Map<Any, Kind>();
   private stale = true;
   private readonly eye = new Vector3(Infinity, 0, 0);
   private readonly aim = new Quaternion();
@@ -70,7 +72,14 @@ export class Crowd {
     this.group.updateMatrixWorld = () => undefined;
   }
 
-  define(kind: ModelKind, source: readonly CrowdLevel[], tinted: boolean): void {
+  define(kind: Any, source: readonly CrowdLevel[], tinted: boolean): void {
+    // It may have been waited for.
+    const old = this.kinds.get(kind);
+    for (const l of old?.levels ?? [])
+      for (const m of l.meshes) {
+        this.group.remove(m);
+        m.dispose();
+      }
     this.kinds.set(kind, {
       limits: source.map(() => 0),
       shadow: 0,
@@ -78,11 +87,12 @@ export class Crowd {
       tinted,
       source,
       levels: source.map(({ casts }) => ({ meshes: [], casts, view: 0, all: 0, room: 0 })),
-      batches: new Map(),
+      batches: old?.batches ?? new Map(),
     });
+    this.stale = true;
   }
 
-  setLimits(kind: ModelKind, limits: readonly number[], shadow: number, share = 1): void {
+  setLimits(kind: Any, limits: readonly number[], shadow: number, share = 1): void {
     Object.assign(this.kinds.get(kind)!, { limits, shadow, share });
     this.stale = true;
   }
@@ -92,13 +102,21 @@ export class Crowd {
     this.stale = true;
   }
 
+  /** How far the nearest of a kind is from a place, on the ground. */
+  nearest(kind: Any, x: number, z: number): number {
+    let least = Infinity;
+    for (const { cells: c } of this.kinds.get(kind)?.batches.values() ?? [])
+      for (let o = 0; o < c.length; o += 6) least = Math.min(least, Math.hypot(x - c[o]!, z - c[o + 2]!));
+    return least;
+  }
+
   drop(square: number): void {
     for (const k of this.kinds.values()) k.batches.delete(square);
     this.stale = true;
   }
 
   /** Takes one out of its place, and returns a copy of its own that stands at the origin. */
-  take(square: number, kind: ModelKind, i: number): Group {
+  take(square: number, kind: Any, i: number): Group {
     const out = new Group();
     const k = this.kinds.get(kind);
     const b = k?.batches.get(square);

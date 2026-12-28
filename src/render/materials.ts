@@ -83,6 +83,12 @@ const ROAD = /* glsl */ `
             vec2 tilt = (vec2(hash12(slab + 4.7), hash12(slab + 9.1)) - 0.5) * 0.05;
             grainLean += vec3(bevel.x * 0.35 + tilt.x, 0.0, bevel.y * 0.35 + tilt.y) * paved;
             grainRough = mix(grainRough, 0.6 + 0.2 * each + 0.25 * gap, paved);
+            // Trodden dark in the middle of the way, spotted with chewing gum, and moss in the joints where it stays damp.
+            float trod = texture2D(uBrush, vSurfacePos.xz * 0.031 + 0.77).a;
+            float spots = smoothstep(0.8, 0.95, texture2D(uBrush, vSurfacePos.xz * 0.43 + 0.19).r);
+            diffuseColor.rgb *= 1.0 - paved * (0.3 * smoothstep(0.35, 0.7, trod) + 0.16 * spots);
+            float moss = gap * smoothstep(0.68, 0.9, texture2D(uBrush, vSurfacePos.xz * 0.053 + 0.4).a);
+            diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.055, 0.06, 0.032), moss * paved * 0.65);
           }
 `;
 
@@ -90,6 +96,38 @@ const ROAD = /* glsl */ `
 const TOWN = ROAD.replace('vec2(0.92, 0.62)', 'vec2(0.42, 0.42)')
   .replace('smoothstep(0.24, 0.29, light)', 'smoothstep(0.23, 0.29, light)')
   .replace('vec3(0.8, 0.82, 0.85)', 'vec3(0.86, 0.87, 0.87)');
+
+/**
+ * Land that nobody has paved. Grass is worn thin where people cut the corner and grows rank where nobody mows;
+ * bare land is trodden earth here, gravel there, with weeds that have found a foothold.
+ */
+const GROUND = /* glsl */ `
+          {
+            vec2 p = vSurfacePos.xz;
+            float leafy = smoothstep(0.27, 0.37, (diffuseColor.g - diffuseColor.b) / max(diffuseColor.g, 0.01));
+            float wide = texture2D(uBrush, p * 0.0137 + 0.21).a;
+            float mid = texture2D(uBrush, p.yx * 0.071 + 0.57).a;
+            float tight = texture2D(uBrush, p * 0.37 + 0.11).a;
+            float mixed = wide * 0.5 + mid * 0.34 + tight * 0.16;
+            float lum = dot(diffuseColor.rgb, vec3(0.25, 0.65, 0.1));
+            // On bare land.
+            float weeds = smoothstep(0.56, 0.66, mixed) * 0.6;
+            float stony = smoothstep(0.47, 0.53, mid * 0.6 + wide * 0.4 + (tight - 0.5) * 0.35);
+            vec3 earth = mix(diffuseColor.rgb, lum * vec3(1.22, 0.98, 0.7), 0.6) * 0.62;
+            vec3 gravel = mix(diffuseColor.rgb, vec3(lum) * vec3(1.05, 1.0, 0.92), 0.65) * 0.74;
+            vec3 bare = mix(earth, gravel, stony);
+            vec3 weedy = lum * vec3(0.52, 0.48, 0.29) * (0.6 + 0.6 * tight);
+            // On grass.
+            float thin = smoothstep(0.42, 0.34, mixed);
+            float rank = smoothstep(0.55, 0.68, mid * 0.55 + tight * 0.45);
+            vec3 grass = diffuseColor.rgb * mix(vec3(0.86, 0.85, 0.84), vec3(0.6, 0.69, 0.56), rank);
+            grass = mix(grass, lum * vec3(1.16, 0.95, 0.62) * 0.8, thin * 0.75);
+            float green = mix(weeds, 1.0 - thin * 0.9, leafy);
+            diffuseColor.rgb = mix(mix(bare, weedy, weeds), grass, leafy);
+            // A little of each at the edges of the other, by the dot.
+            float dice = (tight - 0.5) * 0.9;
+            grainLayer = green + dice > 0.62 ? 2.0 : (stony + dice > 0.5 && leafy < 0.5 ? 7.0 : 3.0);
+          }`;
 
 export interface SurfaceOptions extends MeshLambertMaterialParameters {
   /** Strength of the soft, large-scale painted variation. */
@@ -327,7 +365,7 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
           }`
               : ''
           }
-          ${grain === 'ground' ? 'grainLayer = (diffuseColor.g - diffuseColor.b) / max(diffuseColor.g, 0.01) > 0.36 ? 2.0 : 3.0;' : ''}
+          ${grain === 'ground' ? GROUND : ''}
         }`,
       )
       .replace(

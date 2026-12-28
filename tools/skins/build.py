@@ -35,6 +35,7 @@ LAYERS = [
     ("concrete", "concrete_wall_008", 1.5, 1.0),
     ("rock", "cliff_side", 0.85, 1.0),
     ("bark", "pine_bark", 0.8, 0.9),
+    ("gravel", "gravel_floor_02", 0.8, 1.0),
 ]
 
 

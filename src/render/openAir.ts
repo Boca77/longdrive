@@ -171,21 +171,28 @@ const SHEEN = /* glsl */ `
 const GLOSS = (only: boolean, metal: boolean): string => /* glsl */ `
   {
     vec3 look = normalize(airAt - cameraPosition);
-    vec3 out_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
+    // A pane is smooth, whatever it is set in.
+    vec3 out_ = normalize((vec4(${only ? 'normalize(vNormal) * faceDirection' : 'normal'}, 0.0) * viewMatrix).xyz);
     vec3 mirror = reflect(look, out_);
     float edge = pow(1.0 - max(dot(-look, out_), 0.0), 5.0);
     // Bare metal takes its look from what is round it, see METAL_GLSL.
     float blue = vColor.b / max(vColor.r, 0.002);
     float metal = ${metal ? 'smoothstep(1.03, 1.07, blue) * smoothstep(1.3, 1.2, blue) * smoothstep(0.2, 0.3, vColor.g)' : '0.0'};
-    float shine = ${only ? '(0.09 + 0.8 * edge) * smoothstep(1.3, 1.7, blue) * step(vColor.b, 0.2) + metal * 0.7' : '0.075 + 0.8 * edge'};
+    float shine = ${only ? '(0.13 + 0.8 * edge) * smoothstep(1.3, 1.7, blue) * step(vColor.b, 0.2) + metal * 0.7' : '0.075 + 0.8 * edge'};
     reflectedLight.directDiffuse *= 1.0 - 0.75 * metal;
     reflectedLight.indirectDiffuse *= 1.0 - 0.75 * metal;
     // The sky above, and the street and the houses along it below.
     vec3 seen = skyColor(normalize(vec3(mirror.x, max(mirror.y, 0.0) + 0.02, mirror.z)));
+    vec2 drift = mirror.xz / (max(mirror.y, 0.0) + 0.2);
+    float cloud = texture2D(uNoise, drift * 0.021).r * 0.65 + texture2D(uNoise, drift * 0.09 + 0.3).r * 0.35;
+    seen = mix(seen, vec3(dot(uHorizon, vec3(0.36))), 0.75 * smoothstep(0.5, 0.66, cloud) * smoothstep(0.05, 0.25, mirror.y));
     ${only ? '// Old glass is never as blue as the sky.\n    seen = mix(vec3(dot(seen, vec3(0.33))) * vec3(0.95, 1.03, 1.02), seen, 0.5);' : ''}
-    vec3 street = vec3(0.13, 0.13, 0.13) * uDay * (0.45 + 0.55 * smoothstep(-0.6, 0.1, mirror.y));
-    float over = mirror.y + 0.16 * (texture2D(uNoise, mirror.xz * 0.02 + airAt.xz * 0.0008).r - 0.5);
-    totalEmissiveRadiance += mix(street, seen, smoothstep(0.04, 0.2, over)) * shine;
+    float along = atan(mirror.z, mirror.x) * 5.0 + (airAt.x + airAt.z) * 0.04;
+    float house = textureLod(uNoise, vec2(floor(along) * 0.173, 0.37), 0.0).r;
+    float leafy = textureLod(uNoise, vec2(along * 0.045, 0.71), 0.0).r;
+    vec3 street = mix(vec3(0.1), mix(vec3(0.27, 0.24, 0.2), vec3(0.09, 0.1, 0.07), step(0.52, leafy)) * (0.6 + 0.8 * house), smoothstep(-0.04, 0.03, mirror.y)) * uDay * (0.5 + 0.5 * smoothstep(-0.6, 0.1, mirror.y));
+    float over = mirror.y - 0.04 - 0.34 * max(house * house, 0.75 * leafy * leafy);
+    totalEmissiveRadiance += mix(street, seen, smoothstep(0.0, 0.07, over)) * shine;
     totalEmissiveRadiance += uSunLight * pow(max(dot(mirror, uSunDir), 0.0), 700.0) * (${only ? 'shine * 14.0' : '1.6'}) * airOpen;
   }
 `;
