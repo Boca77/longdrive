@@ -262,6 +262,14 @@ const ROOFS = /* glsl */ `
       diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.59, 0.11))) * vec3(1.0, 0.99, 0.97), base, 0.18) * 0.86;
       float rim = 1.0 - smoothstep(0.0, 0.035, abs(texture2D(uBrush, p * 0.019).a - 0.56));
       diffuseColor.rgb *= tone * (1.0 + 0.08 * rim);
+    } else if (out_.y >= 0.992 && leafy < 0.5 && lum >= 0.36) {
+      // Pale sheets and slabs: grey where dust has settled, darker where water stands after the rain, with a rim round it.
+      vec2 p = vSurfacePos.xz;
+      float dust = texture2D(uBrush, p * 0.023 + 0.41).a * 0.65 + texture2D(uBrush, p.yx * 0.11 + 0.17).a * 0.35;
+      float pond = texture2D(uBrush, p * 0.0137 + 0.73).a;
+      float rim = 1.0 - smoothstep(0.0, 0.03, abs(pond - 0.58));
+      diffuseColor.rgb *= mix(vec3(0.66, 0.65, 0.62), vec3(0.94, 0.94, 0.93), smoothstep(0.3, 0.62, dust));
+      diffuseColor.rgb *= (1.0 - 0.14 * smoothstep(0.58, 0.7, pond)) * (1.0 - 0.1 * rim);
     }
   }`;
 
@@ -340,6 +348,16 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
             vec2 texel = vMapUv * vec2(2048.0, 1024.0);
             float shrunk = 0.5 * log2(max(dot(dFdx(texel), dFdx(texel)), dot(dFdy(texel), dFdy(texel))));
             diffuseColor.a *= 1.0 + 0.32 * clamp(shrunk, 0.0, 5.0);
+            // Their picture blurs to one tone as well, and a crown would look as if it were cast in one piece. So bunches of
+            // leaves are light and dark by themselves, as long as a bunch is larger than a dot. The first cell has no leaves.
+            vec2 cell = vMapUv * vec2(4.0, 2.0);
+            if (cell.x > 1.0 || cell.y > 1.0) {
+              vec2 own = cell;
+              float dot_ = exp2(shrunk) / 512.0;
+              float small = (texture2D(uNoise, own * 0.0586).r - 0.5) * (1.0 - smoothstep(0.03, 0.09, dot_));
+              float large = (texture2D(uNoise, own * 0.0234 + 0.4).r - 0.5) * (1.0 - smoothstep(0.08, 0.22, dot_));
+              diffuseColor.rgb *= 1.0 + (small * 0.95 + large * 0.7) * smoothstep(0.5, 2.0, shrunk);
+            }
           #endif
         }`
             : ''
@@ -399,8 +417,17 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
           '#include <lights_fragment_end>',
           `#include <lights_fragment_end>
           float through = max(-dot(normalize(vViewPosition), (viewMatrix * vec4(uSunDir, 0.0)).xyz), 0.0);
-          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.3, 1.15, 0.45) * uDay * through * through * 0.55;`,
+          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.3, 1.15, 0.45) * uDay * through * through * 0.55;
+          // And some of what falls on the outer ones finds its way in, so that no crown is black underneath.
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.95, 1.05, 0.4) * uDay * 0.16;`,
         );
+    }
+    if (sway > 0 && params.map) {
+      // A step sharper than usual, for leaves are all edges.
+      shader.fragmentShader = shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, -0.7 )'),
+      );
     }
     if (unflipped) {
       shader.fragmentShader = shader.fragmentShader.replace(

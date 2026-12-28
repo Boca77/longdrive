@@ -366,9 +366,29 @@ uniform float uLensOn;
 uniform float uBloomOn;
 uniform sampler2D tShafts;
 uniform vec3 uShafts;
+/**
+ * Brings back what smoothing the edges, and drawing in fewer dots than the screen has, took away. Works on what the
+ * eye makes of the light and never goes past what is next to it, so nothing gets a halo.
+ */
+vec3 crisp(vec3 c) {
+  vec2 t = 1.0 / vec2(textureSize(tInput, 0));
+  vec3 u = texture(tInput, vUv + vec2(0.0, t.y)).rgb;
+  vec3 d = texture(tInput, vUv - vec2(0.0, t.y)).rgb;
+  vec3 l = texture(tInput, vUv - vec2(t.x, 0.0)).rgb;
+  vec3 r = texture(tInput, vUv + vec2(t.x, 0.0)).rgb;
+  const vec3 eye = vec3(0.2126, 0.7152, 0.0722);
+  vec4 near = sqrt(max(vec4(dot(u, eye), dot(d, eye), dot(l, eye), dot(r, eye)), 0.0));
+  float here = max(dot(c, eye), 1e-4);
+  float mid = sqrt(here);
+  float low = min(min(near.x, near.y), min(near.z, near.w));
+  float high = max(max(near.x, near.y), max(near.z, near.w));
+  float to = mid + (mid - dot(near, vec4(0.25))) * 0.55;
+  to = clamp(to, min(low, mid), max(high, mid));
+  return c * min(to * to / here, 4.0);
+}
 void main() {
   vec4 src = texture(tInput, vUv);
-  vec3 c = src.rgb;
+  vec3 c = crisp(src.rgb);
   if (uLensOn > 0.0) {
     // Four overlapping taps hide the half-resolution grid and the sampling noise.
     vec2 t = 0.85 / vec2(textureSize(tLens, 0));

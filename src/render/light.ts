@@ -23,9 +23,10 @@ export const LIGHT = {
   sunDir: new Vector3(-0.79, 0.6, 0.31).normalize(),
   sun: new Color(0xffe6c8),
   sunIntensity: 6.5,
-  skyFill: new Color(0xbccadf),
-  groundFill: new Color(0x9a9084),
-  fillIntensity: 1.3,
+  /** Half of what a street sees above it is houses in the sun, so this is less blue than the sky. */
+  skyFill: new Color(0xc3cad6),
+  groundFill: new Color(0xa3957f),
+  fillIntensity: 1.38,
   zenith: new Color(0x2c62a8),
   upper: new Color(0x5f97d2),
   horizon: new Color(0xc4d6e6),

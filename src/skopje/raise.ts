@@ -3,12 +3,13 @@ import { putNets } from './stadiums';
 import { ShapeUtils, Vector2 } from 'three';
 import { hash2 } from '../core/math';
 import { type Bare, strip } from '../render/bake';
-import { BLANK, FacadeBuilder, HOLLOW, PANELS, PLAIN, SHOPS } from '../render/city/facade';
+import { BAYS, BLANK, FacadeBuilder, HOLLOW, PANELS, PLAIN, SHOPS } from '../render/city/facade';
 import { Springs } from '../render/springs';
 import { blend, type Cast, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { CANVAS, inBazaar, WOODS } from './bazaar';
 import { greenhouse } from './farm';
 import { garage, over, stand } from './levels';
+import { balcony, door, railOf } from './balcony';
 import { bayfront } from './bayfront';
 import { putGolden } from './golden';
 import { aloft, cooler, coping, dish, fitted, flowers, gutter, plumbed, washing } from './fittings';
@@ -19,6 +20,7 @@ import { build as buildMark, isMark } from './marks';
 import { detailMonuments, putMonuments } from './monuments';
 import { bannerOn, hang } from './banner';
 import { sunned } from './looks';
+import { equip } from './rooftop';
 import { putSites } from './sites';
 import { signOn } from './signs';
 import { tag } from './tags';
@@ -687,21 +689,51 @@ function put(y: Yard, h: House, p: Plot): void {
   }
 }
 
+/** Tells whether a place, along a house and across it from its middle, is within its walls, courtyards left out. */
+function holder(p: Plot): (u: number, v: number) => boolean {
+  const [c, s] = [Math.cos(p.angle), Math.sin(p.angle)];
+  return (u, v) => {
+    const [x, z] = [p.x + u * c - v * s, p.z + u * s + v * c];
+    let odd = false;
+    for (const ring of p.rings)
+      for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        const [ax, az, bx, bz] = [ring[i]!, ring[i + 1]!, ring[j]!, ring[j + 1]!];
+        if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) odd = !odd;
+      }
+    return odd;
+  };
+}
+
+const lanternRows = (p: Plot): number => Math.max(1, Math.floor((p.wide * 2) / 26));
+
+const EQUIPPED: ReadonlySet<number> = new Set([Kind.Office, Kind.Public, Kind.Shop, Kind.Works, Kind.School]);
+
+/** Machines and skylights on large level roofs, clear of the edge, of the head of the stairs and of rows of glass. */
+function machinery(g: GeoBuilder, h: House, p: Plot): void {
+  if (h.roof !== Roof.Flat || h.look?.mansard || !EQUIPPED.has(h.kind) || p.wide < 6 || p.long < 9) return;
+  const holds = holder(p);
+  const rows = lanternRows(p);
+  const glazed = h.kind === Kind.Works && p.wide > 18 && !h.look;
+  const stairs = !h.look && h.kind !== Kind.Works;
+  g.at = frame(p.x, p.top + 0.46, p.z, p.angle);
+  equip(g, p.long, p.wide, h.seed + Math.round(p.x), (u, v, room) => {
+    if (stairs && Math.abs(v) < 2 + room) return false;
+    if (glazed) {
+      const each = (p.wide * 2) / rows;
+      const off = (((v + p.wide) % each) + each) % each;
+      if (Math.abs(off - each / 2) < 3.4 + room) return false;
+    }
+    const far = room + 0.6;
+    return [-far, 0, far].every((a) => [-far, 0, far].every((b) => holds(u + a, v + b)));
+  });
+  g.reset();
+}
+
 /** Rows of glass on the roof of a large hall, that let in light and let out smoke. */
 function lanterns(y: Yard, p: Plot, roof: Rgb): void {
   const g = y.solid;
-  const [c, s] = [Math.cos(p.angle), Math.sin(p.angle)];
-  const [ring] = p.rings as [Float32Array];
-  const holds = (u: number, v: number): boolean => {
-    const [x, z] = [p.x + u * c - v * s, p.z + u * s + v * c];
-    let odd = false;
-    for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
-      const [ax, az, bx, bz] = [ring[i]!, ring[i + 1]!, ring[j]!, ring[j + 1]!];
-      if (az > z !== bz > z && x < ((bx - ax) * (z - az)) / (bz - az) + ax) odd = !odd;
-    }
-    return odd;
-  };
-  const rows = Math.max(1, Math.floor((p.wide * 2) / 26));
+  const holds = holder(p);
+  const rows = lanternRows(p);
   const each = (p.wide * 2) / rows;
   const part = 12;
   const tall = 2.3;
@@ -932,6 +964,7 @@ export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBu
     if (h.name) named(g, h, p);
     sprayed(g, h, p);
     fittings(g, h, p);
+    machinery(g, h, p);
     if (h.look) {
       trimSeen(g, h, p, h.look, footOf(p, h.look.foot === 'shops'));
       if (h.look.foot === 'plain') entrances(g, h, p);
@@ -1243,7 +1276,15 @@ function balconies(
   const n = Math.max(1, Math.round((all - shop) / look.storey));
   const step = (all - shop) / n;
   const wall = shade(look.wall, 0.94 + 0.1 * hash2(h.seed, 9, 3));
-  const rail = some(11) < 0.4 ? blend(wall, CREAM, 0.6) : some(11) < 0.7 ? shade(wall, 0.8) : IRON;
+  const kind = railOf(some(13));
+  const rail =
+    kind === 'bars'
+      ? IRON
+      : some(11) < 0.55
+        ? blend(wall, CREAM, 0.6)
+        : kind === 'sheets'
+          ? shade(blend(wall, pick(SHADES, h.seed), 0.45), 0.8)
+          : shade(wall, 0.8);
   const house = h.kind === Kind.House;
   walls(p.rings).forEach((w, k) => {
     if (k === hidden) return;
@@ -1266,20 +1307,20 @@ function balconies(
         const y = f * step;
         const d = house ? 1.25 : 1.15;
         const [l, r] = [u - wide / 2, u + wide / 2];
-        if (rail === IRON) {
-          shelf(g, l, y - 0.14, r, y, d, shade(wall, 0.9));
-          for (const h of [0.45, 0.92]) {
-            g.quad([l, y + h, d], [r, y + h, d], [r, y + h + 0.05, d], [l, y + h + 0.05, d], rail);
-            g.quad([r, y + h, d], [r, y + h, 0], [r, y + h + 0.05, 0], [r, y + h + 0.05, d], rail);
-            g.quad([l, y + h, 0], [l, y + h, d], [l, y + h + 0.05, d], [l, y + h + 0.05, 0], rail);
-          }
-          for (const x of [u - wide / 2, u, u + wide / 2 - 0.05])
-            g.quad([x, y, d], [x + 0.05, y, d], [x + 0.05, y + 0.92, d], [x, y + 0.92, d], rail);
-        } else shelf(g, l, y - 0.14, r, y + 0.95, d, rail, shade(wall, 0.7), shade(rail, 0.93));
+        balcony(g, { l, r, y, d, rail, slab: shade(wall, 0.9) }, kind, f < 5);
         // Boxes that cool the rooms in summer, and awnings.
         const luck = hash2(h.seed + i * 13, f * 7 + k, 5);
         const more = (luck * 53) % 1;
-        if (!house && more < 0.36) {
+        const glazed = !house && more < 0.36;
+        // One steps out where the wall has its window nearest to the middle.
+        if (!glazed && (look.style === 1 || look.style === 2)) {
+          const n = Math.max(1, Math.round(w.long / BAYS[look.style]));
+          const bay = w.long / n;
+          const at = (Math.floor(u / bay + n / 2) + 0.5 - n / 2) * bay;
+          const half = 0.29 * bay + 0.07;
+          if (at - half > l && at + half < r) door(g, at, half * 2, y, y + step * 0.83, (luck * 31) % 1);
+        }
+        if (glazed) {
           // Glazed in, to have a room more.
           const [a, b] = [u - wide / 2 + 0.04, more < 0.25 ? u + wide / 2 - 0.04 : u];
           const frames = more < 0.1 ? rgb(0x7a5236) : rgb(0xefebe2);

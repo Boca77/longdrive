@@ -49,6 +49,7 @@ The landmarks are in `src/skopje/golden.ts`: Transamerica Pyramid, Coit Tower, S
 What is measured only in part:
 
 - **The same lamp or bin is often seen several times**, some metres apart. Lamps and poles stand at least 22 m from each other on one side of a street, bins and boxes 14 m, so their number is an estimate.
+- **Which sort of rail a balcony has** (`balcony.ts`), and **the machines, ducts and skylights on large level roofs** (`rooftop.ts`), are made up.
 - **Bay windows, garages, cornices and fire escapes** (`bayfront.ts`) are on walls that look at a street, but which house has them is made up.
 - **The great bridges** have their towers where the map has them, and their published heights. How high the road runs between those is a smooth line (`spans` in the settings).
 - **Yerba Buena Tunnel** and the short tunnels of the Presidio, of Veterans Boulevard and of Geary Boulevard are open cuts, or run over the land: the game has no tunnels. Those of Broadway, Stockton Street and others are shut.

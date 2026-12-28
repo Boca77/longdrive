@@ -480,6 +480,8 @@ float paneKeep = 0.0;
 const GLOW = /* glsl */ `
 #include <emissivemap_fragment>
 {
+  // A whole number again, or some pixels of a pane would mirror what the next house sees.
+  float number = floor(vFace.w + 0.5);
   vec3 look = normalize(airAt - cameraPosition);
   vec3 up = viewMatrix[1].xyz;
   // The normal back in world space, to look up the sky that the glass mirrors.
@@ -490,19 +492,19 @@ const GLOW = /* glsl */ `
   totalEmissiveRadiance += paneShop;
   if (strength > 0.004) {
     // Each pane hangs a little its own way, and none of them is quite flat.
-    vec2 own = floor(vFace.xy) + floor(vFace.w);
+    vec2 own = floor(vFace.xy) + number;
     vec2 tilt = vec2(hash12(own), hash12(own + 5.3)) - 0.5;
     vec2 bulge = fract(vFace.xy) - 0.5 + (texture2D(uNoise, vFace.xy * vSize * 0.004 + tilt).r - 0.5) * 0.9;
     tilt = tilt * 0.05 + bulge * (vFace.z < 0.5 ? 0.035 : 0.02);
     vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), out_) + vec3(1e-6, 0.0, 0.0));
     mirror = normalize(mirror + side * tilt.x + vec3(0.0, tilt.y, 0.0));
-    vec3 seen = across(airAt, mirror, out_, side, airAt.y - max(vFace.y, 0.0) * vSize.y, fract(vFace.w * 0.137));
+    vec3 seen = across(airAt, mirror, out_, side, airAt.y - max(vFace.y, 0.0) * vSize.y, fract(number * 0.137));
     // Old glass is a little green, and never as blue as the sky.
     seen = mix(vec3(dot(seen, vec3(0.3, 0.55, 0.15))), seen, vFace.z > 0.5 ? 0.55 : 0.72) * vec3(0.95, 1.0, 0.97);
     diffuseColor.rgb *= 1.0 - strength * 0.8;
     totalEmissiveRadiance += seen * strength * 0.85;
   }
-  totalEmissiveRadiance += paneGlow * paneLit * uLamps * 0.42 * (0.45 + 1.1 * hash12(floor(vFace.xy) * 1.31 + floor(vFace.w) * 0.17));
+  totalEmissiveRadiance += paneGlow * paneLit * uLamps * 0.42 * (0.45 + 1.1 * hash12(floor(vFace.xy) * 1.31 + number * 0.17));
 }`;
 
 /** Material for the geometry of a FacadeBuilder. */
