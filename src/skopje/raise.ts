@@ -3,6 +3,7 @@ import { ShapeUtils, Vector2 } from 'three';
 import { hash2 } from '../core/math';
 import { type Bare, strip } from '../render/bake';
 import { BLANK, FacadeBuilder, PANELS, PLAIN, SHOPS } from '../render/city/facade';
+import { Springs } from '../render/springs';
 import { blend, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { CANVAS, inBazaar, WOODS } from './bazaar';
 import { greenhouse } from './farm';
@@ -211,6 +212,7 @@ export class Yard {
   readonly solid = new GeoBuilder();
   /** Eight numbers for each: middle, half extents, angle, bottom, top, and whether cameras are stopped. */
   readonly hard: number[] = [];
+  readonly springs = new Springs();
 
   constructor(readonly lie: Lie) {}
 
@@ -825,6 +827,7 @@ export interface Shell {
   solid: Bare | null;
   /** See `Yard.hard`. */
   hard: Float32Array;
+  springs: Springs;
 }
 
 export function raise(lie: Lie, tile: Tile): Shell {
@@ -841,6 +844,7 @@ export function raise(lie: Lie, tile: Tile): Shell {
     panes: y.panes.empty ? null : strip(y.panes.build()),
     solid: y.solid.empty ? null : strip(y.solid.build()),
     hard: new Float32Array(y.hard),
+    springs: y.springs,
   };
 }
 

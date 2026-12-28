@@ -5,6 +5,7 @@ import type { StationId } from '../radio/score';
 import type { HornId } from './garage';
 import { sound } from './horns';
 import type { Call, Murmur } from './life';
+import { Samples, shares, SPEEDS } from './samples';
 
 /** Everything the soundscape reacts to, once per frame. */
 export interface SoundState extends Murmur {
@@ -80,7 +81,10 @@ const TUNES: readonly {
   },
 ];
 
-/** Fully synthesised audio: no samples to download. Created on the first user gesture. */
+/**
+ * All that is heard. Engines, tyres and horns are recordings, see `samples.ts`; the rest is worked out here, and so
+ * are those until they have come. Created on the first user gesture.
+ */
 export class Sound {
   private ctx: AudioContext | null = null;
   private master!: GainNode;
@@ -90,6 +94,14 @@ export class Sound {
   private voice: Voice = CARS.rondine.voice;
   private engineGain!: GainNode;
   private engineTone!: BiquadFilterNode;
+  /** The part of the engine that is worked out, and the recordings that take its place. */
+  private made!: GainNode;
+  private samples: Samples | null = null;
+  private real: { source: AudioBufferSourceNode; loud: GainNode }[] = [];
+  private realTone!: BiquadFilterNode;
+  private squeal: { source: AudioBufferSourceNode; loud: GainNode } | null = null;
+  private other: AudioBufferSourceNode | null = null;
+  private drone!: GainNode;
   private intake!: GainNode;
   private intakeTone!: BiquadFilterNode;
   private wind!: GainNode;
@@ -207,7 +219,8 @@ export class Sound {
       osc.start();
       this.engine.push({ osc, ratio, loud: g });
     }
-    shaper.connect(this.engineTone).connect(this.engineGain).connect(this.master);
+    this.made = ctx.createGain();
+    shaper.connect(this.engineTone).connect(this.made).connect(this.engineGain).connect(this.master);
 
     // Short slapback in narrow streets.
     const delay = ctx.createDelay(0.3);
@@ -299,6 +312,8 @@ export class Sound {
     this.passingTone.type = 'lowpass';
     this.passingTone.frequency.value = 700;
     this.passingTone.connect(this.passing);
+    this.drone = ctx.createGain();
+    this.drone.connect(this.passingTone);
     const rush = ctx.createGain();
     rush.gain.value = 0.5;
     loop().connect(rush).connect(this.passingTone);
@@ -311,12 +326,63 @@ export class Sound {
       osc.type = 'sawtooth';
       osc.frequency.value = 62 * ratio;
       g.gain.value = gain;
-      osc.connect(g).connect(this.passingTone);
+      osc.connect(g).connect(this.drone);
       osc.start();
       this.passingOsc.push(osc);
     }
     this.radio = new Radio(ctx, limiter, this.noise);
     this.setLevel(this.level);
+    void Samples.load(ctx).then((s) => s && this.replace(ctx, s));
+  }
+
+  /** Puts the recordings in place of what was worked out until now. */
+  private replace(ctx: AudioContext, samples: Samples): void {
+    if (this.ctx !== ctx) return;
+    this.samples = samples;
+    const voiced = (
+      source: AudioBufferSourceNode,
+      out: AudioNode,
+    ): { source: AudioBufferSourceNode; loud: GainNode } => {
+      const loud = ctx.createGain();
+      loud.gain.value = 0;
+      source.connect(loud).connect(out);
+      return { source, loud };
+    };
+    this.realTone = ctx.createBiquadFilter();
+    this.realTone.type = 'lowpass';
+    this.realTone.Q.value = 0.5;
+    this.realTone.connect(this.engineGain);
+    this.real = SPEEDS.map((_, i) => voiced(samples.engine(ctx, i), this.realTone));
+    // A little of it stays, as that is what tells one car from another.
+    this.made.gain.setTargetAtTime(0.14, ctx.currentTime, 0.2);
+    this.squeal = voiced(samples.squeal(ctx), this.master);
+    const other = voiced(samples.engine(ctx, 1), this.passingTone);
+    other.loud.gain.value = 2.4;
+    this.other = other.source;
+    this.drone.gain.value = 0.12;
+  }
+
+  private playReal(s: SoundState, revs: number, t: number): void {
+    const { voice } = this;
+    // Bigger engines turn over more slowly, but not by as much as their number of cylinders would have it.
+    const rpm = s.rpm * lerp(1, voice.pitch, 0.45);
+    const loud = shares(rpm);
+    this.real.forEach(({ source, loud: g }, i) => {
+      source.playbackRate.setTargetAtTime(clamp(rpm / SPEEDS[i]!, 0.35, 2.6), t, 0.03);
+      g.gain.setTargetAtTime(loud[i]! * 3.4, t, 0.04);
+    });
+    // It opens up when one steps on it.
+    this.realTone.frequency.setTargetAtTime(
+      Math.min(
+        12000,
+        (lerp(900, 3200, revs) + s.throttle * lerp(1500, 6500, revs)) * lerp(1, voice.bright, 0.6),
+      ),
+      t,
+      0.05,
+    );
+    const { source, loud: g } = this.squeal!;
+    source.playbackRate.setTargetAtTime(0.88 + 0.2 * s.squeal + Math.min(s.speed, 30) * 0.004, t, 0.08);
+    g.gain.setTargetAtTime(s.grounded ? s.squeal ** 1.4 * 0.62 : 0, t, 0.05);
   }
 
   /**
@@ -371,6 +437,7 @@ export class Sound {
       t,
       0.04,
     );
+    if (this.real.length) this.playReal(s, revs, t);
     this.engineGain.gain.setTargetAtTime(0.085 + 0.075 * revs + 0.115 * s.throttle, t, 0.05);
     this.intakeTone.frequency.setTargetAtTime(260 + revs * 900, t, 0.05);
     this.intake.gain.setTargetAtTime(0.015 + s.throttle * (0.03 + revs * 0.09), t, 0.05);
@@ -387,7 +454,7 @@ export class Sound {
       0.15,
     );
     this.windTone.frequency.setTargetAtTime(280 + rush * 1500, t, 0.15);
-    this.tyre.gain.setTargetAtTime(s.grounded ? s.squeal ** 1.5 * 0.42 : 0, t, 0.05);
+    this.tyre.gain.setTargetAtTime(s.grounded ? s.squeal ** 1.5 * (this.squeal ? 0.08 : 0.42) : 0, t, 0.05);
     this.tyreTone.frequency.setTargetAtTime(840 + s.squeal * 260 + Math.min(s.speed, 30) * 7, t, 0.08);
     this.gravelGain.gain.setTargetAtTime(
       s.grounded ? s.gravel * smoothstep(1, 20, s.speed) * 0.75 : 0,
@@ -418,6 +485,7 @@ export class Sound {
     this.passing.gain.setTargetAtTime(s.passing * 0.55, t, 0.09);
     this.passingPan.pan.setTargetAtTime(s.passingPan * 0.8, t, 0.06);
     this.passingTone.frequency.setTargetAtTime(420 + 900 * s.passing, t, 0.08);
+    this.other?.playbackRate.setTargetAtTime(0.85 * s.passingPitch, t, 0.06);
     this.passingOsc.forEach((o, i) => o.frequency.setTargetAtTime((62 + 63 * i) * s.passingPitch, t, 0.06));
 
     // The murmur of a busy street, one half-heard word at a time.
@@ -719,6 +787,11 @@ export class Sound {
     const side = ctx.createStereoPanner();
     side.pan.value = c.pan * 0.8;
     side.connect(this.master);
+    if (
+      c.kind === 'horn' &&
+      this.samples?.horn(ctx, side, 'plain', c.size, 0.4 * c.volume, 0.18 + 0.45 * Math.random())
+    )
+      return;
     const g = ctx.createGain();
     const tone = ctx.createBiquadFilter();
     tone.type = 'lowpass';
@@ -758,7 +831,8 @@ export class Sound {
   /** The car's own horn, and how many seconds it goes on. It is heard in the garage as well. */
   horn(size: number, id: HornId): number {
     const { ctx } = this;
-    return ctx?.state === 'running' ? sound(ctx, this.signal, id, size) : 0;
+    if (ctx?.state !== 'running') return 0;
+    return this.samples?.horn(ctx, this.signal, id, size, 0.42) || sound(ctx, this.signal, id, size);
   }
 
   /** Resolves once anything can be heard. Needs a tap or a key to have come first. */

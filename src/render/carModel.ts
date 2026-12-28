@@ -14,11 +14,13 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   SRGBColorSpace,
+  ShaderChunk,
 } from 'three';
 import { clamp, lerp } from '../core/math';
 import type { StickerId } from '../game/garage';
 import { CARS, type CarId } from '../vehicle/specs';
 import { buildBody, buildInterior, type CarParts } from './car/body';
+import { METAL_GLSL } from './materials';
 import { openAir } from './openAir';
 import type { Knock } from '../vehicle/tumble';
 import { type Blow, Shell } from './car/dents';
@@ -29,15 +31,15 @@ import { caliperGeometry, kerbWheel, wheelGeometry } from './car/wheel';
 import { sheet, type Spot } from './curves';
 import { GeoBuilder, type Rgb, rgb } from './geo';
 
-const HEADLAMP = 0xfff3d6;
-const BRAKE = 0xa8201c;
+const HEADLAMP = 0xe4e9ec;
+const BRAKE = 0x7d0f0d;
 
 function plateTexture(text: string): CanvasTexture {
   const canvas = document.createElement('canvas');
   canvas.width = 256;
   canvas.height = 64;
   const c = canvas.getContext('2d')!;
-  c.fillStyle = '#fbf3e2';
+  c.fillStyle = '#ecece6';
   c.fillRect(0, 0, 256, 64);
   c.strokeStyle = '#2f2838';
   c.lineWidth = 4;
@@ -91,22 +93,51 @@ export function parkedCarGeometry(detail: number): CarGeometry {
   return { paint: parts.paint.build(), trim: trim.build() };
 }
 
-/** The same car out in traffic: its wheels and brake lamps come separately. */
-export function trafficCarGeometry(detail: number): CarGeometry & { lamps: BufferGeometry } {
-  const trim = new GeoBuilder();
-  const parts: CarParts = {
-    paint: new GeoBuilder(),
-    trim,
-    glass: trim,
-    headLamps: new GeoBuilder(),
-    brakeLamps: new GeoBuilder(),
+const WHITE: Rgb = [1, 1, 1];
+
+/**
+ * The sky is in the light of the scene already, so a car takes only its mirror image from the surroundings;
+ * lit by it a second time, red paint goes pink.
+ */
+const MIRRORED = ShaderChunk.lights_fragment_maps.replace(
+  'irradiance += getIBLIrradiance( geometryNormal );',
+  '',
+);
+
+/** Chrome and alloy among the trim: they have no colour of their own, only what they mirror. */
+function metals(material: MeshStandardMaterial, dull: number): MeshStandardMaterial {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace('#include <lights_fragment_maps>', MIRRORED)
+      .replace('void main() {', `${METAL_GLSL}\nvoid main() {`)
+      .replace(
+        '#include <roughnessmap_fragment>',
+        `#include <roughnessmap_fragment>
+        float bare = bareMetal(vColor.rgb);
+        roughnessFactor = mix(roughnessFactor, mix(0.34, ${dull.toFixed(2)}, smoothstep(0.42, 0.6, vColor.g)), bare);`,
+      )
+      .replace(
+        '#include <metalnessmap_fragment>',
+        '#include <metalnessmap_fragment>\nmetalnessFactor = max(metalnessFactor, bare);',
+      );
   };
-  buildBody(parts, { livery: false, detail });
-  trim.append(parts.headLamps, rgb(HEADLAMP));
-  return { paint: parts.paint.build(), trim: trim.build(), lamps: parts.brakeLamps.build() };
+  material.customProgramCacheKey = () => `metals-${dull}`;
+  return material;
 }
 
-const WHITE: Rgb = [1, 1, 1];
+/** Glass is as clear as one looks straight at it, and as good as a mirror along it. */
+function glazing(material: MeshStandardMaterial): MeshStandardMaterial {
+  material.onBeforeCompile = (shader) => {
+    shader.fragmentShader = shader.fragmentShader.replace(
+      '#include <opaque_fragment>',
+      `#include <opaque_fragment>
+      float along = pow(1.0 - abs(dot(normal, normalize(vViewPosition))), 4.0);
+      gl_FragColor.a = clamp(mix(gl_FragColor.a, 1.0, along) + dot(gl_FragColor.rgb, vec3(0.25)), 0.0, 1.0);`,
+    );
+  };
+  material.customProgramCacheKey = () => 'glazing';
+  return material;
+}
 
 /** Decal with texture coordinates that hugs the bodywork. */
 function decal(at: (a: number, b: number) => Spot, n: number): BufferGeometry {
@@ -158,25 +189,25 @@ export class CarModel {
     side: DoubleSide,
     shadowSide: BackSide,
     vertexColors: true,
-    roughness: 0.5,
+    roughness: 0.42,
     metalness: 0,
-    clearcoat: 0.6,
-    clearcoatRoughness: 0.2,
-    envMapIntensity: 0.62,
+    clearcoat: 1,
+    clearcoatRoughness: 0.035,
+    envMapIntensity: 1,
   });
   private readonly brakeLamps = new MeshStandardMaterial({
     color: BRAKE,
     emissive: 0xff2a12,
     emissiveIntensity: 0.12,
-    roughness: 0.3,
+    roughness: 0.12,
   });
 
   private readonly headLamps = new MeshStandardMaterial({
     color: HEADLAMP,
     vertexColors: true,
-    emissive: 0xffe3ae,
-    emissiveIntensity: 0.2,
-    roughness: 0.2,
+    emissive: 0xfff0d2,
+    emissiveIntensity: 0.05,
+    roughness: 0.08,
   });
 
   constructor(readonly id: CarId = 'rondine') {
@@ -197,23 +228,24 @@ export class CarModel {
     const cockpit = new GeoBuilder();
     buildInterior(cockpit);
 
-    const trim = new MeshStandardMaterial({
-      // Lips and bumpers are but one sheet thick.
-      side: DoubleSide,
-      shadowSide: BackSide,
-      vertexColors: true,
-      roughness: 0.32,
-      metalness: 0.05,
-      envMapIntensity: 0.8,
-    });
-    const glass = new MeshStandardMaterial({
-      vertexColors: true,
-      roughness: 0.08,
-      envMapIntensity: 1.1,
-      transparent: true,
-      opacity: 0.62,
-    });
+    const trim = metals(
+      new MeshStandardMaterial({
+        // Lips and bumpers are but one sheet thick.
+        side: DoubleSide,
+        shadowSide: BackSide,
+        vertexColors: true,
+        roughness: 0.5,
+      }),
+      0.08,
+    );
+    const glass = glazing(
+      new MeshStandardMaterial({ vertexColors: true, roughness: 0.03, transparent: true, opacity: 0.55 }),
+    );
     const inside = new MeshLambertMaterial({ vertexColors: true });
+    this.paint.onBeforeCompile = (shader) => {
+      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', MIRRORED);
+    };
+    this.paint.customProgramCacheKey = () => 'paint';
     // It is on the move, so nothing settles on it.
     for (const m of [this.paint, trim, glass, inside]) openAir(m, { snow: 0, soak: 0 });
     this.chars.push(trim, inside);
@@ -296,7 +328,7 @@ export class CarModel {
 
     const tyre = wheelGeometry(spec.wheelRadius, D.wheels);
     const caliper = caliperGeometry().scale(spec.wheelRadius / 0.315, spec.wheelRadius / 0.315, 1);
-    const rubber = new MeshStandardMaterial({ vertexColors: true, roughness: 0.6, envMapIntensity: 0.5 });
+    const rubber = metals(new MeshStandardMaterial({ vertexColors: true, roughness: 0.82 }), 0.2);
     for (let i = 0; i < 4; i++) {
       const steer = new Group();
       const mesh = new Mesh(tyre, rubber);
@@ -410,8 +442,8 @@ export class CarModel {
     const { paint, burnt } = this;
     paint.color = new Color(burnt ? SOOT : hex);
     paint.metalness = burnt ? 0 : metal;
-    paint.roughness = burnt ? 0.9 : lerp(0.5, 0.24, metal);
-    paint.envMapIntensity = lerp(0.62, 1.25, metal);
+    paint.roughness = burnt ? 0.9 : lerp(0.42, 0.3, metal);
+    paint.clearcoat = burnt ? 0 : 1;
   }
 
   setSticker(id: StickerId): void {
@@ -436,7 +468,7 @@ export class CarModel {
       this.brakeLamps.emissiveIntensity = this.headLamps.emissiveIntensity = 0;
       return;
     }
-    this.brakeLamps.emissiveIntensity = braking && !reversing ? 3.2 : 0.12 + 0.75 * lamps;
-    this.headLamps.emissiveIntensity = 0.2 + 2.6 * lamps;
+    this.brakeLamps.emissiveIntensity = braking && !reversing ? 3.2 : 0.06 + 0.8 * lamps;
+    this.headLamps.emissiveIntensity = 0.05 + 2.75 * lamps;
   }
 }

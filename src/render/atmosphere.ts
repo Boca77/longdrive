@@ -13,7 +13,7 @@ import type { TimeOfDay, Weather } from '../game/settings';
 import { type Rgb, rgb } from './geo';
 import { AIR, LIGHT } from './light';
 import { Clouds } from './clouds';
-import { createSky } from './sky';
+import { createSky, createStreet } from './sky';
 import type { Sun } from './sun';
 
 type Three = readonly [number, number, number];
@@ -77,10 +77,10 @@ const HOURS: Record<TimeOfDay, Hour> = {
   midday: {
     sunDir: [-0.3, 0.9, 0.32],
     sun: k(0xfff6ea),
-    sunIntensity: 5.6,
+    sunIntensity: 6,
     skyFill: k(0x9dbcf2),
-    groundFill: k(0xa09688),
-    fillIntensity: 1.8,
+    groundFill: k(0x948e84),
+    fillIntensity: 1.55,
     zenith: k(0x24569c),
     upper: k(0x4d8bd0),
     horizon: k(0xbcd3e8),
@@ -312,8 +312,8 @@ export class Atmosphere {
   ) {
     this.pmrem = new PMREMGenerator(renderer);
     this.clouds = new Clouds(renderer, fine);
-    this.dome.add(createSky());
-    scene.environmentIntensity = 0.8;
+    this.dome.add(createSky(), createStreet());
+    scene.environmentIntensity = 1;
     scene.background = LIGHT.horizon;
   }
 
@@ -417,7 +417,7 @@ export class Atmosphere {
   /** Works out what shiny things see. */
   private reflect(): void {
     const old = this.reflected;
-    this.reflected = this.pmrem.fromScene(this.dome, 0, 0.1, 10, { size: 128 });
+    this.reflected = this.pmrem.fromScene(this.dome, 0, 0.1, 10, { size: 256 });
     this.scene.environment = this.reflected.texture;
     old?.dispose();
   }
@@ -426,6 +426,6 @@ export class Atmosphere {
     this.reflected?.dispose();
     this.clouds.dispose();
     this.pmrem.dispose();
-    (this.dome.children[0] as Mesh).geometry.dispose();
+    for (const o of this.dome.children) (o as Mesh).geometry.dispose();
   }
 }

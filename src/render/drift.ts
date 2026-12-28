@@ -123,7 +123,7 @@ export class Drift {
           if (vKind < 0.5 || vKind > 2.5) {
             // Leaves tumble; wings beat about the body between them.
             float turn = vKind < 0.5 ? t * (1.2 + luck * 1.6) : atan(cos(t * 0.5), sin(t * 0.43)) + 0.4 * sin(t * 1.7);
-            float size = vKind < 0.5 ? 0.09 + 0.08 * luck : 0.14;
+            float size = vKind < 0.5 ? 0.07 + 0.06 * luck : 0.055;
             vec3 p = vec3(position.x, 0.0, position.y * 0.72) * size;
             if (vKind < 0.5) {
               float k = t * (1.7 + luck);

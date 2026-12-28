@@ -90,7 +90,7 @@ const PLANTS: Partial<Record<number, TreeKind>> = {
 /** Leaves are darker here than by the sea. */
 const DEEP = new Color(0.72, 0.82, 0.72);
 /** But the cherries on the square blossom. */
-const PINK = [0xf0b4cc, 0xe79dbd] as const;
+const PINK = [0xf3d3e2, 0xeabfd4] as const;
 const PALE = new Color(1, 1, 1);
 
 /** Sorts of car by how often one sees their colour. */
@@ -406,6 +406,20 @@ export function erect(lie: Lie, tile: Tile, y: Yard): void {
         g.cylinder(t.x, h - 0.3, t.z, w, h + 0.55, w, 20, stone, { capColor: rgb(0x6fa3a6) });
         g.cylinder(t.x, h + 0.5, t.z, w * 0.14, h + 1.7, w * 0.1, 10, stone);
         g.cylinder(t.x, h + 1.7, t.z, w * 0.1, h + 1.95, w * 0.38, 14, stone, { capColor: rgb(0x8fbcbd) });
+        y.springs.pool(t.x, h + 0.57, t.z, w * 0.93);
+        y.springs.pool(t.x, h + 1.97, t.z, w * 0.36);
+        const top = [t.x, h + 1.98, t.z];
+        y.springs.jet(top, top, 0.5 + w * 0.22, 0.05, 0.15);
+        const n = Math.round(6 + w * 2);
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          const on = (r: number, u: number): number[] => [
+            t.x + Math.cos(a) * r,
+            h + u,
+            t.z + Math.sin(a) * r,
+          ];
+          y.springs.jet(on(w * 0.86, 0.58), on(w * 0.42, 0.58), 0.5 + w * 0.14, 0.035);
+        }
         y.block(t.x, t.z, w * 0.9, w * 0.9, 0, h - 1, h + 0.6, false);
         break;
       }

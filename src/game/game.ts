@@ -6,8 +6,11 @@ import { Effects, PALETTE } from '../render/effects';
 import { Sun } from '../render/sun';
 import { Atmosphere } from '../render/atmosphere';
 import { HORIZON } from '../render/lod';
+import { Contact } from '../render/contact';
 import { type Lamplight } from '../render/lamplight';
-import { drawGrain } from '../render/grain';
+import { drawGrain, layGrain } from '../render/grain';
+import { layLeaves } from '../render/leaves';
+import { loadSkins } from '../render/skins';
 import { AIR, LIGHT } from '../render/light';
 import { shared } from '../render/materials';
 import { Pipeline } from '../render/pipeline';
@@ -129,6 +132,7 @@ export class Game {
   private readonly models = new Map<CarId, CarModel>();
   private readonly effects = new Effects();
   private readonly lamplight: Lamplight;
+  private readonly contact = new Contact();
   private readonly precipitation = new Precipitation(shared.uTime);
   private readonly drift = new Drift(shared.uTime);
   private readonly props: Props;
@@ -431,6 +435,8 @@ export class Game {
     renderer.shadowMap.enabled = true;
     const fill = new HemisphereLight(LIGHT.skyFill, LIGHT.groundFill, LIGHT.fillIntensity);
     scene.add(sun, fill);
+    const fine = firstTier(gpuName(renderer), settings) !== 'low';
+    const photos = loadSkins(fine ? 1024 : 512);
     const site = { renderer, scene, sun, fill, settings, helpers, progress };
     const region =
       mapOf(settings.spawn) === 'skopje'
@@ -439,8 +445,10 @@ export class Game {
 
     progress(0.9, 'Warming up the engine');
     await breathe();
-    const fine = firstTier(gpuName(renderer), settings) !== 'low';
-    drawGrain(renderer, fine ? 1024 : 512);
+    const skins = await photos;
+    if (skins) layGrain(renderer, skins.grain, skins.size);
+    else drawGrain(renderer, fine ? 1024 : 512);
+    layLeaves(skins?.leaves ?? null);
     const atmosphere = new Atmosphere(renderer, scene, sun, fill, fine);
     atmosphere.set(settings.time, settings.weather, true);
     const game = new Game(canvas, renderer, scene, region, settings, sun, atmosphere);
@@ -2268,6 +2276,30 @@ export class Game {
 
   // --- Frame ---------------------------------------------------------------------------------
 
+  /** Makes it dark under the cars. */
+  private settle(eye: { x: number; z: number }): void {
+    const { contact, target: t, model } = this;
+    contact.begin();
+    const own = (id: CarId, x: number, y: number, z: number, yaw: number, away: number): void => {
+      const { spec, wheelbase } = { spec: CARS[id].spec, wheelbase: DESIGNS[id].axleF - DESIGNS[id].axleR };
+      const half = spec.halfTrack + 0.12;
+      contact.add({ x, y: y - spec.ride, z, yaw, length: wheelbase + 1.5, width: half * 2 }, away);
+    };
+    if (model.root.visible) own(model.id, t.x, t.y, t.z, t.yaw, 0);
+    for (const { rival, model: other } of this.field) {
+      if (!other.root.visible) continue;
+      const { x, y, z } = other.root.position;
+      own(other.id, x, y, z, rival.car.yaw, Math.hypot(x - eye.x, z - eye.z));
+    }
+    for (const v of this.scenery.life.traffic.vehicles) {
+      const away = Math.hypot(v.x - eye.x, v.z - eye.z);
+      if (away > 70) continue;
+      const { length, width } = v.spec;
+      contact.add({ x: v.x, y: v.y, z: v.z, yaw: v.yaw, length: length * 0.96, width: width * 0.94 }, away);
+    }
+    contact.end();
+  }
+
   private updateTarget(alpha: number): void {
     const { car, before, target: t } = this;
     t.x = lerp(before.x, car.x, alpha);
@@ -2472,6 +2504,7 @@ export class Game {
       this.enclosed > 1,
     );
     const { car, scenery } = this;
+    this.settle(camera.position);
     this.lamplight.update(
       {
         ...target,

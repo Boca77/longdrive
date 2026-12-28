@@ -1,4 +1,5 @@
 /** The church and the fountain on the plaza. */
+import { Springs, type Water } from '../springs';
 import { lerp } from '../../core/math';
 import { CHURCH, FOUNTAIN } from '../../world/scatter';
 import { planFrame, planToWorld, townHeight } from '../../world/town';
@@ -582,13 +583,19 @@ export function addChurch(g: GeoBuilder, x: number, z: number): void {
   );
 }
 
-/** Tiered basins turned like pottery, with arcing jets. */
+/** Its basins: how high the water stands in each, and how far across. */
+const BASINS = [
+  [0.62, 3.1],
+  [2.27, 1.45],
+  [3.08, 0.58],
+] as const;
+
+/** Tiered basins turned like pottery. */
 export function addFountain(g: GeoBuilder): void {
   const p = planToWorld(FOUNTAIN.u, FOUNTAIN.v);
   g.at = frame(p.x, townHeight(p.x, p.z) + 0.05, p.z);
   const stone = rgb(0xe8d3b0);
   const water = rgb(0x69b7bd);
-  const spray = rgb(0xd9f1ef);
   const up: P3 = [0, 1, 0];
   const O: P3 = [0, 0, 0];
   const pool = (y: number, r: number): void =>
@@ -641,7 +648,7 @@ export function addFountain(g: GeoBuilder): void {
       shade(stone, 0.7),
     ],
   );
-  pool(0.62, 3.1);
+  for (const [y, r] of BASINS) pool(y, r);
   lathe(
     g,
     O,
@@ -663,7 +670,6 @@ export function addFountain(g: GeoBuilder): void {
     30,
     stone,
   );
-  pool(2.27, 1.45);
   lathe(
     g,
     O,
@@ -681,7 +687,6 @@ export function addFountain(g: GeoBuilder): void {
     22,
     stone,
   );
-  pool(3.08, 0.58);
   lathe(
     g,
     O,
@@ -697,21 +702,28 @@ export function addFountain(g: GeoBuilder): void {
     14,
     stone,
   );
-  const jet = (a: number, r0: number, y0: number, r1: number, y1: number, hop: number, thick: number): void =>
-    bar(
-      g,
-      steps(0, 1, 9).map((t): P3 => {
-        const r = lerp(r0, r1, t);
-        return [Math.cos(a) * r, lerp(y0, y1, t) + 4 * hop * t * (1 - t), Math.sin(a) * r];
-      }),
-      (t) => thick * (0.6 + 0.9 * t),
-      spray,
-      5,
-    );
-  for (let i = 0; i < 6; i++) jet((i / 6) * Math.PI * 2, 0.1, 3.7, 1.05, 2.3, 0.35, 0.018);
-  for (let i = 0; i < 12; i++) {
-    const a = ((i + 0.5) / 12) * Math.PI * 2;
-    jet(a, 1.55, 2.36, 2.2, 0.68, 0.18, 0.02);
-    lens(g, [Math.cos(a) * 2.2, 0.65, Math.sin(a) * 2.2], up, 0.16, 0.02, spray, 10, 1);
-  }
+}
+
+/** The water in it: three basins, and what springs from one into the next. */
+export function fountainSprings(): Water {
+  const p = planToWorld(FOUNTAIN.u, FOUNTAIN.v);
+  const h = townHeight(p.x, p.z) + 0.05;
+  const springs = new Springs();
+  for (const [y, r] of BASINS) springs.pool(p.x, h + y + 0.04, p.z, r);
+  const jet = (
+    a: number,
+    r0: number,
+    y0: number,
+    r1: number,
+    y1: number,
+    hop: number,
+    thick: number,
+  ): void => {
+    const at = (r: number, y: number): number[] => [p.x + Math.cos(a) * r, h + y, p.z + Math.sin(a) * r];
+    springs.jet(at(r0, y0), at(r1, y1), hop, thick);
+  };
+  for (let i = 0; i < 6; i++) jet((i / 6) * Math.PI * 2, 0.1, 3.75, 1.05, 2.3, 0.45, 0.03);
+  for (let i = 0; i < 12; i++) jet(((i + 0.5) / 12) * Math.PI * 2, 1.55, 2.38, 2.3, 0.66, 0.2, 0.03);
+  for (let i = 0; i < 16; i++) jet((i / 16) * Math.PI * 2, 3, 0.68, 1.7, 0.66, 0.9, 0.03);
+  return springs.all;
 }

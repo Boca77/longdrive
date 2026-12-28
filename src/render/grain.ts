@@ -1,7 +1,7 @@
 /**
- * What surfaces are like close up: tar with stones in it, plaster, turf and soil. Each is one layer of a
- * tiling picture that holds which way every dot faces, how light it is and how high it lies. The graphics card
- * draws them once when the game starts, so there are no picture files.
+ * What surfaces are like close up: tar with stones in it, plaster, turf, soil and so on. Each is one layer of a
+ * tiling picture that holds which way every dot faces, how light it is and which way its colour leans. They come
+ * from photographs, see `skins.ts`. Should those be missing, the graphics card draws some that will do.
  */
 import {
   DataArrayTexture,
@@ -20,9 +20,37 @@ import {
 } from 'three';
 
 /** The layers, and how many metres each goes on for before it starts again. */
-export const GRAINS = { tar: 0, wall: 1, turf: 2, soil: 3 } as const;
+export const GRAINS = { tar: 0, wall: 1, turf: 2, soil: 3, concrete: 4, rock: 5, bark: 6 } as const;
 export type Grain = keyof typeof GRAINS;
-export const SPAN: Record<Grain, number> = { tar: 2.2, wall: 3.1, turf: 1.3, soil: 2.7 };
+export const SPAN: Record<Grain, number> = {
+  tar: 3.4,
+  wall: 2.6,
+  turf: 2.1,
+  soil: 1.9,
+  concrete: 3,
+  rock: 7,
+  bark: 1.5,
+};
+/** The colours that a photograph varies between, as `build.py` tells them: how much of each comes and goes. */
+const TINT: Record<Grain, readonly [number, number, number]> = {
+  tar: [0.073, -0.007, -0.066],
+  wall: [0.089, -0.006, -0.083],
+  turf: [0.32, 1.276, -1.596],
+  soil: [0.612, 0.049, -0.661],
+  concrete: [0.092, 0.012, -0.104],
+  rock: [1.197, 0.218, -1.415],
+  bark: [1.072, -0.121, -0.951],
+};
+/** How deep the bumps are, and how far light and dark lie apart. */
+const DEPTH: Record<Grain, readonly [number, number]> = {
+  tar: [0.75, 1.5],
+  wall: [0.8, 0.9],
+  turf: [0.75, 1.5],
+  soil: [0.8, 1.4],
+  concrete: [0.8, 1.1],
+  rock: [1.1, 1.5],
+  bark: [0.9, 1.5],
+};
 
 const VERT = /* glsl */ `
 in vec3 position;
@@ -142,7 +170,7 @@ void main() {
   float u = surface(vUv + vec2(0.0, uTexel)).x;
   float by = uLayer == 0 ? 2.2 : uLayer == 1 ? 7.5 : uLayer == 2 ? 1.6 : 2.6;
   vec2 lean = vec2(s.x - r, s.x - u) * by;
-  outColor = vec4(lean / sqrt(1.0 + dot(lean, lean)) * 0.5 + 0.5, clamp(s.y, 0.0, 1.0), clamp(s.x * 0.8, 0.0, 1.0));
+  outColor = vec4(lean / sqrt(1.0 + dot(lean, lean)) * 0.5 + 0.5, clamp(s.y, 0.0, 1.0), 0.5);
 }
 `;
 
@@ -150,26 +178,43 @@ void main() {
 export const uGrain: { value: Texture } = { value: plain() };
 
 function plain(): Texture {
-  const t = new DataArrayTexture(
-    new Uint8Array(16).map((_, i) => (i % 4 === 3 ? 90 : 128)),
-    1,
-    1,
-    4,
-  );
+  const t = new DataArrayTexture(new Uint8Array(16).fill(128), 1, 1, 4);
   t.wrapS = t.wrapT = RepeatWrapping;
   t.needsUpdate = true;
   return t;
 }
 
-/** Draws them all. `size` is the number of dots to the side. */
-export function drawGrain(renderer: WebGLRenderer, size: number): void {
-  const target = new WebGLArrayRenderTarget(size, size, 4, { depthBuffer: false });
-  const { texture } = target;
+const LAYERS = Object.keys(GRAINS).length;
+
+function tiled(texture: Texture, renderer: WebGLRenderer): void {
   texture.wrapS = texture.wrapT = RepeatWrapping;
   texture.magFilter = LinearFilter;
   texture.minFilter = LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
   texture.anisotropy = Math.min(8, renderer.capabilities.getMaxAnisotropy());
+}
+
+/** Takes them from photographs, one layer after the other. */
+export function layGrain(renderer: WebGLRenderer, data: Uint8Array, size: number): void {
+  const texture = new DataArrayTexture(data, size, size, LAYERS);
+  tiled(texture, renderer);
+  texture.needsUpdate = true;
+  // It is on the graphics card by then, and too big to keep twice.
+  texture.onUpdate = () => {
+    texture.image.data = null;
+    texture.onUpdate = null;
+  };
+  uGrain.value = texture;
+}
+
+/** What each layer is drawn as: concrete as plaster, rock and bark as soil. */
+const DRAWN = [0, 1, 2, 3, 1, 3, 3];
+
+/** Draws them all. `size` is the number of dots to the side. */
+export function drawGrain(renderer: WebGLRenderer, size: number): void {
+  const target = new WebGLArrayRenderTarget(size, size, LAYERS, { depthBuffer: false });
+  const { texture } = target;
+  tiled(texture, renderer);
   const material = new RawShaderMaterial({
     glslVersion: GLSL3,
     vertexShader: VERT,
@@ -182,8 +227,8 @@ export function drawGrain(renderer: WebGLRenderer, size: number): void {
   const quad = new Mesh(new PlaneGeometry(2, 2), material);
   quad.frustumCulled = false;
   const camera = new OrthographicCamera();
-  for (let i = 0; i < 4; i++) {
-    material.uniforms['uLayer']!.value = i;
+  for (let i = 0; i < LAYERS; i++) {
+    material.uniforms['uLayer']!.value = DRAWN[i];
     material.uniformsNeedUpdate = true;
     renderer.setRenderTarget(target, i);
     renderer.render(quad, camera);
@@ -194,11 +239,25 @@ export function drawGrain(renderer: WebGLRenderer, size: number): void {
   uGrain.value = texture;
 }
 
+/** GLSL: one of several values, by the number of the layer. */
+const byLayer = (of: (g: Grain) => string): string =>
+  (Object.keys(GRAINS) as Grain[]).reduceRight(
+    (rest, g) => (rest ? `layer < ${(GRAINS[g] + 0.5).toFixed(1)} ? ${of(g)} : ${rest}` : of(g)),
+    '',
+  );
+const three = (v: readonly number[]): string => `vec3(${v.map((n) => n.toFixed(3)).join(', ')})`;
+
 /**
  * GLSL: takes a sample of a layer where a surface lies, along whichever way it faces most. Changes the normal,
- * and gives back how light the spot is and how high it lies.
+ * and gives back how light the spot is and which way its colour leans; `grainDye` makes a colour of that.
  */
 export const GRAIN_GLSL = /* glsl */ `
+float grainPer(float layer) { return ${byLayer((g) => (1 / SPAN[g]).toFixed(4))}; }
+vec2 grainDepth(float layer) { return ${byLayer((g) => `vec2(${DEPTH[g].map((v) => v.toFixed(2)).join(', ')})`)}; }
+vec3 grainDye(vec2 got, float layer, float at) {
+  vec3 lean = ${byLayer((g) => three(TINT[g]))};
+  return max((1.0 + (got.x - 0.5) * grainDepth(layer).y * at) * (1.0 + lean * (got.y - 0.5) * at * 0.8), 0.04);
+}
 uniform mediump sampler2DArray uGrain;
 vec3 grainFacing(vec3 seen) { return normalize((vec4(seen, 0.0) * viewMatrix).xyz); }
 vec2 grain(vec3 at, vec3 dx, vec3 dy, vec3 facing, float layer, float per, float bump, float broad, inout vec3 seen) {
@@ -213,6 +272,6 @@ vec2 grain(vec3 at, vec3 dx, vec3 dy, vec3 facing, float layer, float per, float
   vec4 wide = textureGrad(uGrain, vec3(turned * uv + 0.31, layer), turned * ux, turned * uy);
   vec2 lean = (near.xy * 2.0 - 1.0 + (wide.xy * 2.0 - 1.0) * broad) * bump;
   seen = normalize(seen + mat3(viewMatrix) * (t * lean.x + b * lean.y));
-  return vec2(near.z * 0.62 + wide.z * 0.38, near.w);
+  return vec2(near.z * 0.62 + wide.z * 0.38, near.w * 0.6 + wide.w * 0.4);
 }
 `;

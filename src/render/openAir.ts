@@ -1,7 +1,7 @@
 /** What weather and lamplight do to every lit surface: wet, snowed on, or in the beam of a headlight. */
 import type { Material, WebGLProgramParametersWithUniforms } from 'three';
 import { COLD, NEVE } from '../world/neve';
-import { AIR, SKY_GLSL, skyUniforms, uNoise } from './light';
+import { AIR, SKY_GLSL, skyUniforms, UNDER, uNoise } from './light';
 
 export interface OpenAirOptions {
   /** Share of the snow that stays lying, more than 1 where it sticks to slopes too; and of the rain that soaks in. */
@@ -13,6 +13,8 @@ export interface OpenAirOptions {
   gloss?: 'paint' | 'glass' | null;
   /** Whether vertex colours say what glows at night, see GeoBuilder. */
   glows?: boolean;
+  /** Whether cars may stand on it, and keep the light off. */
+  stood?: boolean;
 }
 
 /** Heights in the lamp map go up this many metres from its floor. */
@@ -29,6 +31,9 @@ uniform vec3 uBeamAt;
 uniform vec3 uBeamDir;
 uniform vec3 uSunLight;
 uniform float uMirror;
+uniform int uUnders;
+uniform vec4 uUnderAt[${UNDER}];
+uniform vec4 uUnderBox[${UNDER}];
 // What of a mirror it is; see Pipeline.
 float airMirror = 0.0;
 // The high basin where winter stays, as coldAt has it, with a ragged edge to it.
@@ -40,6 +45,22 @@ float winter(vec3 at) {
               * smoothstep(${COLD.low.toFixed(1)}, ${COLD.high.toFixed(1)}, at.y + ragged * 26.0);
   // The peaks round about have some too.
   return max(basin, smoothstep(205.0, 262.0, at.y + ragged * 70.0) * smoothstep(1500.0, 1200.0, away));
+}
+// How much of the light is kept out by the cars that stand here: of the sky, and of the sun.
+vec2 underneath(vec3 at) {
+  vec2 open = vec2(1.0);
+  for (int i = 0; i < uUnders; i++) {
+    vec3 d = at - uUnderAt[i].xyz;
+    if (d.y > 0.5 || d.y < -1.4 || dot(d.xz, d.xz) > 90.0) continue;
+    vec4 box = uUnderBox[i];
+    float c = uUnderAt[i].w;
+    vec2 q = abs(vec2(d.x * c + d.z * box.z, d.z * c - d.x * box.z)) - box.xy + 0.12;
+    float off = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0);
+    // The higher it flies, the less it keeps out.
+    float down = smoothstep(-1.4, -0.12, d.y);
+    open *= 1.0 - down * vec2(0.86 * smoothstep(0.75, -0.3, off), 0.9 * smoothstep(0.02, -0.25, off));
+  }
+  return open;
 }
 // Lamplight at a point: pools under the street lamps, and the headlights of the car.
 vec3 lamplight(vec3 at, vec3 n, vec3 up) {
@@ -131,10 +152,15 @@ const GLOSS = (only: boolean): string => /* glsl */ `
     vec3 out_ = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
     vec3 mirror = reflect(look, out_);
     float edge = pow(1.0 - max(dot(-look, out_), 0.0), 5.0);
-    float shine = ${only ? '(0.09 + 0.8 * edge) * smoothstep(1.3, 1.7, vColor.b / max(vColor.r, 0.002)) * step(vColor.b, 0.2)' : '0.055 + 0.75 * edge'};
+    // Bare metal takes its look from what is round it, see METAL_GLSL.
+    float blue = vColor.b / max(vColor.r, 0.002);
+    float metal = ${only ? 'smoothstep(1.03, 1.07, blue) * smoothstep(1.3, 1.2, blue) * smoothstep(0.2, 0.3, vColor.g)' : '0.0'};
+    float shine = ${only ? '(0.09 + 0.8 * edge) * smoothstep(1.3, 1.7, blue) * step(vColor.b, 0.2) + metal * 0.7' : '0.075 + 0.8 * edge'};
+    reflectedLight.directDiffuse *= 1.0 - 0.75 * metal;
+    reflectedLight.indirectDiffuse *= 1.0 - 0.75 * metal;
     // The sky above, and the street and the houses along it below.
     vec3 seen = skyColor(normalize(vec3(mirror.x, max(mirror.y, 0.0) + 0.02, mirror.z)));
-    vec3 street = vec3(0.2, 0.19, 0.18) * uDay * (0.6 + 0.4 * smoothstep(-0.6, 0.1, mirror.y));
+    vec3 street = vec3(0.13, 0.13, 0.13) * uDay * (0.45 + 0.55 * smoothstep(-0.6, 0.1, mirror.y));
     float over = mirror.y + 0.16 * (texture2D(uNoise, mirror.xz * 0.02 + airAt.xz * 0.0008).r - 0.5);
     totalEmissiveRadiance += mix(street, seen, smoothstep(0.04, 0.2, over)) * shine;
     totalEmissiveRadiance += uSunLight * pow(max(dot(mirror, uSunDir), 0.0), 700.0) * (${only ? 'shine * 14.0' : '1.6'}) * airOpen;
@@ -145,7 +171,14 @@ const SOAK = 0.34;
 
 /** Puts a lit material out in the weather. Call after setting its own `onBeforeCompile`. */
 export function openAir<T extends Material>(material: T, options: OpenAirOptions = {}): T {
-  const { snow = 1, sheen = false, soak = sheen ? 0.5 : SOAK, gloss = null, glows = false } = options;
+  const {
+    snow = 1,
+    sheen = false,
+    soak = sheen ? 0.5 : SOAK,
+    gloss = null,
+    glows = false,
+    stood = snow > 0,
+  } = options;
   const own = material.onBeforeCompile.bind(material);
   // Asked for now, while it still tells this material's own changes from another's.
   const key = material.customProgramCacheKey();
@@ -176,6 +209,15 @@ export function openAir<T extends Material>(material: T, options: OpenAirOptions
         '#include <lights_fragment_end>',
         `#include <lights_fragment_end>
         ${sheen || gloss ? SUNLIT : ''}
+        ${
+          stood
+            ? `if (airFlat > 0.35 && uUnders > 0) {
+          vec2 open = underneath(airAt);
+          reflectedLight.indirectDiffuse *= open.x;
+          reflectedLight.directDiffuse *= open.y;
+        }`
+            : ''
+        }
         if (uLamps > 0.0) {
           reflectedLight.directDiffuse += diffuseColor.rgb * lamplight(airAt, normal, airUp);
         }
@@ -187,6 +229,6 @@ export function openAir<T extends Material>(material: T, options: OpenAirOptions
         ${sheen ? 'if (airMirror > 0.01) gl_FragColor.a = -0.5 * airMirror;' : ''}`,
       );
   };
-  material.customProgramCacheKey = () => `${key}|air-${snow}-${soak}-${sheen}-${gloss}-${glows}`;
+  material.customProgramCacheKey = () => `${key}|air-${snow}-${soak}-${sheen}-${gloss}-${glows}-${stood}`;
   return material;
 }

@@ -66,13 +66,13 @@ function tuft(): BufferGeometry {
   const rng = new Rng(61);
   const pos: number[] = [];
   const index: number[] = [];
-  for (let k = 0; k < 7; k++) {
+  for (let k = 0; k < 10; k++) {
     const a = k * 2.39996;
     const [c, s] = [Math.cos(a), Math.sin(a)];
     const out = rng.range(0.1, 0.62);
     const lean = rng.range(0.15, 0.75);
     const tall = rng.range(0.6, 1);
-    const wide = rng.range(0.045, 0.07);
+    const wide = rng.range(0.026, 0.044);
     const i = pos.length / 3;
     for (const [t, w] of [
       [0, 1],

@@ -6,7 +6,7 @@ import {
 } from 'three';
 import { uBrush } from './brush';
 import { openAir } from './openAir';
-import { GRAIN_GLSL, GRAINS, SPAN, uGrain } from './grain';
+import { GRAIN_GLSL, GRAINS, uGrain } from './grain';
 import { AIR, LIGHT, NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
 
 /** Uniforms advanced once per frame and shared by every animated material. */
@@ -28,7 +28,7 @@ export const UNFLIPPED_NORMALS = ShaderChunk.normal_fragment_begin.replace(
  */
 const ROAD = /* glsl */ `
           float light = dot(vColor.rgb, vec3(0.3, 0.5, 0.2));
-          float tar = 1.0 - smoothstep(0.17, 0.23, light);
+          float tar = 1.0 - smoothstep(0.24, 0.29, light);
           float eyes = distance(cameraPosition, vSurfacePos);
           if (tar > 0.0) {
             vec2 p = vSurfacePos.xz;
@@ -38,9 +38,17 @@ const ROAD = /* glsl */ `
             vec3 look = mix(vec3(0.74, 0.75, 0.78), vec3(1.16, 1.14, 1.1), smoothstep(0.2, 0.8, worn.a));
             look *= 1.0 + (texture2D(uBrush, p * 0.0113 + 0.7).a - 0.5) * 0.5;
             float crack = texture2D(uBrush, p * 0.13 + 0.2).b;
-            look *= 1.0 - 0.42 * crack * old * (1.0 - smoothstep(35.0, 120.0, eyes));
+            look *= 1.0 - 0.13 * crack * old * (1.0 - smoothstep(35.0, 120.0, eyes));
             diffuseColor.rgb *= mix(vec3(1.0), look * vec3(0.8, 0.82, 0.85), tar);
-            grainLayer = tar > 0.5 ? 0.0 : 1.0;
+            grainLayer = tar > 0.5 ? 0.0 : 4.0;
+          }
+          if (tar <= 0.5) {
+            // Tracks are trodden earth; whatever else one walks on is cast or cut from stone.
+            grainLayer = vColor.r > vColor.b * 1.3 ? 3.0 : 4.0;
+            // Wheels wear the paint off, more in some places than in others.
+            float line = smoothstep(0.62, 0.74, light);
+            float bald = texture2D(uBrush, vSurfacePos.xz * 0.31).a * 0.6 + texture2D(uBrush, vSurfacePos.xz * 1.7 + 0.4).a * 0.4;
+            diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.52, 0.52, 0.54), vec3(0.88), smoothstep(0.36, 0.56, bald)), line);
           }
           float paved = smoothstep(0.34, 0.42, light) * (1.0 - smoothstep(0.69, 0.73, light))
                       * step(vColor.g, vColor.r) * step(vColor.r * 0.44, vColor.b) * (1.0 - smoothstep(30.0, 75.0, eyes));
@@ -53,13 +61,13 @@ const ROAD = /* glsl */ `
             vec2 w = fwidth(p);
             vec2 joint = smoothstep(0.5 - vec2(0.018, 0.026) - w, vec2(0.5) - w * 0.3, d);
             float each = hash12(slab) - 0.5;
-            diffuseColor.rgb *= mix(vec3(1.0), (1.0 + each * vec3(0.2, 0.18, 0.13)) * (1.0 - 0.32 * max(joint.x, joint.y)), paved);
+            diffuseColor.rgb *= mix(vec3(1.0), (1.0 + each * vec3(0.2, 0.18, 0.13)) * (0.84 - 0.3 * max(joint.x, joint.y)), paved);
           }
 `;
 
 /** The same with small square pavers, and with tar that the sun has bleached grey. */
 const TOWN = ROAD.replace('vec2(0.92, 0.62)', 'vec2(0.42, 0.42)')
-  .replace('smoothstep(0.17, 0.23, light)', 'smoothstep(0.23, 0.29, light)')
+  .replace('smoothstep(0.24, 0.29, light)', 'smoothstep(0.23, 0.29, light)')
   .replace('vec3(0.8, 0.82, 0.85)', 'vec3(1.12, 1.07, 0.98)');
 
 export interface SurfaceOptions extends MeshLambertMaterialParameters {
@@ -75,8 +83,8 @@ export interface SurfaceOptions extends MeshLambertMaterialParameters {
   gloss?: 'paint' | 'glass' | null;
   /** Pavements of small square pavers instead of slabs. */
   pavers?: boolean;
-  /** What it is like close up: rough like a wall, grown over like the ground, or smooth. Never on what moves. */
-  grain?: 'wall' | 'ground' | null;
+  /** What it is like close up: rough like a wall, grown over like the ground, split like rock, or smooth. Never on what moves. */
+  grain?: 'wall' | 'ground' | 'rock' | null;
 }
 
 /** Colours are picked by eye on a screen; out in the sun, paint and leaves are duller and darker than that. */
@@ -85,12 +93,18 @@ vec3 natural(vec3 c) {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   c = mix(vec3(l), c, 0.84);
   // Nothing outdoors is as light as paper.
-  return c * (0.9 - 0.16 * smoothstep(0.35, 0.95, l));
+  return c * (0.9 - 0.2 * smoothstep(0.35, 0.95, l));
 }
 vec3 naturalGreen(vec3 c) {
   float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
   float green = smoothstep(0.0, 0.25, (c.g - max(c.r * 0.86, c.b)) / max(c.g, 0.02));
   return mix(natural(c), mix(vec3(l), c, 0.72) * vec3(0.74, 0.72, 0.64), green);
+}`;
+
+/** GLSL: how much of a colour is bare metal. Of all that is painted light, only that leans towards blue. */
+export const METAL_GLSL = /* glsl */ `
+float bareMetal(vec3 c) {
+  return smoothstep(1.03, 1.07, c.b / max(c.r, 0.002)) * smoothstep(1.3, 1.2, c.b / max(c.r, 0.002)) * smoothstep(0.2, 0.3, c.g);
 }`;
 
 /** Bumps and dots of whatever it is made of, once the normal is known. */
@@ -99,11 +113,8 @@ export const GRAIN = /* glsl */ `
     vec3 facing = grainFacing(normal);
     vec3 dx = dFdx(vSurfacePos);
     vec3 dy = dFdy(vSurfacePos);
-    float per = grainLayer < 0.5 ? ${(1 / SPAN.tar).toFixed(4)} : grainLayer < 1.5 ? ${(1 / SPAN.wall).toFixed(4)} : grainLayer < 2.5 ? ${(1 / SPAN.turf).toFixed(4)} : ${(1 / SPAN.soil).toFixed(4)};
-    float bump = grainLayer < 0.5 ? 0.6 : grainLayer < 1.5 ? 0.5 : grainLayer < 2.5 ? 0.55 : 0.8;
-    vec2 rough = grain(vSurfacePos, dx, dy, facing, grainLayer, per, bump * grainAt, grainLayer < 0.5 ? 0.06 : 0.45, normal);
-    float much = grainLayer < 0.5 ? 1.5 : grainLayer < 1.5 ? 0.62 : grainLayer < 2.5 ? 1.35 : 1.0;
-    diffuseColor.rgb *= max(1.0 + (rough.x - 0.5) * much * grainAt, 0.05);
+    vec2 got = grain(vSurfacePos, dx, dy, facing, grainLayer, grainPer(grainLayer), grainDepth(grainLayer).x * grainAt, grainLayer < 0.5 ? 0.1 : 0.45, normal);
+    diffuseColor.rgb *= grainDye(got, grainLayer, grainAt);
   }`;
 
 /**
@@ -194,7 +205,11 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
           ${sheen ? (pavers ? TOWN : ROAD) : ''}
           ${
             grain === 'wall'
-              ? `// Hedges, and whatever else is green the way leaves are.
+              ? `// Bare grey walls are concrete; what has a colour to it is plaster that was painted.
+          float palest = max(vColor.r, max(vColor.g, vColor.b));
+          float dullest = min(vColor.r, min(vColor.g, vColor.b));
+          ${sheen ? '' : 'if (palest < 0.62 && palest - dullest < palest * 0.2) grainLayer = 4.0;'}
+          // Hedges, and whatever else is green the way leaves are.
           if (vColor.g > vColor.b * 1.9 && vColor.r > vColor.g * 0.36 && vColor.r < vColor.g * 0.97) {
             grainLayer = 2.0;
             diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.21, 0.72, 0.07))), diffuseColor.rgb, 0.72) * 0.72;
@@ -207,7 +222,7 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${grain ? GRAIN : ''}`)
       .replace(
         'void main() {',
-        `float grainLayer = ${GRAINS.wall.toFixed(1)};\nfloat grainAt = 1.0;\nvoid main() {`,
+        `float grainLayer = ${(grain === 'rock' ? GRAINS.rock : GRAINS.wall).toFixed(1)};\nfloat grainAt = 1.0;\nvoid main() {`,
       );
     if (sway > 0) {
       // Bark: on the part of the sheet that has no leaves on it.
@@ -219,9 +234,8 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
           `#include <normal_fragment_maps>
           #ifdef USE_MAP
           if (vMapUv.x < 0.25 && vMapUv.y < 0.5 && vColor.r > vColor.g && vColor.g > vColor.b) {
-            vec3 at = vSurfacePos * vec3(1.0, 0.35, 1.0);
-            vec2 bark = grain(at, dFdx(at), dFdy(at), grainFacing(normal), 3.0, 0.7, 0.9, 0.45, normal);
-            diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.45) * (0.72 + bark.x * 0.9);
+            vec2 bark = grain(vSurfacePos, dFdx(vSurfacePos), dFdy(vSurfacePos), grainFacing(normal), 6.0, grainPer(6.0), grainDepth(6.0).x, 0.3, normal);
+            diffuseColor.rgb = mix(vec3(dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1))), diffuseColor.rgb, 0.45) * grainDye(bark, 6.0, 1.0);
           }
           #endif`,
         );
@@ -245,5 +259,5 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
   };
   material.customProgramCacheKey = () =>
     `surface-${mottle}-${sway}-${unflipped}-${sheen}${pavers ? '-pavers' : ''}-${grain}-${params.map ? 1 : 0}`;
-  return openAir(material, { snow, sheen, gloss, glows: true });
+  return openAir(material, { snow, sheen, gloss, glows: true, stood: snow > 0 && !sway && !gloss });
 }

@@ -8,11 +8,12 @@ import { CARS, type CarId } from '../../vehicle/specs';
 import { curve } from '../curves';
 import { type P3, type Rgb, rgb, shade } from '../geo';
 
-export const BLACK = rgb(0x262330);
-export const CHROME = rgb(0xf1ebe0);
-export const CREAM = rgb(0xfaf0dc);
-export const GOLD = rgb(0xf0dfba);
-const STEEL = rgb(0xc9c6cb);
+export const BLACK = rgb(0x1c1d1f);
+/** Bare metal is told from paint by being a touch blue, see `METAL_GLSL` in materials.ts. */
+export const CHROME = rgb(0xcdd2d8);
+export const CREAM = rgb(0xe6e2d8);
+export const GOLD = rgb(0xa9aeb5);
+const STEEL = rgb(0xb4b9c0);
 const SATIN = shade(BLACK, 1.35);
 
 type Pair = readonly [number, number];

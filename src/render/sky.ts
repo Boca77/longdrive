@@ -4,6 +4,43 @@ import { AIR } from './light';
 import { shared } from './materials';
 import { SKY_GLSL, skyUniforms, TEXTURE_NOISE_GLSL, uNoise } from './light';
 
+/**
+ * What shiny things see below the sky: the road, and the trees and houses along it, bright where the sun falls on
+ * them. Nobody ever looks at it directly.
+ */
+export function createStreet(): Mesh {
+  const material = new ShaderMaterial({
+    side: BackSide,
+    uniforms: { ...skyUniforms(), uNoise },
+    vertexShader: /* glsl */ `
+      varying vec3 vDir;
+      void main() {
+        vDir = position;
+        gl_Position = projectionMatrix * mat4(mat3(modelViewMatrix)) * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      varying vec3 vDir;
+      uniform vec3 uDay;
+      ${SKY_GLSL}
+      ${TEXTURE_NOISE_GLSL}
+      void main() {
+        vec3 dir = normalize(vDir);
+        float round = atan(dir.z, dir.x);
+        float house = floor(round * 7.0);
+        float high = 0.05 + 0.2 * hash12(vec2(house, 3.0)) * hash12(vec2(house, 8.0)) + 0.05 * vnoise(vec2(round * 26.0, 2.0));
+        if (dir.y > high) discard;
+        float facing = 0.5 - 0.5 * dot(normalize(dir.xz), normalize(uSunDir.xz));
+        vec3 wall = mix(vec3(0.05, 0.065, 0.045), vec3(0.24, 0.21, 0.18), hash12(vec2(house, 5.0))) * (0.35 + 1.3 * facing);
+        // Darker under the car than further off.
+        vec3 road = vec3(0.16, 0.16, 0.165) * (0.25 + 0.75 * smoothstep(-0.95, -0.1, dir.y));
+        gl_FragColor = vec4(mix(road, wall, smoothstep(-0.015, 0.005, dir.y)) * uDay * 1.5, 1.0);
+      }`,
+  });
+  const street = new Mesh(new SphereGeometry(2, 48, 24), material);
+  street.frustumCulled = false;
+  return street;
+}
+
 /** The sky: thin ice clouds high up, and heaped ones below them, see `clouds.ts`. Follows the camera. */
 export function createSky(): Mesh {
   const material = new ShaderMaterial({

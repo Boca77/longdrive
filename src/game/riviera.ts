@@ -5,11 +5,11 @@ import { breathe, Crew } from '../build/crew';
 import { smoothstep } from '../core/math';
 import { createBackdrop } from '../render/backdrop';
 import { Buildings } from '../render/buildingMesh';
-import { parkedCarGeometry } from '../render/carModel';
 import { Suburbs } from '../render/city/homes';
 import { Signals } from '../render/city/signals';
 import { Towers } from '../render/city/towers';
 import { Foliage } from '../render/foliage';
+import { createFountains } from '../render/fountains';
 import { GroundCover } from '../render/groundCover';
 import { createIce } from '../render/ice';
 import { Lamplight } from '../render/lamplight';
@@ -24,7 +24,9 @@ import { createSeascape } from '../render/props/seascape';
 import { StreetFurniture } from '../render/props/street';
 import { createRoads } from '../render/roadMesh';
 import { createSky } from '../render/sky';
+import { parkedCar } from '../skopje/parked';
 import { createGroundTextures, TerrainMesh } from '../render/terrainMesh';
+import { fountainSprings } from '../render/town/landmarks';
 import { createWater } from '../render/water';
 import { Chart } from '../ui/chart';
 import { CENTRE, SUBURBS } from '../world/city';
@@ -82,10 +84,12 @@ export async function raiseRiviera({ renderer, scene, settings, helpers, progres
     [
       'Hanging out the washing',
       () => {
-        street = new StreetFurniture(world, parkedCarGeometry(0.42), parkedCarGeometry(0.16));
+        const [near, far] = [true, false].map((fine) => parkedCar('hatch', fine));
+        street = new StreetFurniture(world, near!, far!);
         scene.add(street.group);
       },
     ],
+    ['Letting the water in', () => scene.add(...createFountains(fountainSprings()))],
     ['Counting the sheep', () => scene.add((country = new Countryside(world)).group)],
     ['Laying tarmac', () => scene.add((roads = createRoads()).group, createMotorway(world))],
     [

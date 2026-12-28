@@ -26,7 +26,7 @@ export interface Shape {
   blind?: boolean;
 }
 
-const SHAPES: Record<CarKind, Shape> = {
+export const SHAPES: Record<CarKind, Shape> = {
   hatch: {
     long: 2.05,
     half: 0.86,
@@ -106,9 +106,10 @@ export interface Parked {
   rest: BufferGeometry;
 }
 
-export function parkedCar(kind: CarKind, fine: boolean): Parked {
-  if (fine) return bodywork(SHAPES[kind]);
-  const { long, half, hull, cabin, roof, posts, axles, blind } = SHAPES[kind];
+export function parkedCar(kind: CarKind | Shape, fine: boolean): Parked {
+  const shape = typeof kind === 'string' ? SHAPES[kind] : kind;
+  if (fine) return bodywork(shape);
+  const { long, half, hull, cabin, roof, posts, axles, blind } = shape;
   const paint = new GeoBuilder();
   const rest = new GeoBuilder();
   const low = shade(WHITE, 0.72);

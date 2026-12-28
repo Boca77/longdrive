@@ -337,9 +337,9 @@ vec3 film(vec3 c) {
   vec3 x2 = c * c;
   vec3 x4 = x2 * x2;
   c = 15.5 * x4 * x2 - 40.14 * x4 * c + 31.96 * x4 - 6.868 * x2 * c + 0.4298 * x2 + 0.1191 * c - 0.00232;
-  // Developed with more bite and more colour than the plain curve.
-  c = pow(max(c, 0.0), vec3(1.62));
-  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.34);
+  // Developed with more bite and a little more colour than the plain curve, as a camera would.
+  c = pow(max(c, 0.0), vec3(1.55));
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.16);
   c = mat3(1.127101, -0.141330, -0.141330, -0.110607, 1.157824, -0.110607, -0.016494, -0.016494, 1.251936) * c;
   c = pow(max(c, 0.0), vec3(2.2));
   return clamp(mat3(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187) * c, 0.0, 1.0);
@@ -349,7 +349,7 @@ vec4 graded(vec3 c) {
   c = film(max(c, 0.0) * uExposure);
 
   vec2 q = (vUv - 0.5) * vec2(min(uResolution.x / uResolution.y, 1.9), 1.0);
-  c *= 1.0 - 0.2 * smoothstep(0.55, 1.25, length(q));
+  c *= 1.0 - 0.13 * smoothstep(0.55, 1.25, length(q));
 
   c = mix(c, uFadeColor, uFade);
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));

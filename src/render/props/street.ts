@@ -1,6 +1,8 @@
 /** Everything that stands still: lamps, poles, wires, parasols, benches, stalls, arches, flags. */
 import {
+  BackSide,
   type BufferGeometry,
+  DoubleSide,
   type Group,
   type Material,
   Matrix4,
@@ -21,7 +23,7 @@ import {
 import type { Stall } from '../../world/dressing';
 import type { ThingKind } from '../../world/things';
 import type { World } from '../../world/world';
-import type { CarGeometry } from '../carModel';
+import type { Parked } from '../../skopje/parked';
 import { bar, ellipsoid, lathe, lens, roundBox, sheet, steps, torus, unit3 } from '../curves';
 import { bake, type Baked } from '../bake';
 import {
@@ -102,8 +104,8 @@ export class StreetFurniture {
 
   constructor(
     private readonly world: World,
-    nearCar: CarGeometry,
-    farCar: CarGeometry,
+    nearCar: Parked,
+    farCar: Parked,
   ) {
     // Few, and the only ones that ask what stands around them, which only the finished world can say.
     this.detail.addLayers([
@@ -117,6 +119,8 @@ export class StreetFurniture {
       return new Matrix4().compose(new Vector3(x, y, z), q, new Vector3(k, k, k));
     };
     const material = surfaceMaterial({ mottle: 0.03 });
+    const lacquer = surfaceMaterial({ mottle: 0.03, gloss: 'paint', side: DoubleSide, shadowSide: BackSide });
+    const fitted = surfaceMaterial({ mottle: 0.03, gloss: 'glass', side: DoubleSide, shadowSide: BackSide });
     const spread = (
       field: InstanceField,
       copies: readonly Copy[],
@@ -133,13 +137,13 @@ export class StreetFurniture {
       matrix: place(c.x, c.y, c.z, c.yaw, c.pitch),
       color: c.color,
     }));
-    spread(this.cars, parked, nearCar.paint, farCar.paint, material);
+    spread(this.cars, parked, nearCar.paint, farCar.paint, lacquer);
     spread(
       this.cars,
       parked.map(({ matrix }) => ({ matrix })),
-      nearCar.trim,
-      farCar.trim,
-      material,
+      nearCar.rest,
+      farCar.rest,
+      fitted,
     );
     const rides = scooters.map((c) => ({ matrix: place(c.x, c.y, c.z, c.yaw), color: c.color }));
     const near = scooterGeometry(0.72);
@@ -165,7 +169,7 @@ export class StreetFurniture {
       );
       for (const [k, p] of mine.entries()) this.tubs[planters.indexOf(p)] = { stock, k };
       const rocks = boulders.filter((b) => b.shape === kind);
-      const rough = surfaceMaterial({ mottle: 0.12 });
+      const rough = surfaceMaterial({ mottle: 0.12, grain: 'rock' });
       spread(
         this.pots,
         rocks.map((b) => ({

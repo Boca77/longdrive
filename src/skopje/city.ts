@@ -15,7 +15,8 @@ import {
 import type { TierSpec } from '../game/quality';
 import { type Bare, dress } from '../render/bake';
 import { facadeMaterial } from '../render/city/facade';
-import { leafMaterial, type Trees } from '../render/foliage';
+import { leafMaterial, treeLevels, type Trees } from '../render/foliage';
+import { createFountains } from '../render/fountains';
 import { handOver } from '../render/lod';
 import { surfaceMaterial } from '../render/materials';
 import { TREE_KINDS, type TreeKind } from '../world/scatter';
@@ -127,11 +128,7 @@ export class City {
     this.group.add(this.crowd.group);
     const leaf = leafMaterial();
     for (const [kind, models] of Object.entries(trees) as [TreeKind, readonly Bare[]][]) {
-      this.crowd.define(
-        kind,
-        models.map((model, i) => ({ models: [{ geometry: dress(model), material: leaf }], casts: i < 2 })),
-        true,
-      );
+      this.crowd.define(kind, treeLevels(models, leaf), true);
     }
     const plain = surfaceMaterial({ mottle: 0.05, ...BOTH });
     for (const [kind, models] of Object.entries(smallModels()) as [
@@ -379,6 +376,7 @@ export class City {
       this.mesh(group, b.decks, this.paints.solid),
     ].filter((m) => m !== null);
     this.mesh(group, b.water, this.paints.water);
+    for (const w of b.springs) for (const m of createFountains(w)) group.add(m);
     ground.visible = !s.skin;
     s.body = { group, ground, paint, casts, cells: [] };
     s.plants = b.plants;

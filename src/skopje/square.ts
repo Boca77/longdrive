@@ -21,7 +21,7 @@ const VAULT = rgb(0xa8604a);
 const ORANGE = rgb(0xc08e69);
 const RELIEF = rgb(0x3d3a36);
 const WATER = rgb(0x6fc3c8);
-const SPRAY = rgb(0xeef6f7);
+const GRATE = rgb(0x5d5f60);
 const IRON = rgb(0x26332d);
 const ZINC = rgb(0xaeb4b8);
 
@@ -249,30 +249,22 @@ function flank(g: GeoBuilder): void {
 
 // ------------------------------------------------------------------------------------------------- what stands there
 
-/** Water thrown up, and falling back. */
-function jet(g: GeoBuilder, x: number, y: number, z: number, high: number, r = 0.09): void {
-  g.cylinder(x, y, z, r, y + high * 0.75, r * 1.5, 5, SPRAY, { cap: false });
-  g.cylinder(x, y + high * 0.75, z, r * 1.5, y + high, 0.02, 5, SPRAY, { cap: false });
-}
-
-/** An arch of water from one place to another. */
-function arc(g: GeoBuilder, p: P3, q: P3, rise: number): void {
-  const n = 5;
-  const at = (i: number): P3 => {
-    const t = i / n;
-    return [
-      p[0] + (q[0] - p[0]) * t,
-      p[1] + (q[1] - p[1]) * t + rise * 4 * t * (1 - t),
-      p[2] + (q[2] - p[2]) * t,
-    ];
+/** Where a place in the frame of something is in the city. */
+const inCity =
+  (p: Spot, h: number) =>
+  ([x, y, z]: P3): P3 => {
+    const [cos, sin] = [Math.cos(p.angle), Math.sin(p.angle)];
+    return [p.x + x * cos - z * sin, h + y, p.z + x * sin + z * cos];
   };
-  for (let i = 0; i < n; i++) g.beam(at(i), at(i + 1), 0.05, SPRAY);
-}
 
 /** The warrior on his horse. Fourteen metres and a half of bronze, with a sword, on a column in a basin. */
 const warrior: Put = (y, p, h) => {
   const white = shade(MARBLE, 1.02);
   const stone = shade(MARBLE, 0.86);
+  const at = inCity(p, h);
+  const arc = (from: P3, to: P3, rise: number): void => y.springs.jet(at(from), at(to), rise, 0.05);
+  y.springs.pool(p.x, h + 1.25, p.z, 10.86);
+  y.springs.pool(p.x, h + 1.53, p.z, 6.36);
   within(y, p, h, (g) => {
     for (let k = 0; k < 4; k++)
       g.cylinder(
@@ -351,12 +343,12 @@ const warrior: Put = (y, p, h) => {
       g.beam([e * 11.6, 0.9, f * 11.6], [e * 8.6, 1.9, f * 8.6], 0.75, white);
       g.cylinder(e * 8.5, 0.9, f * 8.5, 0.95, 2.4, 0.85, 12, white);
       lion(g, e * 9.6, 2.35, f * 9.6, 1.6, b + Math.PI, BRONZE);
-      arc(g, [e * 8.2, 4, f * 8.2], [e * 5.6, 1.5, f * 5.6], 0.5);
+      arc([e * 8.2, 3.6, f * 8.2], [e * 5.6, 1.5, f * 5.6], 0.25);
     }
     for (let i = 0; i < 24; i++) {
       const a = ((i + 0.5) / 24) * Math.PI * 2;
       const [c, s] = [Math.cos(a), Math.sin(a)];
-      arc(g, [c * 10.6, 1.3, s * 10.6], [c * 7.2, 1.4, s * 7.2], 1.5);
+      arc([c * 10.6, 1.3, s * 10.6], [c * 7.2, 1.3, s * 7.2], 1.6);
     }
   });
   y.block(p.x, p.z, 11.7, 4.9, p.angle, h - 2, h + 1.6);
@@ -374,8 +366,11 @@ const jets: Put = (y, p) => {
       const [a, v] = [i * 2.6, k * 3];
       const [x, z] = [p.x + a * cos - v * sin, p.z + a * sin + v * cos];
       const h = y.lie.height(x, z) + 0.13;
-      jet(g, x, h, z, 3.4 - Math.abs(i) * 0.4 - Math.abs(k) * 0.5);
-      g.cylinder(x, h, z, 0.55, h + 0.03, 0.5, 9, shade(WATER, 1.15));
+      const o: P3 = [x, h + 0.03, z];
+      y.springs.jet(o, o, 3.4 - Math.abs(i) * 0.4 - Math.abs(k) * 0.5, 0.07, 0.55);
+      // They come out of a grating, with the wet about it.
+      y.springs.pool(x, h + 0.035, z, 0.8);
+      g.cylinder(x, h, z, 0.2, h + 0.05, 0.18, 9, GRATE);
     }
 };
 
@@ -624,18 +619,19 @@ const pot =
 
 /** Fountains that swim in the river, on both sides of the bridge. */
 const afloat: Put = (y, p) => {
-  within(y, p, y.lie.level(p.x, p.z), (g) => {
-    for (let i = 0; i < 16; i++) {
-      const a = (i / 16) * Math.PI * 2;
-      const [c, s] = [Math.cos(a), Math.sin(a)];
-      arc(g, [c * 8.6, 0, s * 8.6], [c * 3, 0, s * 3], 3.2);
-    }
-    for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      jet(g, Math.cos(a) * 1.3, 0, Math.sin(a) * 1.3, 6.5, 0.12);
-    }
-    jet(g, 0, 0, 0, 10, 0.18);
-  });
+  const at = inCity(p, y.lie.level(p.x, p.z));
+  for (let i = 0; i < 16; i++) {
+    const a = (i / 16) * Math.PI * 2;
+    const [c, s] = [Math.cos(a), Math.sin(a)];
+    y.springs.jet(at([c * 8.6, 0, s * 8.6]), at([c * 3, 0, s * 3]), 3.4, 0.07);
+  }
+  for (let i = 0; i < 5; i++) {
+    const a = (i / 5) * Math.PI * 2;
+    const o = at([Math.cos(a) * 1.3, 0, Math.sin(a) * 1.3]);
+    y.springs.jet(o, o, 6.5, 0.11, 0.3);
+  }
+  const o = at([0, 0, 0]);
+  y.springs.jet(o, o, 10, 0.16, 0.2);
 };
 
 /** A low pavilion of glass under a white cornice: a kiosk, or the way down to a garage. */

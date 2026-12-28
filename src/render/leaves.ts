@@ -1,5 +1,8 @@
-/** Sprays of leaves painted on one small sheet, which the crowns of all trees are covered with. */
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, NoColorSpace, type Texture } from 'three';
+/**
+ * Sprays of leaves on one small sheet, which the crowns of all trees are covered with. They are made of leaves
+ * that were photographed, see `skins.ts`, or painted here if those are missing.
+ */
+import { LinearFilter, LinearMipmapLinearFilter, NoColorSpace, Texture } from 'three';
 import { Rng, TAU } from '../core/math';
 
 export type Spray = 'solid' | 'broad' | 'needle' | 'narrow' | 'small' | 'frond' | 'big' | 'tuft';
@@ -154,7 +157,7 @@ function draw(c: CanvasRenderingContext2D, spray: Spray, rng: Rng): void {
   }
 }
 
-function sheet(): Texture {
+function painting(): HTMLCanvasElement {
   const canvas = document.createElement('canvas');
   canvas.width = CELL * COLUMNS;
   canvas.height = CELL * ROWS;
@@ -168,20 +171,29 @@ function sheet(): Texture {
     draw(c, spray, new Rng(640 + i));
     c.restore();
   });
-  // See-through pixels take the middle tone, or they would draw dark seams round every leaf.
-  const image = c.getImageData(0, 0, canvas.width, canvas.height);
-  for (let i = 0; i < image.data.length; i += 4) {
-    if (image.data[i + 3]! < 8) image.data[i] = image.data[i + 1] = image.data[i + 2] = 185;
-  }
-  const t = new DataTexture(new Uint8Array(image.data.buffer), canvas.width, canvas.height);
+  return canvas;
+}
+
+function sheet(): Texture {
+  const t = new Texture();
+  // Rows count from the top, as on the sheet.
+  t.flipY = false;
+  t.premultiplyAlpha = false;
   t.colorSpace = NoColorSpace;
   t.minFilter = LinearMipmapLinearFilter;
   t.magFilter = LinearFilter;
   t.generateMipmaps = true;
   t.anisotropy = 4;
-  t.needsUpdate = true;
   return t;
 }
 
-let painted: Texture | null = null;
-export const leafSheet = (): Texture => (painted ??= sheet());
+let own: Texture | null = null;
+/** Empty until {@link layLeaves} has been called. */
+export const leafSheet = (): Texture => (own ??= sheet());
+
+/** Puts the photographed leaves on it, or painted ones. */
+export function layLeaves(photo: ImageBitmap | null): void {
+  const t = leafSheet();
+  t.image = photo ?? painting();
+  t.needsUpdate = true;
+}

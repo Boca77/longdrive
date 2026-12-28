@@ -21,16 +21,19 @@ import {
 export const LIGHT = {
   /** Towards the sun: low in the south-west. */
   sunDir: new Vector3(-0.79, 0.6, 0.31).normalize(),
-  sun: new Color(0xffe0b8),
-  sunIntensity: 5.4,
-  skyFill: new Color(0xb3c4e4),
-  groundFill: new Color(0xb09c84),
-  fillIntensity: 2.1,
+  sun: new Color(0xffe6c8),
+  sunIntensity: 5.8,
+  skyFill: new Color(0xb0c4e6),
+  groundFill: new Color(0x9a9084),
+  fillIntensity: 1.75,
   zenith: new Color(0x2c62a8),
   upper: new Color(0x5f97d2),
   horizon: new Color(0xc4d6e6),
   glow: new Color(0xfff0d8).multiplyScalar(0.62),
 };
+
+/** How many cars at a time have it dark under them. */
+export const UNDER = 8;
 
 /** The state of the air, as uniforms that every shader shares. */
 export const AIR = {
@@ -65,6 +68,10 @@ export const AIR = {
   /** Between the headlights of the car, and the way they point. */
   uBeamAt: { value: new Vector3() },
   uBeamDir: { value: new Vector3(1, 0, 0) },
+  /** What stands on the ground, see `Contact`: where, with the cosine of its heading; half its size, with the sine. */
+  uUnders: { value: 0 },
+  uUnderAt: { value: Array.from({ length: UNDER }, () => new Vector4()) },
+  uUnderBox: { value: Array.from({ length: UNDER }, () => new Vector4()) },
 };
 
 /** Blending for what only adds light. It leaves alone what says how much of a mirror lies behind it, see `Pipeline`. */

@@ -1,5 +1,6 @@
 /** What the helpers do for Skopje: from a square as it is written down to all there is to draw of it. */
 import type { Bare } from '../render/bake';
+import type { Water } from '../render/springs';
 import { layTrees, type Trees } from '../render/foliage';
 import { Decks, layDecks } from './deck';
 import { AREA, Lay, type Lie, TILE } from './lie';
@@ -33,6 +34,8 @@ export interface Body {
   plants: Batch[];
   /** See `Yard.hard`. */
   hard: Float32Array;
+  /** Fountains, by the yard they were built in. */
+  springs: Water[];
   /** For the map in the corner, {@link PLAN} dots to the side. */
   plan: Uint8ClampedArray<ArrayBuffer>;
 }
@@ -127,6 +130,7 @@ export class Shop {
       water: wet,
       plants: plant(lie, tile, laid),
       hard: new Float32Array([...shell.hard, ...old.hard, ...decks.hard]),
+      springs: [shell.springs.all, old.springs.all],
       plan: chart(tile, laid),
     };
   }

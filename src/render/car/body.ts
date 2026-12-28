@@ -36,9 +36,9 @@ import {
   uAt,
 } from './shape';
 
-export const RUBBER = rgb(0x2d2935);
-export const AMBER = rgb(0xf39a35);
-const GLASS = rgb(0x26364a);
+export const RUBBER = rgb(0x1b1c1d);
+export const AMBER = rgb(0xd2731c);
+const GLASS = rgb(0x121a20);
 const WHITE: Rgb = [1, 1, 1];
 export const SIDES = [1, -1] as const;
 
@@ -264,7 +264,7 @@ const SCREEN_T = [0.075, 0.915] as const;
 
 const gradient = (p: P3): Rgb => {
   const [low, high] = D.cabin.y;
-  return shade(GLASS, 0.85 + 1.4 * smoothstep(lerp(low, high, 0.35), high + 0.018, p[1]));
+  return shade(GLASS, 0.85 + 0.6 * smoothstep(lerp(low, high, 0.35), high + 0.018, p[1]));
 };
 
 function glasshouse({ paint, trim, glass }: CarParts, { livery }: CarStyle, n: Count): void {
@@ -629,7 +629,7 @@ function sideTrim({ paint, trim }: CarParts, { livery }: CarStyle, s: 1 | -1, n:
     WHITE,
   );
   torus(trim, [mx - 0.055, my, s * mz], [1, 0.05, s * 0.04], 0.064, 0.006, D.bright, n(18, 8), n(5, 3));
-  lens(trim, [mx - 0.052, my, s * mz], [-1, 0, 0], 0.062, 0.008, rgb(0xb7cbd6), n(16, 8), 2);
+  lens(trim, [mx - 0.052, my, s * mz], [-1, 0, 0], 0.062, 0.008, rgb(0xb9c4cf), n(16, 8), 2);
 
   // Wing vents: three slots behind the front wheel.
   if (D.vents && n(3, 0) > 2) {
