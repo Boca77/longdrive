@@ -132,6 +132,7 @@ python tools/skopje/parks.py                 # the zoo and the city park, their 
 python tools/skopje/cyril.py                # the garage below Ragusa, and the ground before Diamond Mall and Ramstore
 python tools/skopje/stadiums.py             # stadiums as single houses, stands the map lacks, hedges off the pitches; needs the downloads
 python tools/skopje/notable.py              # the National Bank, MRT, five hotels, Komedija, Alaca mosque, Nerezi
+python tools/skopje/gerov.py                # Luka Gerov street in Gjorče Petrov, after photographs
 python tools/skopje/free.py                 # last of all: frees the lanes that roads.mjs found something in
 python tools/skopje/sites.py                 # only to fetch the building sites again, from OpenStreetMap
 node tools/skopje/roads.mjs
@@ -184,6 +185,7 @@ node tools/skopje/roads.mjs
 | `corners.py`    | Yards, bays, paint and trees round places that are built by hand                           |
 | `stadiums.py`   | Numbers for the stands of `stadiums.ts`, and pitches without garden hedges across them     |
 | `notable.py`    | Numbers for the houses in `notable.ts`; which are left to do is in `docs/skopje-places.md` |
+| `gerov.py`      | Fences, poles, trees, houses and paint along Luka Gerov street                             |
 | `free.py`       | Ends of bridges, seams in the paving, cars and lamps in lanes, alleys that ended in walls  |
 | `parks.py`      | Yards and houses of the zoo, alleys of planes, and how high the lakes stand                |
 | `roads.mjs`     | Drives every lane of the finished city and lists what stands in the way                    |

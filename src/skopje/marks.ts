@@ -36,6 +36,7 @@ import { galleon } from './ships';
 import { bankAndGallery, officers, telephones } from './frontage';
 import { signOn } from './signs';
 import { ODREDI } from './partizanska';
+import { GEROV } from './gerov';
 import { HALLS } from './park';
 import { PORTA } from './porta';
 import { BRIGADE } from './aerodrom';
@@ -925,6 +926,7 @@ const MARKS: Partial<Record<number, Builder>> = {
   ...OUTINGS,
   ...BRIGADE,
   ...ODREDI,
+  ...GEROV,
   ...HOUSES,
   ...HALLS,
   ...STADIUMS,

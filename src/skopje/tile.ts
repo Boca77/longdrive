@@ -196,6 +196,10 @@ export const PLANTED = {
   Column: 14,
   Fir: 15,
   Great: 16,
+  /** A plum with leaves of dark red. */
+  Plum: 17,
+  /** A plane beside a street that is still slim. */
+  Young: 18,
 } as const;
 
 export const LAND_ROW = TILE / 4;

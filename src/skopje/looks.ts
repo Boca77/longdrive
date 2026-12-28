@@ -1569,6 +1569,12 @@ const HOUSES: Row[] = [
   [7117, -1846, 2, 'boxes', 0xdfe2e4, 0xa9b0b4, { foot: 'plain' }],
   [7231, -1900, 4, 'bands', 0xe3e5e5, 0x5d8f96, { sign: 'KRUGER' }],
   [8679, 472, 1, 'bare', 0xd4d8d8, 0x7d2f4a],
+  // Luka Gerov street: flats with balconies under red mansards, the kindergarten, and the school.
+  [-6373, -2296, 4, 'boxes', 0xd9d3c4, 0x9a5a44, { foot: 'plain', mansard: 0xc8382c }],
+  [-6305.7, -2267.6, 4, 'boxes', 0xdcd6c8, 0x9a5a44, { foot: 'plain', mansard: 0xc8382c }],
+  [-6498.5, -2440, 4, 'boxes', 0xd6cfc0, 0x8f4f40, { foot: 'plain', mansard: 0xb23a30 }],
+  [-6401.1, -2362.6, 1, 'bare', 0xdcb8a6, 0xe9dcc8, { foot: 'plain' }],
+  [-6495.6, -2314.9, 1, 'school', 0xe2dccd, 0xc23a30, { foot: 'plain' }],
 ];
 
 const NEAR = 3;
