@@ -45,6 +45,8 @@ export interface TierSpec {
   lens: boolean;
   /** Soft shade in corners, and shafts of light. */
   shade: boolean;
+  /** Dots along each side of the picture that the car mirrors of its surroundings; none, and it mirrors made-up ones. */
+  mirror: number;
 }
 
 export const TIERS: Record<Tier, TierSpec> = {
@@ -75,6 +77,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     bloom: false,
     lens: false,
     shade: false,
+    mirror: 0,
   },
   medium: {
     maxPixelRatio: 1.25,
@@ -103,6 +106,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     bloom: true,
     lens: true,
     shade: true,
+    mirror: 0,
   },
   high: {
     maxPixelRatio: 2,
@@ -131,13 +135,44 @@ export const TIERS: Record<Tier, TierSpec> = {
     bloom: true,
     lens: true,
     shade: true,
+    mirror: 128,
+  },
+  // For strong graphics cards, and for pictures. It has to be chosen: nothing moves up to it by itself.
+  ultra: {
+    maxPixelRatio: 2,
+    samples: 4,
+    shadowSize: 4096,
+    shadowDistance: 340,
+    cascades: 2,
+    plants: 1,
+    plantSpread: 1.25,
+    trees: [170, 340, 700],
+    forest: 1,
+    windowDistance: 130,
+    propDistance: 160,
+    reach: 480,
+    simple: 640,
+    horizon: 3000,
+    land: 480,
+    smallShadows: 170,
+    treeShadows: 340,
+    traffic: 34,
+    vehicleDistance: 160,
+    drops: 4200,
+    drift: 1,
+    kick: 1,
+    rivals: 3,
+    bloom: true,
+    lens: true,
+    shade: true,
+    mirror: 256,
   },
 };
 
 /** Milliseconds between frames at 30 a second. */
 const HALF_RATE = 1000 / 30;
 
-const ORDER: readonly Tier[] = ['low', 'medium', 'high'];
+const ORDER: readonly Tier[] = ['low', 'medium', 'high', 'ultra'];
 
 /** Whether there is no graphics card to draw with, and the processor has to do it. */
 export const unaided = (renderer: string): boolean =>

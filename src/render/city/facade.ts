@@ -232,7 +232,7 @@ float paneKeep = 0.0;
 
   if (style < 5.5) {
     // --- The opening: how deep it is, and what of the way in one sees from here ---
-    float deep = (style < 0.5 ? 0.02 : style > 4.5 ? 0.22 : style > 2.5 ? 0.16 : 0.13 + 0.08 * house) * near;
+    float deep = (style < 0.5 ? 0.02 : style > 4.5 ? 0.22 : style > 2.5 ? 0.16 : 0.2 + 0.1 * house) * near;
     vec2 at = f + slant * deep / size;
     float glassy = openAt(at, r, arch, e);
     vec2 g = (at - r.xz) / max(r.yw - r.xz, vec2(0.01));
@@ -469,12 +469,12 @@ float paneKeep = 0.0;
       float ends = max(1.0 - smoothstep(0.0, 0.05, abs(f.x - r.x)), 1.0 - smoothstep(0.0, 0.05, abs(f.x - r.y)));
       float drip = (0.35 * step(r.x, f.x) * step(f.x, r.y) + ends) * smoothstep(-0.12, r.z, f.y) * (1.0 - step(r.z - 0.02, f.y));
       float lines = texture2D(uBrush, vec2(vFace.x * 1.9 + seed, vFace.y * 0.05)).r;
-      wall *= 1.0 - drip * near * 0.3 * smoothstep(0.3, 0.75, lines);
+      wall *= 1.0 - drip * near * 0.17 * smoothstep(0.3, 0.75, lines);
       // Water leaves a sill at its ends. There it has drawn a thin dark line, longer at some windows than at others.
       vec2 off = vec2(min(abs(f.x - r.x + 0.03 / size.x), abs(f.x - r.y - 0.03 / size.x)), r.z - f.y) * size;
       float run = 0.35 + 1.3 * hash12(room * 1.9 + step(0.5, f.x) + seed);
       float thin = 1.0 - smoothstep(0.015, 0.05 + 0.05 * off.y + pm.x, off.x + 0.03 * (lines - 0.5));
-      wall *= 1.0 - 0.34 * near * thin * step(0.05, off.y) * (1.0 - smoothstep(run * 0.3, run, off.y));
+      wall *= 1.0 - 0.2 * near * thin * step(0.05, off.y) * (1.0 - smoothstep(run * 0.3, run, off.y));
       wall *= 1.0 - 0.26 * exp(-max(vFace.y - 1.0, 0.0) * 5.0) * step(vFace.y, 2.0);
       float patchy = hash12(floor(vFace.xy * vec2(0.9, 0.7) + seed * 3.0) + seed);
       vec2 rim = abs(fract(vFace.xy * vec2(0.9, 0.7) + seed * 3.0) - 0.5);
@@ -493,14 +493,14 @@ float paneKeep = 0.0;
     float foot = 1.0 - smoothstep(0.0, 1.1, (vFace.y - (style > 4.5 ? 0.0 : 1.0)) * size.y);
     wall *= 1.0 - 0.3 * foot * step(-0.05, vFace.y - (style > 4.5 ? 0.0 : 1.0)) * (0.5 + texture2D(uBrush, metre * 0.11 + seed).a);
     float grime = smoothstep(0.5, 0.8, texture2D(uBrush, metre * vec2(0.09, 0.05) + seed * 0.7).a);
-    wall *= mix(vec3(1.0), vec3(0.78, 0.76, 0.73), grime * (style < 0.5 ? 0.2 : 0.75));
+    wall *= mix(vec3(1.0), vec3(0.86, 0.85, 0.83), grime * (style < 0.5 ? 0.2 : 0.6));
     if (style > 0.5) {
       // Most of the rain comes over the edge of the roof: black tongues hang from there, one long, the next one short.
       float below = max(vSize.z - vFace.y, 0.0) * size.y;
       float age = (0.45 + 0.55 * fract(house * 5.3)) * (panels + plain > 0.5 ? 1.0 : 0.6);
       float tongue = texture2D(uBrush, vec2(0.3 + seed * 0.1, metre.x * 0.17 + seed)).r * 0.6 + texture2D(uBrush, vec2(0.7 + metre.y * 0.012, metre.x * 0.61)).r * 0.4;
       float reach = (style > 5.5 ? 0.9 : 4.6) * smoothstep(0.36, 0.72, tongue);
-      wall *= 1.0 - (style > 4.5 ? 0.0 : 0.4) * age * (1.0 - smoothstep(reach * 0.25, reach + 0.05, below));
+      wall *= 1.0 - (style > 4.5 ? 0.0 : 0.2) * age * (1.0 - smoothstep(reach * 0.25, reach + 0.05, below));
       // Under the eaves the sky does not reach.
       wall *= 1.0 - (style > 4.5 ? 0.0 : 0.22) * (1.0 - smoothstep(0.0, 0.7, below));
     }
@@ -519,7 +519,7 @@ float paneKeep = 0.0;
     }
     // Rain has washed the walls in long streaks.
     float streak = texture2D(uBrush, vec2(vFace.y * 0.035 + seed, vFace.x * 0.42)).r - 0.5;
-    wall *= 1.0 + streak * 0.36 * (style < 0.5 ? 0.3 : 1.0);
+    wall *= 1.0 + streak * 0.17 * (style < 0.5 ? 0.3 : 1.0);
 
     // The sash is rounded off towards the glass, and the slats of a shutter lie like tiles.
     vec2 toward = step(rimAt.yx, rimAt) .yx * sign(g - 0.5);

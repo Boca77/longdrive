@@ -5,6 +5,7 @@
 import { hash2 } from '../core/math';
 import { BAYS } from '../render/city/facade';
 import { type GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
+import { coloursOf, surround } from './relief';
 
 /** A wall of windows, as the frame of the builder has it: along x, with z out of it, and 0 where the grid begins. */
 export interface Grid {
@@ -21,6 +22,10 @@ export interface Grid {
   /** The number of the house as its panes know it, to find out about their windows. */
   own: number;
   wall: Rgb;
+  /** Which bay of the ground floor has a door in place of its window, or -1. */
+  door?: number;
+  /** Whether there is a frame round each window. */
+  framed?: boolean;
 }
 
 const TIN = rgb(0xb9b9b4);
@@ -127,11 +132,13 @@ export function fitted(g: GeoBuilder, w: Grid, busy: number): void {
   // Nobody can tell from the street what it is like higher up.
   const floors = Math.min(w.floors, 7);
   const sill = some(1, 2) < 0.6 ? STONE : TIN;
+  const trim = coloursOf(w.wall, w.own).light;
   for (let f = 0; f < floors; f++) {
     if (style === 3) {
       ledge(g, -long / 2, (f + 0.3) * step - 0.06, long / 2, (f + 0.3) * step, 0.11, sill);
     }
     for (let i = 0; i < bays; i++) {
+      if (f === 0 && i === w.door) continue;
       const u = (i + 0.5) * bay - long / 2;
       // Behind the small ones is but a bathroom.
       const small = style < 3 && luckOf(i * 1.7, w.own * 0.371 * 3.1) < 0.14;
@@ -139,6 +146,10 @@ export function fitted(g: GeoBuilder, w: Grid, busy: number): void {
       if (style < 3 && !small) {
         const y = (f + 0.32) * step;
         ledge(g, u - half - 0.05, y - 0.055, u + half + 0.05, y, 0.12, sill);
+      }
+      if (w.framed && style < 3) {
+        const low = small ? 0.52 : 0.32;
+        surround(g, u - half, (f + low) * step, u + half, (f + 0.82) * step, trim);
       }
       const luck = some(i + 9, f + 3);
       if (luck < busy * 0.16)

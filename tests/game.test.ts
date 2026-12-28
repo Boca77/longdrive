@@ -80,7 +80,11 @@ describe('quality', () => {
   it('climbs when there is headroom, but not past a fixed choice', () => {
     const auto = new Governor('low', true);
     run(auto, 16.6, 90);
+    // The best of them has to be asked for.
     expect(auto.tier).toBe('high');
+    const best = new Governor('ultra', false);
+    run(best, 16.6, 30);
+    expect(best.tier).toBe('ultra');
     const fixed = new Governor('low', false);
     run(fixed, 16.6, 90);
     expect(fixed.tier).toBe('low');

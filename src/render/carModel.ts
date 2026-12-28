@@ -14,14 +14,14 @@ import {
   MeshPhysicalMaterial,
   MeshStandardMaterial,
   SRGBColorSpace,
-  ShaderChunk,
 } from 'three';
 import { clamp, lerp } from '../core/math';
 import type { StickerId } from '../game/garage';
 import { CARS, type CarId } from '../vehicle/specs';
-import { buildBody, buildInterior, type CarParts } from './car/body';
+import { buildBody, buildInterior, type CarParts, SIDES } from './car/body';
 import { METAL_GLSL } from './materials';
 import { openAir } from './openAir';
+import { mirrorSurroundings } from './probe';
 import type { Knock } from '../vehicle/tumble';
 import { type Blow, Shell } from './car/dents';
 import { DESIGNS } from './car/design';
@@ -99,16 +99,11 @@ const WHITE: Rgb = [1, 1, 1];
  * The sky is in the light of the scene already, so a car takes only its mirror image from the surroundings;
  * lit by it a second time, red paint goes pink.
  */
-const MIRRORED = ShaderChunk.lights_fragment_maps.replace(
-  'irradiance += getIBLIrradiance( geometryNormal );',
-  '',
-);
-
 /** Chrome and alloy among the trim: they have no colour of their own, only what they mirror. */
 function metals(material: MeshStandardMaterial, dull: number): MeshStandardMaterial {
   material.onBeforeCompile = (shader) => {
+    mirrorSurroundings(shader);
     shader.fragmentShader = shader.fragmentShader
-      .replace('#include <lights_fragment_maps>', MIRRORED)
       .replace('void main() {', `${METAL_GLSL}\nvoid main() {`)
       .replace(
         '#include <roughnessmap_fragment>',
@@ -128,6 +123,7 @@ function metals(material: MeshStandardMaterial, dull: number): MeshStandardMater
 /** Glass is as clear as one looks straight at it, and as good as a mirror along it. */
 function glazing(material: MeshStandardMaterial): MeshStandardMaterial {
   material.onBeforeCompile = (shader) => {
+    mirrorSurroundings(shader);
     shader.fragmentShader = shader.fragmentShader.replace(
       '#include <opaque_fragment>',
       `#include <opaque_fragment>
@@ -210,6 +206,17 @@ export class CarModel {
     roughness: 0.08,
   });
 
+  /** Orange glass on either side, for `SIDES` in turn. */
+  private readonly blinkers = [1, 1].map(
+    () =>
+      new MeshStandardMaterial({
+        vertexColors: true,
+        emissive: 0xff7a08,
+        emissiveIntensity: 0,
+        roughness: 0.12,
+      }),
+  );
+
   constructor(readonly id: CarId = 'rondine') {
     shaped(DESIGNS[id], () => this.build());
   }
@@ -222,6 +229,7 @@ export class CarModel {
       glass: new GeoBuilder(),
       headLamps: new GeoBuilder(),
       brakeLamps: new GeoBuilder(),
+      blinkers: [new GeoBuilder(), new GeoBuilder()],
     };
     if (this.id === 'colosso') parts.art = new GeoBuilder();
     buildBody(parts, { livery: true, detail: 1 });
@@ -242,9 +250,7 @@ export class CarModel {
       new MeshStandardMaterial({ vertexColors: true, roughness: 0.03, transparent: true, opacity: 0.55 }),
     );
     const inside = new MeshLambertMaterial({ vertexColors: true });
-    this.paint.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_maps>', MIRRORED);
-    };
+    this.paint.onBeforeCompile = mirrorSurroundings;
     this.paint.customProgramCacheKey = () => 'paint';
     // It is on the move, so nothing settles on it.
     for (const m of [this.paint, trim, glass, inside]) openAir(m, { snow: 0, soak: 0 });
@@ -264,6 +270,7 @@ export class CarModel {
       new Mesh(parts.brakeLamps.build(), this.brakeLamps),
       new Mesh(parts.headLamps.build(), this.headLamps),
       new Mesh(parts.glass.build(), glass),
+      ...parts.blinkers!.map((g, i) => new Mesh(g.build(), this.blinkers[i])),
     );
 
     if (parts.art) {
@@ -463,7 +470,9 @@ export class CarModel {
   }
 
   /** `lamps` is how far the headlights are on, 0..1. */
-  setLights(braking: boolean, reversing: boolean, lamps: number): void {
+  /** `blink` is the side whose indicators are lit just now, 1 or -1 as in `SIDES`, or 0. */
+  setLights(braking: boolean, reversing: boolean, lamps: number, blink = 0): void {
+    this.blinkers.forEach((m, i) => (m.emissiveIntensity = !this.burnt && blink === SIDES[i] ? 4 : 0));
     if (this.burnt) {
       this.brakeLamps.emissiveIntensity = this.headLamps.emissiveIntensity = 0;
       return;

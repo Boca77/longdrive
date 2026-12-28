@@ -5,7 +5,7 @@ import { SETTINGS, SPAWNS } from '../world/which';
 import { CAR_IDS, type CarId } from '../vehicle/specs';
 import { type Custom, sanitiseCustom, sanitiseTune, type Tune } from '../vehicle/tuning';
 
-export const QUALITIES = ['auto', 'low', 'medium', 'high'] as const;
+export const QUALITIES = ['auto', 'low', 'medium', 'high', 'ultra'] as const;
 export type Quality = (typeof QUALITIES)[number];
 export type Tier = Exclude<Quality, 'auto'>;
 

@@ -25,6 +25,7 @@ import { putSites } from './sites';
 import { signOn } from './signs';
 import { tag } from './tags';
 import { SKOPJE } from './where';
+import { homelyRelief, mannerOf, shaped } from './relief';
 import { type House, Kind, type Rings, Roof, type Tile, Tint } from './tile';
 
 export { LEAD, STONE };
@@ -605,6 +606,10 @@ const SLOPE = 0.42;
 /** Houses that nobody has plastered yet. */
 const isBare = (h: House): boolean => SKOPJE && h.kind === Kind.House && hash2(h.seed, 41, 7) < 0.13;
 
+/** Whether its fronts are given some depth, see `relief.ts`. Towers have ribs of their own. */
+const modelled = (h: House): boolean =>
+  SKOPJE && !h.look && (h.kind === Kind.Flats || h.kind === Kind.School || h.kind === Kind.Office);
+
 /** Where the ground floor begins: on a slope the upper side is let into the hill. */
 function footOf(p: Plot, shops: boolean): number {
   const d = p.high - p.low;
@@ -675,7 +680,22 @@ function put(y: Yard, h: House, p: Plot): void {
           : (h.kind === Kind.Flats || h.kind === Kind.Wall) && SKOPJE
             ? PANELS + OWNERS
             : PANELS);
-    y.round(p.rings, from + shop, p.top, 1, 1 + n, look.style, made, wall);
+    const base = from + shop;
+    const step = rest / n;
+    if (modelled(h) && n > 1) {
+      // The ground floor is darker, as the plaster there is made to be brushed against.
+      const low = shop ? wall : shade(wall, 0.74);
+      y.round(p.rings, base, base + step, 1, 2, look.style, made, low);
+      y.round(p.rings, base + step, p.top, 2, 1 + n, look.style, made, wall);
+      const eaves = h.roof === Roof.Hip || h.roof === Roof.Gable;
+      const manner = mannerOf(h.seed);
+      for (const w of walls(p.rings)) {
+        face(solid, w, base);
+        const front = { long: w.long, floors: n, step, top: rest + 0.45, style: look.style, eaves };
+        shaped(solid, front, manner, wall, h.seed);
+      }
+      solid.reset();
+    } else y.round(p.rings, base, p.top, 1, 1 + n, look.style, made, wall);
   }
   if (!SKOPJE && h.kind === Kind.Tower) crowned(y, p, wall);
   else if (h.kind === Kind.Tower || h.kind === Kind.Wall) ribs(y, p, from + shop, wall);
@@ -1059,7 +1079,11 @@ function fittings(g: GeoBuilder, h: House, p: Plot): void {
   const style = h.look ? 0 : look.style;
   const pitch = h.roof === Roof.Hip || h.roof === Roof.Gable;
   const square = p.square && (h.roof === Roof.Shallow || (pitch && p.wide < 13));
-  walls(p.rings).forEach((w, k) => {
+  // Two of three family houses that have been plastered have frames round their windows.
+  const trimmed = SKOPJE && !h.look && h.kind === Kind.House && !isBare(h) && hash2(h.seed, 64, 19) < 0.67;
+  const sides = walls(p.rings);
+  const long = sides.reduce((a, b) => (b.long > a.long ? b : a));
+  sides.forEach((w, k) => {
     if (w.long < 1.8) return;
     face(g, w, from + shop);
     const grid = {
@@ -1073,10 +1097,16 @@ function fittings(g: GeoBuilder, h: House, p: Plot): void {
       k,
       own: h.seed,
       wall: look.wall,
+      door:
+        SKOPJE && h.kind === Kind.House && !h.shops && !h.look && w === long
+          ? doorway(h, p, w.long, style).i
+          : -1,
+      framed: trimmed || (modelled(h) && mannerOf(h.seed) === 'framed'),
     };
+    if (trimmed && floors > 1) homelyRelief(g, w.long, grid.step, look.wall, h.seed);
     if (all - shop > 0.8) fitted(g, grid, SKOPJE ? busy : 0);
     if (SKOPJE || !fronted(h)) plumbed(g, grid, SKOPJE ? busy : 0);
-    if (!pitch && !square && !h.look) coping(g, w.long, grid.top + 0.45);
+    if (!pitch && !square && !h.look && !(modelled(h) && floors > 1)) coping(g, w.long, grid.top + 0.45);
     if (pitch && !square) gutter(g, -w.long / 2 - 0.3, w.long / 2 + 0.3, grid.top - 0.15, 0.35);
     g.reset();
   });
@@ -1096,6 +1126,13 @@ function fittings(g: GeoBuilder, h: House, p: Plot): void {
 }
 /** Houses in San Francisco have fronts of their own, see `bayfront.ts`. */
 const fronted = (h: House): boolean => h.kind === Kind.House || h.kind === Kind.Flats;
+
+/** Which of the windows along the ground floor of a house its front door stands in place of. */
+function doorway(h: House, p: Plot, long: number, style: number): { bay: number; i: number } {
+  const bays = Math.max(1, Math.round(long / BAYS[style as 1 | 2]));
+  const luck = hash2(h.seed * 7 + Math.round(p.x), 15 + Math.round(p.z), 31);
+  return { bay: long / bays, i: Math.floor(luck * bays) };
+}
 
 /** A front door under a little roof, floors that show in bare brick, and boxes that cool the rooms. */
 function homely(g: GeoBuilder, h: House, p: Plot, some: (n: number) => number): void {
@@ -1120,11 +1157,19 @@ function homely(g: GeoBuilder, h: House, p: Plot, some: (n: number) => number): 
       shelf(g, -w.long / 2, -0.3, w.long / 2, 0.55, 0.04, shade(look.wall, 0.62));
     }
     if (w === long) {
-      const u = (some(15) - 0.5) * Math.max(0, w.long - 3);
+      const { bay, i } = doorway(h, p, w.long, look.style);
+      const u = (i + 0.5) * bay - w.long / 2;
       const c = pick(DOORS, Math.floor(some(16) * 97));
-      shelf(g, u - 0.62, 0, u + 0.62, 2.25, 0.07, shade(c, 1.35));
-      g.quad([u - 0.5, 0.02, 0.08], [u + 0.5, 0.02, 0.08], [u + 0.5, 2.12, 0.08], [u - 0.5, 2.12, 0.08], c);
-      shelf(g, u - 1, 2.4, u + 1, 2.52, 1.1, rgb(0xb0a99d), shade(look.roof, 0.95));
+      // It takes the place of a window, and has a pane beside it as wide as that leaves.
+      const half = Math.max(0.68, 0.29 * bay + 0.06);
+      const top = Math.max(2.25, 0.82 * step + 0.06);
+      shelf(g, u - half, 0, u + half, top, 0.07, shade(c, 1.35));
+      const [l, r] = [u - half + 0.1, u - half + 1.1];
+      g.quad([l, 0.02, 0.08], [r, 0.02, 0.08], [r, 2.12, 0.08], [l, 2.12, 0.08], c);
+      const e = u + half - 0.08;
+      if (e - r > 0.16)
+        g.quad([r + 0.08, 0.2, 0.08], [e, 0.2, 0.08], [e, 2.12, 0.08], [r + 0.08, 2.12, 0.08], DARK_GLASS);
+      shelf(g, u - 1, top + 0.04, u + 1, top + 0.16, 1.1, rgb(0xb0a99d), shade(look.roof, 0.95));
       shelf(g, u - 0.85, -0.5, u + 0.85, 0, 1, rgb(0xa9a297));
     } else if (SKOPJE && w.long > 4 && some(k + 60) < 0.4) {
       cooler(g, w.long * (some(k + 70) - 0.5) * 0.6, step * Math.min(n - 1, 1) + 1.9);

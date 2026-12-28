@@ -16,7 +16,7 @@ import { clamp01, lerp, noise2, Rng } from '../core/math';
 import type { Tree, TreeKind } from '../world/scatter';
 import { type Bare, dress, strip } from './bake';
 import { type Copy, InstanceField, type Level, type Stock } from './field';
-import { rgb, GeoBuilder, type P3, type Rgb } from './geo';
+import { rgb, GeoBuilder, type P3, type Rgb, shade } from './geo';
 import { HORIZON } from './lod';
 import { leafSheet, onSheet, type Spray } from './leaves';
 import { surfaceMaterial } from './materials';
@@ -45,6 +45,8 @@ interface Species {
   tints: readonly [number, number];
   /** Fruit or blossom scattered over the crown. */
   dots?: { colors: readonly number[]; count: number; size: number };
+  /** Whether its trunk forks into limbs, and those into boughs, with the sky between them. */
+  forks?: boolean;
   /** A palm's feathered head instead of a rounded crown. */
   fronds?: boolean;
 }
@@ -63,17 +65,18 @@ const cone = (y: number, r: number, h: number): Blob => ({ ...blob(0, y, 0, r, h
 export const SPECIES: Record<TreeKind, Species> = {
   round: {
     blobs: [
-      blob(0, 4.5, 0, 1.95, 1.75),
-      blob(1.25, 3.9, 0.5, 1.3, 1.1),
-      blob(-1.1, 4.0, -0.7, 1.35, 1.15),
-      blob(0.1, 3.7, -1.25, 1.2, 1.0),
-      blob(-0.4, 3.75, 1.3, 1.25, 1.05),
+      blob(0.1, 5.5, 0, 1.6, 1.3),
+      blob(1.45, 4.75, 0.55, 1.35, 1.05),
+      blob(-1.35, 4.9, -0.75, 1.4, 1.05),
+      blob(0.15, 4.45, -1.5, 1.3, 0.95),
+      blob(-0.5, 4.55, 1.5, 1.35, 1.0),
     ],
-    trunk: { height: 3.6, r0: 0.24, r1: 0.15, color: 0x8a6048 },
-    low: 0x4c6a30,
-    high: 0x86a047,
+    trunk: { height: 2.7, r0: 0.21, r1: 0.16, color: 0x7d6252 },
+    forks: true,
+    low: 0x5a7d2e,
+    high: 0x9cbc4a,
     spray: 'broad',
-    size: 0.72,
+    size: 0.6,
     tints: [0xf0f7d8, 0xffefc2],
   },
   cypress: {
@@ -102,7 +105,8 @@ export const SPECIES: Record<TreeKind, Species> = {
   },
   olive: {
     blobs: [blob(0, 2.6, 0, 1.3, 1.0), blob(0.8, 2.2, 0.4, 0.85, 0.7), blob(-0.75, 2.3, -0.4, 0.9, 0.72)],
-    trunk: { height: 2, r0: 0.21, r1: 0.13, color: 0x85695a },
+    trunk: { height: 1.1, r0: 0.21, r1: 0.13, color: 0x85695a },
+    forks: true,
     low: 0x6b7c5a,
     high: 0xa4ae84,
     spray: 'narrow',
@@ -136,11 +140,12 @@ export const SPECIES: Record<TreeKind, Species> = {
       blob(-0.7, 4.9, 2.3, 1.95, 1.5),
       blob(1.1, 7.3, -0.6, 1.7, 1.3),
     ],
-    trunk: { height: 4.6, r0: 0.46, r1: 0.26, color: 0x7f5b48 },
-    low: 0x435d2c,
-    high: 0x7f963f,
+    trunk: { height: 2.9, r0: 0.42, r1: 0.32, color: 0x75594a },
+    forks: true,
+    low: 0x52742c,
+    high: 0x93b246,
     spray: 'broad',
-    size: 0.95,
+    size: 0.78,
     tints: [0xf0f6dc, 0xffe6b0],
   },
   poplar: {
@@ -178,7 +183,8 @@ export const SPECIES: Record<TreeKind, Species> = {
   },
   almond: {
     blobs: [blob(0, 2.7, 0, 1.4, 1.05), blob(0.9, 2.4, 0.5, 0.95, 0.75), blob(-0.85, 2.5, -0.5, 1.0, 0.8)],
-    trunk: { height: 2, r0: 0.16, r1: 0.12, color: 0x6e4f48 },
+    trunk: { height: 1.1, r0: 0.16, r1: 0.12, color: 0x6e4f48 },
+    forks: true,
     low: 0xd9b0b4,
     high: 0xf6e6e4,
     spray: 'small',
@@ -222,28 +228,34 @@ const CLUMPS = { count: 6, size: 0.6 } as const;
  * The crown as it is drawn: every round part of it broken up into clumps on the ends of its boughs, uneven and
  * with gaps between them. Trees that grow close and tall stay in one piece.
  */
-const crowns = new Map<Species, Blob[]>();
-function crown(s: Species): Blob[] {
+const crowns = new Map<Species, Clump[]>();
+interface Clump extends Blob {
+  /** Which of the big parts it belongs to. */
+  of: number;
+}
+function crown(s: Species): Clump[] {
   const had = crowns.get(s);
   if (had) return had;
   const rng = new Rng(911 + s.blobs.length * 7 + Math.round(s.size * 100));
   const whole = s.fronds || s.spray === 'tuft' || s.blobs.length === 1;
   const out = whole
-    ? s.blobs
+    ? s.blobs.map((b, of) => ({ ...b, of }))
     : s.blobs.flatMap((b, bi) =>
-        Array.from({ length: CLUMPS.count }, (_, i): Blob => {
+        Array.from({ length: CLUMPS.count }, (_, i): Clump => {
           const y = 1 - (2 * (i + 0.5)) / CLUMPS.count;
           const r = Math.sqrt(1 - y * y);
           const a = i * 2.39996 + bi * 1.3 + rng.range(-0.5, 0.5);
-          const far = rng.range(0.42, 0.74);
-          const k = CLUMPS.size * rng.range(0.74, 1.14);
+          const far = s.forks ? rng.range(0.5, 0.86) : rng.range(0.42, 0.74);
+          const k = (s.forks ? 0.46 : CLUMPS.size) * rng.range(0.74, 1.14);
           return {
             x: b.x + Math.cos(a) * r * b.rx * far,
             y: b.y + y * b.ry * far,
             z: b.z + Math.sin(a) * r * b.rz * far,
             rx: b.rx * k,
-            ry: b.ry * k * 0.92,
+            // Leaves lie in layers, one bough over the other.
+            ry: b.ry * k * (s.forks ? 0.68 : 0.92),
             rz: b.rz * k,
+            of: bi,
           };
         }),
       );
@@ -365,11 +377,14 @@ interface Cut {
 }
 const CUTS: readonly Cut[] = [
   { share: 1, grow: 1, detail: 1 },
-  { share: 0.46, grow: 1.4, detail: 0 },
-  { share: 0.2, grow: 1.95, detail: 0 },
+  { share: 0.55, grow: 1.3, detail: 0 },
+  { share: 0.24, grow: 1.8, detail: 0 },
 ];
 /** And how it is drawn into the shadows close by: a solid crown, with some leaves round its edge. */
 const SHADE: Cut = { share: 0.09, grow: 1.7, detail: 0 };
+
+/** Where a crown lets the sun through, what lies below is dappled. */
+const DAPPLED: Cut = { share: 0.3, grow: 1.25, detail: 0 };
 
 /** Gives geometry without leaves a place on the leaf sheet where there are none. */
 function plain(g: BufferGeometry): BufferGeometry {
@@ -398,7 +413,9 @@ function core(s: Species, detail: number, bare: boolean, close = false): BufferG
       const px = pos.getX(i);
       const py = pos.getY(i);
       const pz = pos.getZ(i);
-      const bump = (bare ? 1 : 0.7) + 0.13 * noise2(px * 2.3 + n * 5, pz * 2.3 + py * 1.9, 80 + n);
+      const bump =
+        (bare ? 1 : s.forks ? (close ? 0.36 : 0.5) : 0.7) +
+        0.13 * noise2(px * 2.3 + n * 5, pz * 2.3 + py * 1.9, 80 + n);
       const [x, y, z] = onBlob(b, px, py, pz, bump);
       pos.setXYZ(i, x, y, z);
       // Blend blob and whole-crown normals so the crown shades as one soft mass.
@@ -466,7 +483,7 @@ function sprays(kind: TreeKind, cut: Cut): BufferGeometry {
     const area = (4 * Math.PI * (b.rx * b.rz + b.rx * b.ry + b.ry * b.rz)) / 3;
     const count = Math.max(
       4,
-      Math.round(((area / (4 * s.size * s.size)) * (upright ? 2.5 : 2.3) + 4) * cut.share),
+      Math.round(((area / (4 * s.size * s.size)) * (upright ? 2.5 : s.forks ? 1.75 : 2.3) + 4) * cut.share),
     );
     for (let k = 0; k < count; k++) {
       const y = 1 - 2 * ((k + 0.5) / count);
@@ -485,6 +502,8 @@ function sprays(kind: TreeKind, cut: Cut): BufferGeometry {
       const jitter = rng.range(-0.1, 0.13);
       if (buried) continue;
       f.set(luck[0], luck[1], luck[2]).multiplyScalar(0.62).add(n).normalize();
+      // Leaves hold their flat side up to the light.
+      if (s.forks) f.set(f.x * 0.75, f.y * 0.6 + 0.62, f.z * 0.75).normalize();
       if (b.cone) {
         // Boughs that reach out and hang a little, one over the other.
         t.set(Math.cos(a), -0.45 + 0.5 * luck[0], Math.sin(a)).normalize();
@@ -537,6 +556,127 @@ function joined(parts: BufferGeometry[]): BufferGeometry {
   return mergeVertices(merged, 1e-4);
 }
 
+/** Wood that bends on its way and gets thinner: a row of rings, each square to where it is going. */
+function wood(
+  g: GeoBuilder,
+  path: readonly P3[],
+  radii: readonly number[],
+  sides: number,
+  c: Rgb,
+  to: Rgb,
+): void {
+  const along = new Vector3();
+  const side = new Vector3();
+  const over = new Vector3();
+  let last: number[] | null = null;
+  path.forEach((p, i) => {
+    const a = path[Math.max(0, i - 1)]!;
+    const b = path[Math.min(path.length - 1, i + 1)]!;
+    along.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]).normalize();
+    // Always squared off the same way, or the bark would twist.
+    side.set(1, 0, 0.01).addScaledVector(along, -along.x).normalize();
+    over.crossVectors(along, side);
+    const k = i / (path.length - 1);
+    const tone: Rgb = [lerp(c[0], to[0], k), lerp(c[1], to[1], k), lerp(c[2], to[2], k)];
+    const ring = Array.from({ length: sides + 1 }, (_, j) => {
+      const q = (j / sides) * Math.PI * 2;
+      const [x, y] = [Math.cos(q), Math.sin(q)];
+      const n: P3 = [side.x * x + over.x * y, side.y * x + over.y * y, side.z * x + over.z * y];
+      const r = radii[i]!;
+      return g.vertex([p[0] + n[0] * r, p[1] + n[1] * r, p[2] + n[2] * r], n, tone);
+    });
+    if (last)
+      for (let j = 0; j < sides; j++) {
+        g.face(last[j]!, last[j + 1]!, ring[j + 1]!);
+        g.face(last[j]!, ring[j + 1]!, ring[j]!);
+      }
+    last = ring;
+  });
+}
+
+/** A trunk that spreads into its roots, and is nowhere quite round or straight. */
+function rooted(g: GeoBuilder, trunk: NonNullable<Species['trunk']>, sides: number, c: Rgb): void {
+  const { height, r0, r1 } = trunk;
+  const heights = [-0.5, 0, 0.1, 0.25, 0.55, height * 0.5, height];
+  let last: number[] | null = null;
+  heights.forEach((y, i) => {
+    const flare = Math.exp(-Math.max(y, 0) * 5.5);
+    const r = lerp(r0, r1, clamp01(y / height));
+    const lean = 0.05 * Math.sin((y / height) * Math.PI);
+    const ring = Array.from({ length: sides + 1 }, (_, j) => {
+      const a = (j / sides) * Math.PI * 2;
+      const root = Math.max(0, Math.sin(a * 5 + 0.8) * 0.6 + Math.sin(a * 2 + 2) * 0.4);
+      const k = r * (1 + flare * (0.45 + 0.75 * root) + 0.05 * Math.sin(a * 3 + y * 2));
+      const n: P3 = [Math.cos(a), 0.35 * flare, Math.sin(a)];
+      return g.vertex([lean + n[0] * k, y, n[2] * k], n, shade(c, i < 2 ? 0.7 : 1));
+    });
+    if (last)
+      for (let j = 0; j < sides; j++) {
+        g.face(last[j]!, ring[j + 1]!, last[j + 1]!);
+        g.face(last[j]!, ring[j]!, ring[j + 1]!);
+      }
+    last = ring;
+  });
+}
+
+/** From the top of the trunk a limb for each big part of the crown, and from that a bough for each of its clumps. */
+function limbs(g: GeoBuilder, s: Species, level: number, c: Rgb, dark: Rgb): void {
+  const { height, r1 } = s.trunk!;
+  const rng = new Rng(411 + s.blobs.length);
+  const parts = crown(s);
+  s.blobs.forEach((b, i) => {
+    // They leave the trunk at a steep angle, bend outwards, and never all at one height.
+    const from: P3 = [0, height - (i ? rng.range(0, 0.22) * height : 0.02), 0];
+    const to: P3 = [b.x * 0.86, b.y - b.ry * 0.2, b.z * 0.86];
+    const steps = level === 0 ? 6 : level === 1 ? 3 : 2;
+    const [wx, wz] = [rng.range(-0.12, 0.12), rng.range(-0.12, 0.12)];
+    const spot = (t: number): P3 => {
+      const out = t ** 1.35;
+      const sway = Math.sin(t * Math.PI * 1.6);
+      return [
+        lerp(from[0], to[0], out) + wx * sway,
+        lerp(from[1], to[1], t),
+        lerp(from[2], to[2], out) + wz * sway,
+      ];
+    };
+    const thick = r1 * (i ? 0.62 : 0.78);
+    const at = Array.from({ length: steps + 1 }, (_, k) => k / steps);
+    const mid: Rgb = [lerp(c[0], dark[0], 0.4), lerp(c[1], dark[1], 0.4), lerp(c[2], dark[2], 0.4)];
+    wood(
+      g,
+      at.map(spot),
+      at.map((t) => thick * (1 - 0.72 * t)),
+      level === 0 ? 8 : level === 1 ? 5 : 3,
+      c,
+      mid,
+    );
+    if (level > 1) return;
+    parts.forEach((p, k) => {
+      if (p.of !== i || (level && k % 2)) return;
+      const t = 0.42 + 0.5 * rng.next();
+      const a = spot(t);
+      const e: P3 = [p.x, p.y, p.z];
+      const bend: P3 = [lerp(a[0], e[0], 0.5), lerp(a[1], e[1], 0.5) - 0.06 * b.ry, lerp(a[2], e[2], 0.5)];
+      const r = thick * (1 - 0.72 * t) * 0.55;
+      wood(
+        g,
+        level ? [a, e] : [a, bend, e],
+        level ? [r, r * 0.3] : [r, r * 0.66, r * 0.28],
+        level ? 3 : 5,
+        mid,
+        dark,
+      );
+      if (level) return;
+      // Twigs, out to where the leaves are.
+      for (let q = 0; q < 3; q++) {
+        const [dx, dy, dz] = [rng.range(-1, 1), rng.range(-0.2, 0.9), rng.range(-1, 1)];
+        const tip: P3 = [e[0] + dx * p.rx * 0.8, e[1] + dy * p.ry * 0.8, e[2] + dz * p.rz * 0.8];
+        wood(g, [bend, tip], [r * 0.4, r * 0.1], 3, dark, dark);
+      }
+    });
+  });
+}
+
 /** A tree at one of the first three distances. */
 function treeGeometry(kind: TreeKind, level: number, cut = CUTS[level]!): BufferGeometry {
   const s = SPECIES[kind];
@@ -548,13 +688,17 @@ function treeGeometry(kind: TreeKind, level: number, cut = CUTS[level]!): Buffer
     const c = rgb(s.trunk.color);
     const top: Rgb = [c[0] * 0.55, c[1] * 0.55, c[2] * 0.6];
     const sides = level > 1 ? 5 : 9;
-    if (level < 2) t.cylinder(0, -0.6, 0, s.trunk.r0 * 1.7, 0.35, s.trunk.r0, sides, c, { cap: false });
-    t.cylinder(0, level < 2 ? 0.35 : -0.6, 0, s.trunk.r0, s.trunk.height, s.trunk.r1, sides, c, {
-      cap: false,
-      top: s.fronds ? c : top,
-    });
+    if (s.forks && level < 2) rooted(t, s.trunk, level ? 7 : 14, c);
+    else {
+      if (level < 2) t.cylinder(0, -0.6, 0, s.trunk.r0 * 1.7, 0.35, s.trunk.r0, sides, c, { cap: false });
+      t.cylinder(0, level < 2 ? 0.35 : -0.6, 0, s.trunk.r0, s.trunk.height, s.trunk.r1, sides, c, {
+        cap: false,
+        top: s.fronds || s.forks ? c : top,
+      });
+    }
+    if (s.forks) limbs(t, s, level, c, top);
     // Boughs reaching up into the crown.
-    if (level < 2 && !s.fronds && s.blobs.length > 2 && !s.blobs[0]!.cone) {
+    else if (level < 2 && !s.fronds && s.blobs.length > 2 && !s.blobs[0]!.cone) {
       for (const b of s.blobs.slice(1, 5)) {
         const y = Math.min(s.trunk.height * 0.72, b.y - b.ry * 0.6);
         if (Math.hypot(b.x, b.z) < 0.3) continue;
@@ -652,7 +796,7 @@ export const layTrees = (): Trees =>
       [
         ...CUTS.map((_, level) => treeGeometry(kind, level)),
         speckGeometry(kind),
-        treeGeometry(kind, 2, SHADE),
+        treeGeometry(kind, 2, SPECIES[kind].forks ? DAPPLED : SHADE),
       ].map((g) => packed(strip(g))),
     ]),
   ) as Trees;

@@ -48,7 +48,10 @@ const ROAD = /* glsl */ `
             // What drips out of cars, and dust that the wind leaves.
             float drip = smoothstep(0.72, 0.95, texture2D(uBrush, p * 0.31 + 0.4).r) * smoothstep(0.5, 0.75, texture2D(uBrush, p * 0.023 + 0.9).a);
             look *= 1.0 - 0.3 * drip * close;
-            grainRough = mix(grainRough, mix(0.66 - 0.12 * old, 0.52, max(seal, drip * 0.6)), tar);
+            // Wheels have rubbed the stones smooth in some places, so the light lies on a road in patches.
+            float rubbed = smoothstep(0.4, 0.66, texture2D(uBrush, p * 0.0173 + 0.33).a * 0.7 + texture2D(uBrush, p.yx * 0.061 + 0.5).a * 0.3);
+            grainRough = mix(grainRough, mix(mix(0.76, 0.5, rubbed) - 0.08 * old, 0.46, max(seal, drip * 0.6)), tar);
+            look *= 1.0 - 0.1 * rubbed;
             if (eyes < 30.0) {
               float e = 0.0016;
               vec2 edge = vec2(texture2D(uBrush, at + vec2(e, 0.0)).b, texture2D(uBrush, at + vec2(0.0, e)).b) * old * close - crack;
@@ -64,6 +67,9 @@ const ROAD = /* glsl */ `
             float line = smoothstep(0.62, 0.74, light);
             float bald = texture2D(uBrush, vSurfacePos.xz * 0.31).a * 0.6 + texture2D(uBrush, vSurfacePos.xz * 1.7 + 0.4).a * 0.4;
             diffuseColor.rgb *= mix(vec3(1.0), mix(vec3(0.52, 0.52, 0.54), vec3(0.88), smoothstep(0.36, 0.56, bald)), line);
+            // It only lies on top of the stones: from close by the tar shows in all the hollows between them.
+            float hollow = 1.0 - smoothstep(0.3, 0.52, texture(uGrain, vec3(vSurfacePos.xz * grainPer(0.0) * 1.6, 0.0)).z);
+            diffuseColor.rgb *= 1.0 - 0.62 * hollow * line * (1.0 - smoothstep(14.0, 45.0, eyes));
           }
           float paved = smoothstep(0.34, 0.42, light) * (1.0 - smoothstep(0.69, 0.73, light))
                       * step(vColor.g, vColor.r) * step(vColor.r * 0.44, vColor.b) * (1.0 - smoothstep(30.0, 75.0, eyes));
@@ -417,16 +423,29 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
           '#include <lights_fragment_end>',
           `#include <lights_fragment_end>
           float through = max(-dot(normalize(vViewPosition), (viewMatrix * vec4(uSunDir, 0.0)).xyz), 0.0);
-          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.3, 1.15, 0.45) * uDay * through * through * 0.55;
+          #ifdef USE_MAP
+            float leaf = max(step(0.25, vMapUv.x), step(0.5, vMapUv.y));
+          #else
+            float leaf = 1.0;
+          #endif
+          // Thin as they are, the ones on the far side glow a fresh yellow green wherever the sun is behind them.
+          float behind = max(-dot(normal, (viewMatrix * vec4(uSunDir, 0.0)).xyz), 0.0);
+          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.5, 1.35, 0.4) * uDay * leaf * (through * through * 0.8 + behind * 0.3);
           // And some of what falls on the outer ones finds its way in, so that no crown is black underneath.
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.95, 1.05, 0.4) * uDay * 0.16;`,
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.95, 1.1, 0.4) * uDay * 0.26;`,
         );
     }
     if (sway > 0 && params.map) {
       // A step sharper than usual, for leaves are all edges.
       shader.fragmentShader = shader.fragmentShader.replace(
         '#include <map_fragment>',
-        ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, -0.7 )'),
+        `${ShaderChunk.map_fragment.replace('texture2D( map, vMapUv )', 'texture2D( map, vMapUv, -0.7 )')}
+        // A spray seen from its edge is no more than a streak of paint: it gives way to those that face us.
+        if (vMapUv.x > 0.25 && (vMapUv.y < 0.5 || vMapUv.x > 0.5) || vMapUv.x < 0.25 && vMapUv.y > 0.5) {
+          vec3 flat_ = cross(dFdx(vViewPosition), dFdy(vViewPosition));
+          float facing = abs(dot(flat_, normalize(vViewPosition))) / max(length(flat_), 1e-9);
+          diffuseColor.a *= smoothstep(0.14, 0.55, facing);
+        }`,
       );
     }
     if (unflipped) {

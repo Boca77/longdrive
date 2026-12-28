@@ -49,9 +49,13 @@ export interface CarParts {
   glass: GeoBuilder;
   headLamps: GeoBuilder;
   brakeLamps: GeoBuilder;
+  /** Lenses of the turn indicators, for `SIDES` in turn. Part of the trim if left out. */
+  blinkers?: readonly [GeoBuilder, GeoBuilder];
   /** What is painted on the flanks and makes way for stickers. Part of the trim if left out. */
   art?: GeoBuilder;
 }
+
+const blinker = (c: CarParts, s: 1 | -1): GeoBuilder => c.blinkers?.[s > 0 ? 0 : 1] ?? c.trim;
 
 export interface CarStyle {
   /** Rally stripes, number, sun strip, spot lamps and the other fittings of the player's car. */
@@ -477,7 +481,8 @@ export function stripe(
 
 // --- Flanks ------------------------------------------------------------------------------------
 
-function sideTrim({ paint, trim }: CarParts, { livery }: CarStyle, s: 1 | -1, n: Count): void {
+function sideTrim(c: CarParts, { livery }: CarStyle, s: 1 | -1, n: Count): void {
+  const { paint, trim } = c;
   const rally = livery && D.id === 'rondine';
   const seam = shade(BLACK, 0.9);
   const line = (points: readonly (readonly [number, number])[], r: number): Spot[] =>
@@ -599,7 +604,7 @@ function sideTrim({ paint, trim }: CarParts, { livery }: CarStyle, s: 1 | -1, n:
   if (D.repeater) {
     const rep = flank(...D.repeater, s);
     torus(trim, rep.p, rep.n, 0.026, 0.006, D.bright, n(14, 6), n(5, 3));
-    lens(trim, rep.p, rep.n, 0.025, 0.014, AMBER, n(12, 6), 2);
+    lens(blinker(c, s), rep.p, rep.n, 0.025, 0.014, AMBER, n(12, 6), 2);
   }
 
   // Bullet mirror on a curved stalk.
@@ -875,7 +880,7 @@ function nose(c: CarParts, { livery }: CarStyle, n: Count): void {
     // Indicator, wrapped round the corner under the bumper line.
     const mark = steps(...D.indicator.z, n(6, 3)).map((z) => face(s * z, D.indicator.y));
     moulding(
-      trim,
+      blinker(c, s),
       mark,
       [
         [0, -0.026],
@@ -1106,7 +1111,7 @@ function tail(c: CarParts, { livery }: CarStyle, n: Count): void {
       lens(brakeLamps, add3(base, dir, 0.034), dir, (r - 0.003) * inner, r * 0.3, WHITE, n(22, 10), n(4, 2));
       if (i === 0) {
         lathe(
-          trim,
+          blinker(c, s),
           add3(base, dir, 0.034),
           dir,
           [
