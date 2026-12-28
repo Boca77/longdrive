@@ -21,6 +21,14 @@ export const FROM: Record<SkopjeSpawnId, From> = {
   boulevard: { x: -900, z: -170, yaw: 0 },
   vodno: { x: -1900, z: 2300, yaw: 0.6 },
   aerodrom: { x: 2890, z: 1220, yaw: 0 },
+  cair: { x: 650, z: -1900, yaw: 0 },
+  karpos: { x: -3150, z: -830, yaw: 0 },
+  gjorce: { x: -6500, z: -1110, yaw: 0 },
+  kisela: { x: 570, z: 2100, yaw: 0 },
+  gazibaba: { x: 3710, z: -2440, yaw: 0 },
+  butel: { x: 1150, z: -3780, yaw: 0 },
+  suto: { x: -710, z: -4830, yaw: 0 },
+  saraj: { x: -8000, z: -120, yaw: 0 },
 };
 
 /** Places worth finding. As with those of the other map, ids stay as they are. */

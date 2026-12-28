@@ -1,4 +1,5 @@
 /** What the helpers do for Skopje: from a square as it is written down to all there is to draw of it. */
+import { SKOPJE } from './where';
 import type { Bare } from '../render/bake';
 import type { Water } from '../render/springs';
 import { layTrees, type Trees } from '../render/foliage';
@@ -7,7 +8,8 @@ import { AREA, Lay, type Lie, TILE } from './lie';
 import { enclose } from './garden';
 import { layGround, layStreets, picture, stepFor } from './pave';
 import { type Batch, crowded, erect, fence, plant, TAKEN } from './plant';
-import { clearMonuments } from './monuments';
+import { clearMonuments, furnishLotos, furnishZoo } from './monuments';
+import { clearGolden } from './golden';
 import { buildQuay, furnishQuay, trimQuay } from './quay';
 import { raise, trim, Yard } from './raise';
 import { fillRiver } from './river';
@@ -19,6 +21,7 @@ import { clearLots, putWorkshops } from './shops';
 import { clearSites } from './sites';
 import { putPosts } from './signpost';
 import { putSigns } from './signs';
+import { furnishStadiums } from './stadiums';
 import { strip } from '../render/bake';
 import { lay, LAID, Land, LAND_ROW, readTile, type Tile } from './tile';
 
@@ -99,6 +102,11 @@ export class Shop {
       clearMonuments(tile);
       clearSites(tile);
       furnishQuay(this.lie, tile);
+      if (SKOPJE) {
+        furnishLotos(tile);
+        furnishZoo(tile);
+        furnishStadiums(tile);
+      } else clearGolden(tile);
       this.last = { key, tile, laid: lay(tile) };
     }
     return this.last!;

@@ -1,4 +1,4 @@
-/** Three houses to go shopping in, side by side with photographs of them: City Mall, Ramstore and Vero. */
+/** Two houses to go shopping in, side by side with photographs of them: City Mall and Vero. */
 import { BLANK, SHOPS } from '../render/city/facade';
 import { frame, type GeoBuilder, type Rgb, rgb, shade } from '../render/geo';
 import { type Builder, onWalls } from './masonry';
@@ -16,7 +16,7 @@ const LIME = rgb(0x59b53c);
 const ROOF = rgb(0xc4c3be);
 
 /** One wall of a plot, with its frame: x along it, z out from it. */
-interface Side {
+export interface Side {
   g: GeoBuilder;
   long: number;
   /** Its middle. */
@@ -25,7 +25,7 @@ interface Side {
   angle: number;
 }
 
-function sides(y: Yard, p: Plot, least: number, draw: (s: Side) => void): void {
+export function sides(y: Yard, p: Plot, least: number, draw: (s: Side) => void): void {
   const all = walls(p.rings);
   onWalls(y, p.rings, least, (g, long, k) => {
     const { a, b } = all[k]!;
@@ -40,7 +40,15 @@ function sides(y: Yard, p: Plot, least: number, draw: (s: Side) => void): void {
 }
 
 /** Sheets of metal, with the lines between them. */
-function sheets(g: GeoBuilder, u0: number, u1: number, y0: number, y1: number, out: number, c: Rgb): void {
+export function sheets(
+  g: GeoBuilder,
+  u0: number,
+  u1: number,
+  y0: number,
+  y1: number,
+  out: number,
+  c: Rgb,
+): void {
   const row = (y1 - y0) / Math.max(1, Math.round((y1 - y0) / 1.5));
   for (let h = y0 + row; h < y1 - 0.1; h += row)
     g.box(u0, h - 0.025, 0, u1, h + 0.025, out + 0.02, shade(c, 0.86));
@@ -51,7 +59,7 @@ function sheets(g: GeoBuilder, u0: number, u1: number, y0: number, y1: number, o
   }
 }
 
-const slab = (
+export const slab = (
   g: GeoBuilder,
   u0: number,
   u1: number,
@@ -63,7 +71,7 @@ const slab = (
 ): void => g.box(u0, y0, z0, u1, y1, z1, c, { bottom: true });
 
 /** Glass with thin bars, from floor to roof. */
-function curtain(g: GeoBuilder, u0: number, u1: number, y0: number, y1: number, out: number): void {
+export function curtain(g: GeoBuilder, u0: number, u1: number, y0: number, y1: number, out: number): void {
   g.box(u0, y0, 0, u1, y1, out, GLASS, { base: shade(GLASS, 0.75) });
   const n = Math.max(1, Math.round((u1 - u0) / 1.7));
   for (let i = 0; i <= n; i++) {
@@ -90,7 +98,7 @@ function names(
 }
 
 /** Letters on a wall. It has to leave the frame of the wall for that, and comes back to it. */
-function write(
+export function write(
   s: Side,
   u: number,
   h: number,
@@ -374,78 +382,6 @@ function pylon(y: Yard, x: number, z: number): void {
   y.block(x, z, 2, 0.4, angle, low - 1, low + 12);
 }
 
-const COAL = rgb(0x3c4046);
-const ROSE = rgb(0xc42a6b);
-
-/** Ramstore Mall: dark planks under a brim that comes forward, and a heart in four colours. */
-export const ramstore: Builder = (y, p) => {
-  const foot = p.high + 0.1;
-  const top = p.top;
-  y.stop(p);
-  y.round(p.rings, p.low - 0.6, foot + 0.9, 0, 1, BLANK, 3, rgb(0x9a9894));
-  y.round(p.rings, foot + 0.9, top, 1, 2, BLANK, 5, COAL);
-  y.cap(p.rings, top, ROOF);
-  sides(y, p, 1, (s) => {
-    const { g, long, x, z } = s;
-    const e = long / 2;
-    for (let h = foot + 1.7; h < top - 0.4; h += 0.8)
-      g.box(-e, h - 0.04, 0, e, h + 0.04, 0.07, shade(COAL, 0.72));
-    // The brim, and what holds it.
-    g.quad(
-      [-e, top - 0.7, 0],
-      [e, top - 0.7, 0],
-      [e, top + 0.4, 1.9],
-      [-e, top + 0.4, 1.9],
-      shade(COAL, 0.6),
-    );
-    g.quad(
-      [-e, top + 0.4, 1.9],
-      [e, top + 0.4, 1.9],
-      [e, top + 0.9, 1.9],
-      [-e, top + 0.9, 1.9],
-      shade(COAL, 1.2),
-    );
-    g.quad([-e, top + 0.9, 1.9], [e, top + 0.9, 1.9], [e, top + 0.9, -1], [-e, top + 0.9, -1], ROOF);
-    if (long < 14) return;
-    const street = x + z > 60 - 5 && Math.sin(s.angle + Math.PI / 2) < 0;
-    if (!street || long < 60) return;
-    // Heart, name, and all who have a shop inside.
-    const u = -e * 0.35;
-    const mid = foot + 8.6;
-    // Two loops that lean against each other.
-    for (const [q, near, far] of [
-      [-1, rgb(0xd8568f), rgb(0xe58a3c)],
-      [1, rgb(0x56b0a0), rgb(0x8f3f97)],
-    ] as const) {
-      const at = (k: number): [number, number, number] => {
-        const a = (k / 18) * Math.PI * 2;
-        const [m, h] = [Math.cos(a) * 1.15, Math.sin(a) * 2.2];
-        const lean = q * 0.5;
-        return [
-          u + q * 0.95 + m * Math.cos(lean) + h * Math.sin(lean),
-          mid + h * Math.cos(lean) - m * Math.sin(lean),
-          0.3,
-        ];
-      };
-      for (let k = 0; k < 18; k++) g.beam(at(k), at(k + 1), 0.24, (k + 4) % 18 < 9 ? near : far);
-    }
-    write(s, u, foot + 3.9, 'RAMSTORE MALL', 13, 1.7, ROSE, 0.16);
-    const list = ['LC WAIKIKI', 'COMODITA', 'KOTON', 'LACOSTE', 'WEEKEND', 'KFC'];
-    list.forEach((text, i) => {
-      const a = e * 0.35 + (i % 3) * 3.1;
-      const h = foot + 8.8 - Math.floor(i / 3) * 1.3;
-      if (a + 3 > e) return;
-      slab(g, a, a + 2.8, h, h + 1, 0, 0.2, i % 4 === 1 ? RED : i % 4 === 2 ? DARK : WHITE);
-      write(s, a + 1.4, h + 0.1, text, 2.5, 0.8, i % 4 === 1 || i % 4 === 2 ? WHITE : DARK, 0.24);
-    });
-  });
-  for (const [x, z] of [
-    [-560, 530],
-    [-425, 590],
-  ] as const)
-    door(y, p, x, z, foot, COAL, 'RAMSTORE');
-};
-
 /** Vero Center: white sheets below, dark glass above, and its name on a board that sticks out. */
 export const vero: Builder = (y, p) => {
   const foot = p.high + 0.1;
@@ -500,7 +436,7 @@ function nearest(p: Plot, x: number, z: number): { w: ReturnType<typeof walls>[n
 }
 
 /** A way in: glass doors under a flat roof on two posts. */
-function door(y: Yard, p: Plot, x: number, z: number, foot: number, c: Rgb, text: string): void {
+export function door(y: Yard, p: Plot, x: number, z: number, foot: number, c: Rgb, text: string): void {
   const { w } = nearest(p, x, z);
   const angle = Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]);
   const g = y.solid;

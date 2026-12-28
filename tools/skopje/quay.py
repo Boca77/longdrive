@@ -22,8 +22,8 @@ WALLED = ((-215, -262), (640, 226))
 def river():
     """The river as the squares have it, two and a half metres wider than it is."""
     parts = []
-    for tx in range(14, 23):
-        for tz in range(9, 17):
+    for tx in range(42, 51):
+        for tz in range(33, 41):
             t = Sheet(tx // 2, tz // 2).tile(tx, tz); at = np.array([t.x0, t.z0])
             parts += [Polygon(rs[0] / UNIT + at).buffer(0.05) for k, rs in t.surfaces if k == WATER]
     big = max(shapely.get_parts(shapely.union_all(parts)), key=lambda p: p.area)

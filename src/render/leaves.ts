@@ -57,17 +57,28 @@ function leaf(
 
 function draw(c: CanvasRenderingContext2D, spray: Spray, rng: Rng): void {
   const m = CELL / 2;
-  /** Leaves in a rough disc, darkest and biggest at the back. */
+  /** Leaves in bunches at the ends of twigs, with gaps between them; the darkest are at the back. */
   const scatter = (count: number, long: number, wide: number, reach: number, outwards: number): void => {
+    const ends = Array.from({ length: 30 }, (_, i) => {
+      const [a, r] = [i * 2.39996 + rng.range(-0.3, 0.3), Math.sqrt((i + 0.5) / 30) * reach * 0.86];
+      return {
+        x: m + Math.cos(a) * r,
+        y: m + Math.sin(a) * r,
+        light: rng.range(-0.1, 0.12),
+        order: rng.next(),
+      };
+    }).sort((p, q) => p.order - q.order);
     for (let i = 0; i < count; i++) {
       const t = i / count;
-      const a = i * 2.39996;
-      const r = Math.sqrt(1 - t) * reach * rng.range(0.7, 1.08);
-      const x = m + Math.cos(a) * r;
-      const y = m + Math.sin(a) * r;
-      const turn = a + rng.range(-1, 1) * (1.6 - outwards);
-      const s = rng.range(0.8, 1.2);
-      leaf(c, x, y, turn, long * s, wide * s, 0.4 + 0.42 * t + rng.range(-0.16, 0.18));
+      // Half of them bunch by bunch, one lying over the other, and before that a thin layer all over.
+      const e = ends[i < count * 0.4 ? i % ends.length : Math.floor(((t - 0.4) / 0.6) * ends.length)]!;
+      const a = rng.range(0, TAU);
+      const r = Math.sqrt(rng.next()) * reach * (t < 0.4 ? 0.3 : 0.2);
+      const [x, y] = [e.x + Math.cos(a) * r, e.y + Math.sin(a) * r];
+      const turn = Math.atan2(y - m, x - m) * outwards + a * (1 - outwards) + rng.range(-1, 1);
+      const s = rng.range(0.75, 1.25);
+      const light = t < 0.4 ? 0.36 : 0.6 + e.light;
+      leaf(c, x, y, turn, long * s, wide * s, light + rng.range(-0.15, 0.2));
     }
   };
   /** Thin wood that shows where the leaves leave gaps. */
@@ -94,15 +105,15 @@ function draw(c: CanvasRenderingContext2D, spray: Spray, rng: Rng): void {
       break;
     case 'broad':
       twigs(rng, 13);
-      scatter(300, 25, 12.5, 186, 0.7);
+      scatter(760, 15.5, 7.6, 196, 0.6);
       break;
     case 'small':
       twigs(rng, 11);
-      scatter(420, 18, 10, 196, 0.3);
+      scatter(900, 12, 6.4, 202, 0.3);
       break;
     case 'big':
       twigs(rng, 9);
-      scatter(150, 36, 19, 172, 0.6);
+      scatter(300, 25, 13, 184, 0.6);
       break;
     case 'narrow':
       twigs(rng, 12);

@@ -21,14 +21,15 @@ import {
   type Way,
 } from './animals';
 import { clump, curb, fenced, rock, rod, type Rails, set, tube } from './kit';
-import type { Lie } from './lie';
+import { Lay, type Lie, TILE } from './lie';
 import { type Builder, from, onWalls, round, type Spot, stop, within } from './masonry';
 import type { Monument } from './monuments';
 import { shelf, type Yard } from './raise';
 import { long, signOn } from './signs';
-import type { Rings } from './tile';
+import type { Rings, Tile } from './tile';
 import outlines from './yards.json';
 import { BLANK } from '../render/city/facade';
+import { cityPoster, furnishFront, meshed, palisade, posters, printed, ribbed } from './zoofront';
 
 type P2 = readonly [number, number];
 type Line = readonly P2[];
@@ -1470,8 +1471,71 @@ function plants(g: GeoBuilder, _p: Spot, _h: number, lie: Lie): void {
   mouths(g, p, lie.height(p.x, p.z));
 }
 
-/** The brick wall about it all, with a post every so often. */
-const WALLS: readonly Line[] = [
+/**
+ * Ways in for cars, in the wall: from the car park beside the boulevard, and from the end of the lane in the west. They
+ * stand open. Out of the zoo is where their `v` goes.
+ */
+export const GATES = [
+  { x: -1240, z: -911.15, angle: 0.5937, half: 3.6 },
+  { x: -1388.4, z: -1017, angle: 0.65, half: 2.6 },
+] as const;
+type Gate = (typeof GATES)[number];
+/** The wall up to a gate, and on from it. */
+const besideGate = (a: P2, gate: Gate, b: P2): Line[] => {
+  // Worked out here, as this runs while the modules are still being loaded, `masonry.ts` among them.
+  const post = gate.half + 0.2;
+  const [u, v] = [Math.cos(gate.angle) * post, Math.sin(gate.angle) * post];
+  return [
+    [a, [gate.x - u, gate.z - v]],
+    [[gate.x + u, gate.z + v], b],
+  ];
+};
+
+/** Along the car parks it is of many kinds: wire and posters in the west, concrete by the museum, and printed boards. */
+const [WIRE_WEST, WIRE_EAST] = besideGate([-1391, -1019], GATES[1], [-1382.3, -1012.4]) as [Line, Line];
+const POSTERS: Line = [
+  [-1382.3, -1012.4],
+  [-1370.4, -1003.3],
+];
+const WIRE_LAST: Line = [
+  [-1370.4, -1003.3],
+  [-1361, -996.2],
+];
+const [CONCRETE, PRINTED] = besideGate([-1279.4, -937.7], GATES[0], [-1200.8, -884.6]) as [Line, Line];
+/** The last two metres before the gate are behind a poster. */
+const POSTER: Line = [
+  [CONCRETE[1]![0] - 1.96, CONCRETE[1]![1] - 1.04],
+  [CONCRETE[1]![0] - 0.14, CONCRETE[1]![1] + 0.2],
+];
+const FRONTS = [WIRE_WEST, WIRE_EAST, POSTERS, WIRE_LAST, CONCRETE, PRINTED];
+
+/** Of brick, with a post every so often. */
+const BRICKS: readonly Line[] = [
+  // Behind the gardens in the west.
+  [
+    [-1548, -1130],
+    [-1486.5, -1095.7],
+  ],
+  [
+    [-1486.5, -1095.7],
+    [-1455, -1069.5],
+    [-1408, -1030],
+  ],
+  [
+    [-1408, -1030],
+    [-1391, -1019],
+  ],
+  // At the corner of the city park, round the yard of the last house.
+  [
+    [-1200.8, -884.6],
+    [-1185.3, -902.4],
+    [-1167, -888.2],
+    [-1167, -881],
+  ],
+  [
+    [-1078, -1132],
+    [-1057.5, -1122.6],
+  ],
   [
     [-1548, -1130],
     [-1516.7, -1218.7],
@@ -1504,6 +1568,7 @@ const WALLS: readonly Line[] = [
     [-1167, -881],
   ],
 ];
+export const WALLS: readonly Line[] = [...BRICKS, ...FRONTS];
 const brick = (line: Line): Monument => {
   const [x, z] = middle(line);
   return {
@@ -1531,6 +1596,30 @@ const brick = (line: Line): Monument => {
   };
 };
 
+/** Gravel from the gates to the paths about the yards, and all that is before the houses. */
+export function furnishZoo(tile: Tile): void {
+  furnishFront(tile);
+  for (const [p, far] of [
+    [GATES[0], 30],
+    [GATES[1], 26],
+  ] as const) {
+    const wide = p.half - 0.6;
+    const ring = [
+      [-wide, 3],
+      [wide, 3],
+      [wide, -far],
+      [-wide, -far],
+    ] as const;
+    // On both squares of the map, if it lies across the edge of one.
+    if (p.x < tile.x0 || p.x >= tile.x0 + TILE) continue;
+    if (p.z + 5 < tile.z0 || p.z - far > tile.z0 + TILE) continue;
+    tile.surfaces.push({
+      lay: Lay.Path,
+      rings: [new Float32Array(ring.flatMap(([u, v]) => from(p, u, v)))],
+    });
+  }
+}
+
 /** The sign on the house where children learn about animals. */
 function lessons(y: Yard, p: Spot, h: number): void {
   const word = 'ЕДУКАТИВЕН ЦЕНТАР';
@@ -1551,7 +1640,17 @@ function lessons(y: Yard, p: Spot, h: number): void {
 export const ZOO: readonly Monument[] = [
   ...PENS.map(pen),
   ...CAGES,
-  ...WALLS.map(brick),
+  ...BRICKS.map(brick),
+  meshed(WIRE_WEST),
+  meshed(WIRE_EAST),
+  posters(POSTERS),
+  meshed(WIRE_LAST),
+  ribbed(CONCRETE),
+  cityPoster(POSTER),
+  printed(PRINTED),
+  // Nothing stands before a gate or behind it.
+  { ...GATES[0], clear: [-4.6, -31, 4.6, 12], build: (y, _, h) => palisade(y, GATES[0], h) },
+  { ...GATES[1], clear: [-3, -27, 3, 7], build: (y, _, h) => palisade(y, GATES[1], h, DARK) },
   { ...GATE, build: garden, detail: plants },
   { x: -1338, z: -1201, angle: 0, build: canal, detail: overCanal },
   {

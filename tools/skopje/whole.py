@@ -5,6 +5,7 @@ from scipy.spatial import cKDTree
 from common import *
 from pack import Writer
 from relief import NX, NZ
+from sheets import put_heights
 from tiles import *
 
 # Buildings that the game puts up by hand, by a place inside each. The numbers are known to it.
@@ -25,6 +26,9 @@ TALL = {1: 21, 3: 17, 4: 17, 5: 17, 6: 17, 7: 13, 8: 11, 9: 19, 10: 13, 11: 12, 
         25: 16, 26: 13, 27: 9, 28: 11, 29: 15, 30: 18, 37: 15, 38: 19, 41: 17, 42: 24, 43: 22, 44: 19, 45: 17, 46: 18, 47: 18, 48: 30, 49: 21, 50: 14, 51: 11, 52: 20, 53: 17, 54: 14, 55: 9, 56: 20, 57: 62,
         63: 17, 64: 20, 65: 14, 66: 17, 67: 21, 68: 13, 69: 8, 70: 29, 71: 9, 72: 11, 73: 12, 74: 14, 75: 7, 76: 14, 77: 16, 78: 63, 79: 63, 80: 63,
         81: 27, 82: 13, 83: 12, 84: 11, 85: 7, 86: 11, 87: 17, 88: 14}
+
+# These places are in Skopje. Another city has landmarks once somebody has built them.
+if not SKOPJE: BY_HAND, TALL = {}, {}
 
 def name(hs):
     hs.mark = {}; tree = cKDTree(hs.xy)
@@ -50,12 +54,8 @@ def save(city, made, say):
         w.save(os.path.join(OUT, f'{x}-{z}.sk'))
     say('sheets')
     w = Writer(); grid = city.grid
-    v = np.round((grid - 200) * 32).astype(np.int64)
-    r = v.copy(); r[1:, 1:] = v[1:, 1:] - v[:-1, 1:] - v[1:, :-1] + v[:-1, :-1]; r[0, 1:] = v[0, 1:] - v[0, :-1]; r[1:, 0] = v[1:, 0] - v[:-1, 0]
-    z = np.where(r >= 0, r * 2, -r * 2 - 1).ravel()
-    # One byte for nearly all of them; what does not fit follows an escape.
-    for q in (np.where(z < 255, z, 255).astype(np.uint8),): w.raw(q)
-    big = z[z >= 255]; w.vu(len(big)); [w.vu(q) for q in big]
+    v = np.round((grid - FLOOR) * 32).astype(np.int64)
+    put_heights(w, v, city.base)
     # How high water stands, every 64 metres.
     gx, gz = np.arange(X0, X1 + 1, 64), np.arange(Z0, Z1 + 1, 64); p = np.stack(np.meshgrid(gx, gz), -1).reshape(-1, 2).astype(float)
     river = city.water.big; lv = city.water.level(p)
@@ -64,7 +64,7 @@ def save(city, made, say):
     lv = np.where(far < 200, lv, low + 1.5)
     for k, g, at in city.water.still:
         if k != 'pool': lv = np.where(shapely.distance(g, shapely.points(p)) < 95, at, lv)
-    q = np.round((lv - 200) * 32).astype(int); last = 0
+    q = np.round((lv - FLOOR) * 32).astype(int); last = 0
     for a in q: w.vs(a - last); last = a
     # --- Streets ---
     # The ways through houses, and the car parks under them, are left out, as nobody can get in there.
@@ -99,5 +99,5 @@ def save(city, made, say):
             else: i = j
         pts = np.round((e.pts[keep] - (X0, Z0)) * 16).astype(int); w.line(pts, tuple(np.round((city.at[e.a] - (X0, Z0)) * 16).astype(int)))
         if deck:
-            for y, d in zip(e.y[keep], near[keep]): w.vu(round((y - 200) * 32) + 1 if d else 0)
+            for y, d in zip(e.y[keep], near[keep]): w.vu(round((y - FLOOR) * 32) + 1 if d else 0)
     say('streets', len(es), 'decks', decks, 'names', len(names), 'bytes', w.save(os.path.join(OUT, 'city.sk')))

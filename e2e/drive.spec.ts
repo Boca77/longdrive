@@ -307,6 +307,32 @@ test('finds places, and changes the station', async ({ page }) => {
   expect(errors).toEqual([]);
 });
 
+test('asks no real station before it is turned on, and says when one is not available', async ({ page }) => {
+  const asked: string[] = [];
+  // Nobody out there is bothered by a test.
+  await page.route(/antenna5stream|skyradio/, (route) => {
+    asked.push(route.request().url());
+    return route.abort();
+  });
+  await open(page);
+  await page.getByRole('button', { name: 'Drive' }).click();
+  await expect(page.locator('#hud')).toBeVisible();
+  await page.keyboard.press('KeyT');
+  await expect(page.locator('#tune')).toContainText('Costa FM');
+  expect(asked).toEqual([]);
+
+  await page.keyboard.press('KeyL');
+  await expect(page.locator('#tune')).toContainText('Antenna 5');
+  await expect(page.locator('#tune')).toContainText('not available');
+  await page.keyboard.press('KeyT');
+  await expect(page.locator('#tune')).toContainText('Sky Radio');
+  await page.keyboard.press('Escape');
+  const radio = page.getByRole('combobox', { name: 'Radio' });
+  await expect(radio).toHaveValue('sky');
+  await radio.selectOption('sole');
+  await expect(page.locator('#live-state')).toBeEmpty();
+});
+
 test('builds a ramp and drives over it', async ({ page }) => {
   const errors = await open(page);
   await page.getByRole('button', { name: 'Drive' }).click();

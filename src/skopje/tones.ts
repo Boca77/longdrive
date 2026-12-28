@@ -5,7 +5,7 @@ import type { Reader } from './read';
 
 /** Metres to the side of a square whose colours are known, and how its number is put together. */
 const SQUARE = 256;
-const ROW = 64;
+const ROW = 256;
 
 export class Tones {
   /** For each square: how often one sees a colour, counted up, and the colour. */

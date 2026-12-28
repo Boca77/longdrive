@@ -11,13 +11,13 @@ import numpy as np, shapely
 from shapely import Polygon, STRtree, box
 from shapely.affinity import rotate
 from homes import counted
-from sheets import Sheet, TILE, UNIT, X0, X1, Z0, Z1, save
+from sheets import Sheet, ours, TILE, UNIT, X0, X1, Z0, Z1, save
 
 HOUSE, FLATS, TOWER, WORKS, SHOP, SCHOOL, SHED, CANOPY, TUNNEL = 0, 1, 2, 5, 6, 10, 11, 13, 15
 FLAT, HIP, GABLE, SHALLOW = range(4)
 NAMED, DRIVE = 32, 7
 # Where there are fields. In the city garages and rows of houses look the same from above.
-FIELDS = [(X0, Z0, -6000, Z1), (6300, Z0, X1, Z1), (-6000, 4000, 6300, Z1), (2500, Z0, 6300, -4400), (-3750, -2350, -3450, -2050)]
+FIELDS = [(X0, Z0, -6000, Z1), (6300, Z0, X1, Z1), (-6000, 4000, 6300, Z1), (2500, Z0, 6300, -4400), (-3750, -2350, -3450, -2050), (-6000, Z0, 2500, -6656)]
 # How large the outline of one house gets, in square metres, and how small what is cut off may be.
 LARGE, SMALL = 330, 48
 # Two in the villages by Saraj that photographs show to be mosques, with two minarets each.
@@ -27,6 +27,7 @@ def read():
     sheets = {}; tiles = {}; at = []; geo = []
     for tx in range((X1 - X0) // TILE):
         for tz in range((Z1 - Z0) // TILE):
+            if not ours(tx, tz): continue
             s = sheets.setdefault((tx // 2, tz // 2), Sheet(tx // 2, tz // 2)); t = tiles[tx, tz] = s.tile(tx, tz)
             for i, h in enumerate(t.houses): at.append((tx, tz, i)); geo.append(Polygon(np.asarray(h[-1][0], float) / UNIT + (t.x0, t.z0)).buffer(0))
     return sheets, tiles, at, np.array(geo)

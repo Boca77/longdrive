@@ -14,6 +14,7 @@ from shapely import LineString, Point, Polygon, STRtree
 from crossings import ARROW, SOLID, STOP, YIELD, ZEBRA, YELLOW, Crossings
 from pack import Writer
 from sheets import City, Reader, Sheet, TILE, UNIT, X0, X1, Z0, Z1, save
+from where import kept
 
 ROAD, WALK, PLAZA, LOT, DIRT, VERGE, PATH, BALLAST, WATER = range(1, 10)
 CENTRE, DASH, EDGE, BUS, BUSES, TRACK = 0, 1, 6, 9, 10, 11
@@ -26,6 +27,9 @@ def solid(g):
     return shapely.multipolygons(p) if p else Polygon()
 def flat(g, least=0.4): return [p for p in shapely.get_parts(shapely.get_parts(g)) if p.geom_type == 'Polygon' and p.area > least]
 def lines(g): return [p for p in shapely.get_parts(shapely.get_parts(g)) if p.geom_type == 'LineString' and p.length > 0]
+def within(g, box):
+    try: return g & box
+    except shapely.errors.GEOSException: return shapely.intersection(shapely.make_valid(g), box, grid_size=1 / 64)
 def whole(gs): gs = [g for g in gs if not g.is_empty]; return solid(shapely.union_all(gs)) if gs else Polygon()
 def less(g, *off): return solid(shapely.difference(g, whole(off))) if off else g
 def opened(g, r): return g.buffer(-r, join_style='mitre').buffer(r, join_style='mitre')
@@ -74,7 +78,7 @@ class Way:
 # --- What is known of the lanes ---
 class Told:
     def __init__(self):
-        self.rows = json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), 'lanes.json'), encoding='utf8')); self.lines = [LineString(np.array(r['line']).reshape(-1, 2) / 10) for r in self.rows]; self.tree = STRtree(self.lines)
+        self.rows = json.load(open(kept('lanes.json'), encoding='utf8')); self.lines = [LineString(np.array(r['line']).reshape(-1, 2) / 10) for r in self.rows]; self.tree = STRtree(self.lines)
     def along(self, w):
         """For places along a street, which row holds there, and whether it is drawn the same way."""
         s = np.arange(2.5, max(w.s[-1], 2.6), 5.0) if w.s[-1] > 5 else np.array([w.s[-1] / 2]); p = w.at(s); r = w.across(s); out = []
@@ -263,7 +267,7 @@ def square(key):
         fresh = {ROAD: road}; fresh[LOT] = less(whole([L[LOT], lot]), road); hard = whole([road, fresh[LOT]]); fresh[DIRT] = less(whole([L[DIRT], earth]), hard); fresh[BALLAST] = less(L[BALLAST], hard); fresh[PLAZA] = less(L[PLAZA], hard); fresh[VERGE] = less(opened(verge, 0.12), hard, fresh[PLAZA], fresh[DIRT])
         fresh[WALK] = opened(less(walk, hard, fresh[VERGE], fresh[PLAZA], fresh[DIRT], built), 0.07); fresh[PATH] = less(L[PATH], hard, fresh[WALK], fresh[VERGE], fresh[PLAZA]); fresh[WATER] = None
         rings = lambda p: [back(np.asarray(r.coords))[:-1] for r in (p.exterior, *p.interiors)]
-        t.surfaces = [(k, rs) for k, rs, g in polys if g is None or k == WATER or k > WATER] + [(k, rs) for k, g in fresh.items() if g is not None for p in flat(shapely.set_precision(solid(g & box), 1 / UNIT)) for rs in [rings(p)] if len(rs[0]) > 2]
+        t.surfaces = [(k, rs) for k, rs, g in polys if g is None or k == WATER or k > WATER] + [(k, rs) for k, g in fresh.items() if g is not None for p in flat(shapely.set_precision(solid(within(g, box)), 1 / UNIT)) for rs in [rings(p)] if len(rs[0]) > 2]
         t.surfaces.sort(key=lambda q: q[0]); count['tiles laid'] += 1
         # What stands along the kerb goes with it.
         tree = STRtree([new[i].line for i in ids]); keep_off = whole([road, less(b, box)]).buffer(-0.15); lanes = lanes.buffer(-0.2); shapely.prepare(lanes); shapely.prepare(keep_off); new_road = whole([gain, *(new[i].line.buffer(new[i].half + 0.9, cap_style='flat') - new[i].line.buffer(G['old_half'][i], cap_style='flat') for i in ids if new[i].deck.any() and G['wider'][i]), less(less(b, a), box)]).buffer(0.2); tar = whole([road, *(w.line.buffer(w.half) for w in (new[i] for i in ids) if w.deck.any())]).buffer(-0.55); shapely.prepare(tar); ways = drives.buffer(-0.4); shapely.prepare(ways); shapely.prepare(new_road); near_house = built.buffer(0.3); shapely.prepare(near_house)

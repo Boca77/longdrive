@@ -7,7 +7,9 @@ import { GeoBuilder, type P3, type Rgb, rgb, shade } from '../render/geo';
 import { inBazaar, SANDY } from './bazaar';
 import { GROWN, KERB, LINE, PAVED, PAVED_RGB, SLEEPER, STEEL } from './look';
 import { Lay, LIFT, type Lie, TILE } from './lie';
+import { fineness, hasPlateau } from './plateau';
 import { COBBLES, inlaid, inlay, onSquare } from './inlay';
+import { SKOPJE } from './where';
 import { LAID, LAND_ROW, type Rings, Stripe, type Tile } from './tile';
 
 /** How deep the edge of a square goes down, so that nobody sees between it and a coarser one. */
@@ -18,6 +20,8 @@ export function layGround(lie: Lie, x0: number, z0: number, step: number, hem = 
   const quay = lie.quay?.touches(x0, z0, TILE) ? lie.quay : null;
   // The quay has edges that nothing coarser would follow.
   if (quay) step = Math.min(step, 4);
+  const plateau = step <= 8 && hasPlateau(x0, z0, TILE);
+  if (plateau) step = 4;
   const n = TILE / step + 1;
   const pos: number[] = [];
   const nor: number[] = [];
@@ -31,9 +35,16 @@ export function layGround(lie: Lie, x0: number, z0: number, step: number, hem = 
     uv.push((x - x0) / TILE, (z - z0) / TILE);
   };
   for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) put(x0 + i * step, z0 + j * step, 0);
+  /** Squares that are cut into smaller ones: across, down, and into how many. */
+  const cut: [number, number, number][] = [];
   for (let j = 0; j < n - 1; j++)
     for (let i = 0; i < n - 1; i++) {
       const a = j * n + i;
+      const parts = plateau ? fineness(x0 + (i + 0.5) * step, z0 + (j + 0.5) * step) : 1;
+      if (parts > 1) {
+        cut.push([x0 + i * step, z0 + j * step, parts]);
+        continue;
+      }
       for (const f of [
         [a, a + n, a + 1],
         [a + 1, a + n, a + n + 1],
@@ -52,6 +63,17 @@ export function layGround(lie: Lie, x0: number, z0: number, step: number, hem = 
     for (const v of [a, b]) put(x0 + (v % n) * step, z0 + Math.floor(v / n) * step, hem);
     index.push(a, b, count + 1, a, count + 1, count);
     count += 2;
+  }
+  for (const [x, z, parts] of cut) {
+    const m = parts + 1;
+    for (let j = 0; j < m; j++)
+      for (let i = 0; i < m; i++) put(x + (i * step) / parts, z + (j * step) / parts, 0);
+    for (let j = 0; j < parts; j++)
+      for (let i = 0; i < parts; i++) {
+        const a = count + j * m + i;
+        index.push(a, a + m, a + 1, a + 1, a + m, a + m + 1);
+      }
+    count += m * m;
   }
   const p = new Float32Array(pos);
   let [lo, hi] = [Infinity, -Infinity];
@@ -73,7 +95,7 @@ export function layGround(lie: Lie, x0: number, z0: number, step: number, hem = 
 
 /** The largest step whose straight edges stay close enough to the land for what is draped over it. */
 export function stepFor(lie: Lie, x0: number, z0: number): number {
-  if (lie.quay?.touches(x0, z0, TILE)) return 4;
+  if (lie.quay?.touches(x0, z0, TILE) || hasPlateau(x0, z0, TILE)) return 4;
   for (let x = x0; x < x0 + TILE; x += 16) {
     for (let z = z0; z < z0 + TILE; z += 16) {
       for (const [dx, dz] of [
@@ -87,6 +109,11 @@ export function stepFor(lie: Lie, x0: number, z0: number): number {
   }
   return 8;
 }
+
+/** The crooked block of Lombard Street in San Francisco is paved with red bricks. */
+const crooked = (x: number, z: number): boolean => !SKOPJE && x > -1060 && x < -926 && z > -1592 && z < -1551;
+
+const BRICKS = rgb(0x955544);
 
 /** The ground from above, in so many dots to the side. */
 export function picture(
@@ -119,7 +146,12 @@ export function picture(
           const on =
             laid[Math.floor(j * per + (v + 0.5) * jump) * LAID + Math.floor(i * per + (u + 0.5) * jump)]!;
           if (on) {
-            const c = white && on === Lay.Plaza && onSquare(x, z) ? 0xc6c2b9 : (PAVED[on] ?? more[on]!);
+            const c =
+              white && on === Lay.Plaza && onSquare(x, z)
+                ? 0xc6c2b9
+                : on === Lay.Road && crooked(x, z)
+                  ? 0x955544
+                  : (PAVED[on] ?? more[on]!);
             r += c >> 16;
             g += (c >> 8) & 255;
             bl += c & 255;
@@ -159,6 +191,7 @@ export class Drape {
     const [sx, sz] = this.lie.slope(x, z);
     const l = Math.hypot(sx, 1, sz);
     if (this.under(x, z)) lift = -0.2;
+    if (c === PAVED_RGB[Lay.Road] && crooked(x, z)) c = BRICKS;
     return this.out.vertex([x, this.lie.paving(x, z) + lift, z], [-sx / l, 1 / l, -sz / l], c);
   }
 

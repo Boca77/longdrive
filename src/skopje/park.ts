@@ -1,6 +1,6 @@
 /**
  * The city park: the stage called the shell, the labyrinth of hedges, beds of flowers, busts and statues, the merry-go-
- * round by the pond, dinosaurs, and shelters of wood. Where they are comes from OpenStreetMap and from photographs that
+ * round by the pond, the pavilion there, dinosaurs, and shelters of wood. The square at the entrance is in `lotos.ts`. Where they are comes from OpenStreetMap and from photographs that
  * know where they were taken, and what they look like from those photographs. The dinosaurs are free of any likeness.
  */
 import { hash2 } from '../core/math';
@@ -11,6 +11,7 @@ import { beast } from './animals';
 import { BRONZE, figure } from './figures';
 import { clump, curb, fenced, hedge, type Rails, rod, set } from './kit';
 import type { Lie } from './lie';
+import { LOTOS, PANEL } from './lotos';
 import { type Builder, onWalls, type Spot, stop, within } from './masonry';
 import type { Monument } from './monuments';
 import { shelf, type Yard } from './raise';
@@ -505,6 +506,217 @@ function venus(y: Yard, p: Spot, h: number): void {
   stop(y, p, -0.42, -0.42, 0.42, 0.42, h - 1, h + 2);
 }
 
+/** A woman of stone with a basket of grapes on her shoulder, a little larger than life. Looks along x. */
+function vintage(y: Yard, p: Spot, h: number): void {
+  const stone = (q: P3): Rgb =>
+    shade(ROUGH, 0.78 + 0.22 * hash2(Math.round(q[0] * 9 + q[1] * 5), Math.round(q[2] * 9), 4));
+  within(y, p, h, (g) => {
+    g.box(-0.85, -0.3, -0.85, 0.85, 0.16, 0.85, shade(PALE, 0.82));
+    g.box(-0.6, 0.16, -0.6, 0.6, 0.5, 0.6, shade(PALE, 0.88));
+    // The long skirt, gathered at one hip, and the trunk that leans away from the load.
+    bar(
+      g,
+      [
+        [0.02, 0.5, 0],
+        [0.04, 1, 0.04],
+        [0, 1.5, 0.08],
+        [-0.02, 1.85, 0.04],
+        [0, 2.2, 0],
+        [0, 2.42, -0.02],
+      ],
+      (t) => [0.42, 0.39, 0.37, 0.25, 0.29, 0.17][Math.round(t * 5)]!,
+      stone,
+      11,
+    );
+    ellipsoid(g, [0.1, 1.42, 0.2], [0.2, 0.42, 0.18], stone, 8, 6);
+    ellipsoid(g, [0.12, 2.1, 0], [0.18, 0.17, 0.27], stone, 9, 6);
+    ellipsoid(g, [0.06, 2.62, 0.02], [0.15, 0.19, 0.14], stone, 9, 7);
+    ellipsoid(g, [-0.02, 2.7, 0.02], [0.19, 0.17, 0.19], stone, 9, 6);
+    // One arm over her head, the other below the basket.
+    const limb = (points: readonly P3[]): void => bar(g, points, 0.085, stone, 7);
+    limb([
+      [0, 2.26, 0.26],
+      [-0.02, 2.62, 0.4],
+      [0, 2.94, 0.14],
+      [0, 2.86, -0.24],
+    ]);
+    limb([
+      [0, 2.2, -0.26],
+      [0.24, 1.84, -0.4],
+      [0.08, 2.18, -0.5],
+    ]);
+    g.cylinder(0.02, 2.14, -0.48, 0.2, 2.7, 0.37, 11, shade(ROUGH, 0.86));
+    for (const i of pieces(17)) {
+      const [a, q] = [i * 2.4, 0.33 * Math.sqrt(i / 17)];
+      ellipsoid(g, [0.04 + Math.cos(a) * q, 2.74, -0.48 + Math.sin(a) * q], [0.09, 0.09, 0.09], stone, 6, 4);
+    }
+    for (const e of [-0.12, 0.14]) ellipsoid(g, [0.36, 0.55, e], [0.14, 0.06, 0.07], stone, 6, 4);
+  });
+  stop(y, p, -0.85, -0.85, 0.85, 0.85, h - 1, h + 2.8);
+}
+
+/** A slender pillar, white and a little crooked, and on it somebody of stone: one stands, one crouches. */
+const pillar =
+  (crouched: boolean): Monument['build'] =>
+  (y, p, h) => {
+    const white = rgb(0xe6e2d8);
+    within(y, p, h, (g) => {
+      g.box(-0.5, -0.3, -0.5, 0.5, 0.22, 0.5, shade(PALE, 0.9));
+      g.cylinder(0, 0.22, 0, 0.36, 3.6, 0.3, 9, white, { capColor: white });
+      const limb = (points: readonly P3[], r: number): void => bar(g, points, r, white, 7);
+      if (crouched) {
+        for (const s of [-1, 1]) {
+          limb(
+            [
+              [0.18, 3.62, s * 0.12],
+              [0.27, 4.08, s * 0.14],
+              [-0.12, 3.86, s * 0.12],
+            ],
+            0.075,
+          );
+          limb(
+            [
+              [-0.02, 4.3, s * 0.17],
+              [0.22, 4.12, s * 0.18],
+              [0.24, 4.34, s * 0.05],
+            ],
+            0.05,
+          );
+        }
+        limb(
+          [
+            [-0.14, 3.86, 0],
+            [-0.17, 4.12, 0],
+            [0.02, 4.36, 0],
+          ],
+          0.14,
+        );
+        ellipsoid(g, [0.18, 4.44, 0], [0.13, 0.13, 0.11], white, 8, 6);
+      } else {
+        for (const s of [-1, 1]) {
+          limb(
+            [
+              [0, 3.6, s * 0.08],
+              [0.05, 4.05, s * 0.08],
+              [0, 4.45, s * 0.08],
+            ],
+            0.07,
+          );
+          limb(
+            [
+              [0, 5, s * 0.17],
+              [-0.05, 4.75, s * 0.24],
+              [0.03, 4.5, s * 0.19],
+            ],
+            0.045,
+          );
+        }
+        ellipsoid(g, [0, 4.74, 0], [0.13, 0.36, 0.17], white, 9, 6);
+        ellipsoid(g, [0.02, 5.22, 0], [0.1, 0.13, 0.1], white, 8, 6);
+      }
+    });
+    stop(y, p, -0.5, -0.5, 0.5, 0.5, h - 1, h + 4);
+  };
+
+/** The bear cub of concrete that children climb on, made at the school of art in 1959. */
+function cub(y: Yard, p: Spot, h: number): void {
+  const c = (q: P3): Rgb =>
+    shade(CONCRETE, 0.8 + 0.16 * hash2(Math.round(q[0] * 8), Math.round(q[1] * 8), 6));
+  within(y, p, h, (g) => {
+    g.cylinder(0, -0.3, 0, 0.95, 0.18, 0.9, 14, shade(CONCRETE, 0.8));
+    ellipsoid(g, [-0.08, 0.72, 0], [0.46, 0.6, 0.44], c, 11, 8);
+    ellipsoid(g, [0.1, 1.42, 0], [0.31, 0.3, 0.32], c, 11, 8);
+    ellipsoid(g, [0.38, 1.35, 0], [0.16, 0.12, 0.13], c, 8, 6);
+    for (const s of [-1, 1]) {
+      ellipsoid(g, [0.02, 1.7, s * 0.23], [0.06, 0.11, 0.11], c, 7, 5);
+      ellipsoid(g, [0.4, 0.32, s * 0.32], [0.36, 0.17, 0.17], c, 8, 6);
+      ellipsoid(g, [0.3, 0.92, s * 0.36], [0.25, 0.13, 0.12], c, 8, 6);
+    }
+  });
+  stop(y, p, -0.7, -0.6, 0.7, 0.6, h - 1, h + 1.6);
+}
+
+/** What is left of the restaurant by the pond: a round pavilion, white, with tall panes between its posts. */
+export const EZERCE = [-789.3, -883] as const;
+function ezerce(y: Yard, p: Spot, h: number): void {
+  const [white, glass, n] = [rgb(0xe9e5da), rgb(0x55686c), 18];
+  within(y, p, h, (g) => {
+    const at = (i: number, r: number, t: number): P3 => [
+      Math.cos((i / n) * TAU) * r,
+      t,
+      Math.sin((i / n) * TAU) * r,
+    ];
+    g.cylinder(0, -1.6, 0, 4.9, 0.3, 4.9, 30, shade(PALE, 0.85), { capColor: PALE });
+    g.cylinder(0, 0.3, 0, 4.1, 0.95, 4.1, 30, white, { cap: false });
+    g.cylinder(0, 0.95, 0, 4, 2.9, 4, 30, glass, { cap: false });
+    for (const i of pieces(n)) {
+      g.beam(at(i, 4.08, 0.9), at(i, 4.08, 3), 0.11, white);
+      g.beam(at(i + 0.5, 4.02, 0.95), at(i + 0.5, 4.02, 2.95), 0.035, white);
+      g.beam(at(i, 4.04, 2.3), at(i + 1, 4.04, 2.3), 0.035, white);
+    }
+    // A flat roof that stands out, and a smaller drum over it.
+    g.cylinder(0, 2.9, 0, 4.9, 3.25, 4.95, 30, white, { capColor: ROOF });
+    for (const i of pieces(30)) {
+      const e = (r: number, j: number): P3 => [
+        Math.cos((j / 30) * TAU) * r,
+        2.9,
+        Math.sin((j / 30) * TAU) * r,
+      ];
+      g.quad(e(4, i), e(4.9, i), e(4.9, i + 1), e(4, i + 1), shade(white, 0.7));
+    }
+    g.cylinder(0, 3.25, 0, 2.3, 4, 2.3, 24, white, { capColor: ROOF });
+    // The low wing behind it.
+    g.box(2.8, -1, -3, 9.4, 3, 3, shade(white, 0.95), { top: ROOF });
+    for (const s of [-1, 1])
+      for (const i of pieces(3))
+        g.box(4.4 + i * 1.7, 0.9, s * 3 - 0.03, 5.5 + i * 1.7, 2.4, s * 3 + 0.03, glass);
+  });
+  y.block(p.x, p.z, 3.7, 3.7, p.angle, h - 1, h + 3.6);
+  stop(y, p, 2.8, -3, 9.4, 3, h - 1, h + 3);
+}
+
+/** The round end of the pond: a rim of stone, flowers in two colours along it, and clipped bushes behind those. */
+const SHORE: readonly P2[] = [
+  [-782, -872.8],
+  [-774.2, -872.8],
+  [-766.4, -872],
+  [-760.2, -870.4],
+  [-752.2, -866.8],
+  [-745.4, -862.4],
+  [-739, -856.6],
+  [-733, -846.7],
+  [-729.4, -837],
+  [-728.1, -826.8],
+];
+function shore(g: GeoBuilder, _p: Spot, _h: number, lie: Lie): void {
+  const middle: P2 = [-770, -845];
+  const out = (d: number): P2[] =>
+    SHORE.map(([x, z]) => {
+      const l = Math.hypot(x - middle[0], z - middle[1]);
+      return [x + ((x - middle[0]) / l) * d, z + ((z - middle[1]) / l) * d];
+    });
+  curb(g, lie, out(0.5), 0.16, 0.6, PALE);
+  for (const [d, step, k] of [
+    [1.25, 0.42, 0],
+    [1.75, 0.42, 1],
+    [2.25, 0.46, 2],
+    [3.3, 3.2, 3],
+  ] as const) {
+    const line = out(d);
+    for (let i = 1, n = 0; i < line.length; i++) {
+      const [a, b] = [line[i - 1]!, line[i]!];
+      const m = Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / step);
+      for (const j of pieces(m)) {
+        const [x, z] = [a[0] + ((b[0] - a[0]) * j) / m, a[1] + ((b[1] - a[1]) * j) / m];
+        const h = lie.height(x, z);
+        if (k === 3) clump(g, x, h + 0.42, z, 0.55, j % 2 ? YEW : rgb(0x5f7d38), 0.95);
+        else clump(g, x, h + 0.14, z, 0.26, k === 1 ? PETALS[4]! : k ? PETALS[5]! : PETALS[n++ % 2]!, 0.7);
+      }
+    }
+  }
+  g.reset();
+}
+
 // ------------------------------------------------------------------------------------------------ dinosaurs
 
 /** A beast of long ago along a line from its nose to the end of its tail. */
@@ -858,6 +1070,16 @@ const only = (x: number, z: number, detail: NonNullable<Monument['detail']>, ang
 });
 
 export const PARK: readonly Monument[] = [
+  ...LOTOS,
+  PANEL,
+  // The column and the capital stand far behind her in the picture.
+  { x: -884, z: -842, angle: -1.5, clear: about(3), build: vintage },
+  // Where the restaurant called Kermes was, and the bear on the way from there to the pond.
+  { x: -927.7, z: -818.3, angle: 2.2, clear: about(1.5), build: pillar(false) },
+  { x: -921.2, z: -813.6, angle: 2.2, clear: about(1.5), build: pillar(true) },
+  { x: -906, z: -826, angle: 0.6, clear: about(1.5), build: cub },
+  { x: -787.6, z: -885.4, angle: -0.9, clear: [-14, -14, 14, 14], build: ezerce },
+  only(-752, -866, shore),
   { x: -898, z: -914.6, angle: 0.52, clear: [-8, -5, 8, 6], build: shell },
   { x: -978.4, z: -861.8, angle: 1, clear: about(1.5), build: bust() },
   { x: -921, z: -879, angle: 2.2, clear: about(1.5), build: bust() },

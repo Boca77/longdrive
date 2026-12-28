@@ -1,4 +1,5 @@
 /** The buildings that everybody in Skopje knows, put up by hand. */
+import { STADIUMS } from './stadiums';
 import {
   constantine,
   demetrius,
@@ -29,6 +30,7 @@ import {
   GLASS,
   DARK,
 } from './masonry';
+import { GOLDEN } from './golden';
 import { MALLS } from './malls';
 import { galleon } from './ships';
 import { bankAndGallery, officers, telephones } from './frontage';
@@ -38,11 +40,13 @@ import { HALLS } from './park';
 import { PORTA } from './porta';
 import { BRIGADE } from './aerodrom';
 import { AFAR } from './afar';
+import { NOTABLE } from './notable';
 import { CAMPUS } from './campus';
 import { OUTINGS } from './outings';
 import { HOUSES } from './zoo';
 import { bezisten } from './sights';
 import { transit } from './station';
+import { SKOPJE } from './where';
 import { LEAD, type Plot, STONE, type Yard } from './raise';
 
 const BRICK = rgb(0xc9977a);
@@ -380,7 +384,7 @@ const clement: Builder = (y, p) => {
   g.cylinder(fx, fy - 0.5, fz, 7.4, fy + 0.7, 7.2, 28, shade(white, 0.88), { capColor: rgb(0x4e9ea0) });
   g.cylinder(fx, fy + 0.6, fz, 1.1, fy + 1.8, 0.7, 12, shade(white, 0.8));
   g.cylinder(fx, fy + 1.8, fz, 0.7, fy + 2.4, 3, 18, shade(white, 0.85), { capColor: rgb(0x8fbcbd) });
-  y.block(fx, fz, 5.6, 5.6, 0, fy - 1, fy + 0.8, false);
+  for (let k = 0; k < 4; k++) y.block(fx, fz, 6.8, 2.8, (k * Math.PI) / 4, fy - 1, fy + 0.8, false);
   // The belfry stands by itself.
   const [bx, bz] = from(p, p.long + 13, -p.wide - 4);
   const by = y.lie.height(bx, bz);
@@ -486,8 +490,8 @@ const post: Builder = (y, p) => {
   const k0 = 1.42;
   const k1 = 1.25;
   const { x, z, angle } = p;
-  y.block(x, z, 25, 25, angle, y0 - 3, y0 + 20);
-  y.block(x, z, 25, 25, angle + Math.PI / 4, y0 - 3, y0 + 20);
+  // Round, and no further out than its petals.
+  for (let k = 0; k < 4; k++) y.block(x, z, 25.9, 10.7, angle + (k * Math.PI) / 4, y0 - 3, y0 + 20);
   const g = y.solid;
   mass(y, round(p, 0, 0, 19 * k0, 32), y0, y0 + 5 * k1, shade(c, 0.94), {
     style: 3,
@@ -923,14 +927,19 @@ const MARKS: Partial<Record<number, Builder>> = {
   ...ODREDI,
   ...HOUSES,
   ...HALLS,
+  ...STADIUMS,
+  ...NOTABLE,
 };
 
+/** Each city counts its own from one. */
+const known = (n: number): Builder | undefined => (SKOPJE ? (MARKS[n] ?? MALLS[n]) : GOLDEN[n]);
+
 /** Whether somebody has built this one by hand. */
-export const isMark = (n: number): boolean => n > 0 && !!(MARKS[n] ?? MALLS[n]);
+export const isMark = (n: number): boolean => n > 0 && !!known(n);
 
 /** Puts up a landmark. Returns whether it is one that is known here. */
 export function build(y: Yard, p: Plot): boolean {
-  const one = MARKS[p.house.mark] ?? MALLS[p.house.mark];
+  const one = known(p.house.mark);
   one?.(y, p);
   return !!one;
 }

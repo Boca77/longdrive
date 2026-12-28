@@ -231,7 +231,8 @@ export const philharmonic: Builder = (y, p) => {
       }
       g.quad(c[3]!, c[2]!, c[1]!, c[0]!, shade(white, 1.03));
     });
-    stop(y, p, u0, v0, u1, v1, y0 - 2, Math.min(...h));
+    // They stand out over the lane at the corner, higher than any car.
+    stop(y, p, u0, v0, u1, v1, base - 0.3, Math.min(...h));
   };
   const h = top + 3 - base;
   lid(-l * 0.92, -w * 0.9, -l * 0.02, w * 0.86, [

@@ -3,6 +3,7 @@
  * somebody has gone from door to door in photographs and written it down: how many storeys, what colour, and what
  * sort of front. They are put together from that in `fronts.ts`.
  */
+import { SKOPJE } from './where';
 import { blend, rgb, type Rgb } from '../render/geo';
 import { HOMES } from './homes';
 import { Fence, type House, Kind, Roof, type Tile } from './tile';
@@ -234,7 +235,6 @@ const HOUSES: Row[] = [
   [-136, 355, 5, 'boxes', 0xd3d5d0, 0xe6e7e2],
   // The rest of the middle, door by door from the square outwards.
   [-162, 212, 4, 'boxes', 0xa59c8e, 0xb9b0a2],
-  [234, 274, 8, 'bare', 0xdfae4a, 0xecca82, { high: 4 }],
   [86, 483, 3, 'bands', 0x8d7468, 0xa08a7e, { high: 4 }],
   [-319, -30, 9, 'stripes', 0xd8d0c4, 0x7e3f5c],
   [-84, 611, 7, 'city', 0xd6d2c6, 0x7e5b49],
@@ -327,7 +327,6 @@ const HOUSES: Row[] = [
   [-681, -18, 5, 'bare', 0xcfc6bc, 0x2f4f9c, { high: 4.4 }],
   [728, -127, 4, 'bands', 0xc4c8c8, 0xa9adad, { foot: 'plain' }],
   [371, 814, 11, 'bare', 0xb89a5c, 0x8f7a50, { foot: 'plain' }],
-  [-177, 860, 7, 'fins', 0xe2dfd6, 0xbdbab2, { high: 5 }],
   [-675, 351, 6, 'boxes', 0xa87866, 0xcfc8bc],
   [-494, 673, 6, 'bare', 0xd6c69a, 0xa99a78],
   [-686, -92, 5, 'bands', 0x3a444e, 0xc9b48a, { high: 5 }],
@@ -1674,6 +1673,7 @@ const OPEN = 7;
 
 /** Shops open onto the street: what stands before them as if they had gardens goes. */
 export function openFronts(tile: Tile): void {
+  if (!SKOPJE) return;
   const shops = tile.houses.filter((h) => h.look && h.look.foot !== 'plain').map((h) => h.rings[0]!);
   if (!shops.length) return;
   const close = (x: number, z: number): boolean =>
@@ -1695,10 +1695,14 @@ export function openFronts(tile: Tile): void {
   });
 }
 
+/** What has no front that anybody could have looked at. */
+const PLAIN: ReadonlySet<number> = new Set([15, 16, 17, 18, 13, 11]);
+
 /** Writes on a house what is known of it. */
 export function asSeen(h: House): void {
+  if (!SKOPJE) return;
   const [ring] = h.rings;
-  if (!ring || h.mark || h.kind === Kind.Canopy || h.kind === Kind.Shed || h.kind === Kind.Tunnel) return;
+  if (!ring || h.mark || PLAIN.has(h.kind)) return;
   const [x, z] = middle(ring);
   const known = seen(x, z);
   const small = home(x, z);

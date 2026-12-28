@@ -2,7 +2,7 @@
 Puts what Mapillary has seen along the streets into the finished files in `public/skopje`, in place of what was only
 made up there: lamps, poles and their wires, bins, posters, traffic signs, zebras, and which houses have shops. The
 colours of `colours.json` go into `city.sk` as well.
-    python tools/skopje/mapped.py folder          (last of all; does nothing the second time)
+    python tools/skopje/mapped.py folder          (last of all; does nothing the second time; with AROUND=1 only outside the first map)
 The folder holds what the map features of Mapillary's API are for each square of 256 m.
 """
 import collections, glob, json, os, sys
@@ -10,11 +10,11 @@ import cv2, numpy as np, shapely
 from scipy.spatial import cKDTree
 from shapely import LineString, Point, Polygon, STRtree
 from pack import Writer
-from sheets import City, Reader, Sheet, X0, X1, Z0, Z1, TILE, UNIT, save
+from sheets import City, Reader, Sheet, X0, X1, Z0, Z1, TILE, UNIT, ours, save
+from where import CITY, FIRST, KX, KY, LAT0, LON0, SKOPJE, kept as list_of
 from mend import solid
-import quay as Q
+if SKOPJE: import quay as Q
 
-HERE = os.path.dirname(os.path.abspath(__file__))
 BELL, MAST, POLE, POST = range(4)
 BIN, BILLBOARD, CONTAINER, PANEL, CABINET, SIGN = 8, 14, 13, 16, 17, 18
 LINE, DROP, ZEBRA = 10, 11, 4
@@ -25,11 +25,22 @@ SAYS = [('regulatory--yield', 1), ('regulatory--stop', 2), ('regulatory--priorit
         ('regulatory--maximum-speed-limit-50', 10), ('regulatory--maximum-speed-limit-20', 11), ('regulatory--keep-right', 12), ('regulatory--one-way', 12), ('regulatory--go-straight', 12),
         ('regulatory--turn-right', 12), ('regulatory--pass-on', 12), ('warning--roadworks', 13), ('warning--road-bump', 14), ('regulatory--roundabout', 15), ('warning--', 16)]
 
+# Signs of America, which look otherwise, by the numbers that `signpost.ts` has for them. Elsewhere there are lamps only as
+# close to each other as they stand there, bins and no containers, and what one finds along no street in Skopje.
+if not SKOPJE:
+    SAYS = [('regulatory--yield', 1), ('regulatory--stop--', 2), ('regulatory--no-parking', 5), ('regulatory--no-stopping', 5), ('information--parking', 6), ('regulatory--no-entry', 7),
+            ('regulatory--one-way-left', 20), ('regulatory--one-way-right', 21), ('regulatory--no-left-turn', 22), ('regulatory--no-right-turn', 23), ('regulatory--no-u-turn', 24), ('regulatory--no-turn-on-red', 25),
+            *((f'regulatory--maximum-speed-limit-{v}', 26 + k) for k, v in enumerate((15, 20, 25, 30, 35, 40, 45, 50))), ('warning--pedestrians-crossing', 34), ('warning--school-zone', 35), ('warning--', 36)]
+HYDRANT, METER, MAILBOX, BENCH, RACK = 19, 20, 21, 1, 22
+MORE = [('object--fire-hydrant', HYDRANT, 12, 0.6, 1.6), ('object--parking-meter', METER, 4.5, 0.5, 1.2), ('object--mailbox', MAILBOX, 8, 0.8, 2.5), ('object--bench', BENCH, 3, 1.4, 4.5), ('object--bike-rack', RACK, 3, 0.8, 2.5)]
+# How close two of a kind may stand: the same thing is often seen more than once, some metres apart.
+APART, BINS, BOXES = (8, 1.6, 4) if SKOPJE else (22, 14, 14)
+
 def read(folder):
     out = collections.defaultdict(list)
     for f in glob.glob(folder + '/*-*.json'):
         for t in json.load(open(f))['things']:
-            lon, lat = t['geometry']['coordinates'][:2]; out[t['object_value']].append(((lon - 21.43322) * 82736, -(lat - 41.99707) * 111132))
+            lon, lat = t['geometry']['coordinates'][:2]; out[t['object_value']].append(((lon - LON0) * KX, -(lat - LAT0) * KY))
     return out
 
 def calm(c):
@@ -49,19 +60,27 @@ def apart(p, far):
 class Town:
     def __init__(self):
         self.city = City(); r = Reader(self.city.tail)
-        for _ in range(r.vu()):
+        for _ in range(r.vu() if SKOPJE else 0):
             for _ in range(r.vu()): r.vs(); r.vs(); r.u8(); r.u8()
             for _ in range(r.vu()): r.vu(); r.vu()
             for _ in range(r.vu()): r.vu()
-        self.done = not r.done
+        self.done = not r.done; self.before = self.city.tail[:r.at]; self.after = b''; around = os.environ.get('AROUND')
+        # Where there is no quay, a nought says so.
+        if not SKOPJE: self.done = bool(self.city.tail); self.before = b'\0'
+        elif around:
+            # There are colours of the first map already, and more after them. A few of those lie just past its edge;
+            # once there are many out there, this has been done.
+            keys = []
+            for _ in range(r.vu()): keys.append(r.vu()); r.raw(4 * r.u8())
+            self.after = self.city.tail[r.at:]; self.done = sum(not (FIRST[0] <= X0 + k // 256 * 256 < FIRST[1] and FIRST[2] <= Z0 + k % 256 * 256 < FIRST[3]) for k in keys) > 100
         if self.done: return
         at = lambda q: np.asarray(q, float) / UNIT + (X0, Z0)
         self.roads = [e for e in self.city.edges if e['way'] < 9 and len(e['line']) > 1]; self.lines = [LineString(at(e['line'])) for e in self.roads]; self.tree = STRtree(self.lines)
-        self.tiles = {(tx, tz): Sheet(tx // 2, tz // 2).tile(tx, tz) for tx in range((X1 - X0) // TILE) for tz in range((Z1 - Z0) // TILE)}
+        self.tiles = {(tx, tz): Sheet(tx // 2, tz // 2).tile(tx, tz) for tx in range((X1 - X0) // TILE) for tz in range((Z1 - Z0) // TILE) if ours(tx, tz)}
         self.houses, self.of = [], []
         for t in self.tiles.values():
             for k, h in enumerate(t.houses): self.houses.append(solid(Polygon(h[-1][0] / UNIT + (t.x0, t.z0)))); self.of.append((t, k))
-        self.built = STRtree(self.houses); g = Q.river(); self.wet = g.buffer(17); shapely.prepare(self.wet)
+        self.built = STRtree(self.houses); g = Q.river() if SKOPJE else Polygon(); self.wet = g.buffer(17); shapely.prepare(self.wet)
     def tile(self, x, z): return self.tiles.get((int((x - X0) // TILE), int((z - Z0) // TILE)))
     def beside(self, p, least, most=4.0, reach=15, round_=0.45, widest=8):
         """The place next to a street that belongs to one that was measured: street, side, how far along, place and direction."""
@@ -103,19 +122,20 @@ def main(folder):
     for (i, side), row in rows.items():
         e = town.roads[i]; row.sort(key=lambda q: q[0]); kept = []
         for s, r, yaw, kind in row:
-            if kept and s - kept[-1][0] < 8:
+            if kept and s - kept[-1][0] < APART:
                 if kind == POLE and kept[-1][3] != POLE: kept[-1] = (s, r, yaw, kind)
                 continue
             kept.append((s, r, yaw, kind))
         for s, r, yaw, kind in kept:
-            k = POLE if kind == POLE else MAST if e['way'] <= 4 else BELL if np.hypot(*r) < 1100 else POST
+            k = POLE if kind == POLE else MAST if e['way'] <= (4 if SKOPJE else 6) else POST if not SKOPJE else BELL if np.hypot(*r) < 1100 else POST
             count['pole' if k == POLE else 'lamp'] += put('lamps', *r, turn(yaw - side * np.pi / 2), k)
         wired = [q for q in kept if q[3] == POLE]
         for a, b in zip(wired, wired[1:]):
             if b[0] - a[0] < 58:
                 m = (a[1] + b[1]) / 2; t = town.tile(*m)
                 if t: stuff['fences'][id(t)].append((LINE, np.round((np.array([a[1], b[1]]) - (t.x0, t.z0)) * UNIT).astype(int))); count['wire'] += 1
-        for s, r, yaw, _ in wired:
+        # Which house a wire goes to is a guess, and downtown they lie under the ground.
+        for s, r, yaw, _ in wired if CITY['invent'] else ():
             j = town.built.query_nearest(Point(r), max_distance=20, all_matches=False)
             if len(j) and (t := town.tile(*r)):
                 w = shapely.get_coordinates(shapely.shortest_line(Point(r), town.houses[j[0]]))
@@ -129,12 +149,16 @@ def main(folder):
         if b and (not solid_ or np.min(np.hypot(*(np.array(solid_) - b[3]).T)) > 70): solid_.append(b[3]); count['billboard'] += put('things', *b[3], turn(facing(town, b)), BILLBOARD, 8); continue
         b = town.beside(p, 1.1, 3.2, 12, 1.1)
         if b: count['panel'] += put('things', *b[3], turn(facing(town, b)), PANEL, 4)
-    for p in apart(seen['object--trash-can'], 1.6):
+    for p in apart(seen['object--trash-can'], BINS):
         b = town.beside(p, 1.0, 4.5, 14, 0.8)
-        if b: big = town.roads[b[0]]['way'] > 3; count['container' if big else 'bin'] += put('things', *b[3], turn(b[4]), CONTAINER if big else BIN, 4)
-    for p in apart(seen['object--junction-box'], 4):
+        if b: big = SKOPJE and town.roads[b[0]]['way'] > 3; count['container' if big else 'bin'] += put('things', *b[3], turn(b[4]), CONTAINER if big else BIN, 4)
+    for p in apart(seen['object--junction-box'], BOXES):
         b = town.beside(p, 1.2, 4.5, 14, 0.6)
         if b: count['cabinet'] += put('things', *b[3], turn(b[4] - b[1] * np.pi / 2), CABINET, 4)
+    for name, kind, far, least, most in () if SKOPJE else MORE:
+        for p in apart(seen[name], far):
+            b = town.beside(p, least, most, 12, 0.4, 7 if kind != BENCH else 8)
+            if b: count[name.split('--')[1]] += put('things', *b[3], turn(b[4] - b[1] * np.pi / 2), kind, 4)
     for name, places in seen.items():
         say = next((k for start, k in SAYS if name.startswith(start)), None)
         if say is None: continue
@@ -185,10 +209,10 @@ def main(folder):
     sheets = {}
     for (tx, tz), t in town.tiles.items(): sheets.setdefault((tx // 2, tz // 2), Sheet(tx // 2, tz // 2)).put(tx, tz, t)
     for s in sheets.values(): save(s.name, s.bytes())
-    w = Writer(); tones = json.load(open(os.path.join(HERE, 'colours.json'))); w.vu(len(tones))
+    w = Writer(); tones = json.load(open(list_of('colours.json'))); w.vu(len(tones))
     for k, cs in tones.items():
-        i, j = map(int, k.split('-')); w.vu(i * 64 + j); w.u8(len(cs)); top = max(c[0] for c in cs)
+        i, j = map(int, k.split('-')); w.vu(i * 256 + j); w.u8(len(cs)); top = max(c[0] for c in cs)
         for c in cs: w.u8(max(1, round(c[0] / top * 255))); [w.u8(v) for v in calm(c[1:])]
-    town.city.tail += bytes(w.b); save('city.sk', town.city.bytes()); print(dict(count))
+    town.city.tail = town.before + bytes(w.b) + town.after; save('city.sk', town.city.bytes()); print(dict(count))
 
 if __name__ == '__main__': main(sys.argv[1])

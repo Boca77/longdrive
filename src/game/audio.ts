@@ -1,5 +1,6 @@
 import { clamp, clamp01, lerp, smoothstep } from '../core/math';
 import { CARS, type Voice } from '../vehicle/specs';
+import { LiveRadio, type LiveState } from '../radio/live';
 import { Radio } from '../radio/radio';
 import type { StationId } from '../radio/score';
 import type { HornId } from './garage';
@@ -135,6 +136,12 @@ export class Sound {
   private level = 0.7;
   /** The car radio. It has a volume of its own and plays on in the menus. */
   radio: Radio | null = null;
+  /** Real stations. They play outside of all the rest here, as their servers need not let us at the sound. */
+  readonly live = new LiveRadio(
+    () => new Audio(),
+    (state) => this.onLive(state),
+  );
+  onLive: (state: LiveState) => void = () => undefined;
   private still = true;
 
   /** Must be called from a user gesture. Safe to call repeatedly. */
@@ -395,8 +402,19 @@ export class Sound {
     this.radio?.update(dt, this.level * volume * (this.still ? 0.6 : 1), reach);
   }
 
+  /** The same for a real station: its address, or null for off. */
+  tuneLive(url: string | null, volume: number): void {
+    this.updateLive(0, volume);
+    this.live.tune(url);
+  }
+
+  updateLive(dt: number, volume: number): void {
+    this.live.update(dt, this.level * volume * (this.still ? 0.6 : 1));
+  }
+
   /** Nothing at all, for when the page is out of sight. */
   silence(): void {
+    this.live.rest();
     this.hush(true);
     this.radio?.update(0, 0);
   }

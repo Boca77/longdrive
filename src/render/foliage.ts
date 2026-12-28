@@ -473,7 +473,7 @@ function sprays(kind: TreeKind, cut: Cut): BufferGeometry {
       const r = Math.sqrt(1 - y * y);
       const a = k * 2.39996 + bi;
       n.set(Math.cos(a) * r, y, Math.sin(a) * r);
-      const [cx, cyy, cz] = onBlob(b, n.x, n.y, n.z, rng.range(0.8, 1.12));
+      const [cx, cyy, cz] = onBlob(b, n.x, n.y, n.z, rng.range(0.74, 1.26));
       // Leaves inside a neighbouring blob are never seen.
       const buried = blobs.some(
         (o) =>
@@ -482,7 +482,7 @@ function sprays(kind: TreeKind, cut: Cut): BufferGeometry {
           ((cx - o.x) / o.rx) ** 2 + ((cyy - o.y) / o.ry) ** 2 + ((cz - o.z) / o.rz) ** 2 < 0.62,
       );
       const luck = [rng.range(-1, 1), rng.range(-1, 1), rng.range(-1, 1), rng.range(0.82, 1.2)] as const;
-      const jitter = rng.range(-0.2, 0.26);
+      const jitter = rng.range(-0.1, 0.13);
       if (buried) continue;
       f.set(luck[0], luck[1], luck[2]).multiplyScalar(0.62).add(n).normalize();
       if (b.cone) {

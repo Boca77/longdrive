@@ -10,13 +10,16 @@ import { Decks, isHung, layDecks } from '../src/skopje/deck';
 import { enclose } from '../src/skopje/garden';
 import { HOMES } from '../src/skopje/homes';
 import { LOOKS } from '../src/skopje/looks';
+import { NOTABLE } from '../src/skopje/notable';
 import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
+import { over as raiseOver } from '../src/skopje/levels';
 import { isMark } from '../src/skopje/marks';
 import { layStreets } from '../src/skopje/pave';
 import { PARK } from '../src/skopje/park';
+import { FLIGHT, ofPlateau, raised, RISE, SIDE } from '../src/skopje/plateau';
 import { FROM, SIGHTS } from '../src/skopje/places';
 import { buildQuay, trimQuay } from '../src/skopje/quay';
-import { raise, type Shell, trim, Yard } from '../src/skopje/raise';
+import { measure, raise, type Shell, trim, Yard } from '../src/skopje/raise';
 import { Reader } from '../src/skopje/read';
 import { putStation, trimStation } from '../src/skopje/station';
 import { putPosts, SIGNS } from '../src/skopje/signpost';
@@ -33,18 +36,20 @@ import {
   lay,
   readTile,
   Stripe,
+  PLANTED,
   ThingKind,
   type Tile,
 } from '../src/skopje/tile';
 import { SkopjeWorld } from '../src/skopje/world';
-import { PENS, ZOO } from '../src/skopje/zoo';
+import { GATES, PENS, WALLS, ZOO } from '../src/skopje/zoo';
+import { BEFORE, FRONT, PASSAGES, zooHouse } from '../src/skopje/zoofront';
 import { mapOf, SKOPJE_SPAWNS } from '../src/world/which';
 import { Drape } from '../src/skopje/pave';
 import { inlay } from '../src/skopje/inlay';
-import { PLANTED } from '../src/skopje/quay';
 import { PIECES, sun } from '../src/skopje/square';
 import { clearSites, onSite, putSites } from '../src/skopje/sites';
 import { STATUES } from '../src/skopje/statues';
+import { putNets, STADIUMS } from '../src/skopje/stadiums';
 import { ofSquare } from '../src/skopje/terrace';
 
 const FILES = 'public/skopje/';
@@ -80,6 +85,60 @@ describe('Skopje', () => {
       }
   });
 
+  it('has petrol stations, names and wires in the villages round the city as well', () => {
+    const out = tiles.filter((t) => t.x0 < -9216 || t.x0 >= 9216 || t.z0 < -6656 || t.z0 >= 7168);
+    expect(out.flatMap((t) => t.lamps).filter((l) => l.kind === LampKind.Pole).length).toBeGreaterThan(3500);
+    expect(out.flatMap((t) => t.boards).length).toBeGreaterThan(150);
+    expect(out.flatMap((t) => t.pumps).length).toBeGreaterThan(10);
+    expect(out.flatMap((t) => t.courts).length).toBeGreaterThan(20);
+  });
+
+  it('reaches out to the last villages of all ten municipalities, with streets that lead there', () => {
+    const near = (x: number, z: number): number =>
+      tiles
+        .filter((t) => Math.abs(t.x0 + 256 - x) < 800 && Math.abs(t.z0 + 256 - z) < 800)
+        .reduce((n, t) => n + t.houses.length, 0);
+    // All that can be driven to from the middle of the city.
+    const next = new Map<number, number[]>();
+    for (const e of lie.edges)
+      if (e.way <= Way.Track)
+        for (const [a, b] of [
+          [e.a, e.b],
+          [e.b, e.a],
+        ] as const)
+          next.set(a, [...(next.get(a) ?? []), b]);
+    const at = (x: number, z: number): number => {
+      let [best, far] = [-1, Infinity];
+      for (const n of next.keys()) {
+        const d = Math.hypot(lie.nodes[n * 2]! - x, lie.nodes[n * 2 + 1]! - z);
+        if (d < far) [best, far] = [n, d];
+      }
+      return best;
+    };
+    const seen = new Set([at(150, 620)]);
+    for (const n of seen) for (const m of next.get(n)!) seen.add(m);
+    for (const [name, x, z, least] of [
+      ['Centar', 150, 620, 300],
+      ['Čair', 650, -1900, 300],
+      ['Karpoš', -3150, -830, 300],
+      ['Aerodrom', 2890, 1220, 200],
+      ['Kisela Voda: Dračevo', 7270, 6300, 500],
+      ['Gazi Baba: Jurumleri', 10190, 3381, 700],
+      ['Gazi Baba: Bulačani', 5633, -8086, 250],
+      ['Butel: Ljuboten', 3076, -10862, 500],
+      ['Butel: Ljubanci', 1798, -12063, 300],
+      ['Šuto Orizari', -710, -4830, 500],
+      ['Gjorče Petrov: Kučkovo', -10509, -6717, 120],
+      ['Saraj: Kondovo', -9896, -1622, 400],
+      ['Saraj: Bojane', -19920, -326, 300],
+      ['Saraj: Raduša', -18409, -9628, 250],
+      ['Saraj: Rogle', -22100, 3198, 150],
+    ] as const) {
+      expect(near(x, z), name).toBeGreaterThan(least);
+      expect(seen.has(at(x, z)), `the way to ${name}`).toBe(true);
+    }
+  });
+
   it('says so when a file ends too soon, instead of reading on for ever', () => {
     expect(() => new Reader(new Uint8Array([200])).vu()).toThrow(/too soon/);
   });
@@ -98,6 +157,8 @@ describe('Skopje', () => {
       ...[106, 107, 108, 109, 110],
       // The houses of the zoo, and in the park what is left of the Kermes and the stage called the fan.
       ...[111, 112, 113, 114, 115],
+      // Along Saints Cyril and Methodius: the two towers, the dark mall, Forza, and the garage below Ragusa.
+      ...[116, 117, 118, 119],
     ]) {
       expect(marks.has(m), `landmark ${m}`).toBe(true);
       expect(isMark(m), `landmark ${m}`).toBe(true);
@@ -144,6 +205,32 @@ describe('Skopje', () => {
       const shell = raise(lie, t);
       expect(sound(shell.solid)).toBe(true);
       expect(shell.hard.every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it('has the garages, halls and stands that gave way to lanes, and floors above those', () => {
+    const near = (x: number, z: number, kind: number): House[] =>
+      tiles
+        .flatMap((t) => t.houses)
+        .filter((h) => h.kind === kind && Math.hypot(h.rings[0]![0]! - x, h.rings[0]![1]! - z) < 90);
+    for (const [name, x, z] of [
+      ['Beko', -394, 408],
+      ['Razlovečko Vostanie', 241, 407],
+      ['Judicial Palace', 857, -110],
+      ['Ilinden', 2636, 1286],
+    ] as const)
+      expect(near(x, z, Kind.Garage), name).toHaveLength(1);
+    // The arena is one house, with seats all round.
+    const arena = tiles.flatMap((t) => t.houses).filter((h) => h.mark === 120);
+    expect(arena.map((h) => [h.kind, h.rings.length])).toEqual([[Kind.Stand, 2]]);
+    const over = tiles.flatMap((t) => t.houses).filter((h) => h.kind === Kind.Over);
+    expect(over.length).toBeGreaterThan(25);
+    for (const h of over) {
+      const y = new Yard(lie);
+      const p = measure(lie, h);
+      raiseOver(y, p, { storey: 3, style: 2, wall: [1, 1, 1], roof: [1, 1, 1] });
+      for (let i = 0; i < y.hard.length; i += 8)
+        expect(y.hard[i + 5]! - p.high, `room below ${p.x}, ${p.z}`).toBeGreaterThan(3.3);
     }
   });
 
@@ -670,6 +757,118 @@ describe('Skopje', () => {
     expect(planes.length).toBeGreaterThan(30);
   });
 
+  it('has the square with the fountain a flight of steps above the street, and nothing in the way up', () => {
+    expect(raised(...ofPlateau(20, -11))).toBeCloseTo(RISE, 5);
+    for (const w of [-30, -15, FLIGHT.w, 0, 10])
+      expect(raised(...ofPlateau(-10, w)), `street at ${w}`).toBeLessThan(0.1);
+    // A car gets up the steps, and nowhere is there a cliff.
+    for (let u = -12; u < 84; u += 0.5)
+      for (let w = -46; w < 28; w += 0.5) {
+        const h = raised(...ofPlateau(u, w));
+        for (const next of [ofPlateau(u + 0.5, w), ofPlateau(u, w + 0.5)])
+          expect(Math.abs(raised(...next) - h)).toBeLessThan(0.75);
+      }
+    const yard = new Yard(lie);
+    for (const m of PARK) m.build(yard, m, lie.height(m.x, m.z));
+    for (let u = -9; u < 6; u += 0.5) {
+      const [x, z] = ofPlateau(u, FLIGHT.w);
+      for (let i = 0; i < yard.hard.length; i += 8) {
+        const [hx, hz, wide, deep] = yard.hard.slice(i, i + 4) as [number, number, number, number];
+        expect(Math.hypot(x - hx, z - hz)).toBeGreaterThan(Math.min(wide, deep) + 1);
+      }
+    }
+    // And up the wide steps from the lane of the taxis, all the way across.
+    for (let u = SIDE.u - 6; u <= SIDE.u + 6; u += 1)
+      for (let w = SIDE.w - 5; w < SIDE.w + 5; w += 0.5) {
+        const [x, z] = ofPlateau(u, w);
+        for (let i = 0; i < yard.hard.length; i += 8) {
+          const [hx, hz, wide, deep] = yard.hard.slice(i, i + 4) as [number, number, number, number];
+          expect(Math.hypot(x - hx, z - hz)).toBeGreaterThan(Math.min(wide, deep) + 1);
+        }
+      }
+  });
+
+  it('lets cars into the zoo by its gates, and nowhere else through the wall', () => {
+    const yard = new Yard(lie);
+    for (const m of [...ZOO, ...PARK, ...BEFORE]) m.build(yard, m, lie.height(m.x, m.z));
+    const gate = around(-1346, -986).houses.find((h) => h.mark === 104)!;
+    zooHouse(yard, measure(lie, gate));
+    const [x0, z0, step, wide, deep] = [-1600, -1340, 0.5, 1200, 1040];
+    const shut = new Uint8Array(wide * deep);
+    /** All that is closer to a box than half the width of a car. */
+    const bar = (x: number, z: number, hx: number, hz: number, angle: number): void => {
+      const [c, s, pad] = [Math.cos(angle), Math.sin(angle), 1.1];
+      const r = Math.hypot(hx, hz) + pad;
+      for (let j = Math.max(0, Math.ceil((z - r - z0) / step)); j < deep && z0 + j * step < z + r; j++)
+        for (let i = Math.max(0, Math.ceil((x - r - x0) / step)); i < wide && x0 + i * step < x + r; i++) {
+          const [dx, dz] = [x0 + i * step - x, z0 + j * step - z];
+          if (Math.abs(dx * c + dz * s) < hx + pad && Math.abs(dz * c - dx * s) < hz + pad)
+            shut[j * wide + i] = 1;
+        }
+    };
+    for (let i = 0; i < yard.hard.length; i += 8) {
+      const at = yard.hard.slice(i, i + 5) as [number, number, number, number, number];
+      // A car goes below what begins higher up than its roof.
+      if (yard.hard[i + 5]! < lie.height(at[0], at[1]) + 2.4) bar(...at);
+    }
+    const seen = new Set<Tile>();
+    for (const [x, z] of [
+      [-1590, -1300],
+      [-1590, -900],
+      [-1300, -1300],
+      [-1300, -900],
+      [-1010, -1300],
+      [-1010, -900],
+    ] as const)
+      seen.add(around(x, z));
+    for (const t of seen)
+      // The house at the gate has two ways through, and says itself where it is solid.
+      for (const h of t.houses.filter((h) => h.mark !== 104))
+        for (const r of h.rings)
+          for (let i = 0; i < r.length; i += 2) {
+            const [ax, az, bx, bz] = [r[i]!, r[i + 1]!, r[(i + 2) % r.length]!, r[(i + 3) % r.length]!];
+            const l = Math.hypot(bx - ax, bz - az);
+            bar((ax + bx) / 2, (az + bz) / 2, l / 2, 0.2, Math.atan2(bz - az, bx - ax));
+          }
+    const cell = (x: number, z: number): number =>
+      Math.round((z - z0) / step) * wide + Math.round((x - x0) / step);
+    const reached = (from: number): Uint8Array => {
+      const got = new Uint8Array(wide * deep);
+      const todo = [from];
+      got[from] = 1;
+      while (todo.length) {
+        const at = todo.pop()!;
+        const i = at % wide;
+        for (const n of [i ? at - 1 : -1, i < wide - 1 ? at + 1 : -1, at - wide, at + wide])
+          if (n >= 0 && n < got.length && !got[n] && !shut[n]) {
+            got[n] = 1;
+            todo.push(n);
+          }
+      }
+      return got;
+    };
+    const place = (g: (typeof GATES)[number], v: number): number =>
+      cell(g.x - v * Math.sin(g.angle), g.z + v * Math.cos(g.angle));
+    const street = cell(-1240, -900);
+    // By the lake, by the giraffe, and by the lions.
+    const inside = [cell(-1310, -1040), cell(-1165, -1075), cell(-1222, -938)];
+    const open = reached(street);
+    for (const g of GATES) for (const v of [-3, 0, 3]) expect(shut[place(g, v)], `gate at ${g.x}`).toBe(0);
+    for (const at of inside) expect(open[at]).toBe(1);
+    // One can drive in below the house with the sign too, when the gates are closed.
+    for (const g of GATES) bar(g.x, g.z, g.half, 0.15, g.angle);
+    const below = reached(street);
+    for (const at of inside) expect(below[at]).toBe(1);
+    // With that shut as well nobody gets in: the wall goes all the way round.
+    for (const [u0, u1] of PASSAGES) {
+      const [u, c, s] = [(u0 + u1) / 2, Math.cos(FRONT.angle), Math.sin(FRONT.angle)];
+      bar(FRONT.x + u * c, FRONT.z + u * s, (u1 - u0) / 2, 0.15, FRONT.angle);
+    }
+    const closed = reached(street);
+    for (const at of inside) expect(closed[at]).toBe(0);
+    expect(WALLS.length).toBeGreaterThan(8);
+  });
+
   it('has building sites behind hoardings, and statues, none of them on a street', () => {
     const roads = new Set<number>([Lay.Road, Lay.Lot]);
     const on = (t: Tile, laid: Uint8Array, x: number, z: number): number =>
@@ -706,6 +905,61 @@ describe('Skopje', () => {
       expect(sound(strip(yard.solid.build())), `${m.x}, ${m.z}`).toBe(true);
       const t = around(m.x, m.z);
       expect(roads.has(on(t, lay(t), m.x, m.z)), `statue at ${m.x}, ${m.z}`).toBe(false);
+    }
+  });
+
+  it('has every stadium once and whole, and nothing on the pitch of the national arena', () => {
+    const count: Record<number, number> = { 124: 2 };
+    for (const m of Object.keys(STADIUMS).map(Number)) {
+      const at = tiles.flatMap((t) => t.houses.filter((h) => h.mark === m));
+      expect(at.length, `stand ${m}`).toBe(count[m] ?? 1);
+      for (const h of at) {
+        const yard = new Yard(lie);
+        const plot = measure(lie, h);
+        STADIUMS[m]!(yard, plot);
+        expect(sound(strip(yard.solid.build())), `stand ${m}`).toBe(true);
+        expect(yard.hard.length).toBeGreaterThan(0);
+        if (m !== 120) continue;
+        for (let i = 0; i < yard.hard.length; i += 8)
+          expect(Math.hypot(yard.hard[i]! + 634, yard.hard[i + 1]! + 960)).toBeGreaterThan(50);
+      }
+    }
+    // The forty slices that the arena was cut into before.
+    const left = tiles.flatMap((t) => t.houses.filter((h) => h.kind === Kind.Stand && !h.mark));
+    for (const h of left) {
+      const { x, z } = measure(lie, h);
+      expect(Math.hypot(x + 634, z + 960)).toBeGreaterThan(130);
+    }
+    let nets = 0;
+    for (const t of tiles) {
+      const yard = new Yard(lie);
+      putNets(t, yard);
+      if (!yard.solid.empty) nets++;
+    }
+    expect(nets).toBe(3);
+  });
+
+  it('has each notable house once and whole, as high as in photographs and with walls that stop a car', () => {
+    const high: Record<number, [number, number]> = {
+      ...{ 76: [13, 16], 77: [20, 25], 81: [50, 64], 87: [22, 28], 129: [32, 37], 130: [41, 48] },
+      ...{ 131: [12, 14], 132: [31, 36], 133: [10, 15], 134: [29, 32], 135: [8, 13] },
+    };
+    expect(Object.keys(high)).toEqual(Object.keys(NOTABLE));
+    for (const m of Object.keys(NOTABLE).map(Number)) {
+      const at = tiles.flatMap((t) => t.houses.filter((h) => h.mark === m));
+      expect(at.length, `house ${m}`).toBe(1);
+      const yard = new Yard(lie);
+      const plot = measure(lie, at[0]!);
+      NOTABLE[m]!(yard, plot);
+      const shell = strip(yard.solid.build());
+      expect(sound(shell), `house ${m}`).toBe(true);
+      expect(yard.hard.length).toBeGreaterThan(0);
+      expect(yard.hard.every(Number.isFinite)).toBe(true);
+      const points = shell.attributes[0]!.array as Float32Array;
+      let top = -Infinity;
+      for (let i = 1; i < points.length; i += 3) top = Math.max(top, points[i]!);
+      expect(top - plot.high, `house ${m}`).toBeGreaterThan(high[m]![0]);
+      expect(top - plot.high, `house ${m}`).toBeLessThan(high[m]![1]);
     }
   });
 });

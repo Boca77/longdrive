@@ -949,8 +949,34 @@ body.pad .paints input:focus + span {
   font-style: italic;
 }
 
-#btn-radio.off {
+:is(#btn-radio, #btn-live).off {
   opacity: 0.6;
+}
+
+/* No room beside the dial on a small phone. The pause menu has it too. */
+@container stage (max-width: 720px) {
+  body.touch #btn-live {
+    display: none;
+  }
+}
+
+#live-state,
+#live-note {
+  margin-top: 8px;
+  font-size: 15px;
+  line-height: 1.3;
+}
+
+#live-state:empty {
+  display: none;
+}
+
+#live-state {
+  color: var(--sun);
+}
+
+#live-note {
+  opacity: 0.8;
 }
 
 #cruise {
@@ -1398,6 +1424,11 @@ body:not(.pad) #pad-keys {
   min-height: 100%;
   padding: var(--safe-t) 40px var(--safe-b) var(--safe-l);
   background: rgb(42 31 51 / 0.94);
+}
+
+/* As long as what is on it, so that the end of the list does not lie on the bare road. */
+#pause .sheet {
+  height: max-content;
 }
 
 .sheet header {

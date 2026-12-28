@@ -4,6 +4,8 @@ from scipy import ndimage as nd
 from scipy.interpolate import interp1d
 from common import *
 
+# What a city lies on: its river by name, or the sea and how high that stands.
+RIVER, SEA = CITY['water']['river'], CITY['water']['sea']
 # How far below its banks each river runs, in metres.
 DEEP = {'Вардар': 4.8, 'Треска': 3, 'Лепенец': 3, 'Серава': 1.6, 'Маркова Река': 1.6}
 
@@ -15,6 +17,7 @@ def bodies():
         name = ((r['names'] or {}).get('primary') or '')
         c = r['class']
         if g.geom_type in ('Polygon', 'MultiPolygon'):
+            if SEA is not None and (r['subtype'] in ('ocean', 'physical') or c in ('ocean', 'sea', 'bay', 'strait')): areas.append((name, 'sea', g)); continue
             if c in ('river', 'canal') or r['subtype'] == 'river': areas.append((name or 'river', 'river', g))
             elif c in ('lake', 'pond', 'reservoir', 'water', 'basin') and g.area > 60: areas.append((name, 'still', g))
             elif c == 'swimming_pool': areas.append((name, 'pool', g))
@@ -24,7 +27,7 @@ def bodies():
 
 def vardar(lines):
     """The middle of the river from where it comes in to where it leaves."""
-    own = shapely.line_merge(shapely.union_all([g for n, c, g in lines if n in ('Вардар', 'Vardar') and c == 'river']))
+    own = shapely.line_merge(shapely.union_all([g for n, c, g in lines if n in RIVER and c == 'river']))
     parts = sorted(shapely.get_parts(own), key=lambda g: -g.length)
     # Side channels are shorter than the river itself.
     line = parts[0]
@@ -34,6 +37,7 @@ def vardar(lines):
 class Water:
     def __init__(self, ground):
         self.areas, self.lines = bodies()
+        if SEA is not None: self.coast(ground); return
         line = self.river = vardar(self.lines)
         rivers = [g for n, k, g in self.areas if k == 'river']
         # Where nobody has drawn its banks, the river is about as wide as it is elsewhere.
@@ -53,6 +57,19 @@ class Water:
                       for n, k, g in self.areas if k != 'river']
         self.ground = ground
 
+    def coast(self, ground):
+        """By the sea all of it stands at one height, up to the quays. What is built out over it on piers is land."""
+        sea = shapely.union_all([g for _, k, g in self.areas if k in ('sea', 'river')])
+        rows, geo = load('infrastructure', ['class', 'subtype'])
+        piers = [g for r, g in zip(rows, geo) if r['class'] in ('pier', 'quay', 'breakwater') and g.geom_type in ('Polygon', 'MultiPolygon')]
+        self.piers = shapely.union_all(piers) if piers else shapely.Polygon()
+        frame = shapely.box(X0 - 4 * PAD, Z0 - 4 * PAD, X1 + 4 * PAD, Z1 + 4 * PAD)
+        self.big = self.river = shapely.simplify(shapely.difference(sea, self.piers).intersection(frame), 0.3)
+        self.still = [(k, g, float(np.percentile(ground(shapely.get_coordinates(g.boundary)), 25)) - (0.5 if k == 'still' else 0))
+                      for _, k, g in self.areas if k in ('still', 'pool') and g.intersects(frame)]
+        self.ground = ground
+
     def level(self, xy):
         """Height of the river's surface nearest to a place."""
+        if SEA is not None: return np.full(len(xy), float(SEA))
         return np.interp(shapely.line_locate_point(self.river, shapely.points(xy)), self.s, self.at)

@@ -1,12 +1,12 @@
 """
 Fetches what has a name in Skopje from OpenStreetMap (shops, banks, schools, hospitals, petrol stations, offices) and
 lists it in `places.json`, for `known.py` to put on the walls. The courts where people play, and the roofs over petrol pumps, come along.
-    python tools/skopje/places.py
+    python tools/skopje/places.py          (with AROUND=1 what is round the first map, from Overture Maps instead)
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
 
-HERE = os.path.dirname(os.path.abspath(__file__))
-BOX = '41.928,21.322,42.057,21.545'
+from where import KX, KY, LAT0, LON0, SKOPJE, box, kept
+_w, _e, _s, _n = box('places'); BOX = f'{_s},{_w},{_n},{_e}'
 KINDS = ('bank|restaurant|cafe|fast_food|bar|pub|pharmacy|bureau_de_change|post_office|clinic|dentist|doctors|cinema|theatre|library|casino|ice_cream|police|townhall|'
          'community_centre|nightclub|kindergarten|university|college|school|hospital|embassy|car_wash|marketplace')
 QUERY = (f'nwr[shop][name]({BOX});nwr[amenity~"^({KINDS})$"][name]({BOX});nwr[office][name]({BOX});nwr[tourism~"^(hotel|museum|gallery|hostel)$"][name]({BOX});'
@@ -32,15 +32,49 @@ def sort(t):
 LIKE = str.maketrans('ŠČŽĆĐËÇÖÜÁÉÍÓÚÀÈÂÊÎÔİŞĞ„“”«»‘’`´"\'', 'SCZCDECOUAEIOUAEAEIOISG' + ' ' * 11)
 def said(n):
     """A name as it would be written over a door."""
+    if not SKOPJE: n = re.sub(r"[‘’'`´]", '', n)
     n = re.split(r'\s+[-–—|/(]|[,(;]', n.strip())[0].upper().translate(LIKE)
-    n = re.sub(r'\b(ДООЕЛ|ДОО|АД|DOOEL|DOO|ПЗУ|ЈЗУ|ЈУ|ПЗО|ООУ|ОУ|СУГС|СОУ|ОДДЕЛЕНИЕ|ЕКСПОЗИТУРА)\b\.?', ' ', n); n = re.sub(r'[^\w&+.\- ]', ' ', n); n = ' '.join(n.split()).strip(' -.')
+    n = re.sub(r'\b(ДООЕЛ|ДОО|АД|DOOEL|DOO|ПЗУ|ЈЗУ|ЈУ|ПЗО|ООУ|ОУ|СУГС|СОУ|ОДДЕЛЕНИЕ|ЕКСПОЗИТУРА)\b\.?', ' ', n); n = re.sub(r'[^\w&+.\- ]', ' ', n); n = ' '.join(n.split()).strip(' -.' if SKOPJE else ' -.&')
     while len(n) > 26 and ' ' in n: n = n.rsplit(' ', 1)[0]
-    return n[:26]
+    return n[:26] if SKOPJE else n[:26].strip(' -.&')
+
+# What Overture Maps calls them, for the land round the first map.
+THERE = {FOOD: 'restaurant cafe bar coffee_shop casual_eatery lounge', FUEL: 'gas_station fueling_station', PHARMACY: 'pharmacy', BANK: 'bank bank_or_credit_union atm',
+         SCHOOL: 'elementary_school middle_school high_school college_university place_of_learning preschool', HOSPITAL: 'dental_clinic hospital health_care doctors_office', HOTEL: 'hotel lodging',
+         MARKET: 'supermarket grocery_store', MALL: 'shopping_mall', PUBLIC: 'government_office museum cultural_center', OFFICE: 'manufacturer professional_service corporate_or_business_office building_or_construction_service',
+         SHOP: 'food_and_beverage_store hardware_home_and_garden_store automotive_service electronics_store vehicle_parts_store fashion_and_apparel_store auto_dealer vehicle_dealer casino shopping market '
+               'animal_and_pet_store toys_and_games_store arts_crafts_and_hobby_store specialty_store personal_or_beauty_service'}
+SURE = 0.7
+
+def around():
+    """The same for the villages and towns round the first map, out of the downloads: names that are likely right, courts and roofs."""
+    import numpy as np
+    from common import X0, X1, Z0, Z1, first, load
+    with open(kept('places.json'), encoding='utf8') as f: old = json.load(f)
+    of = {c: k for k, cs in THERE.items() for c in cs.split()}; out = []; at = lambda o: np.reshape(o[2], (-1, 2))[0]
+    def add(k, n, p, g):
+        c = g.centroid
+        if not (X0 < c.x < X1 and Z0 < c.y < Z1) or first(c.x, c.y): return
+        q = np.round(p, 1).tolist()
+        if not any(o[0] == k and o[1] == n and np.hypot(*(at(o) - np.reshape(q, (-1, 2))[0])) < 60 for o in old + out): out.append([k, n, q])
+    for r, g in zip(*load('place', ['names', 'basic_category', 'confidence'])):
+        k = of.get(r['basic_category'])
+        if k is not None and (r['confidence'] or 0) >= SURE and (n := said(r['names']['primary'])): add(k, n, (g.x, g.y), g)
+    for r, g in zip(*load('land_use', ['class', 'source_tags', 'surface'])):
+        if r['class'] == 'pitch' and g.geom_type == 'Polygon': add(COURT, ' '.join(filter(None, (dict(r['source_tags'] or ()).get('sport', '').replace(';', ','), r['surface']))), np.asarray(g.exterior.coords)[:-1], g)
+    for r, g in zip(*load('building', ['class'])):
+        if r['class'] == 'roof' and g.geom_type == 'Polygon': add(ROOF, '', np.asarray(g.exterior.coords)[:-1], g)
+    write(old + out); print(len(out), 'round it')
+
+def write(out):
+    out.sort(key=lambda o: (o[0], o[1], str(o[2])))
+    with open(kept('places.json'), 'w', encoding='utf8', newline='\n') as f: f.write('[\n' + ',\n'.join(json.dumps(o, ensure_ascii=False, separators=(',', ':')) for o in out) + '\n]\n')
 
 def main():
-    body = urllib.parse.urlencode({'data': f'[out:json][timeout:120];({QUERY});out tags geom;'}).encode()
+    if os.environ.get('AROUND'): return around()
+    body = urllib.parse.urlencode({'data': f'[out:json][timeout:180];({QUERY});out tags geom;'}).encode()
     for k in range(6):
-        try: got = json.loads(urllib.request.urlopen(urllib.request.Request('https://overpass-api.de/api/interpreter', data=body, headers={'User-Agent': 'skopje-class-game/1.0'}), timeout=150).read())['elements']; break
+        try: got = json.loads(urllib.request.urlopen(urllib.request.Request('https://overpass-api.de/api/interpreter', data=body, headers={'User-Agent': 'street-map-tool/1.0'}), timeout=150).read())['elements']; break
         except Exception as e:
             if k == 5: raise
             time.sleep(5 * k + 5)
@@ -53,10 +87,9 @@ def main():
         if k == COURT: n = ' '.join(filter(None, (t.get('sport', '').replace(';', ','), t.get('surface'))))
         elif k == ROOF: n = ''
         elif not n and k != FUEL: continue
-        p = [[round((q['lon'] - 21.43322) * 82736, 1), round(-(q['lat'] - 41.99707) * 111132, 1)] for q in g]
+        p = [[round((q['lon'] - LON0) * KX, 1), round(-(q['lat'] - LAT0) * KY, 1)] for q in g]
         out.append([k, n, p[0] if len(p) == 1 else p[:-1] if p[0] == p[-1] else p])
-    out.sort(key=lambda o: (o[0], o[1], str(o[2])))
-    with open(os.path.join(HERE, 'places.json'), 'w', encoding='utf8', newline='\n') as f: f.write('[\n' + ',\n'.join(json.dumps(o, ensure_ascii=False, separators=(',', ':')) for o in out) + '\n]\n')
+    write(out)
     print(len(out), 'places')
 
 if __name__ == '__main__': main()

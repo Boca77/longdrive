@@ -144,6 +144,13 @@
               <path d="M3 9h5l8-5v16l-8-5H3zM18 8.2a5 5 0 0 1 0 7.6z" />
             </svg>
           </button>
+          <button type="button" class="round" id="btn-live" aria-label="Live radio" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true">
+              <path
+                d="M12 9.4a2.6 2.6 0 0 1 1.2 4.9L14.4 22H9.6l1.2-7.7A2.6 2.6 0 0 1 12 9.4zM7.6 7.6l1.6 1.6a4 4 0 0 0 0 5.6l-1.6 1.6a6.2 6.2 0 0 1 0-8.8zM16.4 7.6a6.2 6.2 0 0 1 0 8.8l-1.6-1.6a4 4 0 0 0 0-5.6zM4.6 4.6l1.6 1.6a8.2 8.2 0 0 0 0 11.6l-1.6 1.6a10.4 10.4 0 0 1 0-14.8zM19.4 4.6a10.4 10.4 0 0 1 0 14.8l-1.6-1.6a8.2 8.2 0 0 0 0-11.6z"
+              />
+            </svg>
+          </button>
           <button type="button" class="round" id="btn-radio" aria-label="Next radio station">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M9 4.5 20 2v14.2a3.4 3.4 0 1 1-2.4-3.2V7.4l-6.2 1.4v9.9A3.4 3.4 0 1 1 9 15.5z" />
@@ -248,6 +255,11 @@
                 <span>Music</span>
                 <input type="range" id="set-music" min="0" max="100" step="1" />
               </label>
+              <p id="live-state" role="status"></p>
+              <p id="live-note">
+                Live stations come over the internet straight from the broadcaster, who sees your IP address
+                as on its own site. They use up to 90 MB an hour. The game has no ties to any of them.
+              </p>
             </fieldset>
             <fieldset>
               <legend>Controls</legend>
@@ -358,6 +370,10 @@
               <dd>Next radio station</dd>
             </div>
             <div>
+              <dt><kbd>L</kbd></dt>
+              <dd>Live radio on or off</dd>
+            </div>
+            <div>
               <dt><kbd>H</kbd></dt>
               <dd>Horn</dd>
             </div>
@@ -392,6 +408,23 @@
               >Meta and World Resources Institute</a
             >, CC BY 4.0. Colours: contains modified Copernicus Sentinel data 2023–2025. Some streets:
             Microsoft RoadDetections, ODbL. Street furniture and wall colours: measured from
+            <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a>, its
+            contributors, CC BY-SA 4.0.
+          </p>
+          <p id="atlas-credit-sf" hidden>
+            Map data ©
+            <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener"
+              >OpenStreetMap contributors</a
+            >,
+            <a href="https://overturemaps.org/attribution" target="_blank" rel="noopener"
+              >Overture Maps Foundation</a
+            >. Heights: U.S. Geological Survey, 3D Elevation Program; Mapzen, SRTM. Heights of houses and
+            street trees: <a href="https://data.sfgov.org" target="_blank" rel="noopener">DataSF</a>, City and
+            County of San Francisco. Other trees:
+            <a href="https://registry.opendata.aws/dataforgood-fb-forests/" target="_blank" rel="noopener"
+              >Meta and World Resources Institute</a
+            >, CC BY 4.0. Colours: contains modified Copernicus Sentinel data 2023–2025. Street furniture and
+            wall colours: measured from
             <a href="https://www.mapillary.com" target="_blank" rel="noopener">Mapillary</a>, its
             contributors, CC BY-SA 4.0.
           </p>

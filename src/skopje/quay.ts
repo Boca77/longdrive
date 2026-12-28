@@ -10,18 +10,7 @@ import { type Lie, TILE } from './lie';
 import { GROWN } from './look';
 import { balusters, candelabra } from './masonry';
 import type { Yard } from './raise';
-import { LampKind, ThingKind, type Tile } from './tile';
-
-/** What `Tile.trees` says of trees that somebody has planted here on purpose. */
-export const PLANTED = {
-  Plane: 10,
-  Palm: 11,
-  Bush: 12,
-  Blossom: 13,
-  Column: 14,
-  Fir: 15,
-  Great: 16,
-} as const;
+import { LampKind, PLANTED, ThingKind, type Tile } from './tile';
 
 const MASONRY = rgb(0x9a9284);
 const RUBBLE = rgb(0x8d8474);

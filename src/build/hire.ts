@@ -24,8 +24,8 @@ export function hire(map: MapId = 'riviera'): Hire[] {
     for (let i = spare(navigator.hardwareConcurrency, touch); i > 0; i--) {
       const one = {
         worker:
-          map === 'skopje'
-            ? new Worker(new URL('../skopje/helper.ts', import.meta.url), { type: 'module' })
+          map !== 'riviera'
+            ? new Worker(new URL('../skopje/helper.ts', import.meta.url), { type: 'module', name: map })
             : new Worker(new URL('./helper.ts', import.meta.url), { type: 'module' }),
         lost: false,
       };

@@ -25,6 +25,8 @@ export interface House {
   wall?: Rgb | null;
   /** What its front is like, where somebody has looked; see `looks.ts`. */
   look?: Look;
+  /** The house it is a part of, if it is the part above a lane. */
+  host?: House;
   rings: Rings;
 }
 
@@ -91,6 +93,12 @@ export const Kind = {
   Wall: 14,
   /** Of plastic over hoops, for vegetables. */
   Tunnel: 15,
+  /** The part of a house that a lane passes below. */
+  Over: 16,
+  /** For cars, on several storeys. */
+  Garage: 17,
+  /** Seats round a pitch: `seed` says which way they look. */
+  Stand: 18,
 } as const;
 export const Roof = { Flat: 0, Hip: 1, Gable: 2, Shallow: 3 } as const;
 /** Colours of roofs, as far as they can be told from above; 0 is not known. */
@@ -150,6 +158,11 @@ export const ThingKind = {
   Panel: 16,
   Cabinet: 17,
   Sign: 18,
+  /** What only stands along the streets of America, but for the last. */
+  Hydrant: 19,
+  Meter: 20,
+  Mailbox: 21,
+  Rack: 22,
 } as const;
 /** Fences, in the order of the tools; the first five are in the data of the map. */
 export const Fence = {
@@ -174,6 +187,17 @@ export const Fence = {
  * those along the main roads: at the side, in the middle of a boulevard, and there with two boards below.
  */
 export const LampKind = { Bell: 0, Mast: 1, Pole: 2, Post: 3, Arm: 4, Twin: 5, Sign: 6 } as const;
+/** What `Tile.trees` says of trees that somebody has planted here on purpose. */
+export const PLANTED = {
+  Plane: 10,
+  Palm: 11,
+  Bush: 12,
+  Blossom: 13,
+  Column: 14,
+  Fir: 15,
+  Great: 16,
+} as const;
+
 export const LAND_ROW = TILE / 4;
 
 /** What is behind a door with a name over it, in the order of the tools. */
@@ -295,7 +319,26 @@ export function readTile(tx: number, tz: number, bytes: Uint8Array): Tile {
     })),
   };
   openFronts(tile);
+  joinOver(tile.houses);
   return tile;
+}
+
+/** Finds the house that each part above a lane belongs to: it has the same seed, and touches it. */
+function joinOver(houses: readonly House[]): void {
+  for (const h of houses) {
+    if (h.kind !== Kind.Over) continue;
+    const [x, z] = [h.rings[0]![0]!, h.rings[0]![1]!];
+    let best = 90;
+    for (const o of houses) {
+      if (o.seed !== h.seed || o.kind === Kind.Over || o.mark) continue;
+      const [r] = o.rings as [Float32Array];
+      for (let i = 0; i < r.length; i += 2) {
+        const d = Math.hypot(r[i]! - x, r[i + 1]! - z);
+        if (d < best) [best, h.host] = [d, o];
+      }
+    }
+    if (h.host) h.top = h.host.top;
+  }
 }
 
 /** Texels to the side of the picture of what lies where, two to a metre. */

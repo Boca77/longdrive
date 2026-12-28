@@ -9,7 +9,7 @@ import numpy as np, shapely
 from scipy.spatial import cKDTree
 from shapely import LineString, Point, Polygon, STRtree
 from pack import Writer
-from sheets import City, NX, NZ, Reader, Sheet, TILE, UNIT, X0, X1, Z0, Z1, save
+from sheets import put_heights, take_heights, City, NX, NZ, Reader, Sheet, TILE, UNIT, X0, X1, Z0, Z1, save
 from mend import flat, metres, solid
 import quay as Q
 
@@ -23,13 +23,11 @@ DOWN = 0.1
 class Land:
     """Heights every eight metres and how high water stands every 64, as `lie.ts` reads them."""
     def __init__(self, city):
-        r = Reader(city.head); z = np.frombuffer(bytes(r.raw(NX * NZ)), np.uint8).astype(np.int64); more = [r.vu() for _ in range(r.vu())]; z[z == 255] = more
-        self.h = np.where(z & 1, -(z + 1) // 2, z // 2).reshape(NZ, NX).cumsum(0).cumsum(1) / FINE
+        r = Reader(city.head); h, self.base = take_heights(r); self.h = h / FINE
         self.w = np.cumsum([r.vs() for _ in range(WX * WZ)]).reshape(WZ, WX) / FINE
         self.nodes = np.stack(np.meshgrid(np.arange(X0, X1 + 1, GRID), np.arange(Z0, Z1 + 1, GRID)), -1).reshape(-1, 2).astype(float); self.still = []
     def head(self):
-        w = Writer(); h = np.round(self.h * FINE).astype(np.int64); d = np.diff(np.diff(h, axis=0, prepend=0), axis=1, prepend=0); z = np.where(d >= 0, d * 2, -d * 2 - 1).ravel()
-        w.raw(np.where(z < 255, z, 255).astype(np.uint8)); big = z[z >= 255]; w.vu(len(big)); [w.vu(q) for q in big]
+        w = Writer(); put_heights(w, np.round(self.h * FINE).astype(np.int64), self.base)
         q = np.round(self.w * FINE).astype(int).ravel(); [w.vs(v) for v in np.diff(q, prepend=0)]
         return bytes(w.b)
     def height(self, p):

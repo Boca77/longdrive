@@ -1,5 +1,5 @@
 /** Which map there is, told by where one starts from. */
-export const MAPS = ['riviera', 'skopje'] as const;
+export const MAPS = ['riviera', 'skopje', 'san-francisco'] as const;
 export type MapId = (typeof MAPS)[number];
 
 export const RIVIERA_SPAWNS = [
@@ -25,13 +25,45 @@ export const SKOPJE_SPAWNS = [
   'boulevard',
   'aerodrom',
   'vodno',
+  'cair',
+  'karpos',
+  'gjorce',
+  'kisela',
+  'gazibaba',
+  'butel',
+  'suto',
+  'saraj',
 ] as const;
-export const SPAWNS = [...RIVIERA_SPAWNS, ...SKOPJE_SPAWNS] as const;
+export const SAN_FRANCISCO_SPAWNS = [
+  'union',
+  'lombard',
+  'telegraph',
+  'embarcadero',
+  'wharf',
+  'nob',
+  'columbus',
+  'civic',
+  'ballpark',
+  'goldengate',
+  'palace',
+  'haight',
+  'gatepark',
+  'beach',
+  'twinpeaks',
+  'castro',
+  'mission',
+] as const;
+export const SPAWNS = [...RIVIERA_SPAWNS, ...SKOPJE_SPAWNS, ...SAN_FRANCISCO_SPAWNS] as const;
 export type RivieraSpawnId = (typeof RIVIERA_SPAWNS)[number];
 export type SkopjeSpawnId = (typeof SKOPJE_SPAWNS)[number];
+export type SanFranciscoSpawnId = (typeof SAN_FRANCISCO_SPAWNS)[number];
 export type SpawnId = (typeof SPAWNS)[number];
 
-export const MAP_NAMES: Record<MapId, string> = { riviera: 'Riviera', skopje: 'Skopje' };
+export const MAP_NAMES: Record<MapId, string> = {
+  riviera: 'Riviera',
+  skopje: 'Skopje',
+  'san-francisco': 'San Francisco',
+};
 export const SPAWN_NAMES: Record<SpawnId, string> = {
   city: 'City',
   town: 'Old town',
@@ -53,10 +85,41 @@ export const SPAWN_NAMES: Record<SpawnId, string> = {
   boulevard: 'Ilinden boulevard',
   aerodrom: 'Aerodrom',
   vodno: 'Mount Vodno',
+  cair: 'Čair',
+  karpos: 'Karpoš',
+  gjorce: 'Gjorče Petrov',
+  kisela: 'Kisela Voda',
+  gazibaba: 'Gazi Baba',
+  butel: 'Butel',
+  suto: 'Šuto Orizari',
+  saraj: 'Saraj',
+  union: 'Union Square',
+  lombard: 'Lombard Street',
+  telegraph: 'Telegraph Hill',
+  embarcadero: 'The Embarcadero',
+  wharf: "Fisherman's Wharf",
+  nob: 'Nob Hill',
+  columbus: 'North Beach',
+  civic: 'Civic Center',
+  ballpark: 'The ballpark',
+  goldengate: 'Golden Gate Bridge',
+  palace: 'Palace of Fine Arts',
+  haight: 'Haight-Ashbury',
+  gatepark: 'Golden Gate Park',
+  beach: 'Ocean Beach',
+  twinpeaks: 'Twin Peaks',
+  castro: 'The Castro',
+  mission: 'The Mission',
 };
 
-export const mapOf = (from: SpawnId): MapId =>
-  (SKOPJE_SPAWNS as readonly string[]).includes(from) ? 'skopje' : 'riviera';
+/** Where one starts on each map, the first of them unless somebody chooses another. */
+export const SPAWNS_OF: Readonly<Record<MapId, readonly SpawnId[]>> = {
+  riviera: RIVIERA_SPAWNS,
+  skopje: SKOPJE_SPAWNS,
+  'san-francisco': SAN_FRANCISCO_SPAWNS,
+};
+
+export const mapOf = (from: SpawnId): MapId => MAPS.find((m) => SPAWNS_OF[m].includes(from)) ?? 'riviera';
 
 /** Where settings are kept. The game's first name; it stays, or everybody would lose theirs. */
 export const SETTINGS = 'longdrive:settings:v1';

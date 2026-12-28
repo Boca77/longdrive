@@ -1,4 +1,5 @@
 /** Skopje from afar: all of it as one picture laid over the land, and the mountains round the valley. */
+import { CITY, SKOPJE } from './where';
 import {
   BufferAttribute,
   BufferGeometry,
@@ -18,19 +19,44 @@ import { clamp01, noise2, smoothstep } from '../core/math';
 import { blend, frame, GeoBuilder, type Rgb, rgb } from '../render/geo';
 import { handOver } from '../render/lod';
 import { surfaceMaterial } from '../render/materials';
-import { AREA, type Lie, TILES_X, TILES_Z } from './lie';
+import { AREA, type Lie, TILES_X, TILES_Z, TOWN } from './lie';
 import { cross, CROSS } from './monuments';
+import towers from '../cities/san-francisco.skyline.json';
+import { spans } from './spans';
+import { sutro } from './westside';
 
 const WIDTH = AREA.x1 - AREA.x0;
 const DEPTH = AREA.z1 - AREA.z0;
 const STEP = 64;
-const ACROSS = 8;
-const DOWN = 7;
+/** Parts of 4096 metres, or for a smaller city of what comes out even: each has to be whole steps wide and deep. */
+const ACROSS = WIDTH % 4096 ? 8 : WIDTH / 4096;
+const DOWN = !(DEPTH % 4096) ? DEPTH / 4096 : DEPTH % 2048 ? DEPTH / 1024 : DEPTH / 2048;
 
 /** The mountains are measured this far apart, out to this far off. */
-const COARSE = 256;
-const REACH = 25600;
+const { step: COARSE, reach: REACH } = CITY.horizon;
 const N = (2 * REACH) / COARSE + 1;
+
+type Picture = ImageBitmap | HTMLImageElement;
+/** What it looks like from above: the city at eight metres to a dot, and all of the map at sixteen. */
+export interface Pictures {
+  town: Picture;
+  all: Picture;
+}
+
+function painted(picture: Picture): Texture {
+  const map = new Texture(picture);
+  map.flipY = false;
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 8;
+  map.magFilter = LinearFilter;
+  map.minFilter = LinearMipmapLinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
+/** A box of the map as the shaders have it: where it begins, and how large it is. */
+const box = (b: { x0: number; x1: number; z0: number; z1: number }): string =>
+  `vec4(${[b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0].map((v) => v.toFixed(1)).join(', ')})`;
 
 /** Says which squares are up in full, so that the picture makes way for them. */
 export class Distance {
@@ -38,20 +64,25 @@ export class Distance {
   private readonly mask = new Uint8Array(TILES_X * TILES_Z);
   private readonly sheet = new DataTexture(this.mask, TILES_X, TILES_Z, RedFormat);
 
-  constructor(lie: Lie, picture: ImageBitmap | HTMLImageElement, around: Uint8Array) {
+  constructor(lie: Lie, pictures: Pictures, around: Uint8Array) {
     this.sheet.minFilter = this.sheet.magFilter = NearestFilter;
     this.sheet.unpackAlignment = 1;
     this.sheet.needsUpdate = true;
-    const map = new Texture(picture);
-    map.flipY = false;
-    map.colorSpace = SRGBColorSpace;
-    map.anisotropy = 8;
-    map.magFilter = LinearFilter;
-    map.minFilter = LinearMipmapLinearFilter;
-    map.needsUpdate = true;
-    const material = this.cut(surfaceMaterial({ mottle: 0.06, vertexColors: false, map, grain: 'ground' }));
+    const all = painted(pictures.all);
+    const material = this.cut(
+      surfaceMaterial({ mottle: 0.06, vertexColors: false, map: all, grain: 'ground' }),
+      pictures.town === pictures.all ? all : painted(pictures.town),
+    );
     for (let j = 0; j < DOWN; j++) for (let i = 0; i < ACROSS; i++) this.add(plate(lie, i, j), material);
     this.add(mountains(around, lie), surfaceMaterial({ mottle: 0.12 }));
+    if (!SKOPJE) {
+      const g = new GeoBuilder();
+      spans(g);
+      if (CITY.spans) sutro(g, lie);
+      if (CITY.spans) skyline(g, lie);
+      if (CITY.spans) this.add(g.build(), surfaceMaterial({ mottle: 0 }));
+      return;
+    }
     // The cross is seen from everywhere.
     const g = new GeoBuilder();
     g.at = frame(CROSS.x, lie.height(CROSS.x, CROSS.z), CROSS.z, CROSS.angle);
@@ -66,17 +97,27 @@ export class Distance {
     this.group.add(mesh);
   }
 
-  private cut<T extends Material>(material: T): T {
+  private cut<T extends Material>(material: T, town: Texture): T {
     const own = material.onBeforeCompile.bind(material);
     const key = material.customProgramCacheKey();
     material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer) => {
       own(shader, renderer);
       shader.uniforms['uUp'] = { value: this.sheet };
+      shader.uniforms['uTown'] = { value: town };
       shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', 'uniform sampler2D uUp;\nvoid main() {')
+        .replace('void main() {', 'uniform sampler2D uUp;\nuniform sampler2D uTown;\nvoid main() {')
+        .replace(
+          '#include <map_fragment>',
+          `vec4 inTown = ${box(TOWN)};
+          vec2 town = (vSurfacePos.xz - inTown.xy) / inTown.zw;
+          vec2 rim = min(town, 1.0 - town) * inTown.zw;
+          diffuseColor.rgb *= mix(texture2D(map, vMapUv).rgb, texture2D(uTown, town).rgb,
+                                  smoothstep(4.0, 60.0, min(rim.x, rim.y)));`,
+        )
         .replace(
           '#include <clipping_planes_fragment>',
-          `if (texture2D(uUp, (vSurfacePos.xz - vec2(${AREA.x0.toFixed(1)}, ${AREA.z0.toFixed(1)})) / vec2(${WIDTH.toFixed(1)}, ${DEPTH.toFixed(1)})).r > 0.5) discard;
+          `vec4 inAll = ${box(AREA)};
+          if (texture2D(uUp, (vSurfacePos.xz - inAll.xy) / inAll.zw).r > 0.5) discard;
           #include <clipping_planes_fragment>`,
         );
     };
@@ -129,13 +170,41 @@ function shape(pos: Float32Array, nor: Int8Array, index: Uint16Array | Uint32Arr
   return g;
 }
 
+/** The towers of the middle of the city from afar, plain, until the houses themselves are there round them. */
+function skyline(g: GeoBuilder, lie: Lie): void {
+  for (const [x, z, u, v, angle, high, sharp] of towers as [
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+    number,
+  ][]) {
+    const c = blend(TOWERS[Math.abs(x * 7 + z) % TOWERS.length]!, SEA, 0.12);
+    const foot = lie.height(x, z);
+    if (sharp) {
+      g.cylinder(x, foot, z, u * 1.3, foot + high, 0.1, 4, c, { cap: false });
+      continue;
+    }
+    g.at = frame(x, foot, z, angle);
+    g.box(-u, 0, -v, u, high, v, c);
+    g.reset();
+  }
+}
+const TOWERS = [0xb9b3a6, 0x8d98a0, 0xa49a8c, 0x76848e, 0xc6c0b4, 0x8a7a6c].map(rgb);
+
 const FOREST = rgb(0x5f7a3c);
 const SCRUB = rgb(0x9a9a55);
 const FIELD = rgb(0xc2b366);
 const STONE = rgb(0xc4b39a);
 const SNOW = rgb(0xf6efe6);
+const SEA = rgb(0x4f7f8f);
 
-function colour(x: number, z: number, h: number, slope: number): Rgb {
+function colour(x: number, z: number, high: number, slope: number): Rgb {
+  if (CITY.water.sea !== null && high + CITY.floor < 1.5) return SEA;
+  // By how high it is over the valley of the Vardar.
+  const h = high + CITY.floor - 200;
   const n = noise2(x * 0.0011, z * 0.0011, 61);
   let c = blend(FIELD, SCRUB, smoothstep(60, 260, h + n * 90));
   c = blend(c, FOREST, smoothstep(220, 480, h + n * 160) * clamp01(0.8 + n * 0.6));

@@ -1,10 +1,12 @@
 /** Bridges, flyovers and the ramps up to them. */
+import { SKOPJE } from './where';
 import { type Bare, strip } from '../render/bake';
 import { frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { Cuttings } from './cutting';
 import { type Edge, Lay, LIFT, type Lie, TILE, Way } from './lie';
 import { CONCRETE, CONCRETE_DARK, LINE, PAVED_RGB } from './look';
 import { lanterns, mast, PAINTED, type Railing, railing, SANDSTONE } from './railings';
+import { hangs } from './spans';
 import type { Viaduct } from './viaduct';
 
 /** Where the ring road runs on a bank between houses, with walls of green and grey panels against its noise. */
@@ -141,7 +143,7 @@ const GREATS: readonly Great[] = [
   },
 ];
 /** The crossing above the boulevard in Avtokomanda, whose railings are three bars one over the other. */
-const barred = (x: number, z: number): boolean => Math.hypot(x - 3100, z + 620) < 330;
+const barred = (x: number, z: number): boolean => SKOPJE && Math.hypot(x - 3100, z + 620) < 330;
 
 export interface Over {
   y: number;
@@ -151,6 +153,8 @@ export interface Over {
   t: number;
   /** Metres from the middle, to the right. */
   lat: number;
+  /** Whether it is a little past where the deck begins or ends. */
+  beyond: boolean;
 }
 
 const PLAIN: Omit<Edge, 'line' | 'deck' | 'width'> = {
@@ -177,6 +181,7 @@ const LINING = rgb(0xa8604a);
 
 /** The old bridge of stone in the middle of it all. */
 export const isStone = (r: Run): boolean =>
+  SKOPJE &&
   !r.bed &&
   r.edge.way >= Way.Pedestrian &&
   r.edge.way !== Way.Rail &&
@@ -186,16 +191,28 @@ export const isStone = (r: Run): boolean =>
 export const isFine = (r: Run): boolean => /^Мост на (уметноста|цивилизациите)/.test(r.edge.name);
 const PALE = rgb(0xf3efe4);
 
+/** The great bridges, whose roads hang from cables or rest on trusses, see `spans.ts`. */
+const borne = (r: Run, i: number): boolean => hangs(r.x[i]!, r.z[i]!, r.y[i]!);
+
 /** The footbridges over the Vardar that hang from cables: by the ship, and at the hospital in Karpos. */
 const HUNG = [
   [-103, -82],
   [-2427, -1774],
 ] as const;
 export const isHung = (r: Run): boolean =>
+  SKOPJE &&
   !r.bed &&
   r.edge.way === Way.Footway &&
   r.s[r.n - 1]! > 60 &&
-  HUNG.some(([x, z]) => Math.hypot(r.x[r.n >> 1]! - x, r.z[r.n >> 1]! - z) < 25);
+  HUNG.some(([x, z]) => {
+    const i = Math.max(
+      1,
+      r.s.findIndex((s) => s >= r.s[r.n - 1]! / 2),
+    );
+    const t = (r.s[r.n - 1]! / 2 - r.s[i - 1]!) / (r.s[i]! - r.s[i - 1]!);
+    const mid = (l: Float32Array): number => l[i - 1]! + (l[i]! - l[i - 1]!) * t;
+    return Math.hypot(mid(r.x) - x, mid(r.z) - z) < 25;
+  });
 
 /** The footbridges in the city park: of painted wood with dark planks, and one of stone where the pond begins. */
 const PLANKS = rgb(0x6f5a48);
@@ -209,7 +226,7 @@ const PARK = [
   [-804, -864],
 ] as const;
 const inPark = (r: Run): Railing | null => {
-  if (r.bed || r.edge.way < Way.Pedestrian || r.edge.way === Way.Rail) return null;
+  if (!SKOPJE || r.bed || r.edge.way < Way.Pedestrian || r.edge.way === Way.Rail) return null;
   const k = PARK.findIndex(([x, z]) => Math.hypot(r.x[r.n >> 1]! - x, r.z[r.n >> 1]! - z) < 14);
   return k < 0 ? null : k === PARK.length - 1 ? 'iron' : 'timber';
 };
@@ -222,6 +239,8 @@ const driven = (r: Run): boolean => !r.on && !r.bed && !r.plain && r.edge.way <=
 export class Decks {
   readonly runs: Run[] = [];
   private readonly cells = new Map<number, number[]>();
+  /** Streets on the ground, in the same squares, wherever there is a deck as well. */
+  private readonly below = new Map<number, [Edge, number][]>();
 
   constructor(
     private readonly lie: Lie,
@@ -230,16 +249,82 @@ export class Decks {
     // They begin and end where the ground was before.
     lie.cuttings = null;
     for (const e of edges) if (e.deck) this.cut(e, e.deck);
-    for (const b of GREATS) this.widen(b);
+    if (SKOPJE) for (const b of GREATS) this.widen(b);
     if (lie.viaduct) this.carry(lie.viaduct);
     this.index();
+    this.lanes(lie.edges);
     // Room to walk beside the lanes, as far as no other bridge is in the way.
     const walks = this.runs.map((r) => this.beside(r));
     walks.forEach((w, k) => (this.runs[k]!.walk = w));
     this.index();
     for (const r of [...this.runs]) for (const side of [-1, 1] as const) this.join(r, side);
+    for (const r of this.runs) if (!r.bed && !r.on && !r.plain) this.refine(r);
     this.index();
     lie.cuttings = new Cuttings(this.runs);
+  }
+
+  /** Notes where streets for cars lie on the ground near decks. */
+  private lanes(edges: readonly Edge[]): void {
+    for (const e of edges) {
+      if (e.way > Way.Service) continue;
+      const l = e.line;
+      for (let i = 0; i * 2 + 3 < l.length; i++) {
+        if (!Number.isNaN((e.deck?.[i] ?? NaN) + (e.deck?.[i + 1] ?? NaN))) continue;
+        const pad = e.width / 2;
+        const [ax, az, bx, bz] = [l[i * 2]!, l[i * 2 + 1]!, l[i * 2 + 2]!, l[i * 2 + 3]!];
+        for (let u = Math.floor((Math.min(ax, bx) - pad) / CELL); u * CELL <= Math.max(ax, bx) + pad; u++)
+          for (let v = Math.floor((Math.min(az, bz) - pad) / CELL); v * CELL <= Math.max(az, bz) + pad; v++) {
+            const key = (u + 1024) * 4096 + v + 1024;
+            if (!this.cells.has(key)) continue;
+            const list = this.below.get(key);
+            if (list) list.push([e, i]);
+            else this.below.set(key, [[e, i]]);
+          }
+      }
+    }
+  }
+
+  /** Whether a street other than `not` lies on the ground at a place, at about that height: no rail may cross it. */
+  lane(x: number, y: number, z: number, not: Edge): boolean {
+    const list = this.below.get((Math.floor(x / CELL) + 1024) * 4096 + Math.floor(z / CELL) + 1024);
+    if (!list) return false;
+    let low = NaN;
+    return list.some(([e, i]) => {
+      if (e === not) return false;
+      const l = e.line;
+      const [ax, az] = [l[i * 2]!, l[i * 2 + 1]!];
+      const [dx, dz] = [l[i * 2 + 2]! - ax, l[i * 2 + 3]! - az];
+      const t = Math.min(1, Math.max(0, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(x - ax - dx * t, z - az - dz * t) > e.width / 2 + 0.1) return false;
+      if (Number.isNaN(low)) low = this.lie.height(x, z);
+      return Math.abs(low - y) < 1.5;
+    });
+  }
+
+  /** Cuts long pieces of a deck up where a street comes in, so that its rail can end right beside that. */
+  private refine(r: Run): void {
+    const at: [number, number][] = [];
+    for (let i = 0; i < r.n - 1; i++) {
+      at.push([i, 0]);
+      const long = r.s[i + 1]! - r.s[i]!;
+      if (long < 1.4) continue;
+      const n = Math.ceil(long / 0.8);
+      const met = Array.from({ length: n + 1 }, (_, k) => k / n).some((t) =>
+        [-1, 1].some((side) => {
+          const m = (l: Float32Array): number => l[i]! + (l[i + 1]! - l[i]!) * t;
+          const out = side * (r.half + r.walk[side > 0 ? 1 : 0] + 0.14);
+          return this.lane(m(r.x) + m(r.ax) * out, m(r.y), m(r.z) + m(r.az) * out, r.edge);
+        }),
+      );
+      if (met) for (let k = 1; k < n; k++) at.push([i, k / n]);
+    }
+    at.push([r.n - 1, 0]);
+    if (at.length === r.n) return;
+    for (const name of ['x', 'y', 'z', 'ax', 'az', 's'] as const) {
+      const l = r[name];
+      r[name] = Float32Array.from(at, ([i, t]) => (t ? l[i]! + (l[i + 1]! - l[i]!) * t : l[i]!));
+    }
+    r.n = at.length;
   }
 
   /** Closes the wedge between a deck and another that turns away from it, up to where a rail may begin. */
@@ -525,7 +610,11 @@ export class Decks {
     let mine: Over | null = null;
     let near = Infinity;
     const settle = (): void => {
-      if (mine && mine.y <= y + REACH && (!best || !beats(best, mine))) best = mine;
+      if (mine && mine.y <= y + REACH) {
+        // Where one deck ends on another, that other one counts.
+        const joint = !!best && best.beyond !== mine.beyond && Math.abs(best.y - mine.y) < 0.6;
+        if (!best || (joint ? best.beyond : !beats(best, mine))) best = mine;
+      }
       mine = null;
       near = Infinity;
     };
@@ -553,9 +642,19 @@ export class Decks {
       if (end && past > pad + 0.1 + Math.abs(lat) * 0.35) continue;
       if (!end && past && outside(r, i, x, z, wide, pad)) continue;
       near = d;
-      const t = Math.min(1, Math.max(0, along / l));
+      // In a bend the way across turns little by little, as the deck is drawn.
+      const [m0, m1] = [r.ax[i]! * dx + r.az[i]! * dz, r.ax[i + 1]! * dx + r.az[i + 1]! * dz];
+      const span = l + (lat * (m1 - m0)) / l;
+      const t = Math.min(1, Math.max(0, span > l * 0.2 ? (along - (lat * m0) / l) / span : along / l));
       const kerb = raised(r, Math.abs(lat)) ? KERB * ease(r, r.s[i]! + (r.s[i + 1]! - r.s[i]!) * t) : 0;
-      mine = { y: r.y[i]! + (r.y[i + 1]! - r.y[i]!) * t + kerb, run: r, i, t, lat };
+      mine = {
+        y: r.y[i]! + (r.y[i + 1]! - r.y[i]!) * t + kerb,
+        run: r,
+        i,
+        t,
+        lat,
+        beyond: end && past > 0.01,
+      };
     }
     settle();
     return best;
@@ -833,6 +932,7 @@ export function layDecks(
           const y = r.y[i]! + (r.y[i + 1]! - r.y[i]!) * t;
           const o = decks.over(m(0, brink + 0.14), y, m(2, brink + 0.14), -0.1, r);
           if (o && o.run.edge.way <= Way.Service && Math.abs(o.y - y) < 0.75) met = true;
+          if (decks.lane(m(0, brink + 0.14), y, m(2, brink + 0.14), r.edge)) met = true;
         }
         const [p, q] = side > 0 ? [i + 1, i] : [i, i + 1];
         const low = (k: number): number =>
@@ -962,7 +1062,8 @@ export function layDecks(
           g.beam(a, up(a, 3.4), 0.09, dark);
         }
       }
-      if (pier && open && !stone && !fine && !hung && high > 3.2) pillars(g, lie, r, i, free, hard, dark);
+      if (pier && open && !stone && !fine && !hung && !borne(r, i) && high > 3.2)
+        pillars(g, lie, r, i, free, hard, dark);
     }
     // Round where it meets others, so that no wedge stays open between them.
     for (const [end, node] of [
@@ -990,13 +1091,13 @@ export function layDecks(
         r.y[end]! - lie.height(fx, fz) > 1.5 &&
         !lie.edges.some((e) => e !== r.edge && (e.a === node || e.b === node))
       ) {
-        const [ox, oz] = [x - (dx / l) * 0.4, z - (dz / l) * 0.4];
+        const [ox, oz] = [x + (dx / l) * 0.16, z + (dz / l) * 0.16];
         const angle = Math.atan2(dx, -dz);
         const out = rim(1) + 0.28;
         g.at = frame(ox, r.y[end]! - THICK, oz, angle);
         g.box(-out, 0, -0.15, out, THICK + 0.95, 0.15, CONCRETE);
         g.reset();
-        hard.push(ox, oz, out, 0.2, angle, r.y[end]! - THICK, r.y[end]! + 1, 0);
+        hard.push(ox, oz, out, 0.15, angle, r.y[end]! - THICK, r.y[end]! + 1, 0);
         continue;
       }
       // On a slope it slopes as well, or half of it would stand out like a plate.

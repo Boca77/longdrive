@@ -1,4 +1,5 @@
 /** What stands in Skopje that is not a house on a plot: statues, arches, the cross, and the GTC. */
+import { SKOPJE } from './where';
 import { BLANK, SHOPS } from '../render/city/facade';
 import { type GeoBuilder, type P3, rgb, shade } from '../render/geo';
 import { AERODROM } from './aerodrom';
@@ -25,11 +26,15 @@ import { wall } from './campus';
 import { OUTSIDE } from './outings';
 import { STATUES } from './statues';
 import { OUTSKIRTS } from './outskirts';
-import { PARK } from './park';
+import { EZERCE, PARK } from './park';
 import { PARTIZANSKA } from './partizanska';
 import { PIECES } from './square';
 import type { Tile } from './tile';
 import { ZOO } from './zoo';
+
+/** From here, as the pieces need one another in this order. */
+export { furnishLotos } from './lotos';
+export { furnishZoo } from './zoo';
 
 const deg = Math.PI / 180;
 
@@ -483,6 +488,7 @@ const here = (tile: Tile, p: Spot): boolean =>
 
 /** Makes room for the monuments in a square. */
 export function clearMonuments(tile: Tile): void {
+  if (!SKOPJE) return;
   const [mx, mz] = [tile.x0 + TILE / 2, tile.z0 + TILE / 2];
   for (const m of ALL) {
     if (!m.clear) continue;
@@ -501,9 +507,9 @@ export function clearMonuments(tile: Tile): void {
     tile.boards = tile.boards.filter((b) => !inside(b.x, b.z, 1));
     tile.pumps = tile.pumps.filter((q) => !inside(q.x, q.z, 1));
   }
-  // The waterworks are in the data as a house, and an odd one.
+  // The waterworks are in the data as a house, and an odd one, and so is the round pavilion by the pond in the park.
   tile.houses = tile.houses.filter(({ rings: [r] }) => {
-    for (const [x, z] of WATERWORKS)
+    for (const [x, z] of [...WATERWORKS, EZERCE])
       for (let i = 0; i < r!.length; i += 2) if (Math.hypot(r![i]! - x, r![i + 1]! - z) < 6) return false;
     return true;
   });
@@ -525,6 +531,7 @@ export function clear(tile: Tile, inside: (x: number, z: number, pad: number) =>
 
 /** The small things about them. */
 export function detailMonuments(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBuilder): void {
+  if (!SKOPJE) return;
   for (const m of ALL)
     if (m.detail && here(tile, m)) {
       const g = near(m.x, m.z);
@@ -535,6 +542,7 @@ export function detailMonuments(lie: Lie, tile: Tile, near: (x: number, z: numbe
 
 /** Puts up the monuments whose middle lies in a square. */
 export function putMonuments(lie: Lie, tile: Tile, y: Yard): void {
+  if (!SKOPJE) return;
   for (const m of ALL) if (here(tile, m)) m.build(y, m, lie.height(m.x, m.z));
   aqueduct(y, tile);
   crowds(y, tile);
