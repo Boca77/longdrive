@@ -136,6 +136,7 @@ python tools/skopje/stadiums.py             # stadiums as single houses, stands 
 python tools/skopje/notable.py              # the National Bank, MRT, five hotels, Komedija, Alaca mosque, Nerezi
 python tools/skopje/bridges.py              # bridges that the quay cost, the bridge of the civilizations, Vlajko
 python tools/skopje/forecourts.py           # no garden hedges between the pumps of petrol stations
+python tools/skopje/gerov.py                # Luka Gerov street in Gjorče Petrov, after photographs
 python tools/skopje/free.py                 # last of all: frees the lanes that roads.mjs found something in
 python tools/skopje/sites.py                 # only to fetch the building sites again, from OpenStreetMap
 node tools/skopje/roads.mjs
@@ -190,6 +191,7 @@ node tools/skopje/roads.mjs
 | `notable.py`    | Numbers for the houses in `notable.ts`; which are left to do is in `docs/skopje-places.md` |
 | `bridges.py`    | Decks for streets that lay in the river, both ends of the bridge of the civilizations      |
 | `forecourts.py` | Takes hedges, walls and gates out of the forecourts of petrol stations                     |
+| `gerov.py`      | Fences, poles, trees, houses and paint along Luka Gerov street                             |
 | `free.py`       | Ends of bridges, seams in the paving, cars and lamps in lanes, alleys that ended in walls  |
 | `parks.py`      | Yards and houses of the zoo, alleys of planes, and how high the lakes stand                |
 | `roads.mjs`     | Drives every lane of the finished city and lists what stands in the way                    |

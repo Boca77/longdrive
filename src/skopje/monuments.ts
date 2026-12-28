@@ -29,6 +29,7 @@ import { STATUES } from './statues';
 import { OUTSKIRTS } from './outskirts';
 import { EZERCE, PARK } from './park';
 import { PARTIZANSKA } from './partizanska';
+import { LUKA_GEROV } from './gerov';
 import { PIECES } from './square';
 import type { Tile } from './tile';
 import { ZOO } from './zoo';
@@ -491,6 +492,7 @@ const ALL: readonly Monument[] = [
   ...OUTSKIRTS,
   ...AERODROM,
   ...PARTIZANSKA,
+  ...LUKA_GEROV,
   ...ZOO,
   ...PARK,
 ];
