@@ -12,6 +12,7 @@ import { Foliage } from '../render/foliage';
 import { createFountains } from '../render/fountains';
 import { GroundCover } from '../render/groundCover';
 import { createIce } from '../render/ice';
+import { Snow } from '../render/snow';
 import { Lamplight } from '../render/lamplight';
 import type { DetailGroup } from '../render/lod';
 import { createMotorway } from '../render/motorway';
@@ -64,6 +65,7 @@ export async function raiseRiviera({ renderer, scene, settings, helpers, progres
 
   const textures = createGroundTextures(world.terrain, world.paint);
   let terrain!: TerrainMesh;
+  let snow!: Snow;
   let roads!: DetailGroup;
   let buildings!: Buildings;
   let towers!: Towers;
@@ -126,6 +128,7 @@ export async function raiseRiviera({ renderer, scene, settings, helpers, progres
         scene.add(foliage.group);
       },
     ],
+    ['Shovelling snow', async () => scene.add((snow = new Snow(await wait(built.snow))).group)],
     ['Growing wheat', () => scene.add((cover = new GroundCover(textures, world.terrain, world.paint)).group)],
     ['Waking everybody up', () => scene.add((life = new Life(world)).group)],
     ['Chalking the start lines', () => (racing = new Racing(new Router(life.traffic.lanes)))],
@@ -185,6 +188,8 @@ export async function raiseRiviera({ renderer, scene, settings, helpers, progres
     alone: crew.alone,
     shot: (from) => TITLE_SHOTS[from] ?? TITLE_SHOTS.city!,
     cold: coldAt,
+    update: (eye) => snow.update(eye.x, eye.z),
+    plough: (x, z) => snow.plough(x, z),
     ready: (x, z) => !only || Math.hypot(x - only.x, z - only.z) <= only.r / 2,
     settled: () => !only,
     listen(car, around, tunnel, cold) {

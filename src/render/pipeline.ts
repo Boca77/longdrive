@@ -36,6 +36,7 @@ import {
   uNoise,
   WAVES_GLSL,
 } from './light';
+import { smoothstep } from '../core/math';
 import { shared } from './materials';
 
 const VERT = /* glsl */ `
@@ -65,6 +66,7 @@ ${SKY_GLSL}
 #ifdef MIRROR
 uniform mat4 uOnto;
 uniform float uClock;
+uniform float uStill;
 #define texture2D texture
 ${TEXTURE_NOISE_GLSL}
 ${WAVES_GLSL}
@@ -79,13 +81,13 @@ vec3 mirrored(vec3 at, vec3 dir, float away, bool water) {
   else {
     float a = vnoise(at.xz * 1.7) - 0.5;
     float b = vnoise(at.zx * 1.9 + 17.0) - 0.5;
-    n = normalize(vec3(a * 0.035, 1.0, b * 0.035));
+    n = normalize(vec3(a * 0.035, 1.0, b * 0.035) * vec3(1.0 - 0.6 * uStill, 1.0, 1.0 - 0.6 * uStill));
   }
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   vec3 r = reflect(dir, n);
   r.y = max(abs(r.y), 0.004);
-  // Rough ground smears what it mirrors, most of all up and down.
-  if (!water) r = normalize(r + vec3(0.0, (grain - 0.35) * 0.07, 0.0));
+  // Rough ground smears what it mirrors, most of all up and down. Ice does not.
+  if (!water) r = normalize(r + vec3(0.0, (grain - 0.35) * 0.07 * (1.0 - 0.88 * uStill), 0.0));
   vec3 sky = skyColor(r);
   float before = 0.0;
   float t = 0.25 + away * 0.012 + grain * 0.3;
@@ -345,8 +347,16 @@ vec3 film(vec3 c) {
   return clamp(mat3(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187) * c, 0.0, 1.0);
 }
 uniform float uExposure;
+uniform float uFrost;
 vec4 graded(vec3 c) {
   c = film(max(c, 0.0) * uExposure);
+  if (uFrost > 0.0) {
+    // Up in the snow: cold in the shade, warm in the sun, and more between the two.
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    vec3 f = c * mix(vec3(0.8, 0.99, 1.08), vec3(1.04, 1.0, 0.92), smoothstep(0.06, 0.6, l));
+    f = mix(f, f * f * (3.0 - 2.0 * f), 0.42);
+    c = mix(c, clamp(f, 0.0, 1.0), uFrost);
+  }
 
   vec2 q = (vUv - 0.5) * vec2(min(uResolution.x / uResolution.y, 1.9), 1.0);
   c *= 1.0 - 0.13 * smoothstep(0.55, 1.25, length(q));
@@ -474,6 +484,8 @@ export class Pipeline {
   /** 0 clear .. 1 fully faded to {@link fadeColor}. */
   fade = 0;
   readonly fadeColor = new Color(0x2a1f33);
+  /** How far the picture is developed for deep snow, 0..1. */
+  frost = 0;
   /** Strength of the shafts of light, by the weather and the hour. */
   shine = 1;
 
@@ -511,12 +523,14 @@ export class Pipeline {
       uFar: { value: 1000 },
       uOnto: { value: new Matrix4() },
       uClock: shared.uTime,
+      uStill: { value: 0 },
       uNoise,
     };
     const grade = {
       uResolution: { value: new Vector2(1, 1) },
       uTime: { value: 0 },
       uExposure: { value: 2 },
+      uFrost: { value: 0 },
       uFade: { value: 0 },
       uFadeColor: { value: this.fadeColor },
     };
@@ -711,6 +725,7 @@ export class Pipeline {
     (u['uRayY']!.value as Vector3).set(e[4]!, e[5]!, e[6]!).multiplyScalar(2 * tan);
     (u['uEye']!.value as Vector3).set(e[12]!, e[13]!, e[14]!);
     u['uNear']!.value = camera.near;
+    u['uStill']!.value = this.frost > 0.05 ? 1 : 0;
     u['uFar']!.value = camera.far;
     (u['uOnto']!.value as Matrix4).multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const { lens } = this;
@@ -723,10 +738,13 @@ export class Pipeline {
     (f['uResolution']!.value as Vector2).set(this.width, this.height);
     f['uTime']!.value = time % 10;
     f['uFade']!.value = this.fade;
+    f['uFrost']!.value = this.frost;
     // As eyes do, it opens up as it gets darker, but never so far that night looks like day.
     const { r: dr, g: dg, b: db } = AIR.uDay.value;
     const day = Math.max(0.02, dr * 0.21 + dg * 0.72 + db * 0.07);
-    f['uExposure']!.value = 1.95 * Math.min(2.3, Math.max(0.95, day ** -0.36));
+    // Snow in full sun is the brightest thing there is, and would burn out.
+    const dazzle = 1 - 0.42 * this.frost * smoothstep(0.55, 1, day);
+    f['uExposure']!.value = 1.95 * dazzle * Math.min(2.3, Math.max(0.95, day ** -0.36));
     if (!this.hazeTarget) {
       this.run(this.direct, null);
       return;

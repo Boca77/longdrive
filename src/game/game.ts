@@ -2181,6 +2181,8 @@ export class Game {
     const wet = open ? this.atmosphere.now.wet : 0;
     const snow = open ? Math.max(this.atmosphere.now.snow, this.region.cold(car.x, car.z, car.y)) : 0;
     const { kick } = TIERS[this.governor.tier];
+    if (snow > 0 && car === this.car && car.wheels.some((w) => w.grounded))
+      this.region.plough?.(car.x, car.z);
     // How the ground rises along x and z.
     const [climb, lean] = [Math.tan(car.pitch), Math.tan(car.roll)];
     const gx = cos * climb - sin * lean;
@@ -2529,6 +2531,7 @@ export class Game {
     const fine = now.cover < 0.5 && now.lamps < 0.9;
     country.sunny = fine;
     pipeline.shine = (1 - now.cover) * (1 - now.stars) * 0.9;
+    pipeline.frost = this.cold * (1 - 0.6 * now.cover) * (1 - 0.6 * now.stars);
     this.scenery.balloons.group.visible = now.rain + now.flakes < 0.3;
     // Up in the snow it never quite stops, and rain does not come down as rain.
     const at = camera.position;

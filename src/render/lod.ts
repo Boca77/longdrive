@@ -36,7 +36,7 @@ interface Piece {
 /** Metres past which even simple versions are left out: hills and haze hide most of them. */
 export const HORIZON = { value: Infinity };
 
-const ROAD = { snow: 0.45, sheen: true } as const;
+const ROAD = { snow: 0.45, sheen: true, packed: true } as const;
 
 /** Lets go of a geometry's numbers once the graphics card has its own copy. For what never changes. */
 export function handOver(geometry: BufferGeometry): BufferGeometry {

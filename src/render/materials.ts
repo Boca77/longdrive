@@ -145,6 +145,7 @@ export interface SurfaceOptions extends MeshLambertMaterialParameters {
   /** See OpenAirOptions. */
   snow?: number;
   sheen?: boolean;
+  packed?: boolean;
   gloss?: 'paint' | 'glass' | null;
   /** Slopes are laid with tiles, or with ribbed sheets where they are not red, and what is level with tar in long sheets. */
   roofs?: boolean;
@@ -290,6 +291,7 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
     unflipped = false,
     snow = 1,
     sheen = false,
+    packed = false,
     gloss = null,
     pavers = false,
     roofs = false,
@@ -377,6 +379,16 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
           diffuseColor.rgb = ${sway > 0 || grain === 'ground' ? 'naturalGreen' : 'natural'}(diffuseColor.rgb) * (1.0 + tone) * vCloud;
           ${sheen ? (pavers ? TOWN : ROAD) : ''}
           ${
+            packed
+              ? `if (uBasin > 0.5) {
+            // Neither stones nor cracks show through snow that is pressed hard.
+            float under = 1.0 - winter(vSurfacePos);
+            grainLean *= under;
+            grainAt *= 0.12 + 0.88 * under;
+          }`
+              : ''
+          }
+          ${
             grain === 'wall'
               ? `// Bare grey walls are concrete; what has a colour to it is plaster that was painted.
           float palest = max(vColor.r, max(vColor.g, vColor.b));
@@ -456,10 +468,11 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
     }
   };
   material.customProgramCacheKey = () =>
-    `surface-${mottle}-${sway}-${unflipped}-${sheen}${pavers ? '-pavers' : ''}${roofs ? '-roofs' : ''}-${grain}-${params.map ? 1 : 0}`;
+    `surface-${mottle}-${sway}-${unflipped}-${sheen}${packed ? '-packed' : ''}${pavers ? '-pavers' : ''}${roofs ? '-roofs' : ''}-${grain}-${params.map ? 1 : 0}`;
   return openAir(material, {
     snow,
     sheen,
+    packed,
     gloss,
     glows: true,
     rough: grain !== null,

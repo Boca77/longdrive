@@ -8,6 +8,7 @@ import { CAR_IDS, CARS } from '../src/vehicle/specs';
 import { Land, landAt, type LandInfo } from '../src/world/land';
 import { coldAt, ICE, LAKE, NEVE, NEVE_BOX, shoreOf } from '../src/world/neve';
 import { Surface } from '../src/world/surfaces';
+import { clearSnow, FAR, laySnow, SNOWFIELD } from '../src/world/snowfield';
 import { World } from '../src/world/world';
 
 const world = World.create();
@@ -106,5 +107,46 @@ describe('the village in the snow', () => {
     const speed = Math.hypot(car.vx, car.vz);
     drive(3, { brake: 1 });
     expect(Math.hypot(car.vx, car.vz)).toBeLessThan(Math.max(0.5, speed - 4.5));
+  });
+});
+
+describe('the deep snow', () => {
+  const field = laySnow(world);
+  const at = (x: number, z: number): { edge: number; deep: number } => {
+    const k = (Math.floor(z - SNOWFIELD.z0) * SNOWFIELD.w + Math.floor(x - SNOWFIELD.x0)) * 2;
+    return { edge: field.map[k]!, deep: field.map[k + 1]! };
+  };
+
+  it('is told how far it is to the road, on it and beside it', () => {
+    const neve = road('neve');
+    const t = Math.round(world.roads.nearest(LAKE.x, -1045, (r) => r === neve)!.t);
+    const [on, by] = [neve.offset(t, 0), neve.offset(t, neve.half + 3)];
+    expect(at(on.x, on.z).edge).toBeLessThan(-neve.half + 1);
+    expect(at(by.x, by.z).edge).toBeGreaterThan(1.8);
+    expect(at(by.x, by.z).edge).toBeLessThan(4.2);
+  });
+
+  it('lies on neither the ice, nor the houses, nor the valley', () => {
+    expect(at(LAKE.x, LAKE.z).deep).toBe(0);
+    for (const c of world.sites.of('chalet')) expect(at(c.x, c.z).deep, `${c.x},${c.z}`).toBe(0);
+    for (const b of world.scatter.benches) {
+      if (coldAt(b.x, b.z, b.y) === 1) expect(at(b.x, b.z).deep).toBeLessThan(0.05);
+    }
+    expect(at(-1490, -700)).toEqual({ edge: expect.any(Number) as number, deep: 0 });
+    let deep = 0;
+    for (let k = 1; k < field.map.length; k += 2) if (field.map[k]! > 0.9) deep++;
+    expect(deep).toBeGreaterThan(50_000);
+    expect(field.map.every((v) => Number.isFinite(v) && v <= FAR)).toBe(true);
+  });
+
+  it('keeps the furrow of a car, and says which rows have changed', () => {
+    const map = new Float32Array(SNOWFIELD.w * SNOWFIELD.h * 2).fill(1);
+    const [x, z] = [SNOWFIELD.x0 + 100.5, SNOWFIELD.z0 + 50.5];
+    expect(clearSnow({ map }, x, z, 1.9, 0.16)).toEqual([49, 51]);
+    expect(map[(50 * SNOWFIELD.w + 100) * 2 + 1]).toBeCloseTo(0.16);
+    expect(map[(50 * SNOWFIELD.w + 104) * 2 + 1]).toBe(1);
+    // The second time there is nothing left to clear, and past the edge of the map nothing at all.
+    expect(clearSnow({ map }, x, z, 1.9, 0.16)).toBeNull();
+    expect(clearSnow({ map }, SNOWFIELD.x0 - 50, z, 1.9, 0)).toBeNull();
   });
 });

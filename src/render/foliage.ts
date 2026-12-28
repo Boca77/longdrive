@@ -171,6 +171,16 @@ export const SPECIES: Record<TreeKind, Species> = {
     size: 0.8,
     tints: [0xe6f3ea, 0xfff2cc],
   },
+  // As they grow where it snows: tall and narrow, with boughs right down to the ground.
+  spruce: {
+    blobs: Array.from({ length: 8 }, (_, i) => cone(1.75 + i * 1.62, 2.25 * (1 - i / 8.8) ** 0.9, 1.45)),
+    trunk: { height: 2, r0: 0.24, r1: 0.18, color: 0x5d4438 },
+    low: 0x2b4334,
+    high: 0x587048,
+    spray: 'tuft',
+    size: 0.82,
+    tints: [0xe2efe8, 0xf6f0d4],
+  },
   citrus: {
     blobs: [blob(0, 2.1, 0, 1.3, 1.15), blob(0.55, 1.9, 0.45, 0.85, 0.8), blob(-0.5, 1.95, -0.5, 0.9, 0.8)],
     trunk: { height: 1.3, r0: 0.12, r1: 0.1, color: 0x8a6550 },
