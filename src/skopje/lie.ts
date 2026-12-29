@@ -17,6 +17,13 @@ export const TOWN: Box = CITY.town ?? AREA;
 /** Metres from one height to the next, across a square of the city, and across what one file holds. */
 export const GRID = 8;
 export const TILE = 512;
+/** How many small squares there are to each side of one: what only shows from close by comes and goes with those. */
+export const CELLS = 4;
+/** In which of them a place is, by metres from the corner of the square. What is over the edge belongs to the last. */
+export function cellOf(x: number, z: number): number {
+  const at = (v: number): number => Math.min(CELLS - 1, Math.max(0, Math.floor((v / TILE) * CELLS)));
+  return at(z) * CELLS + at(x);
+}
 export const SHEET = 1024;
 export const NX = (AREA.x1 - AREA.x0) / GRID + 1;
 export const NZ = (AREA.z1 - AREA.z0) / GRID + 1;

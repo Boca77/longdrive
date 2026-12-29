@@ -4,7 +4,7 @@ import type { Bare } from '../render/bake';
 import type { Water } from '../render/springs';
 import { layTrees, type Trees } from '../render/foliage';
 import { Decks, layDecks } from './deck';
-import { AREA, Lay, type Lie, TILE } from './lie';
+import { AREA, cellOf, CELLS, Lay, type Lie, TILE } from './lie';
 import { fire } from './clay';
 import { gather } from './gather';
 import type { Mould } from './casts';
@@ -14,6 +14,7 @@ import { layGround, layStreets, picture, stepFor } from './pave';
 import { type Batch, crowded, erect, fence, plant, TAKEN } from './plant';
 import { clearMonuments, furnishLotos, furnishZoo } from './monuments';
 import { clearGolden } from './golden';
+import { closeUp } from './block';
 import { buildQuay, furnishQuay, trimQuay } from './quay';
 import { raise, trim, Yard } from './raise';
 import { fillRiver } from './river';
@@ -35,6 +36,8 @@ export interface Body {
   /** Its ground from above, {@link COARSE} dots to the side. */
   paint: Uint8Array;
   panes: Bare | null;
+  /** See `Shell.cuts`. */
+  cuts: Uint32Array;
   solid: Bare | null;
   decks: Bare | null;
   water: Bare | null;
@@ -58,6 +61,8 @@ export interface Skin {
   marks: Bare | null;
   /** In {@link CELLS} times as many small squares, row by row. */
   trim: (Bare | null)[];
+  /** Walls with holes in them, that take the place of those between two of `Body.cuts`. Sorted like `trim`. */
+  walls: (Bare | null)[];
   /** What lies where, see `lay`. */
   laid: Uint8Array;
   land: Uint8Array;
@@ -65,7 +70,7 @@ export interface Skin {
   casts: Batch[];
 }
 
-export const CELLS = 4;
+export { CELLS };
 export const COARSE = 256;
 export const FINE = 512;
 export const PLAN = 384;
@@ -147,6 +152,7 @@ export class Shop {
       ground: layGround(lie, x0, z0, 16, 9),
       paint: picture(tile, laid, COARSE),
       panes: shell.panes,
+      cuts: shell.cuts,
       solid: shell.solid,
       decks: joined([decks.mesh, old.solid.empty ? null : strip(old.solid.build())]),
       water: wet,
@@ -165,13 +171,11 @@ export class Shop {
     const streets = layStreets(lie, tile, laid);
     // What is not needed a few streets away is put together in small squares.
     const cells = Array.from({ length: CELLS * CELLS }, () => new Yard(lie));
-    const near = (x: number, z: number): Yard => {
-      const at = (v: number): number => Math.min(CELLS - 1, Math.max(0, Math.floor((v / TILE) * CELLS)));
-      return cells[at(z - z0) * CELLS + at(x - x0)]!;
-    };
+    const near = (x: number, z: number): Yard => cells[cellOf(x - x0, z - z0)]!;
     fence(lie, tile, near, false);
     enclose(lie, tile, near);
     trim(lie, tile, (x, z) => near(x, z).solid);
+    if (SKOPJE) closeUp(lie, tile, near);
     trimQuay(lie, tile, near);
     trimStation(lie, tile, near);
     putPosts(lie, tile, near);
@@ -185,6 +189,7 @@ export class Shop {
       painted: streets.painted,
       marks: decks.paint,
       trim: cells.map((c) => (c.solid.empty ? null : strip(c.solid.build()))),
+      walls: cells.map((c) => (c.panes.empty ? null : strip(c.panes.build()))),
       laid: laid.slice(),
       land: tile.land.slice(),
       hard: new Float32Array(cells.flatMap((c) => c.hard)),

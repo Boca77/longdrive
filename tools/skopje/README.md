@@ -203,6 +203,7 @@ node tools/skopje/roads.mjs
 | `wide.py`       | Puts the villages and towns round the city, and ties their streets to its own              |
 | `clear.py`      | Takes sheds off main roads, and steps from the ends of bridges                             |
 | `look.mjs`      | Takes pictures of the finished city from any place, to compare with photographs            |
+| `../bench/`     | Two plain buildings alone, to work on their looks: `/tools/bench/` in `npm run dev`        |
 | `lanes.py`      | Keeps what OpenStreetMap tells of the lanes of main roads, in `lanes.json`                 |
 | `avenues.py`    | Lays the main roads again, with as many lanes as they have, and paints them                |
 | `boulevards.py` | What stands in the middle of the boulevards, along their kerbs and the ring                |

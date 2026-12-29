@@ -3,18 +3,28 @@ import { putNets } from './stadiums';
 import { ShapeUtils, Vector2 } from 'three';
 import { hash2 } from '../core/math';
 import { type Bare, strip } from '../render/bake';
-import { BAYS, BLANK, FacadeBuilder, OWNERS, HOLLOW, PANELS, PLAIN, SHOPS } from '../render/city/facade';
+import {
+  BAYS,
+  BLANK,
+  FacadeBuilder,
+  OWNERS,
+  HOLLOW,
+  PANELS,
+  PLAIN,
+  SHOPS,
+  STEADY,
+} from '../render/city/facade';
 import { Springs } from '../render/springs';
 import { blend, type Cast, frame, GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
 import { CANVAS, inBazaar, WOODS } from './bazaar';
 import { greenhouse } from './farm';
 import { garage, over, stand } from './levels';
-import { balcony, door, railOf } from './balcony';
+import { balcony, door, dyed, railOf } from './balcony';
 import { bayfront } from './bayfront';
 import { putGolden } from './golden';
 import { aloft, cooler, coping, dish, fitted, flowers, gutter, plumbed, washing } from './fittings';
 import { putSeen, trimSeen } from './fronts';
-import type { Lie } from './lie';
+import { cellOf, CELLS, type Lie } from './lie';
 import { CURTAIN, DARK_GLASS, LEAD, STONE } from './look';
 import { build as buildMark, isMark } from './marks';
 import { detailMonuments, putMonuments } from './monuments';
@@ -25,7 +35,7 @@ import { putSites } from './sites';
 import { signOn } from './signs';
 import { tag } from './tags';
 import { PLASTER, SAN_FRANCISCO, SKOPJE } from './where';
-import { homelyRelief, mannerOf, shaped } from './relief';
+import { homelyRelief, type Manner, mannerOf, shaped } from './relief';
 import { type House, Kind, type Rings, Roof, type Tile, Tint } from './tile';
 
 export { LEAD, STONE };
@@ -66,7 +76,7 @@ const FLATS = hues(
 const TOWERS = hues(0xdcdad4, 0xc8c4bc, 0xa3705c, 0xd0cabe, 0xc9b79f, 0xbcb7ae, 0xd6d2ca);
 /** The City Wall was left as it came out of the moulds. */
 const RAW = hues(0xc2bcb1, 0xb6b0a6, 0xc9c3b7, 0xafa9a0);
-const SHADES = hues(0x3f7d5c, 0xc4502f, 0xd9a441, 0x3f6d94, 0xa83a35, 0xe6dcc6);
+const SHADES = hues(0x3f7d7c, 0xc4502f, 0xd9a441, 0x3f6d94, 0xa83a35, 0xe6dcc6);
 const SIGNS = hues(0xc4302b, 0x2f5f9e, 0x2f7d4f, 0xe0a52e, 0x3a3b40, 0xefe8da, 0x7a3b7c, 0xd9622b);
 const OFFICES = hues(0xd8d2c6, 0xbcc6c9, 0xc9bda9, 0xb9b2a8);
 const HALLS = hues(0xcfcac0, 0xb8c0c2, 0xa7b3b8, 0xc9b79c, 0xd6cdbd);
@@ -228,6 +238,8 @@ export class Yard {
   /** Eight numbers for each: middle, half extents, angle, bottom, top, and whether cameras are stopped. */
   readonly hard: number[] = [];
   readonly springs = new Springs();
+  /** Walls that are taken away once one is close, see `block.ts`: which corners of `panes`, and where the house is. */
+  readonly sheets: { from: number; to: number; x: number; z: number }[] = [];
 
   constructor(readonly lie: Lie) {}
 
@@ -579,7 +591,7 @@ function named(g: GeoBuilder, h: House, p: Plot): void {
   const first = sides[0]!;
   const other = sides.find((w) => w.n[0] * first.n[0] + w.n[1] * first.n[1] < 0.3);
   const trade = h.kind === Kind.Shop || h.kind === Kind.Works || h.kind === Kind.Office;
-  const c = trade ? pick(SIGNS, h.seed + h.name.length) : IRON;
+  const c = trade ? dyed(pick(SIGNS, h.seed + h.name.length)) : IRON;
   const pale = c[0] + c[1] + c[2] > 1.05;
   const high = Math.min(trade ? 1.9 : 1.5, all * 0.3);
   const y =
@@ -602,6 +614,77 @@ function named(g: GeoBuilder, h: House, p: Plot): void {
 }
 
 const SLOPE = 0.42;
+
+/** The walls of a house: how high its floors are, and what is painted on them from afar. */
+export interface Built {
+  foot: number;
+  top: number;
+  /** How high its shops are, 0 without any. */
+  shop: number;
+  floors: number;
+  step: number;
+  style: number;
+  seed: number;
+  /** The same with all that the shader has to know of it, see `PANELS`. */
+  made: number;
+  wall: Rgb;
+  /** Of its lowest storey. */
+  low: Rgb;
+  manner: Manner | null;
+  /** From where to where, in metres and in storeys, with style, number and colour. */
+  sheets: (readonly [y0: number, y1: number, f0: number, f1: number, style: number, seed: number, c: Rgb])[];
+}
+
+/** Whether its walls are cut open from close by, with real windows in them, see `block.ts`. */
+export const opens = (h: House): boolean =>
+  SKOPJE && !h.look && !isMark(h.mark) && (h.kind === Kind.Flats || h.kind === Kind.Shop);
+
+export function builtOf(h: House, p: Plot): Built {
+  const look = dressOf(h, Math.hypot(p.x, p.z));
+  const foot = footOf(p, look.shops);
+  const all = p.top - foot;
+  const shop = look.shops && all > 3 ? Math.min(3.5, all) : 0;
+  const wall = shade(look.wall, 0.94 + 0.1 * hash2(h.seed, 9, 3));
+  const near = opens(h);
+  const flats = h.kind === Kind.Flats || h.kind === Kind.Wall;
+  // The shader lays bricks where it is as red as that, see `redness` in `facade.ts`.
+  const brick = near && flats && look.style > 1 && wall[0] > wall[1] * 1.26 && wall[0] > wall[2] * 1.56;
+  const made =
+    h.seed +
+    (near ? STEADY : 0) +
+    (h.kind === Kind.House
+      ? PLAIN + HOLLOW
+      : h.kind === Kind.Bazaar || h.kind === Kind.Public || brick
+        ? PLAIN
+        : flats && PLASTER
+          ? PANELS + OWNERS
+          : PANELS);
+  const out: Built = {
+    ...{ foot, top: p.top, shop, floors: 0, step: 0, style: look.style, seed: h.seed, made, wall, low: wall },
+    ...{ manner: null, sheets: [] },
+  };
+  const { sheets } = out;
+  if (shop) {
+    const front = h.kind === Kind.Bazaar ? pick(WOODS, h.seed) : wall;
+    sheets.push([foot, foot + shop, 0, 1, SHOPS, h.seed + (near ? STEADY : 0), front]);
+  }
+  const [rest, base] = [all - shop, foot + shop];
+  if (rest <= 0.8) {
+    // Too low for a window, but not for a wall.
+    if (near && rest > 0.01) sheets.push([base, p.top, 0, 1, BLANK, h.seed, wall]);
+    return out;
+  }
+  const n = (out.floors = Math.max(1, Math.round(rest / look.storey)));
+  const step = (out.step = rest / n);
+  if (modelled(h) && n > 1) {
+    out.manner = brick ? 'bones' : mannerOf(h.seed);
+    // The ground floor is darker, as the plaster there is made to be brushed against.
+    if (!shop) out.low = shade(wall, 0.74);
+    sheets.push([base, base + step, 1, 2, look.style, made, out.low]);
+    sheets.push([base + step, p.top, 2, 1 + n, look.style, made, wall]);
+  } else sheets.push([base, p.top, 1, 1 + n, look.style, made, wall]);
+  return out;
+}
 
 /** Houses that nobody has plastered yet. */
 const isBare = (h: House): boolean => SKOPJE && h.kind === Kind.House && hash2(h.seed, 41, 7) < 0.13;
@@ -662,40 +745,19 @@ function put(y: Yard, h: House, p: Plot): void {
   if (p.high - p.low > 0.3)
     y.round(p.rings, from, foot, 0, 1, BLANK, h.seed, look.wall === STONE ? STONE : PLINTH);
   from = foot;
-  const all = p.top - from;
-  const shop = look.shops && all > 3 ? Math.min(3.5, all) : 0;
   const roof = shade(roofOf(h, look.roof), 0.9 + 0.2 * hash2(h.seed, 5, 3));
-  const wall = shade(look.wall, 0.94 + 0.1 * hash2(h.seed, 9, 3));
-  const front = h.kind === Kind.Bazaar ? pick(WOODS, h.seed) : wall;
-  if (shop) y.round(p.rings, from, from + shop, 0, 1, SHOPS, h.seed, front);
-  const rest = all - shop;
-  if (rest > 0.8) {
-    const n = Math.max(1, Math.round(rest / look.storey));
-    const made =
-      h.seed +
-      (h.kind === Kind.House
-        ? PLAIN + HOLLOW
-        : h.kind === Kind.Bazaar || h.kind === Kind.Public
-          ? PLAIN
-          : (h.kind === Kind.Flats || h.kind === Kind.Wall) && PLASTER
-            ? PANELS + OWNERS
-            : PANELS);
-    const base = from + shop;
-    const step = rest / n;
-    if (modelled(h) && n > 1) {
-      // The ground floor is darker, as the plaster there is made to be brushed against.
-      const low = shop ? wall : shade(wall, 0.74);
-      y.round(p.rings, base, base + step, 1, 2, look.style, made, low);
-      y.round(p.rings, base + step, p.top, 2, 1 + n, look.style, made, wall);
-      const eaves = h.roof === Roof.Hip || h.roof === Roof.Gable;
-      const manner = mannerOf(h.seed);
-      for (const w of walls(p.rings)) {
-        face(solid, w, base);
-        const front = { long: w.long, floors: n, step, top: rest + 0.45, style: look.style, eaves };
-        shaped(solid, front, manner, wall, h.seed);
-      }
-      solid.reset();
-    } else y.round(p.rings, base, p.top, 1, 1 + n, look.style, made, wall);
+  const { shop, wall, floors, step, manner, sheets } = builtOf(h, p);
+  const first = y.panes.corners;
+  for (const [y0, y1, f0, f1, style, seed, c] of sheets) y.round(p.rings, y0, y1, f0, f1, style, seed, c);
+  if (opens(h)) y.sheets.push({ from: first, to: y.panes.corners, x: p.x, z: p.z });
+  if (manner) {
+    const eaves = h.roof === Roof.Hip || h.roof === Roof.Gable;
+    for (const w of walls(p.rings)) {
+      face(solid, w, from + shop);
+      const top = p.top - from - shop + 0.45;
+      shaped(solid, { long: w.long, floors, step, top, style: look.style, eaves }, manner, wall, h.seed);
+    }
+    solid.reset();
   }
   if (!PLASTER && h.kind === Kind.Tower) crowned(y, p, wall);
   else if (h.kind === Kind.Tower || h.kind === Kind.Wall) ribs(y, p, from + shop, wall);
@@ -712,7 +774,7 @@ function put(y: Yard, h: House, p: Plot): void {
 }
 
 /** Tells whether a place, along a house and across it from its middle, is within its walls, courtyards left out. */
-function holder(p: Plot): (u: number, v: number) => boolean {
+export function holder(p: Plot): (u: number, v: number) => boolean {
   const [c, s] = [Math.cos(p.angle), Math.sin(p.angle)];
   return (u, v) => {
     const [x, z] = [p.x + u * c - v * s, p.z + u * s + v * c];
@@ -947,6 +1009,11 @@ function chapel(y: Yard, p: Plot): void {
 /** What a square of the city looks like from any distance. */
 export interface Shell {
   panes: Bare | null;
+  /**
+   * Where in `panes` the walls that `block.ts` stands in for from close by begin, for each of the small squares, and
+   * where the last of them end. All that is always there comes before.
+   */
+  cuts: Uint32Array;
   solid: Bare | null;
   /** See `Yard.hard`. */
   hard: Float32Array;
@@ -967,8 +1034,10 @@ export function raise(lie: Lie, tile: Tile): Shell {
   putSites(tile, y);
   if (SKOPJE) putNets(tile, y);
   else if (SAN_FRANCISCO) putGolden(lie, tile, y);
+  const panes = y.panes.empty ? null : strip(y.panes.build());
   return {
-    panes: y.panes.empty ? null : strip(y.panes.build()),
+    panes,
+    cuts: sortOut(panes, y.sheets, tile),
     solid: y.solid.empty ? null : strip(y.solid.build()),
     hard: new Float32Array(y.hard),
     springs: y.springs,
@@ -976,7 +1045,28 @@ export function raise(lie: Lie, tile: Tile): Shell {
   };
 }
 
-/** What only shows from close by: balconies, chimneys, what stands about on roofs. */
+/** Puts walls that come and go behind all others, those of one small square together, and says where they begin. */
+function sortOut(panes: Bare | null, sheets: Yard['sheets'], { x0, z0 }: Tile): Uint32Array {
+  const cuts = new Uint32Array(CELLS * CELLS + 1);
+  if (!panes?.index) return cuts;
+  const { index } = panes;
+  const [old, gone] = [index.slice(), new Uint8Array(index.length)];
+  for (const s of sheets) gone.fill(1, s.from, s.to);
+  let at = 0;
+  for (let i = 0; i < old.length; i++) if (!gone[i]) index[at++] = old[i]!;
+  for (let cell = 0; cell < CELLS * CELLS; cell++) {
+    cuts[cell] = at;
+    for (const s of sheets)
+      if (cellOf(s.x - x0, s.z - z0) === cell) for (let i = s.from; i < s.to; i++) index[at++] = old[i]!;
+  }
+  cuts[CELLS * CELLS] = at;
+  return cuts;
+}
+
+/**
+ * What only shows from close by: balconies, chimneys, what stands about on roofs. Flats and shops that `opens` lets
+ * through have most of it from `block.ts`.
+ */
 export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBuilder): void {
   detailMonuments(lie, tile, near);
   for (const h of tile.houses) {
@@ -992,6 +1082,7 @@ export function trim(lie: Lie, tile: Tile, near: (x: number, z: number) => GeoBu
       if (h.look.foot === 'plain') entrances(g, h, p);
       continue;
     }
+    if (opens(h)) continue;
     const some = (n: number): number => hash2(h.seed * 7 + Math.round(p.x), n + Math.round(p.z), 31);
     if (h.kind === Kind.House && h.roof !== Roof.Flat && p.square) {
       g.at = frame(p.x, p.top, p.z, p.angle);
@@ -1104,8 +1195,8 @@ function fittings(g: GeoBuilder, h: House, p: Plot): void {
       framed: trimmed || (modelled(h) && mannerOf(h.seed) === 'framed'),
     };
     if (trimmed && floors > 1) homelyRelief(g, w.long, grid.step, look.wall, h.seed);
-    if (all - shop > 0.8) fitted(g, grid, PLASTER ? busy : 0);
-    if (PLASTER || !fronted(h)) plumbed(g, grid, PLASTER ? busy : 0);
+    if (all - shop > 0.8 && !opens(h)) fitted(g, grid, PLASTER ? busy : 0);
+    if ((PLASTER && !opens(h)) || !fronted(h)) plumbed(g, grid, PLASTER ? busy : 0);
     if (!pitch && !square && !h.look && !(modelled(h) && floors > 1)) coping(g, w.long, grid.top + 0.45);
     if (pitch && !square) gutter(g, -w.long / 2 - 0.3, w.long / 2 + 0.3, grid.top - 0.15, 0.35);
     g.reset();

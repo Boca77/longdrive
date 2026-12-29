@@ -2,6 +2,7 @@
 import { SKOPJE } from './where';
 import { hash2 } from '../core/math';
 import { frame, type GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
+import { dyed } from './balcony';
 import type { Lie } from './lie';
 import { long, write } from './signs';
 import { Sort, type Tile } from './tile';
@@ -92,7 +93,8 @@ export function putBoards(lie: Lie, tile: Tile, near: (x: number, z: number) => 
   for (const { x, z, angle, sort, wide, high, text } of tile.boards) {
     const g = near(x, z);
     const luck = hash2(Math.round(x * 3), Math.round(z * 3), 71);
-    const [c, ink] = dress(text, sort, luck);
+    const [own, ink] = dress(text, sort, luck);
+    const c = dyed(own);
     const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
     const foot = lie.height(x - sin * 0.6, z + cos * 0.6) + 0.15;
     const y = foot + high;

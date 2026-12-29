@@ -91,5 +91,5 @@ async function look(x: number, up: number, z: number, tx: number, tz: number, ai
 }
 const hour = (time: TimeOfDay, weather: Weather): void => atmosphere.set(time, weather, true);
 hour('afternoon', 'clear');
-Object.assign(window, { look, hour });
+Object.assign(window, { look, hour, city });
 document.title = 'ready';

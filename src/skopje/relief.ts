@@ -5,6 +5,7 @@
  */
 import { hash2 } from '../core/math';
 import { BAYS } from '../render/city/facade';
+import { houseLuck } from './fittings';
 import { blend, type GeoBuilder, rgb, type Rgb, shade } from '../render/geo';
 
 /** A wall as the frame of the builder has it: along x, with z out of it, and 0 where its lowest windows stand. */
@@ -19,7 +20,7 @@ export interface Front {
   eaves: boolean;
 }
 
-export type Manner = 'slabs' | 'panels' | 'framed' | 'grid';
+export type Manner = 'slabs' | 'panels' | 'framed' | 'grid' | 'bones';
 
 const PALE = rgb(0xe6e0d4);
 /** Colours that panels of concrete were painted in. */
@@ -53,6 +54,9 @@ function pier(g: GeoBuilder, u: number, half: number, y0: number, y1: number, d:
   g.quad([u + half, y0, d], [u + half, y0, 0], [u + half, y1, 0], [u + half, y1, d], c);
   g.quad([u - half, y0, 0], [u - half, y0, d], [u - half, y1, d], [u - half, y1, 0], c);
 }
+
+/** Half of a window by the width of its bay, by the luck of the house; the same as in `facade.ts`. */
+export const halfOf = (luck: number): number => 0.2 + 0.09 * luck;
 
 /** Puts all that on one wall. */
 export function shaped(g: GeoBuilder, w: Front, manner: Manner, wall: Rgb, seed: number): void {
@@ -98,6 +102,31 @@ export function shaped(g: GeoBuilder, w: Front, manner: Manner, wall: Rgb, seed:
       pier(g, u, 0.3, 0, high, 0.2, light);
     }
     if (floors > 2) bar(g, -half - 0.1, high - step - 0.1, half + 0.1, high - step + 0.08, 0.16, light);
+  }
+  if (manner === 'bones') {
+    // Bones of concrete with bricks between them, and plaster below the windows.
+    for (let f = 2; f < floors; f++)
+      bar(g, -half - 0.02, f * step - 0.14, half + 0.02, f * step + 0.05, 0.06, light);
+    for (let i = 0; i <= bays; i += 2) {
+      const u = Math.min(half - 0.17, Math.max(-half + 0.17, i * bay - half));
+      pier(g, u, 0.17, 0, high, 0.13, light);
+    }
+    if (w.style < 3) {
+      const c = shade(blend(wall, PALE, 0.35), 0.94);
+      const wide = halfOf(houseLuck(seed)) * bay;
+      for (let f = 1; f < floors; f++)
+        for (let i = 0; i < bays; i++) {
+          const [u, y] = [(i + 0.5) * bay - half, f * step];
+          const [a, b] = [u - wide, u + wide];
+          g.quad(
+            [a, y + 0.05, 0.035],
+            [b, y + 0.05, 0.035],
+            [b, y + 0.3 * step, 0.035],
+            [a, y + 0.3 * step, 0.035],
+            c,
+          );
+        }
+    }
   }
   if (manner === 'grid') {
     for (let i = 0; i <= bays; i++) {
