@@ -122,10 +122,12 @@ export class City {
   private readonly paints = {
     panes: facadeMaterial(),
     solid: surfaceMaterial({ mottle: 0.05, roofs: true, gloss: 'glass', ...BOTH }),
+    decks: surfaceMaterial({ mottle: 0.05, roofs: true, gloss: 'glass', packed: 'deck', ...BOTH }),
     paved: surfaceMaterial({
       mottle: 0.05,
       snow: 0.45,
       sheen: true,
+      packed: 'street',
       pavers: true,
       polygonOffset: true,
       polygonOffsetFactor: -1,
@@ -134,6 +136,7 @@ export class City {
     painted: surfaceMaterial({
       mottle: 0.05,
       snow: 0.45,
+      packed: 'paint',
       polygonOffset: true,
       polygonOffsetFactor: -2,
       polygonOffsetUnits: -4,
@@ -472,7 +475,7 @@ export class City {
     paint.needsUpdate = true;
     const material =
       this.grounds.pop() ??
-      surfaceMaterial({ mottle: 0.09, vertexColors: false, map: paint, grain: 'ground' });
+      surfaceMaterial({ mottle: 0.09, vertexColors: false, map: paint, grain: 'ground', drifts: 'town' });
     material.map = paint;
     return { ground: this.mesh(part, bare, material)!, paint };
   }
@@ -483,7 +486,7 @@ export class City {
     const casts = [
       this.mesh(group, b.panes, this.paints.panes),
       this.mesh(group, b.solid, this.paints.solid),
-      this.mesh(group, b.decks, this.paints.solid),
+      this.mesh(group, b.decks, this.paints.decks),
     ].filter((m) => m !== null);
     this.mesh(group, b.water, this.paints.water);
     for (const w of b.springs) for (const m of createFountains(w)) group.add(m);

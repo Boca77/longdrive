@@ -8,6 +8,7 @@ import type { Region, Scenery, Shot, Site } from '../game/region';
 import { Animals } from '../life/animals';
 import { Traffic } from '../life/traffic';
 import { Signals } from '../render/city/signals';
+import { AIR } from '../render/light';
 import { warm } from '../render/pipeline';
 import { createSky } from '../render/sky';
 import { SAN_FRANCISCO_COURSES, SKOPJE_COURSES } from '../race/courses';
@@ -22,6 +23,7 @@ import { SIGHTS } from './places';
 import { BAY_SIGHTS } from './bay';
 import { CityPlan } from './plan';
 import { unpack } from './read';
+import { CitySnow } from './snow';
 import { Turf } from './turf';
 import { Land } from './tile';
 import { CityStreets } from './streets';
@@ -116,6 +118,13 @@ export async function raiseSkopje(site: Site): Promise<Region> {
     height: (x, z) => lie.height(x, z) + (world.layAt(x, z) === Lay.Verge ? LIFT[Lay.Verge] : 0),
   });
   scene.add(turf.group);
+  const snow = new CitySnow({
+    laidOver: (x, z, n, out) => world.laidOver(x, z, n, out),
+    landAt: (x, z) => world.landAt(x, z),
+    height: (x, z) => lie.height(x, z),
+    deck: (x, z) => world.deckOver(x, z),
+  });
+  scene.add(snow.group);
   const [seen, onto] = [new Frustum(), new Matrix4()];
 
   const still = { update: () => undefined, setDistances: () => undefined };
@@ -169,6 +178,7 @@ export async function raiseSkopje(site: Site): Promise<Region> {
     far: 24_000,
     shot: (id) => SHOTS[id] ?? SHOT,
     cold: () => 0,
+    white: true,
     ready: (x, z) => city.stands(x, z, 120, 40),
     settled: () => city.idle,
     listen(car, near, tunnel) {
@@ -194,7 +204,9 @@ export async function raiseSkopje(site: Site): Promise<Region> {
     update(at, dt) {
       city.update(at.x, at.z);
       lamps.update(at.x, at.z, dt);
+      snow.update(at.x, at.z, city.version, AIR.uSnow.value);
     },
+    plough: (x, z) => snow.plough(x, z),
     setTier: (t) => city.setTier(t),
     finish: () => Promise.resolve(),
   };

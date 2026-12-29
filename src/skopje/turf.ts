@@ -257,6 +257,7 @@ function grassMaterial(turf: Turf): MeshLambertMaterial {
       uTime: shared.uTime,
       uWind: shared.uWind,
       uShade: AIR.uShade,
+      uSnow: AIR.uSnow,
       uReach: turf.uReach,
       uCar: turf.uCar,
       uSunDir: { value: LIGHT.sunDir },
@@ -270,6 +271,7 @@ function grassMaterial(turf: Turf): MeshLambertMaterial {
         uniform float uTime;
         uniform float uWind;
         uniform float uReach;
+        uniform float uSnow;
         uniform vec4 uCar;
         varying vec3 vTint;
         varying float vTip;
@@ -289,6 +291,8 @@ function grassMaterial(turf: Turf): MeshLambertMaterial {
         float grow = aSpot.w * (1.0 - smoothstep(uReach * 0.55, uReach, away + luck * uReach * 0.2));
         // Fewer of them further off.
         grow *= smoothstep(0.0, 0.1, clamp(1.12 - 1.5 * away / uReach, 0.22, 1.0) - float(gl_InstanceID) / ${COUNT.toFixed(1)});
+        // Under snow, but for a stalk here and there.
+        grow *= 1.0 - uSnow * step(fract(luck * 29.0), 0.96);
         float turn = luck * 43.0;
         vec3 transformed = position;
         transformed.xz = mat2(cos(turn), sin(turn), -sin(turn), cos(turn)) * transformed.xz;

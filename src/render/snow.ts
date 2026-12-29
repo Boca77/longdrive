@@ -28,12 +28,12 @@ import { openAir } from './openAir';
 import { SNOW, SNOW_GLSL } from './snowLie';
 
 /** Squares along each side of a sheet, and how large they are on the finest. Each further sheet doubles that. */
-const CELLS = 128;
+export const CELLS = 128;
 const FINEST = 0.35;
 const SHEETS = 4;
 
 /** A flat sheet of squares, with a hole for the finer one inside it. */
-function sheet(hole: boolean): BufferGeometry {
+export function sheet(hole: boolean): BufferGeometry {
   const row = CELLS + 1;
   const half = CELLS / 2;
   const pos = new Float32Array(row * row * 3);

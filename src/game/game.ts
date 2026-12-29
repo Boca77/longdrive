@@ -2531,7 +2531,8 @@ export class Game {
     const fine = now.cover < 0.5 && now.lamps < 0.9;
     country.sunny = fine;
     pipeline.shine = (1 - now.cover) * (1 - now.stars) * 0.9;
-    pipeline.frost = this.cold * (1 - 0.6 * now.cover) * (1 - 0.6 * now.stars);
+    const frosty = Math.max(this.cold, this.region.white ? now.snow : 0);
+    pipeline.frost = frosty * (1 - 0.6 * now.cover) * (1 - 0.6 * now.stars);
     this.scenery.balloons.group.visible = now.rain + now.flakes < 0.3;
     // Up in the snow it never quite stops, and rain does not come down as rain.
     const at = camera.position;

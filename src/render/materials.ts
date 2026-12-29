@@ -5,7 +5,7 @@ import {
   type WebGLProgramParametersWithUniforms,
 } from 'three';
 import { uBrush } from './brush';
-import { openAir } from './openAir';
+import { openAir, type OpenAirOptions } from './openAir';
 import { GRAIN_GLSL, GRAINS, uGrain } from './grain';
 import { AIR, LIGHT, NOISE_GLSL, TEXTURE_NOISE_GLSL, uNoise } from './light';
 
@@ -145,7 +145,8 @@ export interface SurfaceOptions extends MeshLambertMaterialParameters {
   /** See OpenAirOptions. */
   snow?: number;
   sheen?: boolean;
-  packed?: boolean;
+  packed?: OpenAirOptions['packed'];
+  drifts?: OpenAirOptions['drifts'];
   gloss?: 'paint' | 'glass' | null;
   /** Slopes are laid with tiles, or with ribbed sheets where they are not red, and what is level with tar in long sheets. */
   roofs?: boolean;
@@ -292,6 +293,7 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
     snow = 1,
     sheen = false,
     packed = false,
+    drifts = false,
     gloss = null,
     pavers = false,
     roofs = false,
@@ -379,14 +381,19 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
           diffuseColor.rgb = ${sway > 0 || grain === 'ground' ? 'naturalGreen' : 'natural'}(diffuseColor.rgb) * (1.0 + tone) * vCloud;
           ${sheen ? (pavers ? TOWN : ROAD) : ''}
           ${
-            packed
+            packed === true
               ? `if (uBasin > 0.5) {
             // Neither stones nor cracks show through snow that is pressed hard.
             float under = 1.0 - winter(vSurfacePos);
             grainLean *= under;
             grainAt *= 0.12 + 0.88 * under;
           }`
-              : ''
+              : packed || drifts === 'town'
+                ? `if (uCity > 0.5) {
+            grainLean *= 1.0 - 0.8 * uSnow;
+            grainAt *= 1.0 - 0.75 * uSnow;
+          }`
+                : ''
           }
           ${
             grain === 'wall'
@@ -442,9 +449,9 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
           #endif
           // Thin as they are, the ones on the far side glow a fresh yellow green wherever the sun is behind them.
           float behind = max(-dot(normal, (viewMatrix * vec4(uSunDir, 0.0)).xyz), 0.0);
-          reflectedLight.directDiffuse += diffuseColor.rgb * vec3(1.5, 1.35, 0.4) * uDay * leaf * (through * through * 0.8 + behind * 0.3);
+          reflectedLight.directDiffuse += diffuseColor.rgb * mix(vec3(1.5, 1.35, 0.4), vec3(0.8), uCity * uSnow) * uDay * leaf * (through * through * 0.8 + behind * 0.3);
           // And some of what falls on the outer ones finds its way in, so that no crown is black underneath.
-          reflectedLight.indirectDiffuse += diffuseColor.rgb * vec3(0.95, 1.1, 0.4) * uDay * 0.26;`,
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * mix(vec3(0.95, 1.1, 0.4), vec3(0.72, 0.78, 0.86), uCity * uSnow) * uDay * 0.26;`,
         );
     }
     if (sway > 0 && params.map) {
@@ -468,11 +475,12 @@ export function surfaceMaterial(options: SurfaceOptions = {}): MeshLambertMateri
     }
   };
   material.customProgramCacheKey = () =>
-    `surface-${mottle}-${sway}-${unflipped}-${sheen}${packed ? '-packed' : ''}${pavers ? '-pavers' : ''}${roofs ? '-roofs' : ''}-${grain}-${params.map ? 1 : 0}`;
+    `surface-${mottle}-${sway}-${unflipped}-${sheen}${packed ? `-packed-${packed}` : ''}${drifts ? `-${drifts}` : ''}${pavers ? '-pavers' : ''}${roofs ? '-roofs' : ''}-${grain}-${params.map ? 1 : 0}`;
   return openAir(material, {
     snow,
     sheen,
     packed,
+    drifts,
     gloss,
     glows: true,
     rough: grain !== null,

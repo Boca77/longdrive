@@ -327,6 +327,37 @@ export class SkopjeWorld extends World {
     };
   }
 
+  /** What lies on `n` by `n` dots of half a metre from there on; false if some of it is not known yet. */
+  laidOver(x0: number, z0: number, n: number, out: Uint8Array): boolean {
+    let whole = true;
+    out.fill(Lay.None);
+    for (let j = 0; j < n; j++) {
+      const z = z0 + (j + 0.5) / 2;
+      for (let i = 0; i < n;) {
+        const x = x0 + (i + 0.5) / 2;
+        const u = Math.floor((x - AREA.x0) * 2);
+        // As far as the square goes.
+        const m = Math.min(n - i, LAID - (((u % LAID) + LAID) % LAID));
+        const floor = this.lie.inside(x, z) && this.floors.get(squareAt(x, z));
+        if (floor) {
+          const from = (Math.floor((z - AREA.z0) * 2) % LAID) * LAID + (u % LAID);
+          out.set(floor.laid.subarray(from, from + m), j * n + i);
+        } else if (this.lie.inside(x, z)) whole = false;
+        i += m;
+      }
+    }
+    return whole;
+  }
+
+  /** The highest deck a place lies under, or that lies on the ground there, and how high the ground is. */
+  deckOver(x: number, z: number): { y: number; h: number } | null {
+    // How high the land is takes longer to find out, and most places have no deck at all.
+    if (!this.decks.over(x, 1e4, z)) return null;
+    const h = this.lie.height(x, z);
+    const deck = this.decks.over(x, h + 14, z);
+    return deck && { y: deck.y, h };
+  }
+
   layAt(x: number, z: number): number {
     return this.at(x, z)?.lay ?? Lay.None;
   }

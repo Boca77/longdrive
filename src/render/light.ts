@@ -58,6 +58,8 @@ export const AIR = {
   uMirror: { value: 0 },
   uWet: { value: 0 },
   uSnow: { value: 0 },
+  /** 1 on the map of a city, where trees and lawns look like winter once it snows; see skopje/snow.ts. */
+  uCity: { value: 0 },
   /** Street lamps, windows and headlights, 0 off to 1 at night. */
   uLamps: { value: 0 },
   /** Lamplight on the ground across the map: strength, and height of the ground it falls on. */

@@ -2,7 +2,7 @@
 import type { Material, WebGLProgramParametersWithUniforms } from 'three';
 import { COLD, NEVE } from '../world/neve';
 import { AIR, LIGHT, SKY_GLSL, skyUniforms, UNDER, uNoise } from './light';
-import { SNOW, SNOW_GLSL } from './snowLie';
+import { SNOW, SNOW_GLSL, TOWN, TOWN_GLSL } from './snowLie';
 
 export interface OpenAirOptions {
   /** Share of the snow that stays lying, more than 1 where it sticks to slopes too; and of the rain that soaks in. */
@@ -20,10 +20,10 @@ export interface OpenAirOptions {
   glows?: boolean;
   /** Whether cars may stand on it, and keep the light off. */
   stood?: boolean;
-  /** The land itself, where the snow lies deep enough to have a shape; see snow.ts. Its shader has to know `vnoise`. */
-  drifts?: boolean;
-  /** A road that is driven on all winter: snow pressed hard, with ruts in it. Needs the same. */
-  packed?: boolean;
+  /** The land itself, where the snow lies deep enough to have a shape; see snow.ts. Its shader has to know `vnoise`. In a city it lies otherwise. */
+  drifts?: boolean | 'town';
+  /** A road that is driven on all winter: snow pressed hard, with ruts in it. Needs the same. Or a street or pavement of a city, a bridge, or the paint on one. */
+  packed?: boolean | 'street' | 'deck' | 'paint';
 }
 
 /** Heights in the lamp map go up this many metres from its floor. */
@@ -32,6 +32,7 @@ export const LAMP_RISE = 260;
 const DECLARE = /* glsl */ `
 uniform float uWet;
 uniform float uSnow;
+uniform float uCity;
 uniform float uLamps;
 uniform sampler2D uLampMap;
 uniform vec4 uLampBox;
@@ -122,7 +123,11 @@ const surface = (snow: number, soak: number): string => /* glsl */ `
       snow > 1
         ? `// Boughs that have carried it all winter have shaken most of it off again: it lies on them here and there.
     float held = texture2D(uNoise, vec2(airAt.x + airAt.z * 0.7, airAt.y * 1.7) * 0.0052).r * 0.55 + texture2D(uNoise, vec2(airAt.x * 0.8 - airAt.z, airAt.y * 2.0) * 0.0137).r * 0.45;
-    lies *= mix(1.0, 0.7 * smoothstep(0.42, 0.66, held), winter(airAt));`
+    lies *= mix(1.0, 0.7 * smoothstep(0.42, 0.66, held), winter(airAt));
+    // Boughs in a city that it has just fallen on are white through and through, but for what the wind took.
+    lies = mix(lies, max(lies, 0.35 + 0.6 * smoothstep(0.3, 0.55, held)), uCity * uSnow);
+    // And nothing on them is as green as in summer.
+    diffuseColor.rgb = mix(diffuseColor.rgb, dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1)) * vec3(1.02, 0.96, 0.88), 0.8 * uCity * uSnow);`
         : ''
     }
     diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.8, 0.84, 0.9), lies * white * ${snow < 1 ? '0.8' : '0.94'});
@@ -212,6 +217,81 @@ const PACKED = /* glsl */ `
       airPacked = white;
       airShade = vec3(0.66, 0.78, 0.82);
     }
+  }
+`;
+
+/** The same in a city, where it is trodden, dug into and thrown about. */
+const DRIFTS_TOWN = /* glsl */ `
+  float deep = uSnow * smoothstep(0.42, 0.68, airFlat);
+  float crest = 0.5;
+  float thin = 0.0;
+  if (deep > 0.0) {
+    vec2 p = airAt.xz;
+    float eye = length(vViewPosition);
+    float fine = 1.0 - smoothstep(25.0, 90.0, eye);
+    float known = townKnown(p);
+    vec4 far = vec4(4.0, 0.0, 0.8, 0.0);
+    float e = 0.09 + eye * 0.004;
+    vec4 m = mix(far, townMap(p), known);
+    float h = townTop(p, m, fine);
+    vec2 lean = vec2(h - townTop(p + vec2(e, 0.0), mix(far, townMap(p + vec2(e, 0.0)), known), fine),
+                     h - townTop(p + vec2(0.0, e), mix(far, townMap(p + vec2(0.0, e)), known), fine)) / e;
+    float close = 1.0 - smoothstep(6.0, 28.0, eye);
+    if (close > 0.0) {
+      float c = vnoise(p * 4.7) * 0.03 + vnoise(p * 12.0 + 3.0) * 0.012;
+      lean += close * vec2(c - vnoise(p * 4.7 + vec2(0.23, 0.0)) * 0.03 - vnoise(p * 12.0 + vec2(3.588, 3.0)) * 0.012,
+                           c - vnoise(p * 4.7 + vec2(0.0, 0.23)) * 0.03 - vnoise(p * 12.0 + vec2(3.0, 3.588)) * 0.012) / 0.049;
+    }
+    normal = normalize(normal + mat3(viewMatrix) * vec3(lean.x, 0.0, lean.y) * deep);
+    crest = townLump(p, fine);
+    vec3 white_ = mix(vec3(0.82, 0.845, 0.88), vec3(0.9, 0.9, 0.9), smoothstep(0.25, 0.75, vnoise(p * 0.33) * 0.6 + vnoise(p * 1.7 + 5.0) * 0.4));
+    // What was thrown there from the street brought its dirt along.
+    float dirt = (1.0 - smoothstep(0.0, 1.3, m.r)) * m.g * (0.25 + 0.75 * vnoise(p * 1.3 + 9.0));
+    white_ = mix(white_, vec3(0.42, 0.4, 0.38), 0.62 * dirt);
+    diffuseColor.rgb = mix(diffuseColor.rgb, white_ * min(vCloud, 1.0), deep * smoothstep(0.02, 0.1, m.b + m.g));
+    thin = deep * 0.5 * smoothstep(0.4, 0.8, crest);
+  }
+`;
+
+/** Under a grey sky nothing throws a shadow: only that hollows see less of it tells them from the crests. */
+const HOLLOWS =
+  'reflectedLight.indirectDiffuse *= mix(1.0, mix(0.76, 1.14, smoothstep(0.12, 0.6, crest)), deep);';
+
+/** A street in the snow: bare and wet where the wheels run, slush between them; and pavements that were shovelled and trodden. */
+const STREET = (kind: 'street' | 'deck' | 'paint'): string => /* glsl */ `
+  if (uCity * uSnow > 0.0) {
+    vec2 p = airAt.xz;
+    float eye = length(vViewPosition);
+    // The map only says what lies on the ground.
+    float known = ${kind === 'deck' ? '0.0' : 'townKnown(p)'};
+    float e = ${kind === 'deck' ? '-4.0' : 'townMap(p).r'};
+    float tar = ${kind === 'paint' ? '0.0' : '1.0 - smoothstep(0.23, 0.29, dot(vColor.rgb, vec3(0.3, 0.5, 0.2)))'};
+    float road = ${kind === 'paint' ? '1.0' : 'max(tar, known * smoothstep(-0.2, -0.7, e))'};
+    float grit = vnoise(p * 2.1) * 0.5 + vnoise(p * 6.3 + 2.0) * 0.5;
+    float wide = vnoise(p * 0.13 + 5.0) * 0.6 + vnoise(p * 0.55 + 1.0) * 0.4;
+    // Two ruts to a lane, counted from the kerb.
+    float lane = -e - 0.25 + (vnoise(p * 0.09) - 0.5) * 0.5;
+    vec2 off = (vec2(mod(lane, 3.3)) - vec2(0.85, 2.4)) / 0.42;
+    vec2 ruts = exp(-off * off) * smoothstep(0.1, 0.6, lane) * (1.0 - smoothstep(8.5, 10.0, lane));
+    float rut = max(ruts.x, ruts.y) * known + 0.45 * (1.0 - known);
+    float bare = smoothstep(0.34, 0.62, rut * 0.85 + (wide - 0.5) * 0.7 + (grit - 0.5) * 0.35);
+    vec3 slush = mix(vec3(0.36, 0.37, 0.39), vec3(0.72, 0.74, 0.78), smoothstep(0.25, 0.75, grit * 0.6 + wide * 0.55 - 0.1));
+    // White as it fell along the kerb, where nobody drives.
+    slush = mix(slush, vec3(0.8, 0.82, 0.86), smoothstep(-0.9, 0.1, e) * known * 0.7);
+    vec3 street = mix(slush, diffuseColor.rgb * mix(0.72, 0.5, tar), bare * mix(0.7, 0.94, tar));
+    // Where people walk it is grey and thin, along the walls it is as it fell.
+    float trod = smoothstep(0.4, 0.62, vnoise(p * 0.31 + 3.0) * 0.5 + vnoise(p * 1.1) * 0.3 + vnoise(p * 3.4) * 0.2);
+    vec3 walked = mix(mix(vec3(0.74, 0.77, 0.82), vec3(0.87, 0.88, 0.9), grit), mix(diffuseColor.rgb * 0.7, vec3(0.55, 0.56, 0.59), 0.45), trod * 0.8);
+    float flat_ = smoothstep(0.5, 0.8, airFlat) * uSnow;
+    diffuseColor.rgb = mix(diffuseColor.rgb, mix(walked, street, road) * vCloud, flat_);
+    float cover = mix(1.0 - 0.8 * trod, 1.0 - bare, road) * flat_;
+    grainRough = mix(grainRough, mix(0.85, 0.3, bare * road), flat_);
+    grainOpen = mix(grainOpen, 1.0, cover);
+    float g0 = vnoise(p * 3.1);
+    vec2 lean = vec2(g0 - vnoise(p * 3.1 + vec2(0.3, 0.0)), g0 - vnoise(p * 3.1 + vec2(0.0, 0.3))) * (1.0 - smoothstep(15.0, 60.0, eye));
+    normal = normalize(normal + mat3(viewMatrix) * vec3(lean.x, 0.0, lean.y) * cover);
+    airIce = bare * road * flat_ * 0.4;
+    airPacked = cover;
   }
 `;
 
@@ -314,6 +394,7 @@ export function openAir<T extends Material>(material: T, options: OpenAirOptions
     drifts = false,
     packed = false,
   } = options;
+  const [neve, town] = [drifts === true || packed === true, drifts === 'town' || typeof packed === 'string'];
   const own = material.onBeforeCompile.bind(material);
   // Asked for now, while it still tells this material's own changes from another's.
   const key = material.customProgramCacheKey();
@@ -324,7 +405,8 @@ export function openAir<T extends Material>(material: T, options: OpenAirOptions
       sheen || gloss ? skyUniforms() : AIR,
       { uNoise },
       rough || drifts ? { uSunDir: { value: LIGHT.sunDir } } : {},
-      drifts || packed ? SNOW : {},
+      neve ? SNOW : {},
+      town ? TOWN : {},
     );
     const noise = shader.fragmentShader.includes('uniform sampler2D uNoise')
       ? ''
@@ -332,13 +414,13 @@ export function openAir<T extends Material>(material: T, options: OpenAirOptions
     shader.fragmentShader = shader.fragmentShader
       .replace(
         'void main() {',
-        `${noise}${DECLARE}${gloss ? 'uniform vec3 uDay;\n' : ''}${sheen || gloss ? SKY_GLSL : rough || drifts ? 'uniform vec3 uSunDir;\n' : ''}${drifts || packed ? SNOW_GLSL : ''}\nvoid main() {`,
+        `${noise}${DECLARE}${gloss ? 'uniform vec3 uDay;\n' : ''}${sheen || gloss ? SKY_GLSL : rough || drifts ? 'uniform vec3 uSunDir;\n' : ''}${neve ? SNOW_GLSL : ''}${town ? TOWN_GLSL : ''}\nvoid main() {`,
       )
       .replace(
         '#include <normal_fragment_maps>',
         `#include <normal_fragment_maps>
         ${surface(snow, soak)}
-        ${drifts ? DRIFTS : ''}${packed ? PACKED : ''}
+        ${drifts ? (town ? DRIFTS_TOWN : DRIFTS) : ''}${packed ? (town ? STREET(packed as 'street') : PACKED) : ''}
         ${
           glows
             ? `#ifdef USE_COLOR_ALPHA
@@ -360,7 +442,7 @@ export function openAir<T extends Material>(material: T, options: OpenAirOptions
             : ''
         }
         ${sheen || gloss || rough || drifts ? SUNLIT : ''}
-        ${drifts ? DRIFTS_LIT : ''}${packed ? 'reflectedLight.indirectDiffuse *= mix(vec3(1.0), airShade, airPacked);' : ''}
+        ${drifts ? DRIFTS_LIT : ''}${drifts && town ? HOLLOWS : ''}${packed ? 'reflectedLight.indirectDiffuse *= mix(vec3(1.0), airShade, airPacked);' : ''}
         ${rough ? ROUGH(!sheen && gloss !== 'paint') : ''}
         if (uLamps > 0.0) {
           reflectedLight.directDiffuse += diffuseColor.rgb * lamplight(airAt, normal, airUp)${drifts ? ' * (1.0 - 0.8 * deep)' : packed ? ' * (1.0 - 0.62 * airPacked)' : ''};
