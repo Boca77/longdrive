@@ -28,6 +28,16 @@ export const HOLLOW = 16384;
  * and the old plaster coming off beside it.
  */
 export const OWNERS = 32768;
+/**
+ * And for a pane that lies in a real opening: the same room as the wall would show at that place, with its curtains and
+ * its lamp, but no frame, no shutter and no reveal, for those have been built round it.
+ */
+export const OPEN = 131072;
+/**
+ * And for houses that are built out from close by: the luck of the house, that decides on the colour of its frames and
+ * whether it has shutters, is then drawn in a way that gives the same number here, see `luckOf` in `fittings.ts`.
+ */
+export const STEADY = 65536;
 
 /** Width of a bay in metres, by style. */
 export const BAYS = [1.9, 2.7, 3, 4.2, 2.3, 4.2, 4] as const;
@@ -87,8 +97,41 @@ export class FacadeBuilder {
     }
   }
 
+  /**
+   * A piece of a wall, so that something can be cut out of it: what is painted on the piece is what `band` would have
+   * there. `bays` and `floors` say where it lies in the grid, `size` how wide a bay is, how high a storey, and at
+   * which storey the whole wall ends.
+   */
+  piece(
+    at: Frame,
+    [a, b]: readonly [Spot, Spot],
+    y1: number,
+    bays: readonly [number, number],
+    floors: readonly [number, number],
+    size: readonly [number, number, number],
+    style: number,
+    seed: number,
+    c: Rgb,
+  ): void {
+    const start = this.pos.length / 3;
+    for (const [i, { p, n }] of [a, b].entries())
+      for (const [j, y] of [p[1], y1].entries()) {
+        this.pos.push(at.x + p[0] * at.cos - p[2] * at.sin, at.y + y, at.z + p[0] * at.sin + p[2] * at.cos);
+        this.nor.push(n[0] * at.cos - n[2] * at.sin, n[1], n[0] * at.sin + n[2] * at.cos);
+        this.col.push(c[0], c[1], c[2], 1);
+        this.face.push(bays[i as 0 | 1], floors[j as 0 | 1], style, seed);
+        this.size.push(...size);
+      }
+    this.idx.push(start, start + 2, start + 3, start, start + 3, start + 1);
+  }
+
   get empty(): boolean {
     return this.idx.length === 0;
+  }
+
+  /** Corners of triangles so far, to know later which of them belong to what. */
+  get corners(): number {
+    return this.idx.length;
   }
 
   build(): BufferGeometry {
@@ -127,12 +170,18 @@ float paneKeep = 0.0;
 {
   // Whole numbers, so that no two pixels of a room disagree.
   float style = floor(vFace.z + 0.5);
-  float flats = step(32767.5, vFace.w);
-  float hollow = step(16383.5, vFace.w - flats * 32768.0);
-  float marks = vFace.w - flats * 32768.0 - hollow * 16384.0;
+  float open_ = step(131071.5, vFace.w);
+  float steady = step(65535.5, vFace.w - open_ * 131072.0);
+  float marks = vFace.w - open_ * 131072.0 - steady * 65536.0;
+  float flats = step(32767.5, marks);
+  marks -= flats * 32768.0;
+  float hollow = step(16383.5, marks);
+  marks -= hollow * 16384.0;
   float plain = step(8191.5, marks);
   float panels = step(4095.5, marks - plain * 8192.0);
-  float seed = (floor(marks + 0.5) - panels * 4096.0 - plain * 8192.0) * 0.371;
+  float seed = floor(marks + 0.5) - panels * 4096.0 - plain * 8192.0;
+  // Small, and without a remainder, so that the graphics card has no rounding of its own to add.
+  seed = steady > 0.5 ? (seed - 211.0 * floor((seed + 0.5) / 211.0)) * 0.25 : seed * 0.371;
   vec2 room = floor(vFace.xy);
   vec2 f = vFace.xy - room;
   vec2 px = fwidth(vFace.xy);
@@ -151,7 +200,7 @@ float paneKeep = 0.0;
   float sunOn = dot(uSunDir, n0);
   vec2 sunSlant = vec2(dot(uSunDir, along), uSunDir.y) / max(sunOn, 0.08);
 
-  float house = fract(sin(seed * 12.9898) * 43758.5453);
+  float house = steady > 0.5 ? hash12(vec2(seed, 7.0)) : fract(sin(seed * 12.9898) * 43758.5453);
   // Left, right, bottom and top of the glass within its bay.
   vec4 r = style < 0.5 ? vec4(0.035, 0.965, 0.2, 0.975)
          : style < 1.5 ? vec4(0.27, 0.73, 0.2, 0.8)
@@ -173,7 +222,7 @@ float paneKeep = 0.0;
   float share = style > 5.5 ? 0.0 : (min(r.y, 1.0) - max(r.x, 0.0)) * (r.w - r.z);
   vec2 e = max(px, vec2(0.004));
   float head = lintel(f.x, r, arch);
-  float opening = openAt(f, r, arch, e);
+  float opening = max(openAt(f, r, arch, e), open_);
 
   float h = hash12(room + seed * 17.3);
   float k = hash12(room.yx * 1.7 + seed * 5.1);
@@ -232,9 +281,9 @@ float paneKeep = 0.0;
 
   if (style < 5.5) {
     // --- The opening: how deep it is, and what of the way in one sees from here ---
-    float deep = (style < 0.5 ? 0.02 : style > 4.5 ? 0.22 : style > 2.5 ? 0.16 : 0.2 + 0.1 * house) * near;
+    float deep = (style < 0.5 ? 0.02 : style > 4.5 ? 0.22 : style > 2.5 ? 0.16 : 0.2 + 0.1 * house) * near * (1.0 - open_);
     vec2 at = f + slant * deep / size;
-    float glassy = openAt(at, r, arch, e);
+    float glassy = max(openAt(at, r, arch, e), open_);
     vec2 g = (at - r.xz) / max(r.yw - r.xz, vec2(0.01));
     if (style > 2.5 && style < 3.5) g.x = fract(at.x);
     vec2 whole = (r.yw - r.xz) * size;
@@ -411,11 +460,12 @@ float paneKeep = 0.0;
       bars = max(bars, door * max(step(b.y, 0.16), step(abs(b.x - 0.13), 0.018) * step(abs(b.y - 1.05), 0.28)));
       bars *= 1.0 - closed;
     }
+    bars *= 1.0 - open_;
     glass = mix(glass, framing, bars * near);
 
     // --- Roller shutters, part way down, in a box under the lintel ---
     float blind = 0.0;
-    if (style > 0.5 && style < 4.5 && whole.x > 0.85) {
+    if (style > 0.5 && style < 4.5 && whole.x > 0.85 && open_ < 0.5) {
       float has = step(0.35, fract(house * 7.7));
       float drop = has > 0.5 ? (k > 0.6 ? 1.0 - (k - 0.6) * 2.4 : 0.93) : 2.0;
       blind = smoothstep(drop - e.y, drop + e.y, g.y) * near;
@@ -549,6 +599,7 @@ const GLOW = /* glsl */ `
 {
   // A whole number again, or some pixels of a pane would mirror what the next house sees.
   float number = floor(vFace.w + 0.5);
+  number -= step(131071.5, number) * 131072.0;
   vec3 look = normalize(airAt - cameraPosition);
   vec3 up = viewMatrix[1].xyz;
   // The normal back in world space, to look up the sky that the glass mirrors.

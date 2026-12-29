@@ -114,6 +114,10 @@ function posts(g: GeoBuilder, b: Balcony, y0: number, y1: number, each: number, 
 
 /** Paint that is as green as a hedge would be given leaves, see `ROOFS` in materials.ts. */
 const paint = (c: Rgb): Rgb => [c[0], c[1], Math.max(c[2], c[1] / 1.22)];
+/** The same for boards and the like, of which the yellow ones may stay as yellow as they are. */
+export function dyed(c: Rgb): Rgb {
+  return c[1] > c[0] * 1.1 ? paint(c) : c;
+}
 
 /** The slab, the rail on it and all that. `fine` if it is low enough for anyone to count the bars. */
 export function balcony(g: GeoBuilder, of: Balcony, kind: Rail, fine = true): void {

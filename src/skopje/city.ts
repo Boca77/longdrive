@@ -67,8 +67,10 @@ interface Part {
   ground: Mesh;
   paint: DataTexture;
   casts: Mesh[];
-  /** What only shows from close by, in small squares: each with its middle. */
-  cells: { mesh: Mesh; x: number; z: number }[];
+  /** What only shows from close by, in small squares: each with its number, its middle, and whether it is walls. */
+  cells: { mesh: Mesh; i: number; x: number; z: number; walls: boolean }[];
+  /** The walls of a body, and which of them come and go, see `Shell.cuts`. */
+  shell?: { mesh: Mesh; cuts: Uint32Array };
 }
 
 /** From colours as they are on a screen to amounts of light. */
@@ -401,8 +403,31 @@ export class City {
     for (const c of s.skin?.cells ?? []) {
       const d = Math.hypot(Math.max(0, Math.abs(c.x - x) - half), Math.max(0, Math.abs(c.z - z) - half));
       c.mesh.visible = d < this.fine;
-      c.mesh.castShadow = d < Math.min(this.shade, this.fine * 0.5);
+      // Walls take the place of others that would.
+      c.mesh.castShadow = d < (c.walls ? this.shade : Math.min(this.shade, this.fine * 0.5));
     }
+    this.swap(s);
+  }
+
+  /** Takes away the plain walls of houses wherever those with real windows are to be seen. */
+  private swap(s: Square): void {
+    if (!s.body?.shell) return;
+    const { mesh, cuts } = s.body.shell;
+    const { geometry } = mesh;
+    const near = new Set(
+      (s.skin?.up ? s.skin.cells : []).filter((c) => c.walls && c.mesh.visible).map((c) => c.i),
+    );
+    const { panes } = this.paints;
+    geometry.clearGroups();
+    mesh.material = panes;
+    if (!near.size) return;
+    let from = 0;
+    for (let i = 0; i <= CELLS * CELLS; i++) {
+      if (i < CELLS * CELLS && !near.has(i)) continue;
+      if (cuts[i]! > from) geometry.addGroup(from, cuts[i]! - from, 0);
+      from = cuts[i + 1] ?? 0;
+    }
+    mesh.material = [panes];
   }
 
   private async begin(s: Square, task: 'body' | 'skin'): Promise<void> {
@@ -483,8 +508,9 @@ export class City {
   private raise(s: Square, b: Body): void {
     const group = still(new Group());
     const { ground, paint } = this.ground(group, b.ground, b.paint, COARSE);
+    const shell = this.mesh(group, b.panes, this.paints.panes);
     const casts = [
-      this.mesh(group, b.panes, this.paints.panes),
+      shell,
       this.mesh(group, b.solid, this.paints.solid),
       this.mesh(group, b.decks, this.paints.decks),
     ].filter((m) => m !== null);
@@ -492,6 +518,7 @@ export class City {
     for (const w of b.springs) for (const m of createFountains(w)) group.add(m);
     ground.visible = !s.skin?.up;
     s.body = { group, up: false, ground, paint, casts, cells: [] };
+    if (shell) s.body.shell = { mesh: shell, cuts: b.cuts };
     s.plants = b.plants;
     s.plan = b.plan;
     this.group.add(group);
@@ -508,11 +535,14 @@ export class City {
     this.mesh(group, k.paved, this.paints.paved, 1);
     this.mesh(group, k.painted, this.paints.painted, 2);
     this.mesh(group, k.marks, this.paints.painted, 2);
-    const cells = k.trim.flatMap((bare, i) => {
-      const mesh = this.mesh(group, bare, this.paints.solid);
-      const at = (n: number): number => ((n + 0.5) / CELLS - 0.5) * TILE;
-      return mesh ? [{ mesh, x: s.x + at(i % CELLS), z: s.z + at(Math.floor(i / CELLS)) }] : [];
-    });
+    const cells = [k.trim, k.walls].flatMap((parts, walls) =>
+      parts.flatMap((bare, i) => {
+        const mesh = this.mesh(group, bare, walls ? this.paints.panes : this.paints.solid);
+        const at = (n: number): number => ((n + 0.5) / CELLS - 0.5) * TILE;
+        const [x, z] = [s.x + at(i % CELLS), s.z + at(Math.floor(i / CELLS))];
+        return mesh ? [{ mesh, i, x, z, walls: walls > 0 }] : [];
+      }),
+    );
     s.skin = { group, up: false, ground, paint, casts: [], cells };
     this.foundry.expect(k.casts);
     this.crowd.put(s.id + SKINS, k.casts);
@@ -520,6 +550,7 @@ export class City {
     this.world.lay(s.id, k, k.hard);
     this.dispatch(s.skin, () => {
       if (s.body) s.body.ground.visible = false;
+      this.swap(s);
       this.distance.show(s.id, true);
     });
     this.dim(s);
@@ -538,6 +569,7 @@ export class City {
       this.world.lift(s.id);
       this.crowd.drop(s.id + SKINS);
       if (s.body) s.body.ground.visible = true;
+      this.swap(s);
     } else {
       this.world.unsettle(s.id);
       this.crowd.drop(s.id);

@@ -26,6 +26,8 @@ export interface Grid {
   door?: number;
   /** Whether there is a frame round each window. */
   framed?: boolean;
+  /** The middles of the ways in, where nothing may hang. */
+  gates?: readonly number[];
 }
 
 const TIN = rgb(0xb9b9b4);
@@ -37,16 +39,24 @@ const BLACK = rgb(0x232425);
 const DISH = rgb(0xd6d5d0);
 const LEAVES = [0x4d6b2f, 0x5c7a35, 0x3f5c2c].map(rgb);
 const BLOOMS = [0xc23a3a, 0xd96a8a, 0xe0b23c, 0xefe9e0].map(rgb);
-const CLOTHES = [0xe9e6df, 0x3f6d94, 0xa83a35, 0x5a5e66, 0xd9c7a0, 0x6f8f7a, 0x2c3440, 0xc98aa0].map(rgb);
+const CLOTHES = [0xe9e6df, 0x3f6d94, 0xa83a35, 0x5a5e66, 0xd9c7a0, 0x6f8f8c, 0x2c3440, 0xc98aa0].map(rgb);
 
 const fract = (v: number): number => v - Math.floor(v);
 
-/** The same as `hash12` of the shaders. */
-function luckOf(x: number, y: number): number {
-  let [a, b, c] = [fract(x * 0.1031), fract(y * 0.1031), fract(x * 0.1031)];
-  const d = a * (b + 33.33) + b * (c + 33.33) + c * (a + 33.33);
-  [a, b, c] = [a + d, b + d, c + d];
-  return fract((a + b) * c);
+/** The same as `hash12` of the shaders, with as many digits as they have. */
+export function luckOf(x: number, y: number): number {
+  const { fround } = Math;
+  const [a, b] = [x, y].map((v) => fround(fract(fround(fround(v) * fround(0.1031)))));
+  // Three numbers in the shader, of which the last is the first again.
+  const [p, q] = [fround(a! * fround(b! + fround(33.33))), fround(b! * fround(a! + fround(33.33)))];
+  const d = fround(fround(p + q) + fround(a! * fround(a! + fround(33.33))));
+  return fract(fround(fround(fround(a! + d) + fround(b! + d)) * fround(a! + d)));
+}
+
+/** What the shader makes of the number of a house whose panes are `STEADY`, and its luck, see `facade.ts`. */
+export const ownOf = (seed: number): number => (seed % 211) * 0.25;
+export function houseLuck(seed: number): number {
+  return luckOf(ownOf(seed), 7);
 }
 
 /** A tube with six sides that stands upright in front of a wall. */
@@ -229,12 +239,15 @@ export function plumbed(g: GeoBuilder, w: Grid, busy: number): void {
   if (long < 5) return;
   const some = (n: number): number => hash2(seed * 5 + n, k * 13 + Math.round(long), 71);
   const c = some(1) < 0.4 ? ZINC : some(1) < 0.75 ? shade(w.wall, 0.86) : rgb(0x6e4a3a);
-  const n = Math.max(1, Math.round(long / 24));
+  // Before shops they run down at an end only, and boxes would stand in front of the window.
+  const shops = foot > 2;
+  const n = shops ? 1 : Math.max(1, Math.round(long / 24));
   for (let i = 0; i < n; i++) {
     const u =
       n > 1
         ? ((i + 0.5) / n - 0.5) * long + 0.5 * (long / n) - 0.25
         : (some(2) < 0.5 ? -1 : 1) * (long / 2 - 0.22);
+    if (w.gates?.some((e) => Math.abs(e - u) < 1.5)) continue;
     pipe(g, u, 0.35 - foot, top - 0.25, 0.1, 0.05, c);
     // The hopper under the gutter, the clamps, and the shoe that lets it out onto the pavement.
     g.box(u - 0.12, top - 0.32, 0.01, u + 0.12, top - 0.06, 0.22, c, { bottom: true });
@@ -256,8 +269,9 @@ export function plumbed(g: GeoBuilder, w: Grid, busy: number): void {
     g.beam([a, y, 0.025], [a + 0.04, 0.3 - foot, 0.025], 0.011, BLACK);
     g.beam([b, y, 0.025], [b, top - 0.4, 0.025], 0.011, BLACK);
   }
-  if (some(4) < 0.5) {
-    const u = (some(5) - 0.5) * (long - 2.5);
+  const place = (some(5) - 0.5) * (long - 2.5);
+  if (some(4) < 0.5 && !shops && !w.gates?.some((e) => Math.abs(e - place) < 1.8)) {
+    const u = place;
     const y = 0.6 - foot;
     const grey = some(6) < 0.5 ? rgb(0xa9aca8) : rgb(0xd6d1c4);
     g.box(u - 0.3, y, 0, u + 0.3, y + 0.85, 0.17, grey, { bottom: true });

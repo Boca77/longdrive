@@ -1,33 +1,14 @@
 /** Where Skopje goes shopping, and the tall houses everybody finds their way by. */
 import { hash2 } from '../core/math';
 import { BLANK, PANELS } from '../render/city/facade';
-import { frame, type P3, type Rgb, rgb, shade } from '../render/geo';
+import { frame, type P3, rgb, shade } from '../render/geo';
+import { dyed } from './balcony';
 import { diamond, forza, graphite, ragusa, ramstore, towers } from './cyril';
+import { buildMall, type Mall } from './mall';
 import { type Builder, CREAM, onWalls } from './masonry';
-import { type Plot, walls, type Yard } from './raise';
+import type { Plot, Yard } from './raise';
 import { cityMall, vero } from './shopping';
-import { signOn } from './signs';
 import type { Rings } from './tile';
-
-/** What covers the walls above the ground floor. */
-type Skin = 'fins' | 'panels' | 'bands' | 'facets' | 'zebra' | 'plain';
-
-interface Mall {
-  skin: Rgb;
-  more: Rgb;
-  cover: Skin;
-  sign: string;
-  ink: Rgb;
-  /** What the sign is written on. */
-  board: Rgb;
-  /** Places in front of the doors. */
-  doors: readonly (readonly [number, number])[];
-  /** The windows upstairs, if there are any, see `TowerStyle`. */
-  style?: number;
-  floors?: number;
-  /** How wide the front with the doors is. */
-  wide?: number;
-}
 
 const GLAZED = rgb(0x8fb0bd);
 const ROOF = rgb(0xc9c8c3);
@@ -44,21 +25,6 @@ const inside = ([r]: Rings, x: number, z: number): boolean => {
   }
   return odd;
 };
-
-/** The wall that is nearest to a place, and how far along it that is. */
-function wallAt(p: Plot, [x, z]: readonly [number, number], wide: number) {
-  let best = { far: Infinity, u: 0, w: walls(p.rings)[0]! };
-  for (const w of walls(p.rings)) {
-    if (w.long < 7) continue;
-    const [dx, dz] = [(w.b[0] - w.a[0]) / w.long, (w.b[1] - w.a[1]) / w.long];
-    const room = Math.max(0, (w.long - wide) / 2);
-    const s = (x - w.a[0]) * dx + (z - w.a[1]) * dz - w.long / 2;
-    const u = Math.min(room, Math.max(-room, s));
-    const far = Math.hypot(w.a[0] + dx * (u + w.long / 2) - x, w.a[1] + dz * (u + w.long / 2) - z);
-    if (far < best.far) best = { far, u, w };
-  }
-  return best;
-}
 
 /** What stands about on a large level roof: machines that cool the halls below, and strips of glass. */
 export function rooftop(y: Yard, p: Plot, top: number, light: boolean): void {
@@ -150,15 +116,6 @@ function cover(y: Yard, p: Plot, m: Mall, lo: number, hi: number): void {
           shade(m.skin, 0.72),
         );
       }
-    } else if (m.cover === 'bands') {
-      const rows = Math.max(1, m.floors ?? 1);
-      for (let j = 0; j <= rows; j++) {
-        const h = lo + ((hi - lo) * j) / rows;
-        g.box(a - 0.35, h - 0.45, 0, b + 0.35, h + 0.5, 0.75, j === rows ? m.more : m.skin, {
-          bottom: true,
-          base: shade(m.skin, 0.86),
-        });
-      }
     } else if (m.cover === 'facets') {
       const n = Math.max(1, Math.round(long / 4.6));
       const rows = Math.max(1, Math.round((hi - lo) / 4.4));
@@ -195,78 +152,18 @@ function cover(y: Yard, p: Plot, m: Mall, lo: number, hi: number): void {
   });
 }
 
-/** The front one comes in by: glass as high as the house, in a frame, with the name over it. */
-function front(y: Yard, p: Plot, m: Mall, at: readonly [number, number], foot: number): void {
-  const wide = m.wide ?? 20;
-  const { w, u } = wallAt(p, at, wide);
-  const half = Math.min(wide, w.long) / 2;
-  const angle = Math.atan2(w.b[1] - w.a[1], w.b[0] - w.a[0]);
-  const [mx, mz] = [(w.a[0] + w.b[0]) / 2 + Math.cos(angle) * u, (w.a[1] + w.b[1]) / 2 + Math.sin(angle) * u];
-  const g = y.solid;
-  const here = frame(mx, foot, mz, angle);
-  const top = p.top - foot + 3.4;
-  const letters = 3.6;
-  g.at = here;
-  for (const s of [-1, 1]) g.box(s * half - 0.45, -1, -2, s * half + 0.45, top, 1.9, m.more);
-  g.box(-half, top - letters, -2, half, top, 1.9, m.board, { bottom: true });
-  g.box(-half - 0.45, top, -2.1, half + 0.45, top + 0.45, 2.1, m.more);
-  g.box(-half - 1, 4, 0.2, half + 1, 4.4, 5.2, WHITE, { bottom: true });
-  for (const s of [-0.75, 0.75]) g.cylinder(s * half, -0.6, 4.6, 0.16, 4, 0.16, 8, SLATE, { cap: false });
-  // The doors stand in a darker field.
-  for (let i = -2; i < 2; i++)
-    g.quad(
-      [i * 1.8 + 0.1, 0.05, 1.62],
-      [i * 1.8 + 1.7, 0.05, 1.62],
-      [i * 1.8 + 1.7, 2.7, 1.62],
-      [i * 1.8 + 0.1, 2.7, 1.62],
-      SLATE,
-    );
-  g.box(-half, -1, 0, half, 0.04, 2.6, shade(ROOF, 0.9));
-  g.reset();
-  const spot = (a: number, b: number): { p: P3; n: P3 } => ({ p: [a, b, 1.55], n: [0, 0, 1] });
-  y.panes.band(
-    here,
-    [spot(-half, 0), spot(half, 0)],
-    [spot(-half, top - letters), spot(half, top - letters)],
-    1,
-    4,
-    0,
-    5,
-    GLAZED,
-  );
-  signOn(g, { x: mx, y: foot + top - letters, z: mz, angle, out: 1.95 }, m.sign, half * 1.8, letters, m.ink);
-}
-
 const mall =
   (m: Mall): Builder =>
   (y, p) => {
-    const foot = p.high + 0.1;
-    const base = Math.min(5, (p.top - foot) * 0.45);
-    y.stop(p);
-    y.round(p.rings, p.low - 0.6, foot, 0, 1, BLANK, 3, SLATE);
-    y.round(p.rings, foot, foot + base, 1, 2, 0, 5, GLAZED);
-    y.round(p.rings, foot + base, p.top, 1, 1 + (m.floors ?? 1), m.style ?? BLANK, 5, m.skin);
-    onWalls(y, p.rings, 1, (g, long) => {
-      g.box(-long / 2, foot + base - 0.3, 0, long / 2, foot + base + 0.25, 0.4, shade(m.skin, 0.8), {
-        bottom: true,
-      });
-      const n = Math.floor(long / 8.4);
-      for (let i = 1; i < n; i++)
-        g.box(
-          -long / 2 + (i * long) / n - 0.3,
-          foot - 0.5,
-          0,
-          -long / 2 + (i * long) / n + 0.3,
-          foot + base,
-          0.25,
-          shade(m.skin, 0.92),
-        );
-    });
-    cover(y, p, m, foot + base, p.top);
-    y.round(p.rings, p.top, p.top + 1, 0, 1, BLANK, 3, m.cover === 'bands' ? m.more : shade(m.skin, 0.97));
-    y.cap(p.rings, p.top + 0.35, ROOF);
-    rooftop(y, p, p.top + 0.35, p.wide > 26);
-    for (const d of m.doors) front(y, p, m, d, foot);
+    // Paint as green as this would be drawn as leaves.
+    const own = { ...m, more: dyed(m.more), board: dyed(m.board) };
+    buildMall(
+      y,
+      p,
+      own,
+      (lo, hi) => cover(y, p, own, lo, hi),
+      () => rooftop(y, p, p.top + 0.35, p.wide > 26),
+    );
   };
 
 /** The four towers by the bypass, higher than anything else in the country: white from the street to the crown. */
