@@ -1,5 +1,6 @@
 import type { Plugin } from 'vite';
 import { defineConfig } from 'vitest/config';
+import { picker } from './tools/picker/serve.ts';
 
 /**
  * Link previews need the picture's full address. Netlify says what the site's main one is while
@@ -41,7 +42,7 @@ const early: Plugin = {
 export default defineConfig({
   // Relative URLs let the build run from any folder or static host.
   base: './',
-  plugins: [site, early],
+  plugins: [site, early, picker],
   worker: { format: 'es' },
   build: {
     target: 'es2022',

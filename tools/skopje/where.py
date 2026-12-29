@@ -9,9 +9,13 @@ import json, math, os, sys
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.join(HERE, '..', '..')
 ID = os.environ.get('CITY') or 'skopje'
 _file = os.path.join(ROOT, 'src', 'cities', f'{ID}.json')
+# Those that were picked on the map, see `tools/picker`.
+if not os.path.exists(_file): _file = os.path.join(ROOT, 'src', 'cities', 'picked', f'{ID}.json')
 if not os.path.exists(_file): sys.exit(f'There is no city {ID}: {_file} is missing')
 CITY = json.load(open(_file, encoding='utf8'))
 SKOPJE = ID == 'skopje'
+# Made by itself out of one place on the map, with nothing in it that somebody has looked after.
+PICKED = CITY.get('picked', False)
 
 LON0, LAT0 = CITY['middle']['lon'], CITY['middle']['lat']
 # Metres in a degree. For Skopje some scripts have a rounded number of their own, and the finished files were made with it.

@@ -1,5 +1,5 @@
 /** Skopje as wheels, feet and cameras know it: only as much of it as has been loaded round about. */
-import { SKOPJE } from './where';
+import { CITY, SKOPJE } from './where';
 import { clamp } from '../core/math';
 import { boxCollider, circleCollider, type Collider, ColliderGrid } from '../world/colliders';
 import type { Dressing } from '../world/dressing';
@@ -482,6 +482,11 @@ export class SkopjeWorld extends World {
   }
 
   override spawn(id: SpawnId): Pose {
+    if (CITY.picked) {
+      const { starts } = CITY.picked;
+      const s = starts.find((o) => o.id === id) ?? starts[0]!;
+      return this.recover(s.x, s.z, s.yaw);
+    }
     const from = SKOPJE
       ? (FROM[id as keyof typeof FROM] ?? FROM.square)
       : (BAY_FROM[id as keyof typeof BAY_FROM] ?? BAY_FROM.union);

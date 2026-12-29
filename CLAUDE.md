@@ -76,6 +76,8 @@ Examples to follow: `cyril.ts` (Ragusa, Diamond Mall, Ramstore), `zoofront.ts`, 
 
 ## A new city
 
+**The quick way:** `npm run dev`, then **+ New city** on the title screen (`tools/picker`): click on a map, choose 2 to 8 km, and it writes `src/cities/picked/<city>.json`, runs the general tools below and lists the city as a map. `python tools/picker/pick.py Ohrid 41.113 20.801 4` does the same. Such a city has its streets and outlines 1:1, but no landmarks; whatever is built by hand comes after, as below. What belongs to San Francisco alone stands behind `SAN_FRANCISCO`, and `PLASTER` in `where.ts` tells how plain houses look. For a city that is to be looked after by hand, begin with the steps below instead.
+
 All that is about one city only stands in one file, `src/cities/<city>.json`: the tools read it through `tools/skopje/where.py`, the game through `src/skopje/where.ts`. **Always set `CITY` for the tools: without it they write into `public/skopje`, and Skopje is overwritten.** The files of a city go to `public/<city>`, its downloads to `CITY_DATA`. San Francisco (`src/cities/san-francisco.json`) is the example to follow.
 
 ```sh

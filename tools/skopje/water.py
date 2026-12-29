@@ -3,6 +3,7 @@ import numpy as np, shapely
 from scipy import ndimage as nd
 from scipy.interpolate import interp1d
 from common import *
+from where import PICKED
 
 # What a city lies on: its river by name, or the sea and how high that stands.
 RIVER, SEA = CITY['water']['river'], CITY['water']['sea']
@@ -38,6 +39,7 @@ class Water:
     def __init__(self, ground):
         self.areas, self.lines = bodies()
         if SEA is not None: self.coast(ground); return
+        if not RIVER: self.inland(ground); return
         line = self.river = vardar(self.lines)
         rivers = [g for n, k, g in self.areas if k == 'river']
         # Where nobody has drawn its banks, the river is about as wide as it is elsewhere.
@@ -52,7 +54,7 @@ class Water:
         low = np.sort(banks, axis=0)[1:4].mean(axis=0)
         low = nd.gaussian_filter1d(nd.median_filter(low, 21), 14)
         level = (np.minimum.accumulate(low) + np.maximum.accumulate(low[::-1])[::-1]) / 2
-        self.s, self.at = s, level - DEEP['Вардар']
+        self.s, self.at = s, level - (DEEP['Вардар'] if SKOPJE else 2.6)
         self.still = [(k, g, float(np.percentile(ground(shapely.get_coordinates(g.boundary)), 25)) - (0.5 if k == 'still' else 0))
                       for n, k, g in self.areas if k != 'river']
         self.ground = ground
@@ -65,9 +67,18 @@ class Water:
         self.piers = shapely.union_all(piers) if piers else shapely.Polygon()
         frame = shapely.box(X0 - 4 * PAD, Z0 - 4 * PAD, X1 + 4 * PAD, Z1 + 4 * PAD)
         self.big = self.river = shapely.simplify(shapely.difference(sea, self.piers).intersection(frame), 0.3)
+        # A river that comes down from the hills is not as low as the sea: away from it the land beside it tells.
+        if PICKED: self.river = shapely.union_all([g for _, k, g in self.areas if k == 'sea']).intersection(frame)
         self.still = [(k, g, float(np.percentile(ground(shapely.get_coordinates(g.boundary)), 25)) - (0.5 if k == 'still' else 0))
                       for _, k, g in self.areas if k in ('still', 'pool') and g.intersects(frame)]
         self.ground = ground
+
+    def inland(self, ground):
+        """Where there is no river to speak of: what there is of streams lies a little below its banks, wherever it is."""
+        self.big = shapely.union_all([g for _, k, g in self.areas if k == 'river']); self.ground = ground
+        # Far off, so that nothing is as high as this.
+        self.river = shapely.LineString([(X0 - 9e5, Z0), (X0 - 9e5, Z1)]); self.s, self.at = np.array([0., 1.]), np.array([0., 0.])
+        self.still = [(k, g, float(np.percentile(ground(shapely.get_coordinates(g.boundary)), 25)) - (0.5 if k == 'still' else 0)) for _, k, g in self.areas if k != 'river']
 
     def level(self, xy):
         """Height of the river's surface nearest to a place."""

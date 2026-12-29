@@ -130,7 +130,9 @@ if __name__ == '__main__':
     else:
         # Without days in winter: as it was measured or counted, and between those as with the neighbours.
         high = np.array([r['num_floors'] or (r['height'] or 0) / 3.1 for r in hs.rows], float); known = np.flatnonzero((high > 0) & (hs.area > 40))
-        gap = high <= 0; high[gap] = np.median(high[known][cKDTree(hs.xy[known]).query(hs.xy[gap], k=5)[1]], 1)
+        gap = high <= 0
+        if not len(known): high[gap] = 2; gap[:] = False
+        if gap.any(): high[gap] = np.median(high[known][cKDTree(hs.xy[known]).query(hs.xy[gap], k=5)[1]], 1)
     say('floors', np.percentile(high, [10, 50, 90, 99, 99.9]).round(1))
     more, trees = planted(trees); say('planted', len(more), 'others', len(trees)); more = dict(planted=more.astype(np.float32)) if len(more) else {}
     np.savez_compressed(FILE, floors=high.astype(np.float32), roofs=tint, green=green, crowns=trees.astype(np.float32), **more); say('kept')

@@ -1,6 +1,12 @@
 /** Which map there is, told by where one starts from. */
-export const MAPS = ['riviera', 'skopje', 'san-francisco'] as const;
-export type MapId = (typeof MAPS)[number];
+import { latin } from '../skopje/latin';
+import { SETTINGS } from './kept';
+import { PICKED } from './picked';
+
+const MADE = ['riviera', 'skopje', 'san-francisco'] as const;
+/** Those above, or any that was picked on the map. */
+export type MapId = (typeof MADE)[number] | (string & {});
+export const MAPS: readonly MapId[] = [...MADE, ...PICKED.map((c) => c.id)];
 
 export const RIVIERA_SPAWNS = [
   'city',
@@ -53,16 +59,23 @@ export const SAN_FRANCISCO_SPAWNS = [
   'castro',
   'mission',
 ] as const;
-export const SPAWNS = [...RIVIERA_SPAWNS, ...SKOPJE_SPAWNS, ...SAN_FRANCISCO_SPAWNS] as const;
+
 export type RivieraSpawnId = (typeof RIVIERA_SPAWNS)[number];
 export type SkopjeSpawnId = (typeof SKOPJE_SPAWNS)[number];
 export type SanFranciscoSpawnId = (typeof SAN_FRANCISCO_SPAWNS)[number];
-export type SpawnId = (typeof SPAWNS)[number];
+export type SpawnId = RivieraSpawnId | SkopjeSpawnId | SanFranciscoSpawnId | (string & {});
+export const SPAWNS: readonly SpawnId[] = [
+  ...RIVIERA_SPAWNS,
+  ...SKOPJE_SPAWNS,
+  ...SAN_FRANCISCO_SPAWNS,
+  ...PICKED.flatMap((c) => c.starts.map((s) => s.id)),
+];
 
 export const MAP_NAMES: Record<MapId, string> = {
   riviera: 'Riviera',
   skopje: 'Skopje',
   'san-francisco': 'San Francisco',
+  ...Object.fromEntries(PICKED.map((c) => [c.id, c.name])),
 };
 export const SPAWN_NAMES: Record<SpawnId, string> = {
   city: 'City',
@@ -110,6 +123,7 @@ export const SPAWN_NAMES: Record<SpawnId, string> = {
   twinpeaks: 'Twin Peaks',
   castro: 'The Castro',
   mission: 'The Mission',
+  ...Object.fromEntries(PICKED.flatMap((c) => c.starts.map((s) => [s.id, latin(s.name)]))),
 };
 
 /** Where one starts on each map, the first of them unless somebody chooses another. */
@@ -117,12 +131,12 @@ export const SPAWNS_OF: Readonly<Record<MapId, readonly SpawnId[]>> = {
   riviera: RIVIERA_SPAWNS,
   skopje: SKOPJE_SPAWNS,
   'san-francisco': SAN_FRANCISCO_SPAWNS,
+  ...Object.fromEntries(PICKED.map((c) => [c.id, c.starts.map((s) => s.id)])),
 };
 
-export const mapOf = (from: SpawnId): MapId => MAPS.find((m) => SPAWNS_OF[m].includes(from)) ?? 'riviera';
+export const mapOf = (from: SpawnId): MapId => MAPS.find((m) => SPAWNS_OF[m]!.includes(from)) ?? 'riviera';
 
-/** Where settings are kept. The game's first name; it stays, or everybody would lose theirs. */
-export const SETTINGS = 'longdrive:settings:v1';
+export { SETTINGS };
 
 /** The map that will be driven on, told before anything else has been loaded. */
 export function savedMap(): MapId {

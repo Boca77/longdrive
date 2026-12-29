@@ -1,0 +1,131 @@
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  display: grid;
+  grid-template-columns: 1fr 340px;
+  height: 100vh;
+  margin: 0;
+  background: #2a1f33;
+  color: #fff3df;
+  font:
+    500 18px/1.35 'Barlow Condensed',
+    system-ui,
+    sans-serif;
+}
+
+#map {
+  background: #cfc7b8;
+}
+
+main {
+  padding: 20px;
+  overflow: auto;
+}
+
+a {
+  color: inherit;
+}
+
+#map a {
+  color: #0b5d8a;
+}
+
+h1 {
+  margin: 12px 0;
+  font-size: 34px;
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 21px;
+}
+
+form,
+section {
+  margin-bottom: 24px;
+}
+
+label {
+  display: block;
+  margin: 10px 0 4px;
+}
+
+.row {
+  display: flex;
+  gap: 8px;
+}
+
+.row > * {
+  flex: 1;
+  min-width: 0;
+}
+
+.row > button {
+  flex: none;
+}
+
+input,
+select,
+button {
+  width: 100%;
+  padding: 9px 12px;
+  border: 1px solid rgb(255 243 223 / 0.3);
+  border-radius: 10px;
+  background: rgb(255 243 223 / 0.08);
+  color: inherit;
+  font: inherit;
+}
+
+option {
+  color: #2a1f33;
+}
+
+.row > button {
+  width: auto;
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.primary {
+  margin-top: 16px;
+  border: 0;
+  background: #fff3df;
+  color: #2a1f33;
+}
+
+progress {
+  width: 100%;
+  margin-bottom: 12px;
+  accent-color: #f0b140;
+}
+
+pre {
+  overflow: auto;
+  max-height: 220px;
+  font-size: 13px;
+  white-space: pre-wrap;
+}
+
+.note {
+  opacity: 0.75;
+  font-size: 16px;
+}
+
+@media (max-width: 720px) {
+  body {
+    grid-template: 45vh 1fr / 1fr;
+  }
+}

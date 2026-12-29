@@ -18,6 +18,26 @@ The game says so beside the big map, and that must stay.
 
 The landmarks are built by hand in `src/skopje`, and the houses in the middle of the city, and many schools, hospitals, banks and offices elsewhere, after what was seen of them in photographs, written down house by house in `looks.ts`. The oldest of them were made after looking at photographs; the malls and Cevahir Sky City after their outlines and heights and what is commonly known of them. What is in `notable.ts` was measured in photographs on Mapillary, but for St Panteleimon at Nerezi, which follows its outline and descriptions. The benches there were built by hand after what can be seen in Google Street View (May 2025). The entrance to the City Park, with the fountain Lotos, follows the dossier on it by [HERA](https://hera.org.mk/wp-content/uploads/2026/02/lotus-fountain.pdf), the [Museum of Public Art](https://museumofpublicart.com/en/umetnicki-dela/fontana-lotos/) and pictures of the park in [Rizovska Atanasovska et al.](https://doisrpska.nub.rs/index.php/GSFUBL/article/view/6626) No photograph is part of the game.
 
+## Any other city, picked on a map
+
+```sh
+python3 -m venv tools/.venv && tools/.venv/bin/pip install -r tools/picker/requirements.txt    # once
+npm run dev                                                                                   # then: + New city
+```
+
+The page sends the place to `tools/picker/serve.ts`, which only `npm run dev` has and which only listens to this computer, and that runs `tools/picker/pick.py`:
+
+1. It works out the frame, the squares of heights and trees, and the zone from the place alone.
+2. It downloads Overture Maps, Terrain Tiles, tree heights and Sentinel-2, into `~/.cache/cruisetta/<city>` or `CITY_DATA`. What is there already for the same frame is not fetched again.
+3. `look.py` looks for the sea or the longest river, the lowest ground, the names of quarters, streets to start from and places worth finding, and adds them to `src/cities/picked/<city>.json`.
+4. It runs `seen.py`, `build.py`, `around.py`, `far.*`, `places.py` and `known.py`. With `MAPILLARY_TOKEN` set also `harvest.py`, `colours.py` and `mapped.py`.
+
+The city is on the title screen once all of that is done. To keep it, commit `src/cities/picked/<city>.json`, `public/<city>` and `tools/cities/<city>`; to be rid of it, delete those three. It needs macOS, Linux or WSL.
+
+What is not measured: most heights of houses where the map has none, fronts, windows, and wall colours without Mapillary. The ground comes from heights 30 m apart. North American cities get bay windows and shingles, all others plaster and clay roofs. There are no landmarks, races or workshops, and long tunnels are left out.
+
+The search on the page asks [Nominatim](https://operations.osmfoundation.org/policies/nominatim/), and its map shows the [tiles of OpenStreetMap](https://operations.osmfoundation.org/policies/tiles/); both only in the browser of whoever picks a city.
+
 ## San Francisco
 
 `CITY=san-francisco` has the same scripts make San Francisco, in `public/san-francisco`: the whole city, 15 by 15 km from the hills of Marin to the county line and from the ocean to Yerba Buena Island, with Union Square at its nought. See [A new city](../../CLAUDE.md#a-new-city). It is made of Overture Maps, Sentinel-2, the tree heights and Terrain Tiles (`N37W123`, `N38W123`, `N37W122`, `N38W122`, for the horizon only) as above, and of:

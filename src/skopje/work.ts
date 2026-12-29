@@ -1,5 +1,5 @@
 /** What the helpers do for Skopje: from a square as it is written down to all there is to draw of it. */
-import { SKOPJE } from './where';
+import { SAN_FRANCISCO, SKOPJE } from './where';
 import type { Bare } from '../render/bake';
 import type { Water } from '../render/springs';
 import { layTrees, type Trees } from '../render/foliage';
@@ -120,7 +120,7 @@ export class Shop {
         furnishLotos(tile);
         furnishZoo(tile);
         furnishStadiums(tile);
-      } else clearGolden(tile);
+      } else if (SAN_FRANCISCO) clearGolden(tile);
       this.last = { key, tile, laid: lay(tile) };
     }
     return this.last!;

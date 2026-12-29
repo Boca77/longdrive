@@ -18,6 +18,7 @@ import { Crew } from './crew';
 import { Distance } from './distance';
 import { CityLamps } from './lamps';
 import { CityFolk } from './folk';
+import { latin } from './latin';
 import { Lay, Lie, LIFT } from './lie';
 import { SIGHTS } from './places';
 import { BAY_SIGHTS } from './bay';
@@ -28,7 +29,7 @@ import { Turf } from './turf';
 import { Land } from './tile';
 import { CityStreets } from './streets';
 import { Shop } from './work';
-import { CITY, FOLDER, SKOPJE } from './where';
+import { CITY, FOLDER, SAN_FRANCISCO, SKOPJE } from './where';
 import { SkopjeWorld } from './world';
 
 const SHOTS: Partial<Record<SpawnId, Shot>> = {
@@ -89,12 +90,14 @@ export async function raiseSkopje(site: Site): Promise<Region> {
           { x: -110, y: 190, z: 148 },
           { x: 20, y: 200, z: -470 },
         ]
-      : [{ x: 1500, y: 160, z: -1300 }],
+      : SAN_FRANCISCO
+        ? [{ x: 1500, y: 160, z: -1300 }]
+        : [],
     above: [],
     below: [],
   });
   scene.add(life.group);
-  const racing = new Racing(streets, SKOPJE ? SKOPJE_COURSES : SAN_FRANCISCO_COURSES);
+  const racing = new Racing(streets, SKOPJE ? SKOPJE_COURSES : SAN_FRANCISCO ? SAN_FRANCISCO_COURSES : []);
   const lamps = new CityLamps(world, city);
 
   const from = world.spawn(settings.spawn);
@@ -171,7 +174,11 @@ export async function raiseSkopje(site: Site): Promise<Region> {
     world,
     scenery,
     plan: new CityPlan(lie, city, pictures),
-    sights: SKOPJE ? SIGHTS : BAY_SIGHTS,
+    sights: CITY.picked
+      ? CITY.picked.sights.map((s) => ({ ...s, name: latin(s.name), clue: latin(s.clue), r: 90 }))
+      : SKOPJE
+        ? SIGHTS
+        : BAY_SIGHTS,
     lamplight: lamps.light,
     lamps,
     alone: false,

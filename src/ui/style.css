@@ -225,6 +225,13 @@ body.pad :is(button, select, input):focus {
   background: none;
 }
 
+#map-new {
+  align-self: center;
+  padding: 0 14px;
+  color: inherit;
+  white-space: nowrap;
+}
+
 #maps button:hover {
   background: rgb(255 243 223 / 0.14);
 }

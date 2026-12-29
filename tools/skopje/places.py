@@ -5,7 +5,7 @@ lists it in `places.json`, for `known.py` to put on the walls. The courts where 
 """
 import json, os, re, sys, time, urllib.parse, urllib.request
 
-from where import KX, KY, LAT0, LON0, SKOPJE, box, kept
+from where import KX, KY, LAT0, LON0, PICKED, SKOPJE, box, kept
 _w, _e, _s, _n = box('places'); BOX = f'{_s},{_w},{_n},{_e}'
 KINDS = ('bank|restaurant|cafe|fast_food|bar|pub|pharmacy|bureau_de_change|post_office|clinic|dentist|doctors|cinema|theatre|library|casino|ice_cream|police|townhall|'
          'community_centre|nightclub|kindergarten|university|college|school|hospital|embassy|car_wash|marketplace')
@@ -50,11 +50,14 @@ def around():
     """The same for the villages and towns round the first map, out of the downloads: names that are likely right, courts and roofs."""
     import numpy as np
     from common import X0, X1, Z0, Z1, first, load
-    with open(kept('places.json'), encoding='utf8') as f: old = json.load(f)
+    old = []
+    # A picked city has all its names from there, so nothing is left as it was.
+    if not PICKED:
+        with open(kept('places.json'), encoding='utf8') as f: old = json.load(f)
     of = {c: k for k, cs in THERE.items() for c in cs.split()}; out = []; at = lambda o: np.reshape(o[2], (-1, 2))[0]
     def add(k, n, p, g):
         c = g.centroid
-        if not (X0 < c.x < X1 and Z0 < c.y < Z1) or first(c.x, c.y): return
+        if not (X0 < c.x < X1 and Z0 < c.y < Z1) or first(c.x, c.y) and not PICKED: return
         q = np.round(p, 1).tolist()
         if not any(o[0] == k and o[1] == n and np.hypot(*(at(o) - np.reshape(q, (-1, 2))[0])) < 60 for o in old + out): out.append([k, n, q])
     for r, g in zip(*load('place', ['names', 'basic_category', 'confidence'])):
@@ -71,7 +74,7 @@ def write(out):
     with open(kept('places.json'), 'w', encoding='utf8', newline='\n') as f: f.write('[\n' + ',\n'.join(json.dumps(o, ensure_ascii=False, separators=(',', ':')) for o in out) + '\n]\n')
 
 def main():
-    if os.environ.get('AROUND'): return around()
+    if PICKED or os.environ.get('AROUND'): return around()
     body = urllib.parse.urlencode({'data': f'[out:json][timeout:180];({QUERY});out tags geom;'}).encode()
     for k in range(6):
         try: got = json.loads(urllib.request.urlopen(urllib.request.Request('https://overpass-api.de/api/interpreter', data=body, headers={'User-Agent': 'street-map-tool/1.0'}), timeout=150).read())['elements']; break

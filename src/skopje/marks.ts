@@ -47,7 +47,7 @@ import { OUTINGS } from './outings';
 import { HOUSES } from './zoo';
 import { bezisten } from './sights';
 import { transit } from './station';
-import { SKOPJE } from './where';
+import { SAN_FRANCISCO, SKOPJE } from './where';
 import { LEAD, type Plot, STONE, type Yard } from './raise';
 
 const BRICK = rgb(0xc9977a);
@@ -934,7 +934,8 @@ const MARKS: Partial<Record<number, Builder>> = {
 };
 
 /** Each city counts its own from one. */
-const known = (n: number): Builder | undefined => (SKOPJE ? (MARKS[n] ?? MALLS[n]) : GOLDEN[n]);
+const known = (n: number): Builder | undefined =>
+  SKOPJE ? (MARKS[n] ?? MALLS[n]) : SAN_FRANCISCO ? GOLDEN[n] : undefined;
 
 /** Whether somebody has built this one by hand. */
 export const isMark = (n: number): boolean => n > 0 && !!known(n);

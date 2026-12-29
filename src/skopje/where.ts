@@ -4,6 +4,7 @@
  */
 import sanFrancisco from '../cities/san-francisco.json';
 import skopje from '../cities/skopje.json';
+import { EVERY, type Picked } from '../world/picked';
 
 export type Box = Readonly<Record<'x0' | 'x1' | 'z0' | 'z1', number>>;
 
@@ -19,6 +20,8 @@ interface Known {
   floor: number;
   /** How high the sea stands, where there is one. */
   water: { sea: number | null };
+  /** Set if it was picked on the map: then nothing in it was built by hand, and this is what is known of it. */
+  picked?: Picked;
   /** Its great bridges, see `spans.ts`. */
   spans?: Readonly<
     Record<
@@ -28,7 +31,11 @@ interface Known {
   >;
 }
 
-const CITIES: Readonly<Record<string, Known>> = { skopje, 'san-francisco': sanFrancisco };
+const CITIES: Readonly<Record<string, Known>> = {
+  skopje,
+  'san-francisco': sanFrancisco,
+  ...Object.fromEntries(EVERY.map((c) => [c.id, { ...c, picked: c }])),
+};
 
 /** The page says so before it loads any of this, helpers are called after their city, and tools set a variable. */
 function asked(): string {
@@ -43,5 +50,12 @@ if (!CITIES[id]) throw new Error(`There is no city ${id}`);
 export const CITY = CITIES[id];
 /** Whether what was built by hand for Skopje belongs here. */
 export const SKOPJE = CITY.id === 'skopje';
+export const SAN_FRANCISCO = CITY.id === 'san-francisco';
+const { lat = 0, lon = 0 } = CITY.picked?.middle ?? {};
+/**
+ * Whether plain houses are plastered and have clay on their roofs, as in Skopje, or are like those of San Francisco:
+ * bay windows, shingles and fire escapes. A picked city in North America has the latter, and all others the former.
+ */
+export const PLASTER = SKOPJE || (!!CITY.picked && !(lat > 24 && lon > -170 && lon < -50));
 /** Where its files are, seen from the root of the game. */
 export const FOLDER = `${CITY.id}/`;

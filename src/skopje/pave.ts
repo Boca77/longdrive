@@ -9,7 +9,7 @@ import { GROWN, KERB, LINE, PAVED, PAVED_RGB, SLEEPER, STEEL } from './look';
 import { Lay, LIFT, type Lie, TILE } from './lie';
 import { fineness, hasPlateau } from './plateau';
 import { COBBLES, inlaid, inlay, onSquare } from './inlay';
-import { SKOPJE } from './where';
+import { SAN_FRANCISCO } from './where';
 import { LAID, LAND_ROW, type Rings, Stripe, type Tile } from './tile';
 
 /** How deep the edge of a square goes down, so that nobody sees between it and a coarser one. */
@@ -111,7 +111,8 @@ export function stepFor(lie: Lie, x0: number, z0: number): number {
 }
 
 /** The crooked block of Lombard Street in San Francisco is paved with red bricks. */
-const crooked = (x: number, z: number): boolean => !SKOPJE && x > -1060 && x < -926 && z > -1592 && z < -1551;
+const crooked = (x: number, z: number): boolean =>
+  SAN_FRANCISCO && x > -1060 && x < -926 && z > -1592 && z < -1551;
 
 const BRICKS = rgb(0x955544);
 

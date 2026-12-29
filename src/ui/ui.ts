@@ -533,6 +533,7 @@ export class Ui {
         return row;
       }),
     );
+    if (!rows.length) el('race-list').append(make('li', { textContent: 'None on this map yet' }));
     if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
     if (picked !== null) el(`${kind}-${picked}`).parentElement!.scrollIntoView({ block: 'nearest' });
   }
@@ -703,6 +704,7 @@ export class Ui {
     );
     el('atlas-credit').hidden = map !== 'skopje';
     el('atlas-credit-sf').hidden = map !== 'san-francisco';
+    el('atlas-credit-picked').hidden = ['riviera', 'skopje', 'san-francisco'].includes(map);
     for (const id of MAPS) {
       const b = document.createElement('button');
       b.type = 'button';
@@ -711,6 +713,15 @@ export class Ui {
       b.setAttribute('aria-pressed', String(id === map));
       b.addEventListener('click', () => id !== map && this.events.land(id));
       el('maps').append(b);
+    }
+    // Only where the tools are at hand that make one: they do not come along to the finished game.
+    if (import.meta.env.DEV) {
+      const a = Object.assign(document.createElement('a'), {
+        id: 'map-new',
+        href: '/tools/picker/index.html',
+        textContent: '+ New city',
+      });
+      el('maps').append(a);
     }
     bindInstall(el('install'), (text) => this.notice(text));
     for (const [ids, names] of [

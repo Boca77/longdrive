@@ -8,3 +8,5 @@ tools/skopje/lanes.json
 tools/skopje/missing.json
 tools/skopje/places.json
 src/skopje/sites.json
+src/cities/picked
+tools/cities/*/places.json

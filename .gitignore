@@ -5,3 +5,4 @@ playwright-report/
 *.local
 .DS_Store
 __pycache__/
+tools/.venv/

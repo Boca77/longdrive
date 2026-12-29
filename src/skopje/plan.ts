@@ -3,7 +3,8 @@ import { INK, PAPER, type Label, type Plan } from '../ui/chart';
 import type { City } from './city';
 import type { Pictures } from './distance';
 import { AREA, type Lie, TILE, TILES_X, TILES_Z, TOWN, Way } from './lie';
-import { SKOPJE } from './where';
+import { latin } from './latin';
+import { CITY, SKOPJE } from './where';
 
 /** Streets are kept by squares of this size, so that only those in view are drawn. */
 const CELL = 1024;
@@ -143,7 +144,11 @@ const OF_SAN_FRANCISCO: readonly Label[] = [
   small('Forest Hill', -4970, 4500),
 ];
 
-export const LABELS = SKOPJE ? OF_SKOPJE : OF_SAN_FRANCISCO;
+export const LABELS: readonly Label[] = CITY.picked
+  ? CITY.picked.labels.map((l) => (l.big ? big : small)(latin(l.text), l.x, l.z))
+  : SKOPJE
+    ? OF_SKOPJE
+    : OF_SAN_FRANCISCO;
 
 interface Stroke {
   line: Path2D;

@@ -1,0 +1,50 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>New city – Cruisetta</title>
+  </head>
+  <body>
+    <div id="map" aria-label="Map to pick a place on"></div>
+    <main>
+      <a href="/">← Back to the game</a>
+      <h1>New city</h1>
+      <form id="find">
+        <label for="where">Find a place</label>
+        <div class="row">
+          <input id="where" type="search" placeholder="Ohrid, or 41.113, 20.801" autocomplete="off" />
+          <button>Find</button>
+        </div>
+        <p id="found" role="status">Or click on the map.</p>
+      </form>
+      <form id="make">
+        <label for="name">Name</label>
+        <input id="name" required maxlength="40" autocomplete="off" />
+        <div class="row">
+          <div>
+            <label for="across">West to east</label>
+            <select id="across"></select>
+          </div>
+          <div>
+            <label for="down">North to south</label>
+            <select id="down"></select>
+          </div>
+        </div>
+        <button id="go" class="primary">Build this city</button>
+      </form>
+      <section id="work" hidden aria-live="polite">
+        <h2 id="step"></h2>
+        <progress id="bar" max="1" value="0"></progress>
+        <pre id="wrong" hidden></pre>
+        <button id="stop" type="button">Stop</button>
+        <button id="drive" type="button" class="primary" hidden>Drive there</button>
+      </section>
+      <p class="note">
+        Streets and outlines of houses are at their real place and size. Fronts, and many heights, are
+        guesses: landmarks still have to be built by hand.
+      </p>
+    </main>
+    <script type="module" src="./page.ts"></script>
+  </body>
+</html>
