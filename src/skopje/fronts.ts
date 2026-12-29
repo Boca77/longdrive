@@ -6,6 +6,8 @@
 import { hash2 } from '../core/math';
 import { BAYS, BLANK, PANELS, PLAIN, SHOPS } from '../render/city/facade';
 import { blend, frame, type GeoBuilder, type P3, rgb, type Rgb, shade } from '../render/geo';
+import { balcony } from './balcony';
+import { DARK_GLASS } from './look';
 import type { Look } from './looks';
 import { type Plot, shelf, walls, type Yard } from './raise';
 import { signOn } from './signs';
@@ -214,7 +216,7 @@ export function putSeen(y: Yard, h: House, p: Plot, look: Look, from: number): v
     if (order === 'boxes')
       for (const [u, f, wide] of flatsOf(r, h, look, bays)) {
         before(g, r, u, y0 + f * step);
-        shelf(g, -wide / 2, -0.14, wide / 2, 0.95, 1.2, second, shade(second, 0.75), shade(second, 0.95));
+        balcony(g, { l: -wide / 2, r: wide / 2, y: 0, d: 1.2, rail: second, slab: second }, 'wall');
       }
     if (order !== 'classical' && order !== 'city') ledge(g, r, y1 - 0.05, y1 + 0.2, 0.3, shade(second, 0.95));
   }
@@ -383,7 +385,7 @@ export function trimSeen(g: GeoBuilder, h: House, p: Plot, look: Look, from: num
         }
         if (l < 0.28 && order === 'boxes') {
           // Glazed in, to have a room more.
-          shelf(g, -w, 0.95, w, step - 0.16, 1.14, GLASS);
+          shelf(g, -w, 0.95, w, step - 0.16, 1.14, DARK_GLASS);
           for (let q = 0; q <= 4; q++) {
             const at = -w + (w * 2 * q) / 4;
             shelf(g, at - 0.04, 0.95, at + 0.04, step - 0.16, 1.17, rgb(0xefebe2));

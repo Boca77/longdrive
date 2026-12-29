@@ -68,12 +68,14 @@ describe('the garage', () => {
     });
     expect(sanitise({ sticker: 'x', horn: 4, paint: null }, base)).toEqual(base);
     // Made-up numbers only for those who know the word.
-    const custom = { toro: { power: 900 } };
+    const custom = { rondine: { power: 900 } };
     expect(sanitise({ custom }, base).custom).toEqual({});
-    expect(sanitise({ custom, boris: true }, base).custom.toro).toEqual({ power: 900 });
-    expect(sanitise({ tuning: { toro: { engine: 'race' }, nonna: 3 } }, base).tuning).toMatchObject({
-      toro: { engine: 'race', tyres: 'standard' },
-      nonna: { engine: 'standard' },
+    expect(sanitise({ custom, boris: true }, base).custom.rondine).toEqual({ power: 900 });
+    expect(
+      sanitise({ tuning: { rondine: { engine: 'race' }, mulo: 3, gone: {} } }, base).tuning,
+    ).toMatchObject({
+      rondine: { engine: 'race', tyres: 'standard' },
+      mulo: { engine: 'standard' },
     });
   });
 

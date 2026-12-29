@@ -36,6 +36,7 @@ import {
   uNoise,
   WAVES_GLSL,
 } from './light';
+import { smoothstep } from '../core/math';
 import { shared } from './materials';
 
 const VERT = /* glsl */ `
@@ -65,6 +66,7 @@ ${SKY_GLSL}
 #ifdef MIRROR
 uniform mat4 uOnto;
 uniform float uClock;
+uniform float uStill;
 #define texture2D texture
 ${TEXTURE_NOISE_GLSL}
 ${WAVES_GLSL}
@@ -79,13 +81,13 @@ vec3 mirrored(vec3 at, vec3 dir, float away, bool water) {
   else {
     float a = vnoise(at.xz * 1.7) - 0.5;
     float b = vnoise(at.zx * 1.9 + 17.0) - 0.5;
-    n = normalize(vec3(a * 0.035, 1.0, b * 0.035));
+    n = normalize(vec3(a * 0.035, 1.0, b * 0.035) * vec3(1.0 - 0.6 * uStill, 1.0, 1.0 - 0.6 * uStill));
   }
   float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   vec3 r = reflect(dir, n);
   r.y = max(abs(r.y), 0.004);
-  // Rough ground smears what it mirrors, most of all up and down.
-  if (!water) r = normalize(r + vec3(0.0, (grain - 0.35) * 0.07, 0.0));
+  // Rough ground smears what it mirrors, most of all up and down. Ice does not.
+  if (!water) r = normalize(r + vec3(0.0, (grain - 0.35) * 0.07 * (1.0 - 0.88 * uStill), 0.0));
   vec3 sky = skyColor(r);
   float before = 0.0;
   float t = 0.25 + away * 0.012 + grain * 0.3;
@@ -135,7 +137,7 @@ vec4 hazed() {
   vec3 dir = normalize(ray);
   float z = uNear * uFar / (uFar - d * (uFar - uNear));
   float dist = z / max(dot(dir, uForward), 1e-3);
-  if (d < 0.999999) {
+  if (d < 1.0) {
     #ifdef SHADED
       // Corners and undersides, a little warm as the light in them has bounced around.
       // Not on grass: blades are too thin for this to tell what is behind them.
@@ -152,7 +154,7 @@ vec4 hazed() {
     #endif
     // Exponential haze that thins with altitude, taking on the colour of the sky behind it.
     float y = uEye.y + dir.y * dist * 0.5;
-    float density = 0.00062 * uHaze * exp(-max(y, 0.0) * 0.006);
+    float density = 0.0005 * uHaze * exp(-max(y, 0.0) * 0.006);
     float f = 1.0 - exp(-pow(dist * density, 1.18));
     vec3 haze = skyColor(normalize(vec3(dir.x, abs(dir.y) * 0.35 + 0.015, dir.z)));
     c = mix(c, haze * vec3(0.94, 0.98, 1.04), f * 0.94);
@@ -190,7 +192,7 @@ void main() {
   vec3 dx = abs(l - z) < abs(r - z) ? p - spot(here - ex, l) : spot(here + ex, r) - p;
   vec3 dy = abs(b - z) < abs(t - z) ? p - spot(here - ey, b) : spot(here + ey, t) - p;
   vec3 n = normalize(cross(dx, dy));
-  float reach = clamp(0.55 + z * 0.028, 0.55, 4.5);
+  float reach = clamp(0.6 + z * 0.036, 0.6, 6.0);
   float turn = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
   float angle = turn * 6.28318;
   float hidden = 0.0;
@@ -210,7 +212,7 @@ void main() {
     jut += max(-up - 0.08, 0.0) * counts * step(far, reach);
   }
   float fade = 1.0 - smoothstep(260.0, 420.0, z);
-  float open = 1.0 - clamp(hidden / 12.0 * 2.5, 0.0, 1.0) * fade;
+  float open = 1.0 - clamp(hidden / 12.0 * 3.1, 0.0, 1.0) * fade;
   outColor = vec4(open, min(jut / 12.0 * 0.5, 0.16) * fade * open, 0.0, 1.0);
 }
 `;
@@ -337,19 +339,27 @@ vec3 film(vec3 c) {
   vec3 x2 = c * c;
   vec3 x4 = x2 * x2;
   c = 15.5 * x4 * x2 - 40.14 * x4 * c + 31.96 * x4 - 6.868 * x2 * c + 0.4298 * x2 + 0.1191 * c - 0.00232;
-  // Developed with more bite and more colour than the plain curve.
-  c = pow(max(c, 0.0), vec3(1.62));
-  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.34);
+  // Developed with more bite and a little more colour than the plain curve, as a camera would.
+  c = pow(max(c, 0.0), vec3(1.72));
+  c = mix(vec3(dot(c, vec3(0.2126, 0.7152, 0.0722))), c, 1.12);
   c = mat3(1.127101, -0.141330, -0.141330, -0.110607, 1.157824, -0.110607, -0.016494, -0.016494, 1.251936) * c;
   c = pow(max(c, 0.0), vec3(2.2));
   return clamp(mat3(1.6605, -0.1246, -0.0182, -0.5876, 1.1329, -0.1006, -0.0728, -0.0083, 1.1187) * c, 0.0, 1.0);
 }
 uniform float uExposure;
+uniform float uFrost;
 vec4 graded(vec3 c) {
   c = film(max(c, 0.0) * uExposure);
+  if (uFrost > 0.0) {
+    // Up in the snow: cold in the shade, warm in the sun, and more between the two.
+    float l = dot(c, vec3(0.2126, 0.7152, 0.0722));
+    vec3 f = c * mix(vec3(0.8, 0.99, 1.08), vec3(1.04, 1.0, 0.92), smoothstep(0.06, 0.6, l));
+    f = mix(f, f * f * (3.0 - 2.0 * f), 0.42);
+    c = mix(c, clamp(f, 0.0, 1.0), uFrost);
+  }
 
   vec2 q = (vUv - 0.5) * vec2(min(uResolution.x / uResolution.y, 1.9), 1.0);
-  c *= 1.0 - 0.2 * smoothstep(0.55, 1.25, length(q));
+  c *= 1.0 - 0.13 * smoothstep(0.55, 1.25, length(q));
 
   c = mix(c, uFadeColor, uFade);
   c = mix(c * 12.92, 1.055 * pow(max(c, 1e-5), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
@@ -366,9 +376,29 @@ uniform float uLensOn;
 uniform float uBloomOn;
 uniform sampler2D tShafts;
 uniform vec3 uShafts;
+/**
+ * Brings back what smoothing the edges, and drawing in fewer dots than the screen has, took away. Works on what the
+ * eye makes of the light and never goes past what is next to it, so nothing gets a halo.
+ */
+vec3 crisp(vec3 c) {
+  vec2 t = 1.0 / vec2(textureSize(tInput, 0));
+  vec3 u = texture(tInput, vUv + vec2(0.0, t.y)).rgb;
+  vec3 d = texture(tInput, vUv - vec2(0.0, t.y)).rgb;
+  vec3 l = texture(tInput, vUv - vec2(t.x, 0.0)).rgb;
+  vec3 r = texture(tInput, vUv + vec2(t.x, 0.0)).rgb;
+  const vec3 eye = vec3(0.2126, 0.7152, 0.0722);
+  vec4 near = sqrt(max(vec4(dot(u, eye), dot(d, eye), dot(l, eye), dot(r, eye)), 0.0));
+  float here = max(dot(c, eye), 1e-4);
+  float mid = sqrt(here);
+  float low = min(min(near.x, near.y), min(near.z, near.w));
+  float high = max(max(near.x, near.y), max(near.z, near.w));
+  float to = mid + (mid - dot(near, vec4(0.25))) * 0.55;
+  to = clamp(to, min(low, mid), max(high, mid));
+  return c * min(to * to / here, 4.0);
+}
 void main() {
   vec4 src = texture(tInput, vUv);
-  vec3 c = src.rgb;
+  vec3 c = crisp(src.rgb);
   if (uLensOn > 0.0) {
     // Four overlapping taps hide the half-resolution grid and the sampling noise.
     vec2 t = 0.85 / vec2(textureSize(tLens, 0));
@@ -454,6 +484,8 @@ export class Pipeline {
   /** 0 clear .. 1 fully faded to {@link fadeColor}. */
   fade = 0;
   readonly fadeColor = new Color(0x2a1f33);
+  /** How far the picture is developed for deep snow, 0..1. */
+  frost = 0;
   /** Strength of the shafts of light, by the weather and the hour. */
   shine = 1;
 
@@ -491,12 +523,14 @@ export class Pipeline {
       uFar: { value: 1000 },
       uOnto: { value: new Matrix4() },
       uClock: shared.uTime,
+      uStill: { value: 0 },
       uNoise,
     };
     const grade = {
       uResolution: { value: new Vector2(1, 1) },
       uTime: { value: 0 },
       uExposure: { value: 2 },
+      uFrost: { value: 0 },
       uFade: { value: 0 },
       uFadeColor: { value: this.fadeColor },
     };
@@ -636,7 +670,8 @@ export class Pipeline {
     if (shaftTarget) passes.push([this.shafts, shaftTarget]);
     if (lensTarget) passes.push([this.lensPass, lensTarget]);
     if (bloomA) passes.push([this.bright, bloomA], [this.blur, bloomA]);
-    passes.push([hazeTarget ? this.finish : this.direct, null]);
+    // The last one is for when it has to make do with less, which is no time to be waiting for it.
+    passes.push([this.finish, null], [this.direct, null]);
     for (const [material, target] of passes) {
       quad.material = material;
       on(target, fsScene, fsCamera, fsScene);
@@ -690,6 +725,7 @@ export class Pipeline {
     (u['uRayY']!.value as Vector3).set(e[4]!, e[5]!, e[6]!).multiplyScalar(2 * tan);
     (u['uEye']!.value as Vector3).set(e[12]!, e[13]!, e[14]!);
     u['uNear']!.value = camera.near;
+    u['uStill']!.value = this.frost > 0.05 ? 1 : 0;
     u['uFar']!.value = camera.far;
     (u['uOnto']!.value as Matrix4).multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
     const { lens } = this;
@@ -702,10 +738,13 @@ export class Pipeline {
     (f['uResolution']!.value as Vector2).set(this.width, this.height);
     f['uTime']!.value = time % 10;
     f['uFade']!.value = this.fade;
+    f['uFrost']!.value = this.frost;
     // As eyes do, it opens up as it gets darker, but never so far that night looks like day.
     const { r: dr, g: dg, b: db } = AIR.uDay.value;
     const day = Math.max(0.02, dr * 0.21 + dg * 0.72 + db * 0.07);
-    f['uExposure']!.value = 1.95 * Math.min(2.3, Math.max(0.95, day ** -0.36));
+    // Snow in full sun is the brightest thing there is, and would burn out.
+    const dazzle = 1 - 0.42 * this.frost * smoothstep(0.55, 1, day);
+    f['uExposure']!.value = 1.95 * dazzle * Math.min(2.3, Math.max(0.95, day ** -0.36));
     if (!this.hazeTarget) {
       this.run(this.direct, null);
       return;

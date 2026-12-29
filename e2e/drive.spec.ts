@@ -166,9 +166,9 @@ test('drives to a garage off the map, tunes the car there, and knows Boris', asy
   const garage = page.getByRole('dialog', { name: 'Garage' });
   await garage.getByRole('button', { name: 'Tuning' }).click();
   const facts = page.locator('#garage-facts');
-  await expect(facts).toContainText('201 km/h');
+  await expect(facts).toContainText('248 km/h');
   await garage.getByRole('button', { name: 'Street engine' }).click();
-  await expect(facts).not.toContainText('201 km/h');
+  await expect(facts).not.toContainText('248 km/h');
   await expect(garage.getByRole('button', { name: 'Race engine, locked' })).toBeVisible();
 
   // The word opens a door that is not there otherwise.
@@ -218,8 +218,8 @@ test('remembers settings and survives a damaged save', async ({ page }) => {
   const card = page.locator('#card');
   await expect(card).toContainText('Rondine');
   await page.getByRole('radio', { name: 'Saetta' }).check();
-  await expect(card).toContainText('Supercar');
-  await expect(card).toContainText('291 km/h');
+  await expect(card).toContainText('Aventador');
+  await expect(card).toContainText('316 km/h');
   await page.getByRole('radio', { name: 'Mulo' }).check();
   await expect(card).toContainText('Four-wheel drive');
   await page.getByRole('button', { name: 'Drive' }).click();

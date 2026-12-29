@@ -1,7 +1,7 @@
 /** Everyday traffic, all curves: small cars, vans, lorries, coaches and two-wheelers. */
 import {
   BackSide,
-  type BufferGeometry,
+  BufferGeometry,
   Color,
   DoubleSide,
   Group,
@@ -16,19 +16,21 @@ import { clamp, clamp01, lerp } from '../../core/math';
 import type { Vehicle, VehicleKind } from '../../life/traffic';
 import { VEHICLE_KINDS, VEHICLES, WRECKED } from '../../life/traffic';
 import { Shell as Dents } from '../car/dents';
-import { trafficCarGeometry } from '../carModel';
 import { bar, curve, ellipsoid, lathe, lens, roundBox, sheet, steps, surfaceNormal, torus } from '../curves';
 import { GeoBuilder, type P3, type Rgb, rgb, shade } from '../geo';
+import { bodywork } from '../../skopje/bodywork';
+import { type CarKind, parkedCar, SHAPES, type Shape } from '../../skopje/parked';
 import { AIR } from '../light';
 import { surfaceMaterial } from '../materials';
 import { scooterGeometry } from './scooter';
 
 const WHITE: Rgb = [1, 1, 1];
-const CREAM = rgb(0xfbf0d8);
-const DARK = rgb(0x37323d);
-const GLASS = rgb(0x5b7488);
-const CHROME = rgb(0xf3ece0);
-const LAMP = rgb(0xfff2cf);
+const CREAM = rgb(0xe4e2da);
+const DARK = rgb(0x1f2022);
+const GLASS = rgb(0x1a262e);
+/** A touch blue, by which the shader knows bare metal. */
+const CHROME = rgb(0xc6cbd2);
+const LAMP = rgb(0xe6e8e6);
 const WOOD = rgb(0xb98a5c);
 const CANVAS = rgb(0xeadbb8);
 
@@ -263,104 +265,6 @@ function mirrors(s: Shell, x: number, y: number, w: number): void {
     );
     ellipsoid(s.trim, [x + 0.01, y + 0.1, z * (w + 0.15)], [0.03, 0.065, 0.075], CHROME, 8, 6);
   }
-}
-
-function hatch(s: Shell, n: number): void {
-  const w = 0.73;
-  hull(
-    s.paint,
-    {
-      x0: -1.5,
-      x1: 1.5,
-      w,
-      y0: 0.22,
-      top: curve([
-        [-1.5, 0.56],
-        [-1.3, 0.79],
-        [-0.8, 0.9],
-        [0.5, 0.88],
-        [1.0, 0.8],
-        [1.35, 0.68],
-        [1.5, 0.48],
-      ]),
-    },
-    n,
-    WHITE,
-  );
-  cabin(
-    s,
-    { x0: -1.2, x1: 0.72, w: 0.67, y: 0.84 },
-    { x0: -0.82, x1: 0.28, w: 0.53, y: 1.24 },
-    { pillars: [0.1, 0.44, 0.86], crown: 0.12, roof: s.paint, tint: WHITE },
-    n,
-  );
-  // Rolled canvas sunroof.
-  if (n > 12) roundBox(s.trim, -0.72, 1.325, -0.34, -0.52, 1.4, 0.34, 0.035, CANVAS, 2);
-  arches(s, VEHICLES.hatch.axles, w, 0.27, n, 0.22);
-  face(s, { front: 1.42, back: -1.45, w, lampY: 0.62, tailY: 0.58, r: 0.105, bumperY: 0.36 }, n);
-  bar(
-    s.trim,
-    steps(0.28, 0.72, 6).map((t): P3 => [1.52 - 0.02 * (t - 0.5) ** 2, t + 0.02, 0]),
-    0.012,
-    CHROME,
-    4,
-  );
-  mirrors(s, 0.52, 0.86, 0.68);
-}
-
-function van(s: Shell, n: number): void {
-  const w = 0.87;
-  hull(
-    s.paint,
-    {
-      x0: -2.1,
-      x1: 2.1,
-      w,
-      y0: 0.28,
-      ends: 0.38,
-      top: curve([
-        [-2.1, 1.05],
-        [-1.9, 1.18],
-        [0, 1.2],
-        [1.9, 1.16],
-        [2.1, 0.98],
-      ]),
-    },
-    n,
-    WHITE,
-  );
-  cabin(
-    s,
-    { x0: -2.02, x1: 2.0, w: 0.85, y: 1.13 },
-    { x0: -1.94, x1: 1.78, w: 0.77, y: 1.66 },
-    { pillars: [0.03, 0.26, 0.5, 0.74, 0.95], split: true, crown: 0.24, roof: s.trim, tint: CREAM },
-    n,
-  );
-  arches(s, VEHICLES.van.axles, w, 0.32, n, 0.28);
-  face(s, { front: 2.05, back: -2.06, w, lampY: 0.78, tailY: 0.74, r: 0.13, bumperY: 0.4 }, n);
-  // The sweeping V on the nose.
-  for (const z of [-1, 1]) {
-    bar(
-      s.trim,
-      steps(0, 1, 8).map((t): P3 => [2.135 - 0.05 * t ** 3, 0.52 + 0.58 * t ** 0.8, z * 0.7 * t ** 1.5]),
-      0.022,
-      CREAM,
-      5,
-    );
-  }
-  if (n > 12) lens(s.trim, [2.13, 0.86, 0], [1, 0, 0], 0.13, 0.02, CHROME, n, 2);
-  mirrors(s, 1.6, 1.22, 0.85);
-  // Surfboard on the roof bars.
-  for (const x of [-0.8, 0.8]) {
-    bar(
-      s.trim,
-      steps(-1, 1, 6).map((q): P3 => [x, 1.98 - 0.12 * q ** 4, q * 0.7]),
-      0.018,
-      CHROME,
-      4,
-    );
-  }
-  ellipsoid(s.paint, [0, 2.04, 0.15], [1.25, 0.05, 0.27], shade(WHITE, 0.95), n, 6);
 }
 
 function lorry(s: Shell, n: number): void {
@@ -735,6 +639,7 @@ function bicycle(s: Shell, n: number): void {
 /** Unit wheel: radius 1, tread 0.62 across. */
 function roadWheel(n: number): BufferGeometry {
   const g = new GeoBuilder();
+  const hollow = shade(DARK, 0.4);
   for (const z of [1, -1]) {
     lathe(
       g,
@@ -747,18 +652,25 @@ function roadWheel(n: number): BufferGeometry {
         [0.7, 0.31],
         [0.7, 0.31],
         [0.64, 0.24],
-        [0.4, 0.2],
-        [0.4, 0.2],
-        [0.34, 0.27],
-        [0, 0.31],
+        [0.62, 0.12],
+        [0.62, 0.12],
+        [0.3, 0.12],
+        [0, 0.12],
       ],
       n,
-      [DARK, DARK, DARK, DARK, CREAM, shade(CREAM, 0.85), shade(CREAM, 0.85), CHROME, CHROME, CHROME],
+      [DARK, DARK, DARK, DARK, CHROME, CHROME, hollow, hollow, hollow, hollow],
     );
+    // Five spokes to a wheel, split towards the rim.
     for (let i = 0; i < 5; i++) {
-      const a = (i / 5) * Math.PI * 2;
-      lens(g, [Math.cos(a) * 0.53, Math.sin(a) * 0.53, z * 0.225], [0, 0, z], 0.065, 0.01, DARK, 7, 1);
+      for (const part of [-1, 1]) {
+        const at = (r: number, a: number, out: number): P3 => {
+          const b = (i / 5) * Math.PI * 2 + part * a;
+          return [Math.cos(b) * r, Math.sin(b) * r, z * out];
+        };
+        bar(g, [at(0.1, 0.5, 0.25), at(0.36, 0.14, 0.25), at(0.66, 0.17, 0.225)], 0.042, CHROME, 4);
+      }
     }
+    lens(g, [0, 0, z * 0.24], [0, 0, z], 0.17, 0.03, CHROME, 10, 2);
   }
   return g.build();
 }
@@ -784,9 +696,51 @@ function wireWheel(): BufferGeometry {
   return g.build();
 }
 
-const BUILD: Record<Exclude<VehicleKind, 'coupe' | 'scooter'>, (s: Shell, n: number) => void> = {
-  hatch,
-  van,
+/** Everyday cars, as they are parked along the streets too, on the axles that the traffic gives them. */
+const MODERN: Partial<Record<VehicleKind, readonly [CarKind, Partial<Shape>]>> = {
+  hatch: [
+    'small',
+    {
+      long: 1.7,
+      half: 0.77,
+      hull: [
+        [1.7, 0.67],
+        [1.62, 0.76],
+        [0.92, 0.93],
+        [-1.5, 0.97],
+        [-1.7, 0.9],
+      ],
+      cabin: [0.9, 0.3, -1.2, -1.66],
+      axles: VEHICLES.hatch.axles,
+    },
+  ],
+  // A saloon with a boot.
+  coupe: [
+    'hatch',
+    {
+      long: 2.12,
+      half: 0.86,
+      hull: [
+        [2.12, 0.64],
+        [2.0, 0.75],
+        [1.02, 0.93],
+        [-1.4, 0.99],
+        [-1.95, 0.98],
+        [-2.12, 0.92],
+      ],
+      cabin: [1.0, 0.22, -0.95, -1.56],
+      roof: 1.42,
+      posts: [-0.4],
+      axles: VEHICLES.coupe.axles,
+    },
+  ],
+  van: ['van', { long: 2.17, axles: VEHICLES.van.axles }],
+};
+
+const BUILD: Record<
+  Exclude<VehicleKind, 'coupe' | 'hatch' | 'van' | 'scooter'>,
+  (s: Shell, n: number) => void
+> = {
   lorry,
   coach,
   bus,
@@ -809,30 +763,28 @@ export function vehicleGeometry(kind: VehicleKind, fine: boolean): VehicleGeomet
     lamps: new GeoBuilder(),
     blink: new GeoBuilder(),
   };
-  if (kind === 'coupe') {
-    for (const [x, d] of [
-      [2.0, 1],
-      [-2.0, -1],
-    ] as const) {
-      lens(s.blink, [x, 0.52, -0.62], [d, 0, 0], 0.055, 0.04, WHITE, 8, 2);
-    }
-    return { ...trafficCarGeometry(fine ? 0.42 : 0.16), blink: s.blink.build() };
+  const modern = MODERN[kind];
+  if (modern) {
+    const shape = { ...SHAPES[modern[0]], ...modern[1] };
+    const { paint, rest } = fine ? bodywork(shape, s) : parkedCar(shape, false);
+    if (!fine) return { paint, trim: rest, lamps: new BufferGeometry(), blink: new BufferGeometry() };
+    return { paint, trim: rest, lamps: s.lamps.build(), blink: s.blink.build() };
   }
   if (kind === 'scooter') {
     lens(s.lamps, [-0.848, 0.56, 0], [-1, 0.1, 0], 0.05, 0.03, WHITE, 10, 2);
     lens(s.blink, [-0.8, 0.62, -0.14], [-1, 0, 0], 0.035, 0.03, WHITE, 8, 2);
     return { ...scooterGeometry(fine ? 0.6 : 0.3), lamps: s.lamps.build(), blink: s.blink.build() };
   }
-  BUILD[kind](s, fine ? 22 : 10);
+  BUILD[kind as keyof typeof BUILD](s, fine ? 22 : 10);
   if (s.blink.empty) lens(s.blink, [-0.62, 0.7, -0.05], [-1, 0, 0], 0.02, 0.01, WHITE, 6, 1);
   return { paint: s.paint.build(), trim: s.trim.build(), lamps: s.lamps.build(), blink: s.blink.build() };
 }
 
 /** Wheel radius and half track at the front and rear; `null` where the model has its own. */
 const WHEELS: Record<VehicleKind, { r: readonly [number, number]; z: number; w: number } | null> = {
-  hatch: { r: [0.27, 0.27], z: 0.66, w: 0.17 },
-  coupe: { r: [0.315, 0.315], z: 0.71, w: 0.2 },
-  van: { r: [0.32, 0.32], z: 0.79, w: 0.2 },
+  hatch: { r: [0.3, 0.3], z: 0.69, w: 0.18 },
+  coupe: { r: [0.315, 0.315], z: 0.775, w: 0.2 },
+  van: { r: [0.32, 0.32], z: 0.83, w: 0.21 },
   lorry: { r: [0.45, 0.45], z: 0.95, w: 0.27 },
   coach: { r: [0.46, 0.46], z: 1.05, w: 0.27 },
   bus: { r: [0.48, 0.48], z: 1.1, w: 0.3 },

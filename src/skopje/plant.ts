@@ -5,6 +5,7 @@ import { frame, type GeoBuilder, type P3, type Rgb, rgb, shade } from '../render
 import { SPECIES } from '../render/foliage';
 import type { TreeKind } from '../world/scatter';
 import { figure } from './figures';
+import { pedestal } from './plinths';
 import { Lay, LIFT, type Lie, TILE } from './lie';
 import { CONCRETE, STEEL } from './look';
 import { CARS } from './parked';
@@ -32,9 +33,12 @@ export const MODELS = [
 ] as const;
 export type ModelKind = (typeof MODELS)[number] | TreeKind;
 
+/** A statue by the name of its model, and how many times as large as life it is in powers of two. */
+export type CastKind = `cast:${string}@${number}`;
+
 /** Copies of one model, sorted by the small squares of the map they stand in. */
 export interface Batch {
-  kind: ModelKind;
+  kind: ModelKind | CastKind;
   /** Sixteen numbers for each. */
   matrices: Float32Array;
   colors: Float32Array | null;
@@ -84,12 +88,16 @@ const PLANTS: Partial<Record<number, TreeKind>> = {
   [PLANTED.Column]: 'poplar',
   [PLANTED.Fir]: 'fir',
   [PLANTED.Great]: 'oak',
+  [PLANTED.Plum]: 'almond',
+  [PLANTED.Young]: 'round',
 };
 
 /** Leaves are darker here than by the sea. */
 const DEEP = new Color(0.72, 0.82, 0.72);
 /** But the cherries on the square blossom. */
-const PINK = [0xf0b4cc, 0xe79dbd] as const;
+const PINK = [0xf3d3e2, 0xeabfd4] as const;
+/** And the plums have dark red leaves all summer. */
+const DARK_RED = [0x33202a, 0x40242e] as const;
 const PALE = new Color(1, 1, 1);
 
 /** Sorts of car by how often one sees their colour. */
@@ -123,14 +131,21 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
         Math.min(LAID - 1, Math.max(0, Math.floor((x - x0) * 2)))
     ]!;
   const other = new Color();
-  const tree = (kind: TreeKind, x: number, z: number, scale: number, luck: number, pink = false): void => {
-    const [lo, hi] = pink ? PINK : SPECIES[kind].tints;
+  const tree = (
+    kind: TreeKind,
+    x: number,
+    z: number,
+    scale: number,
+    luck: number,
+    bloom?: readonly [number, number],
+  ): void => {
+    const [lo, hi] = bloom ?? SPECIES[kind].tints;
     q.setFromAxisAngle(UP, luck * 40);
     const tall = scale * (0.92 + ((luck * 7.3) % 1) * 0.2);
     const color = new Color(lo)
       .lerp(other.setHex(hi), luck)
       .multiplyScalar(0.88 + ((luck * 13.7) % 1) * 0.26)
-      .multiply(pink ? PALE : DEEP);
+      .multiply(bloom ? PALE : DEEP);
     const y = lie.height(x, z) + (on(x, z) === Lay.Verge ? 0.15 : 0);
     // A tree twice as high is not twice as wide, least of all its trunk.
     const wide = scale > 1.6 ? 1.1 * scale ** 0.25 : scale > 1 ? scale ** 0.5 : scale;
@@ -177,7 +192,8 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
                 : luck < 0.88
                   ? 'fir'
                   : 'poplar');
-    tree(kind, t.x, t.z, high / HIGH[kind]!, (luck * 31) % 1, t.kind === PLANTED.Blossom);
+    const bloom = t.kind === PLANTED.Blossom ? PINK : t.kind === PLANTED.Plum ? DARK_RED : undefined;
+    tree(kind, t.x, t.z, high / HIGH[kind]!, (luck * 31) % 1, bloom);
   }
   grow(tile, on, tree);
 
@@ -193,6 +209,12 @@ export function plant(lie: Lie, tile: Tile, laid: Uint8Array): Batch[] {
   for (const l of tile.lamps)
     add(LAMPS[l.kind] ?? 'lamp', { matrix: place(l.x, level(l.x, l.z), l.z, l.angle) });
   for (const c of tile.cars) {
+    // Nobody parks on a lamp post or a tree.
+    const [ax, az] = [Math.cos(c.yaw), Math.sin(c.yaw)];
+    const hit = (p: { x: number; z: number }): boolean =>
+      Math.abs((p.x - c.x) * ax + (p.z - c.z) * az) < 2.3 &&
+      Math.abs((p.z - c.z) * ax - (p.x - c.x) * az) < 1.05;
+    if (tile.lamps.some(hit) || tile.trees.some(hit)) continue;
     const [cos, sin] = [Math.cos(c.yaw), Math.sin(c.yaw)];
     const [a, b] = [level(c.x + cos * 1.3, c.z + sin * 1.3), level(c.x - cos * 1.3, c.z - sin * 1.3)];
     const luck = hash2(Math.round(c.x * 8), Math.round(c.z * 8), 9);
@@ -405,6 +427,20 @@ export function erect(lie: Lie, tile: Tile, y: Yard): void {
         g.cylinder(t.x, h - 0.3, t.z, w, h + 0.55, w, 20, stone, { capColor: rgb(0x6fa3a6) });
         g.cylinder(t.x, h + 0.5, t.z, w * 0.14, h + 1.7, w * 0.1, 10, stone);
         g.cylinder(t.x, h + 1.7, t.z, w * 0.1, h + 1.95, w * 0.38, 14, stone, { capColor: rgb(0x8fbcbd) });
+        y.springs.pool(t.x, h + 0.57, t.z, w * 0.93);
+        y.springs.pool(t.x, h + 1.97, t.z, w * 0.36);
+        const top = [t.x, h + 1.98, t.z];
+        y.springs.jet(top, top, 0.5 + w * 0.22, 0.05, 0.15);
+        const n = Math.round(6 + w * 2);
+        for (let i = 0; i < n; i++) {
+          const a = (i / n) * Math.PI * 2;
+          const on = (r: number, u: number): number[] => [
+            t.x + Math.cos(a) * r,
+            h + u,
+            t.z + Math.sin(a) * r,
+          ];
+          y.springs.jet(on(w * 0.86, 0.58), on(w * 0.42, 0.58), 0.5 + w * 0.14, 0.035);
+        }
         y.block(t.x, t.z, w * 0.9, w * 0.9, 0, h - 1, h + 0.6, false);
         break;
       }
@@ -413,7 +449,7 @@ export function erect(lie: Lie, tile: Tile, y: Yard): void {
         const tall = 1.9 + 1.2 * hash2(Math.round(t.x), Math.round(t.z), 4);
         const bronze = rgb(0x5c5140);
         g.at = frame(t.x, h, t.z, t.angle);
-        g.box(-0.75, -0.3, -0.75, 0.75, 1.35, 0.75, rgb(0xd9d0c2), { base: rgb(0xbdb3a4) });
+        pedestal(g, 0.52, 0.52, 1.35, rgb(0xd9d0c2));
         const luck = hash2(Math.round(t.x), Math.round(t.z), 5);
         const arm = luck < 0.5 ? 'down' : luck < 0.7 ? 'point' : luck < 0.85 ? 'fist' : 'up';
         figure(g, 0, 1.35, 0, tall, 0, bronze, { arm, robe: luck * 7 - Math.floor(luck * 7) < 0.2 });

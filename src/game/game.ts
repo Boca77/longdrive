@@ -1,4 +1,4 @@
-import { Color, HemisphereLight, Scene, WebGLRenderer } from 'three';
+import { Color, HemisphereLight, Scene, Vector3, WebGLRenderer } from 'three';
 import { angleDelta, clamp, clamp01, damp, lerp, smoothstep } from '../core/math';
 import { DESIGNS } from '../render/car/design';
 import { CarModel } from '../render/carModel';
@@ -6,13 +6,17 @@ import { Effects, PALETTE } from '../render/effects';
 import { Sun } from '../render/sun';
 import { Atmosphere } from '../render/atmosphere';
 import { HORIZON } from '../render/lod';
+import { Contact } from '../render/contact';
 import { type Lamplight } from '../render/lamplight';
-import { drawGrain } from '../render/grain';
+import { drawGrain, layGrain } from '../render/grain';
+import { layLeaves } from '../render/leaves';
+import { loadSkins } from '../render/skins';
 import { AIR, LIGHT } from '../render/light';
 import { shared } from '../render/materials';
 import { Pipeline } from '../render/pipeline';
 import { Drift } from '../render/drift';
 import { Precipitation } from '../render/precipitation';
+import { Probe } from '../render/probe';
 import { type Pier, pierAt, runUp } from '../world/docks';
 import { HEADING } from '../world/plain';
 import { RaceMarks } from '../render/raceMarks';
@@ -22,6 +26,7 @@ import { Atlas } from '../ui/atlas';
 import type { Plan } from '../ui/chart';
 import { Minimap } from '../ui/minimap';
 import { type Mode, type Offer, type RaceEntry, type Tab, Ui } from '../ui/ui';
+import { Blinkers } from '../vehicle/blinkers';
 import { BURNING, Car, FIXED_DT } from '../vehicle/car';
 import { Cruise } from '../vehicle/cruise';
 import { type CarId, CARS } from '../vehicle/specs';
@@ -131,7 +136,12 @@ export class Game {
   private readonly models = new Map<CarId, CarModel>();
   private readonly effects = new Effects();
   private readonly lamplight: Lamplight;
+  private readonly contact = new Contact();
   private readonly precipitation = new Precipitation(shared.uTime);
+  private readonly probe = new Probe();
+  private readonly mirrorAt = new Vector3();
+  private readonly mirroredAt = new Vector3();
+  private readonly blinkers = new Blinkers();
   private readonly drift = new Drift(shared.uTime);
   private readonly props: Props;
   private readonly input = new Input();
@@ -204,6 +214,7 @@ export class Game {
     speed: 0,
     rough: 0,
     loose: false,
+    donut: 0,
   };
   /** Which way the camera looks while the car is off its wheels. */
   private heading = 0;
@@ -434,6 +445,8 @@ export class Game {
     renderer.shadowMap.enabled = true;
     const fill = new HemisphereLight(LIGHT.skyFill, LIGHT.groundFill, LIGHT.fillIntensity);
     scene.add(sun, fill);
+    const fine = firstTier(gpuName(renderer), settings) !== 'low';
+    const photos = loadSkins(fine ? 1024 : 512);
     const site = { renderer, scene, sun, fill, settings, helpers, progress };
     const map = mapOf(settings.spawn);
     // What is loaded next asks for this, see `skopje/where.ts`.
@@ -445,8 +458,10 @@ export class Game {
 
     progress(0.9, 'Warming up the engine');
     await breathe();
-    const fine = firstTier(gpuName(renderer), settings) !== 'low';
-    drawGrain(renderer, fine ? 1024 : 512);
+    const skins = await photos;
+    if (skins) layGrain(renderer, skins.grain, skins.size);
+    else drawGrain(renderer, fine ? 1024 : 512);
+    layLeaves(skins?.leaves ?? null);
     const atmosphere = new Atmosphere(renderer, scene, sun, fill, fine);
     atmosphere.set(settings.time, settings.weather, true);
     const game = new Game(canvas, renderer, scene, region, settings, sun, atmosphere);
@@ -664,6 +679,17 @@ export class Game {
         break;
       case 'horn':
         if (mode === 'drive') this.honk();
+        break;
+      case 'drift':
+        if (mode !== 'drive') break;
+        this.settings.drift = !this.settings.drift;
+        this.applySettings();
+        this.ui.hint(
+          this.settings.drift
+            ? 'Perma drift on: steer to slide, and full gas with full lock from a standstill for donuts'
+            : 'Perma drift off',
+          this.settings.drift ? 4 : 1.4,
+        );
         break;
       case 'radio': {
         if (mode !== 'drive') break;
@@ -1046,7 +1072,7 @@ export class Game {
   private score(dt: number, handbrake: boolean, hit: number): void {
     const { stunts, ui, car } = this;
     if (!this.settings.stunts || this.teleport || this.blown || this.racing.race?.phase === 'count') return;
-    const news = stunts.update(dt, car, handbrake, this.world.movers, hit);
+    const news = stunts.update(dt, car, handbrake || car.drifty, this.world.movers, hit);
     if (!news.length && stunts.sliding > 8) ui.showStunt(`Slide, ${ui.span(stunts.sliding)}`, '', 1);
     for (const n of news) this.tellStunt(n);
   }
@@ -1551,6 +1577,7 @@ export class Game {
     this.world.smash = s.sceneryDamage ? (c, vx, vz) => this.broke(c, vx, vz) : null;
     if (!s.sceneryDamage) this.wreckage.restore();
     this.car.crash = s.carDamage;
+    this.car.drifty = s.drift;
     this.scenery.life.traffic.setCrash(s.carDamage);
     for (const { rival, model } of this.field) {
       rival.car.crash = s.carDamage;
@@ -1616,7 +1643,9 @@ export class Game {
 
   private applyTier(): void {
     const t = TIERS[this.governor.tier];
-    this.sun.setMapSize(t.shadowSize);
+    // Two stretches of them lie side by side in one picture, which not every graphics card takes that wide.
+    this.sun.setMapSize(Math.min(t.shadowSize, this.renderer.capabilities.maxTextureSize / 2));
+    this.probe.set(t.mirror);
     this.sun.setReach(t.shadowDistance, t.cascades, this.rig.camera.near);
     const { terrain, roads, buildings, towers, suburbs, signals } = this.scenery;
     const { foliage, cover, street, country, birds, life } = this.scenery;
@@ -2026,6 +2055,8 @@ export class Game {
     while (this.accumulator >= FIXED_DT) {
       this.remember();
       car.step(pedals, world);
+      const thrown = car.donut > 0.1 || !car.grounded || Math.abs(car.driftAngle) > 0.35;
+      this.blinkers.update(FIXED_DT, car.steerAngle, car.speed, thrown);
       race?.step(this.atmosphere.now.grip);
       if (world.works.through(this.before, car)) this.stunts.hoop();
       this.followLeap();
@@ -2150,6 +2181,8 @@ export class Game {
     const wet = open ? this.atmosphere.now.wet : 0;
     const snow = open ? Math.max(this.atmosphere.now.snow, this.region.cold(car.x, car.z, car.y)) : 0;
     const { kick } = TIERS[this.governor.tier];
+    if (snow > 0 && car === this.car && car.wheels.some((w) => w.grounded))
+      this.region.plough?.(car.x, car.z);
     // How the ground rises along x and z.
     const [climb, lean] = [Math.tan(car.pitch), Math.tan(car.roll)];
     const gx = cos * climb - sin * lean;
@@ -2292,6 +2325,30 @@ export class Game {
 
   // --- Frame ---------------------------------------------------------------------------------
 
+  /** Makes it dark under the cars. */
+  private settle(eye: { x: number; z: number }): void {
+    const { contact, target: t, model } = this;
+    contact.begin();
+    const own = (id: CarId, x: number, y: number, z: number, yaw: number, away: number): void => {
+      const { spec, wheelbase } = { spec: CARS[id].spec, wheelbase: DESIGNS[id].axleF - DESIGNS[id].axleR };
+      const half = spec.halfTrack + 0.12;
+      contact.add({ x, y: y - spec.ride, z, yaw, length: wheelbase + 1.5, width: half * 2 }, away);
+    };
+    if (model.root.visible) own(model.id, t.x, t.y, t.z, t.yaw, 0);
+    for (const { rival, model: other } of this.field) {
+      if (!other.root.visible) continue;
+      const { x, y, z } = other.root.position;
+      own(other.id, x, y, z, rival.car.yaw, Math.hypot(x - eye.x, z - eye.z));
+    }
+    for (const v of this.scenery.life.traffic.vehicles) {
+      const away = Math.hypot(v.x - eye.x, v.z - eye.z);
+      if (away > 70) continue;
+      const { length, width } = v.spec;
+      contact.add({ x: v.x, y: v.y, z: v.z, yaw: v.yaw, length: length * 0.96, width: width * 0.94 }, away);
+    }
+    contact.end();
+  }
+
   private updateTarget(alpha: number): void {
     const { car, before, target: t } = this;
     t.x = lerp(before.x, car.x, alpha);
@@ -2306,6 +2363,7 @@ export class Game {
     t.speed = car.speed;
     t.rough = car.grounded ? SURFACES[car.wheels[2].surface].rough : 0;
     t.loose = car.tumbling;
+    t.donut = car.donut;
     if (t.loose) {
       // Going over, its angles jump from one step to the next, so there is nothing in between.
       this.model.setPose(t.x, t.y, t.z, car.yaw, car.pitch, car.roll);
@@ -2318,7 +2376,13 @@ export class Game {
     car.wheels.forEach((w, i) => {
       this.model.setWheel(i, w.compression, w.spin, i < 2 ? car.steerAngle : 0);
     });
-    this.model.setLights(car.braking && car.speed > 0.2, car.reversing, AIR.uLamps.value);
+    const { blinkers } = this;
+    this.model.setLights(
+      car.braking && car.speed > 0.2,
+      car.reversing,
+      AIR.uLamps.value,
+      blinkers.lit ? blinkers.way : 0,
+    );
     const eye = this.rig.camera.position;
     for (const { rival, model } of this.field) {
       const { car: c, before: b } = rival;
@@ -2467,6 +2531,8 @@ export class Game {
     const fine = now.cover < 0.5 && now.lamps < 0.9;
     country.sunny = fine;
     pipeline.shine = (1 - now.cover) * (1 - now.stars) * 0.9;
+    const frosty = Math.max(this.cold, this.region.white ? now.snow : 0);
+    pipeline.frost = frosty * (1 - 0.6 * now.cover) * (1 - 0.6 * now.stars);
     this.scenery.balloons.group.visible = now.rain + now.flakes < 0.3;
     // Up in the snow it never quite stops, and rain does not come down as rain.
     const at = camera.position;
@@ -2496,6 +2562,7 @@ export class Game {
       this.enclosed > 1,
     );
     const { car, scenery } = this;
+    this.settle(camera.position);
     this.lamplight.update(
       {
         ...target,
@@ -2549,6 +2616,19 @@ export class Game {
     this.renderer.info.reset();
     this.sun.prepare();
     pipeline.render(this.scene, camera, this.time + dt);
+    // What the car mirrors in the frames to come, while the shadows of this one are still there.
+    const { root } = this.model;
+    const eye = this.mirrorAt.copy(root.position);
+    eye.y += 0.75;
+    const jumped = eye.distanceTo(this.mirroredAt) > 25;
+    this.mirroredAt.copy(eye);
+    this.probe.update(
+      this.renderer,
+      this.scene,
+      eye,
+      [root, this.precipitation.group, this.drift.mesh, this.effects.group],
+      jumped,
+    );
   }
 
   private updateDash(): void {

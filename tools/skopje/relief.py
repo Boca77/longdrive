@@ -3,6 +3,7 @@ import numpy as np, shapely
 from scipy import ndimage as nd
 from scipy.spatial import cKDTree
 from common import *
+from sheets import WIDE, swell
 
 NX, NZ = (X1 - X0) // GRID + 1, (Z1 - Z0) // GRID + 1
 KX_, KZ_ = np.meshgrid(np.arange(NX) * GRID + X0, np.arange(NZ) * GRID + Z0)
@@ -10,6 +11,15 @@ KX_, KZ_ = np.meshgrid(np.arange(NX) * GRID + X0, np.arange(NZ) * GRID + Z0)
 def spline(grid, xy, x0=X0, z0=Z0, step=GRID):
     """The smooth surface that the game puts over the grid: a quadratic B-spline."""
     return nd.map_coordinates(grid, [(xy[:, 1] - z0) / step, (xy[:, 0] - x0) / step], order=2, prefilter=False, mode='nearest')
+
+def calm(grid, busy):
+    """
+    Out where there is nobody, the land is no more than a smooth surface over one height in eight: see `sheets.py`. Gives
+    those as well. `busy` says where there are houses, streets and water.
+    """
+    base = np.round((nd.gaussian_filter(grid, 5, mode='nearest')[::WIDE, ::WIDE] - FLOOR) * 32).astype(np.int64)
+    w = 1 - smooth(5, 16, nd.distance_transform_edt(~busy)); plain = swell(base) / 32 + FLOOR
+    return np.where(w > 0, np.round((plain + (grid - plain) * w) * 32) / 32, plain), base
 
 def carve(base, edges, water, deck_from=0.3):
     """`base` holds the land on the grid. Returns the grid as cut."""

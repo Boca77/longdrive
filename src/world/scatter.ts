@@ -46,6 +46,7 @@ export const TREE_KINDS = [
   'almond',
   'palm',
   'oleander',
+  'spruce',
 ] as const;
 export type TreeKind = (typeof TREE_KINDS)[number];
 
@@ -161,7 +162,7 @@ export interface Scatter {
 }
 
 export const PARKED_COLORS = [
-  0xf2e8d5, 0x6fa8a5, 0xd8a13c, 0xb9483c, 0x54749a, 0x8a9a5b, 0xe7cfa6, 0x4c5866,
+  0xdedfdd, 0x8f9498, 0x17181a, 0x8a1712, 0x1f3354, 0x3b4146, 0xb6babd, 0x51606b,
 ] as const;
 
 export const FOUNTAIN = { u: -1, v: 38 } as const;
@@ -416,7 +417,7 @@ function placeCountryTrees(
     }
   }
 
-  /** Firs in the snow: thick on the slopes, in clumps on the floor, none out on the ice. */
+  /** Spruces in the snow: thick on the slopes, in clumps on the floor, none out on the ice. */
   function plantSnow(): void {
     const gap = 7;
     const { x0, x1, z0, z1 } = NEVE_BOX;
@@ -429,11 +430,11 @@ function placeCountryTrees(
         const up = terrain.height(x, z) + 12 * noise2(x * 0.016, z * 0.016, 83);
         const slope = terrain.slope(x, z);
         const clump = smoothstep(0.05, 0.5, noise2(x * 0.017, z * 0.017, 84));
-        const thick = lerp(0.05 + 0.5 * clump, 0.72, smoothstep(163, 180, up)) * smoothstep(262, 205, up);
+        const thick = lerp(0.08 + 0.6 * clump, 0.78, smoothstep(163, 180, up)) * smoothstep(262, 205, up);
         if (h(2) > thick * smoothstep(1.15, 0.75, slope)) continue;
         // The view across the lake to the church stays open.
         if (Math.abs(x - LAKE.x) < 26 && z < LAKE.z && up < 172) continue;
-        put('fir', x, z, 0.75 + h(4) * 0.75, h(5) * TAU, h(6));
+        put('spruce', x, z, 0.7 + h(4) ** 1.4 * 0.75, h(5) * TAU, h(6));
       }
     }
   }

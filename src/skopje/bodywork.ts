@@ -18,14 +18,14 @@ import type { Parked, Shape } from './parked';
 const WHITE = rgb(0xffffff);
 const GLASS = rgb(0x1b2831);
 const TYRE = rgb(0x1c1c1d);
-const RIM = rgb(0xa9adb0);
+const RIM = rgb(0xaeb3ba);
 const WELL = rgb(0x0d0d0e);
 const PLASTIC = rgb(0x2b2c2e);
 const LAMP = rgb(0xdfe5e6);
 const AMBER = rgb(0xc9792a);
 const RED = rgb(0x8f1713);
 const PLATE = rgb(0xe6e6e0);
-const CHROME = rgb(0xbfc3c5);
+const CHROME = rgb(0xc6cbd2);
 
 /** Across the side and over the top: how far out and how far up, from the sill to the middle of the bonnet. */
 const ROUND: readonly (readonly [out: number, up: number])[] = [
@@ -43,7 +43,14 @@ const N = ROUND.length - 1;
 const OUT = curve(ROUND.map(([o], i) => [i, o]));
 const UP = curve(ROUND.map(([, u], i) => [i, u]));
 
-export function bodywork(s: Shape): Parked {
+/** What a car on the move has made apart: lamps that are lit, and what blinks on its left. */
+export interface Lit {
+  lamps: GeoBuilder;
+  blink: GeoBuilder;
+}
+
+/** With `lit` it is out in traffic: its lamps go in there, and its wheels are left out, as they turn. */
+export function bodywork(s: Shape, lit: Lit | null = null): Parked {
   const { long, half, hull, cabin, roof, posts, axles, blind } = s;
   const paint = new GeoBuilder();
   const rest = new GeoBuilder();
@@ -73,10 +80,20 @@ export function bodywork(s: Shape): Parked {
   const inner = (x: number): P3 => [x * 0.7, 0.45, 0];
   const onBody = (x: number, v: number): Spot => spot(skin, x, v, inner(x));
   /** A piece of the body, laid over it. */
-  const over = (x0: number, x1: number, v0: number, v1: number, c: Rgb, out = 0.004, n = 5): void => {
-    for (const flip of [false, true])
+  const over = (
+    x0: number,
+    x1: number,
+    v0: number,
+    v1: number,
+    c: Rgb,
+    out = 0.004,
+    n = 5,
+    to = rest,
+    flips = [false, true],
+  ): void => {
+    for (const flip of flips)
       sheet(
-        rest,
+        to,
         n,
         n,
         (i, j) => {
@@ -123,13 +140,21 @@ export function bodywork(s: Shape): Parked {
       WHITE,
     );
     /** Something flat on that face. */
-    const put = (z0: number, z1: number, y0: number, y1: number, c: Rgb, out = 0.006): void =>
-      sheet(rest, 2, 5, (i, j) => face(d, lerp(z0, z1, j / 4), i ? y1 : y0, out), c);
+    const put = (z0: number, z1: number, y0: number, y1: number, c: Rgb, out = 0.006, to = rest): void =>
+      sheet(to, 2, 5, (i, j) => face(d, lerp(z0, z1, j / 4), i ? y1 : y0, out), c);
     const w = wide(long);
     const lid = high(d * long);
     put(-w, w, low(long), 0.4, PLASTIC, 0.02);
     for (const side of [1, -1]) {
-      put(side * w * 0.52, side * w * 0.97, lid - 0.19, lid - 0.05, d > 0 ? LAMP : RED);
+      if (lit && d < 0)
+        put(side * w * 0.52, side * w * 0.97, lid - 0.19, lid - 0.05, WHITE, 0.006, lit.lamps);
+      else {
+        rest.glow = lit ? 1 : 0;
+        put(side * w * 0.52, side * w * 0.97, lid - 0.19, lid - 0.05, d > 0 ? LAMP : RED);
+        rest.glow = 0;
+      }
+      if (lit && side < 0)
+        put(side * w * 0.8, side * w * 0.96, lid - 0.2, lid - 0.15, WHITE, 0.012, lit.blink);
       if (d > 0) put(side * w * 0.6, side * w * 0.8, 0.27, 0.35, WELL, 0.024);
     }
     if (d > 0) put(-w * 0.46, w * 0.46, lid - 0.17, lid - 0.07, WELL);
@@ -139,7 +164,8 @@ export function bodywork(s: Shape): Parked {
   // Lamps reach round the corners, plastic along the foot.
   over(long - 0.2, long - 0.005, 2.6, 5, LAMP, 0.005);
   over(long - 0.25, long - 0.2, 2.9, 4.7, AMBER, 0.005, 3);
-  over(-long + 0.005, -long + 0.17, 2.6, 5, RED, 0.005);
+  if (lit) over(-long + 0.005, -long + 0.17, 2.6, 5, WHITE, 0.005, 5, lit.lamps);
+  else over(-long + 0.005, -long + 0.17, 2.6, 5, RED, 0.005);
   over(axles[1] + 0.36, axles[0] - 0.36, 0, 1.25, PLASTIC, 0.006, 4);
   over(axles[0] + 0.36, long - 0.004, 0, 1.6, PLASTIC, 0.008, 9);
   over(-long + 0.004, axles[1] - 0.36, 0, 1.6, PLASTIC, 0.008, 9);
@@ -234,6 +260,18 @@ export function bodywork(s: Shape): Parked {
       const z = d * (half - 0.012);
       const turned = (list: readonly (readonly [number, number])[], c: Rgb, sides = 18): void =>
         lathe(rest, [x, 0.31, z], [0, 0, d], list, sides, c);
+      if (lit) {
+        // Only the hollow that the wheel turns in.
+        turned(
+          [
+            [0.4, 0.014],
+            [0.31, 0.016],
+            [0, -0.06],
+          ],
+          WELL,
+        );
+        continue;
+      }
       // A dark arch, the tyre, and a rim with spokes.
       turned(
         [

@@ -436,6 +436,16 @@ body.pad .paints input:focus + span {
   font-variant-numeric: tabular-nums;
 }
 
+#card-credit {
+  grid-column: 1 / -1;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+#card-credit a {
+  color: inherit;
+}
+
 #drive {
   grid-column: 3;
   grid-row: 3;
@@ -2426,6 +2436,11 @@ kbd {
 
   .cars {
     flex-wrap: wrap;
+  }
+
+  /* Two rows of three. */
+  .cars label {
+    flex-basis: 30%;
   }
 
   #card-kind {

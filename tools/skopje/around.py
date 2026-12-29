@@ -4,7 +4,7 @@ from scipy import ndimage as nd
 from common import *
 from ground import mosaic
 
-STEP, REACH = 256, 25600
+STEP, REACH = CITY['horizon']['step'], CITY['horizon']['reach']
 
 both, north, west = mosaic(CITY['horizon']['tiles'])
 both = nd.gaussian_filter(np.where(both < 0, CITY['horizon']['void'], both), 2)

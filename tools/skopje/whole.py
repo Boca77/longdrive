@@ -5,6 +5,7 @@ from scipy.spatial import cKDTree
 from common import *
 from pack import Writer
 from relief import NX, NZ
+from sheets import put_heights
 from tiles import *
 
 # Buildings that the game puts up by hand, by a place inside each. The numbers are known to it.
@@ -54,11 +55,7 @@ def save(city, made, say):
     say('sheets')
     w = Writer(); grid = city.grid
     v = np.round((grid - FLOOR) * 32).astype(np.int64)
-    r = v.copy(); r[1:, 1:] = v[1:, 1:] - v[:-1, 1:] - v[1:, :-1] + v[:-1, :-1]; r[0, 1:] = v[0, 1:] - v[0, :-1]; r[1:, 0] = v[1:, 0] - v[:-1, 0]
-    z = np.where(r >= 0, r * 2, -r * 2 - 1).ravel()
-    # One byte for nearly all of them; what does not fit follows an escape.
-    for q in (np.where(z < 255, z, 255).astype(np.uint8),): w.raw(q)
-    big = z[z >= 255]; w.vu(len(big)); [w.vu(q) for q in big]
+    put_heights(w, v, city.base)
     # How high water stands, every 64 metres.
     gx, gz = np.arange(X0, X1 + 1, 64), np.arange(Z0, Z1 + 1, 64); p = np.stack(np.meshgrid(gx, gz), -1).reshape(-1, 2).astype(float)
     river = city.water.big; lv = city.water.level(p)

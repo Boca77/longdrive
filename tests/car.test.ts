@@ -37,8 +37,8 @@ describe('Car', () => {
     expect(t).toBeGreaterThan(4);
     expect(t).toBeLessThan(9);
     drive(car, world, 50, { throttle: 1 });
-    expect(car.speed * 3.6).toBeGreaterThan(170);
-    expect(car.speed * 3.6).toBeLessThan(212);
+    expect(car.speed * 3.6).toBeGreaterThan(230);
+    expect(car.speed * 3.6).toBeLessThan(260);
   });
 
   it('stops from 100 km/h in a sensible distance without reversing past zero', () => {

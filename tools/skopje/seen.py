@@ -79,8 +79,13 @@ def crowns(green):
     quads = sorted((np.load(f'{DATA}/chm_{n}.npz') for n in CITY['crowns']), key=lambda q: (-q['t'][5], q['t'][2])); rows = {}
     for q in quads: rows.setdefault(float(q['t'][5]), []).append(q['a'])
     a = np.vstack([np.hstack(r) for r in rows.values()])
-    t = Affine(*quads[0]['t'][:6]); s = nd.gaussian_filter(a.astype(np.float32), 1.3)
-    top = (nd.maximum_filter(s, 5) == s) & (s > 1.6); r, c = np.nonzero(top); tall = nd.maximum_filter(a, 3)[r, c].astype(float)
+    t = Affine(*quads[0]['t'][:6]); R, C, T = [], [], []
+    # In strips that reach a little into each other, as all of it at once would not fit.
+    for y in range(0, len(a), 3000):
+        up = min(y, 24); q = a[y - up:y + 3024]; s = nd.gaussian_filter(q.astype(np.float32), 1.3)
+        r, c = np.nonzero((nd.maximum_filter(s, 5) == s) & (s > 1.6)); ok = (r >= up) & (r < up + 3000); r, c = r[ok], c[ok]
+        T.append(nd.maximum_filter(q, 3)[r, c].astype(float)); R.append(r + y - up); C.append(c)
+    r, c, tall = np.concatenate(R), np.concatenate(C), np.concatenate(T)
     lon, lat = transform('EPSG:3857', 'EPSG:4326', *(np.array(v).tolist() for v in t * (c + .5, r + .5)))
     p = np.c_[(np.array(lon) - LON0) * KX, -(np.array(lat) - LAT0) * KY]
     ok = (p[:, 0] > X0) & (p[:, 0] < X1) & (p[:, 1] > Z0) & (p[:, 1] < Z1) & (tall >= 3); p, tall = p[ok], tall[ok]

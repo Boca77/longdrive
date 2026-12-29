@@ -10,12 +10,12 @@ import type { Yard } from './raise';
 import type { Tile } from './tile';
 
 const LOTS: readonly { name: string; about: string; x: number; z: number; angle: number }[] = [
-  { name: 'Servis Centar', about: 'South of the parliament', x: 477.3, z: 863.4, angle: -0.716 },
-  { name: 'Servis Karpoš', about: 'Among the blocks of Karpoš', x: -2603.6, z: -670.9, angle: -4.534 },
+  { name: 'Servis Centar', about: 'South of the parliament', x: 474.3, z: 864.4, angle: -0.416 },
+  { name: 'Servis Karpoš', about: 'Among the blocks of Karpoš', x: -2605.6, z: -671.4, angle: -4.534 },
   { name: 'Servis Čair', about: 'North of the Old Bazaar', x: 925.2, z: -1575.1, angle: -1.263 },
   { name: 'Servis Lisiče', about: 'Where Aerodrom ends', x: 4426.8, z: 1978.4, angle: -0.689 },
   { name: 'Servis Gjorče', about: 'Out west, by the Lepenec', x: -5985.4, z: -1096.1, angle: -0.017 },
-  { name: 'Servis Vodno', about: 'Last stop before the climb', x: -994.3, z: 1552.1, angle: 0.587 },
+  { name: 'Servis Vodno', about: 'Last stop before the climb', x: -991.8, z: 1558.1, angle: 0.587 },
   { name: 'Servis Butel', about: 'On the way out to the north', x: 1182.3, z: -3343.1, angle: 0.572 },
 ];
 

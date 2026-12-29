@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "A relaxed, stylised driving game for the browser.",
+  "description": "A relaxed driving game for the browser.",
   "engines": {
     "node": ">=22"
   },

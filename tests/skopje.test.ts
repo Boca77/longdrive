@@ -10,7 +10,9 @@ import { Decks, isHung, layDecks } from '../src/skopje/deck';
 import { enclose } from '../src/skopje/garden';
 import { HOMES } from '../src/skopje/homes';
 import { LOOKS } from '../src/skopje/looks';
+import { NOTABLE } from '../src/skopje/notable';
 import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
+import { over as raiseOver } from '../src/skopje/levels';
 import { isMark } from '../src/skopje/marks';
 import { layStreets } from '../src/skopje/pave';
 import { PARK } from '../src/skopje/park';
@@ -47,6 +49,7 @@ import { inlay } from '../src/skopje/inlay';
 import { PIECES, sun } from '../src/skopje/square';
 import { clearSites, onSite, putSites } from '../src/skopje/sites';
 import { STATUES } from '../src/skopje/statues';
+import { putNets, STADIUMS } from '../src/skopje/stadiums';
 import { ofSquare } from '../src/skopje/terrace';
 
 const FILES = 'public/skopje/';
@@ -80,6 +83,60 @@ describe('Skopje', () => {
         expect(h.top).toBeGreaterThan(1);
         expect(h.top).toBeLessThan(200);
       }
+  });
+
+  it('has petrol stations, names and wires in the villages round the city as well', () => {
+    const out = tiles.filter((t) => t.x0 < -9216 || t.x0 >= 9216 || t.z0 < -6656 || t.z0 >= 7168);
+    expect(out.flatMap((t) => t.lamps).filter((l) => l.kind === LampKind.Pole).length).toBeGreaterThan(3500);
+    expect(out.flatMap((t) => t.boards).length).toBeGreaterThan(150);
+    expect(out.flatMap((t) => t.pumps).length).toBeGreaterThan(10);
+    expect(out.flatMap((t) => t.courts).length).toBeGreaterThan(20);
+  });
+
+  it('reaches out to the last villages of all ten municipalities, with streets that lead there', () => {
+    const near = (x: number, z: number): number =>
+      tiles
+        .filter((t) => Math.abs(t.x0 + 256 - x) < 800 && Math.abs(t.z0 + 256 - z) < 800)
+        .reduce((n, t) => n + t.houses.length, 0);
+    // All that can be driven to from the middle of the city.
+    const next = new Map<number, number[]>();
+    for (const e of lie.edges)
+      if (e.way <= Way.Track)
+        for (const [a, b] of [
+          [e.a, e.b],
+          [e.b, e.a],
+        ] as const)
+          next.set(a, [...(next.get(a) ?? []), b]);
+    const at = (x: number, z: number): number => {
+      let [best, far] = [-1, Infinity];
+      for (const n of next.keys()) {
+        const d = Math.hypot(lie.nodes[n * 2]! - x, lie.nodes[n * 2 + 1]! - z);
+        if (d < far) [best, far] = [n, d];
+      }
+      return best;
+    };
+    const seen = new Set([at(150, 620)]);
+    for (const n of seen) for (const m of next.get(n)!) seen.add(m);
+    for (const [name, x, z, least] of [
+      ['Centar', 150, 620, 300],
+      ['Čair', 650, -1900, 300],
+      ['Karpoš', -3150, -830, 300],
+      ['Aerodrom', 2890, 1220, 200],
+      ['Kisela Voda: Dračevo', 7270, 6300, 500],
+      ['Gazi Baba: Jurumleri', 10190, 3381, 700],
+      ['Gazi Baba: Bulačani', 5633, -8086, 250],
+      ['Butel: Ljuboten', 3076, -10862, 500],
+      ['Butel: Ljubanci', 1798, -12063, 300],
+      ['Šuto Orizari', -710, -4830, 500],
+      ['Gjorče Petrov: Kučkovo', -10509, -6717, 120],
+      ['Saraj: Kondovo', -9896, -1622, 400],
+      ['Saraj: Bojane', -19920, -326, 300],
+      ['Saraj: Raduša', -18409, -9628, 250],
+      ['Saraj: Rogle', -22100, 3198, 150],
+    ] as const) {
+      expect(near(x, z), name).toBeGreaterThan(least);
+      expect(seen.has(at(x, z)), `the way to ${name}`).toBe(true);
+    }
   });
 
   it('says so when a file ends too soon, instead of reading on for ever', () => {
@@ -148,6 +205,32 @@ describe('Skopje', () => {
       const shell = raise(lie, t);
       expect(sound(shell.solid)).toBe(true);
       expect(shell.hard.every(Number.isFinite)).toBe(true);
+    }
+  });
+
+  it('has the garages, halls and stands that gave way to lanes, and floors above those', () => {
+    const near = (x: number, z: number, kind: number): House[] =>
+      tiles
+        .flatMap((t) => t.houses)
+        .filter((h) => h.kind === kind && Math.hypot(h.rings[0]![0]! - x, h.rings[0]![1]! - z) < 90);
+    for (const [name, x, z] of [
+      ['Beko', -394, 408],
+      ['Razlovečko Vostanie', 241, 407],
+      ['Judicial Palace', 857, -110],
+      ['Ilinden', 2636, 1286],
+    ] as const)
+      expect(near(x, z, Kind.Garage), name).toHaveLength(1);
+    // The arena is one house, with seats all round.
+    const arena = tiles.flatMap((t) => t.houses).filter((h) => h.mark === 120);
+    expect(arena.map((h) => [h.kind, h.rings.length])).toEqual([[Kind.Stand, 2]]);
+    const over = tiles.flatMap((t) => t.houses).filter((h) => h.kind === Kind.Over);
+    expect(over.length).toBeGreaterThan(25);
+    for (const h of over) {
+      const y = new Yard(lie);
+      const p = measure(lie, h);
+      raiseOver(y, p, { storey: 3, style: 2, wall: [1, 1, 1], roof: [1, 1, 1] });
+      for (let i = 0; i < y.hard.length; i += 8)
+        expect(y.hard[i + 5]! - p.high, `room below ${p.x}, ${p.z}`).toBeGreaterThan(3.3);
     }
   });
 
@@ -260,6 +343,57 @@ describe('Skopje', () => {
       }
     }
     expect(decks.runs.filter((r) => r.fork).length).toBeGreaterThan(20);
+  });
+
+  it('leads streets over the river, not along its bed, and its bridges to both banks', () => {
+    const { runs } = new Decks(lie);
+    for (const [x, z] of [
+      [-4636, -483],
+      [-4263, -1804],
+      [-8296, -1008],
+      [-7554, -177],
+      [-5878, -404],
+      // Both ends of the bridge of the civilizations.
+      [80, 50],
+      [36, 109],
+    ] as const) {
+      const near = runs.some((r) =>
+        Array.from(r.x).some(
+          (u, i) => i < r.n && Math.hypot(u - x, r.z[i]! - z) < 6 && r.y[i]! > lie.height(x, z) + 1,
+        ),
+      );
+      expect(near, `${x}, ${z}`).toBe(true);
+    }
+  });
+
+  it('has no plain house where a monument stands, and no hedge between the pumps', () => {
+    const plain = tiles.flatMap((t) => t.houses).filter((h) => !h.mark);
+    for (const [x, z] of [
+      [-65, 291],
+      [-132, 47],
+      [50, -24],
+      [109, -68],
+      [-1283, -325],
+      [-1124, -1338],
+    ] as const) {
+      const on = plain.filter(({ rings: [r] }) => {
+        const n = r!.length / 2;
+        const mean = (k: number): number => r!.reduce((s, v, i) => (i % 2 === k ? s + v : s), 0) / n;
+        return Math.hypot(mean(0) - x, mean(1) - z) < 3;
+      });
+      expect(on, `${x}, ${z}`).toHaveLength(0);
+    }
+    for (const t of tiles)
+      for (const p of t.pumps)
+        for (const { kind, line } of t.fences) {
+          if (kind > Fence.Side) continue;
+          for (let i = 0; i < line.length; i += 2) {
+            const [dx, dz] = [line[i]! - p.x, line[i + 1]! - p.z];
+            const u = dx * Math.cos(p.angle) + dz * Math.sin(p.angle);
+            const v = dz * Math.cos(p.angle) - dx * Math.sin(p.angle);
+            expect(Math.abs(u) < p.long && Math.abs(v) < p.wide, `${p.brand} ${p.x}, ${p.z}`).toBe(false);
+          }
+        }
   });
 
   it('hangs two of its footbridges from cables', () => {
@@ -391,20 +525,27 @@ describe('Skopje', () => {
 
   it('has the houses of the middle as somebody saw them', () => {
     const houses = tiles.flatMap((t) => t.houses);
-    for (const { x, z, look } of LOOKS)
-      expect(houses.filter((h) => h.look === look).length, `the house at ${x}, ${z}`).toBe(1);
+    // Counted once for all of them, as there are very many houses.
+    const seen = new Map<House['look'], number>();
+    for (const { look } of houses) seen.set(look, (seen.get(look) ?? 0) + 1);
+    for (const { x, z, look } of LOOKS) expect(seen.get(look), `the house at ${x}, ${z}`).toBe(1);
     // Small ones are as high as that many storeys.
-    const about = (h: House, x: number, z: number): boolean => {
+    const middle = (h: House): [number, number] => {
       const r = h.rings[0]!;
       const mean = (o: number): number =>
         r.reduce((sum, v, i) => (i % 2 === o ? sum + v : sum), 0) / (r.length / 2);
-      return Math.hypot(mean(0) - x, mean(1) - z) < 25;
+      return [mean(0), mean(1)];
     };
-    const small = new Map<number, House[]>();
-    for (const h of houses) if (!h.look) small.set(h.top, [...(small.get(h.top) ?? []), h]);
+    const small = new Map<number, [number, number][]>();
+    for (const h of houses) {
+      if (h.look) continue;
+      const list = small.get(h.top);
+      if (list) list.push(middle(h));
+      else small.set(h.top, [middle(h)]);
+    }
     for (const [x, z, storeys] of HOMES)
       expect(
-        small.get(storeys * 2.9 + 0.5)?.some((h) => about(h, x, z)),
+        small.get(storeys * 2.9 + 0.5)?.some(([mx, mz]) => Math.hypot(mx - x, mz - z) < 25),
         `the small house at ${x}, ${z}`,
       ).toBe(true);
     // Schools have a front of their own, also those that nobody has written down.
@@ -822,6 +963,61 @@ describe('Skopje', () => {
       expect(sound(strip(yard.solid.build())), `${m.x}, ${m.z}`).toBe(true);
       const t = around(m.x, m.z);
       expect(roads.has(on(t, lay(t), m.x, m.z)), `statue at ${m.x}, ${m.z}`).toBe(false);
+    }
+  });
+
+  it('has every stadium once and whole, and nothing on the pitch of the national arena', () => {
+    const count: Record<number, number> = { 124: 2 };
+    for (const m of Object.keys(STADIUMS).map(Number)) {
+      const at = tiles.flatMap((t) => t.houses.filter((h) => h.mark === m));
+      expect(at.length, `stand ${m}`).toBe(count[m] ?? 1);
+      for (const h of at) {
+        const yard = new Yard(lie);
+        const plot = measure(lie, h);
+        STADIUMS[m]!(yard, plot);
+        expect(sound(strip(yard.solid.build())), `stand ${m}`).toBe(true);
+        expect(yard.hard.length).toBeGreaterThan(0);
+        if (m !== 120) continue;
+        for (let i = 0; i < yard.hard.length; i += 8)
+          expect(Math.hypot(yard.hard[i]! + 634, yard.hard[i + 1]! + 960)).toBeGreaterThan(50);
+      }
+    }
+    // The forty slices that the arena was cut into before.
+    const left = tiles.flatMap((t) => t.houses.filter((h) => h.kind === Kind.Stand && !h.mark));
+    for (const h of left) {
+      const { x, z } = measure(lie, h);
+      expect(Math.hypot(x + 634, z + 960)).toBeGreaterThan(130);
+    }
+    let nets = 0;
+    for (const t of tiles) {
+      const yard = new Yard(lie);
+      putNets(t, yard);
+      if (!yard.solid.empty) nets++;
+    }
+    expect(nets).toBe(3);
+  });
+
+  it('has each notable house once and whole, as high as in photographs and with walls that stop a car', () => {
+    const high: Record<number, [number, number]> = {
+      ...{ 76: [13, 16], 77: [20, 25], 81: [50, 64], 87: [22, 28], 129: [32, 37], 130: [41, 48] },
+      ...{ 131: [12, 14], 132: [31, 36], 133: [10, 15], 134: [29, 32], 135: [8, 13] },
+    };
+    expect(Object.keys(high)).toEqual(Object.keys(NOTABLE));
+    for (const m of Object.keys(NOTABLE).map(Number)) {
+      const at = tiles.flatMap((t) => t.houses.filter((h) => h.mark === m));
+      expect(at.length, `house ${m}`).toBe(1);
+      const yard = new Yard(lie);
+      const plot = measure(lie, at[0]!);
+      NOTABLE[m]!(yard, plot);
+      const shell = strip(yard.solid.build());
+      expect(sound(shell), `house ${m}`).toBe(true);
+      expect(yard.hard.length).toBeGreaterThan(0);
+      expect(yard.hard.every(Number.isFinite)).toBe(true);
+      const points = shell.attributes[0]!.array as Float32Array;
+      let top = -Infinity;
+      for (let i = 1; i < points.length; i += 3) top = Math.max(top, points[i]!);
+      expect(top - plot.high, `house ${m}`).toBeGreaterThan(high[m]![0]);
+      expect(top - plot.high, `house ${m}`).toBeLessThan(high[m]![1]);
     }
   });
 });

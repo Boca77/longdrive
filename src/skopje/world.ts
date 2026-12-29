@@ -141,6 +141,8 @@ export class SkopjeWorld extends World {
   private readonly floors = new Map<number, Floor>();
   /** By their numbers in `scatter`. */
   private readonly loose = new Map<number, Loose>();
+  /** Their numbers, by square. */
+  private readonly own = new Map<number, number[]>();
   private readonly streets = new Map<number, [Edge, number][]>();
   /** Bus shelters, by the squares they stand in. */
   readonly stops = new Map<number, Standing[]>();
@@ -244,6 +246,8 @@ export class SkopjeWorld extends World {
     const all: Collider[] = [];
     const stops: Standing[] = [];
     this.stops.set(square, stops);
+    const own: number[] = [];
+    this.own.set(square, own);
     const { trees, lamps, benches } = this.scatter;
     for (const b of plants) {
       const m = b.matrices;
@@ -252,7 +256,8 @@ export class SkopjeWorld extends World {
         const [x, y, z] = [m[o + 12]!, m[o + 13]!, m[o + 14]!];
         const yaw = -Math.atan2(-m[o + 2]!, m[o]!);
         const place = (): number => {
-          this.loose.set(this.count, { square, kind: b.kind, i });
+          this.loose.set(this.count, { square, kind: b.kind as ModelKind, i });
+          own.push(this.count);
           return this.count++;
         };
         if (b.kind === 'pole') {
@@ -291,11 +296,11 @@ export class SkopjeWorld extends World {
     this.city.drop(`body ${square}`);
     this.stops.delete(square);
     const { trees, lamps, benches } = this.scatter;
-    for (const [id, l] of this.loose) {
-      if (l.square !== square) continue;
+    for (const id of this.own.get(square) ?? []) {
       this.loose.delete(id);
       for (const list of [trees, lamps, benches]) delete list[id];
     }
+    this.own.delete(square);
   }
 
   /** Puts up the traffic lights, which stay where they are. */
@@ -320,6 +325,37 @@ export class SkopjeWorld extends World {
       lay: floor.laid[Math.floor(v * 2) * LAID + Math.floor(u * 2)]!,
       land: floor.land[Math.floor(v / 4) * LAND_ROW + Math.floor(u / 4)]!,
     };
+  }
+
+  /** What lies on `n` by `n` dots of half a metre from there on; false if some of it is not known yet. */
+  laidOver(x0: number, z0: number, n: number, out: Uint8Array): boolean {
+    let whole = true;
+    out.fill(Lay.None);
+    for (let j = 0; j < n; j++) {
+      const z = z0 + (j + 0.5) / 2;
+      for (let i = 0; i < n;) {
+        const x = x0 + (i + 0.5) / 2;
+        const u = Math.floor((x - AREA.x0) * 2);
+        // As far as the square goes.
+        const m = Math.min(n - i, LAID - (((u % LAID) + LAID) % LAID));
+        const floor = this.lie.inside(x, z) && this.floors.get(squareAt(x, z));
+        if (floor) {
+          const from = (Math.floor((z - AREA.z0) * 2) % LAID) * LAID + (u % LAID);
+          out.set(floor.laid.subarray(from, from + m), j * n + i);
+        } else if (this.lie.inside(x, z)) whole = false;
+        i += m;
+      }
+    }
+    return whole;
+  }
+
+  /** The highest deck a place lies under, or that lies on the ground there, and how high the ground is. */
+  deckOver(x: number, z: number): { y: number; h: number } | null {
+    // How high the land is takes longer to find out, and most places have no deck at all.
+    if (!this.decks.over(x, 1e4, z)) return null;
+    const h = this.lie.height(x, z);
+    const deck = this.decks.over(x, h + 14, z);
+    return deck && { y: deck.y, h };
   }
 
   layAt(x: number, z: number): number {
@@ -359,7 +395,8 @@ export class SkopjeWorld extends World {
   override bare(x: number, y: number, z: number, out: GroundSample): GroundSample {
     const low = this.lie.height(x, z);
     const deck = this.decks.over(x, y, z, 0.25);
-    if (deck && deck.y > low - 0.4) {
+    // Just past its ends the ground counts, if that is not far below.
+    if (deck && deck.y > low - 0.4 && !(deck.beyond && low > deck.y - 0.4)) {
       out.y = deck.y;
       out.surface = PAVING[layOf(deck.run)]!;
       return out;

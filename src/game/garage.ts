@@ -31,19 +31,19 @@ const paint = <I extends string>(id: I, name: string, hex: number, need: Need | 
 });
 
 export const PAINTS = [
-  paint('poppy', 'Poppy red', 0xd8402b),
-  paint('lagoon', 'Lagoon', 0x1f8a8c),
-  paint('mustard', 'Mustard', 0xe8a317),
-  paint('plum', 'Plum', 0x8c2f5e),
-  paint('midnight', 'Midnight', 0x2e4a78),
-  paint('flamingo', 'Flamingo', 0xf08a94, ['places', 4]),
-  paint('gelato', 'Gelato', 0xf3e3c3, ['driven', 25]),
-  paint('olive', 'Olive grove', 0x7a8a3a, ['places', 12]),
-  paint('sky', 'Open sky', 0x6fb7d9, ['finished', 1]),
-  paint('tangerine', 'Tangerine', 0xf2762e, ['slide', 40]),
-  paint('liquorice', 'Liquorice', 0x2b2730, ['points', 3000]),
-  paint('silver', 'Silver', 0xd5d8dc, ['won', 10], 0.9),
-  paint('gold', 'Gold', 0xffc440, ['places', 28], 0.72),
+  paint('poppy', 'Poppy red', 0xa3140e),
+  paint('lagoon', 'Lagoon', 0x0d5a60),
+  paint('mustard', 'Mustard', 0xc68a0c),
+  paint('plum', 'Plum', 0x5a1636),
+  paint('midnight', 'Midnight', 0x142646),
+  paint('flamingo', 'Flamingo', 0xc4707a, ['places', 4]),
+  paint('gelato', 'Gelato', 0xe2d8c2, ['driven', 25]),
+  paint('olive', 'Olive grove', 0x4a5426, ['places', 12]),
+  paint('sky', 'Open sky', 0x5c93b2, ['finished', 1]),
+  paint('tangerine', 'Tangerine', 0xc94c0e, ['slide', 40]),
+  paint('liquorice', 'Liquorice', 0x0e0e10, ['points', 3000]),
+  paint('silver', 'Silver', 0xc2c5c9, ['won', 10], 0.9),
+  paint('gold', 'Gold', 0xc99a3a, ['places', 28], 0.72),
 ] as const;
 export type PaintId = (typeof PAINTS)[number]['id'];
 

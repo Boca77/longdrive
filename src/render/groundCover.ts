@@ -122,13 +122,13 @@ function stalks(far = false): BufferGeometry {
         b.leaf(
           p,
           [cx * side * len * 0.8, len * 0.75, cz * side * len * 0.8],
-          [cx * side * -0.02, 0.045 * full, cz * side * -0.02],
+          [cx * side * -0.012, 0.024 * full, cz * side * -0.012],
           t * 0.75,
           t * 0.75 + 0.3,
         );
       }
     }
-    b.leaf(top, [0, 0.2, 0], [cx * 0.045, 0, cz * 0.045], 0.85, 1.1);
+    b.leaf(top, [0, 0.2, 0], [cx * 0.024, 0, cz * 0.024], 0.85, 1.1);
   }
   return b.build();
 }
@@ -137,14 +137,14 @@ function stalks(far = false): BufferGeometry {
 function tufts(far = false): BufferGeometry {
   const b = new SprigBuilder();
   const rng = new Rng(14);
-  const blades = far ? 4 : 11;
+  const blades = far ? 6 : 17;
   for (let k = 0; k < blades; k++) {
     const a = (k / blades) * Math.PI * 2 + rng.range(0, 0.5);
     const r = rng.range(0.02, 0.24);
     const h = rng.range(0.28, 0.54);
     const out = rng.range(0.1, 0.3);
-    const wide = (far ? 0.055 : 0.024) * rng.range(0.8, 1.3);
-    b.blade(a, r, h, out, wide, far ? 1 : 3, 0.08, 1);
+    const wide = (far ? 0.026 : 0.0105) * rng.range(0.7, 1.35);
+    b.blade(a, r, h, out, wide, far ? 1 : 2, 0.08, 1);
   }
   return b.build();
 }
@@ -418,7 +418,7 @@ export class GroundCover {
         reach: 92,
         swap: 26,
         count: 1000,
-        bright: 1.12,
+        bright: 1,
         bend: 1,
       },
       {
@@ -429,7 +429,7 @@ export class GroundCover {
         reach: 72,
         swap: 19,
         count: 2300,
-        bright: 1.12,
+        bright: 0.98,
         bend: 0.6,
       },
       {
@@ -519,6 +519,8 @@ export class GroundCover {
       },
     ];
     this.layers = specs.map((spec) => this.createLayer(spec));
+    // One of each, unseen, so that their shaders are ready before the first of them comes into view.
+    for (const layer of this.layers) this.slot(layer, false, 0).mesh.visible = false;
   }
 
   private createLayer(spec: LayerSpec): Layer {

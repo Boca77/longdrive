@@ -87,6 +87,10 @@ export interface Region {
   settled(): boolean;
   /** For what is only there while one is near it. Called before each frame. */
   update?(eye: { x: number; y: number; z: number }, dt: number): void;
+  /** The player's car drives through whatever lies here. */
+  plough?(x: number, z: number): void;
+  /** Whether all of it turns white when it snows, and not only gets a thin cover. */
+  white?: boolean;
   setTier?(t: TierSpec): void;
   /** Whether there is nobody to help, so that `finish` has to be waited for. */
   alone: boolean;

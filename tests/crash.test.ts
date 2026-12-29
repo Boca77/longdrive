@@ -50,7 +50,7 @@ describe('a crash', () => {
   it('changes nothing about driving until something is hit', () => {
     const lap = (crash: boolean): number[] => {
       const world = flat(Surface.Asphalt, (x, z) => Math.sin(x * 0.05) * 0.8 + Math.cos(z * 0.04) * 0.6);
-      const car = at(world, 'toro', 0, crash);
+      const car = at(world, 'rondine', 0, crash);
       for (let i = 0; i < 40 / FIXED_DT; i++) {
         const input: CarInput = {
           throttle: i % 900 < 700 ? 1 : 0,
@@ -81,7 +81,7 @@ describe('a crash', () => {
       expect(after(25)).toEqual(['struggling']);
       expect(after(50)[0]).toBe('gone');
     }
-    const car = at(flat(), 'toro', 0);
+    const car = at(flat(), 'rondine', 0);
     expect([1, 14, 14, 14, 14].map((hit) => car.suffer(hit))).toEqual([
       null,
       null,
@@ -147,7 +147,7 @@ describe('a crash', () => {
 
   it('tells where the bodywork hit the ground', () => {
     const world = flat();
-    const car = at(world, 'nonna', 0);
+    const car = at(world, 'mulo', 0);
     car.y += 4;
     car.roll = 2.6;
     car.vx = 12;

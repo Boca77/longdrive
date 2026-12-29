@@ -75,14 +75,17 @@ export function createIce(): Mesh {
           vec2 p = vIce.xy;
           float wash = texture2D(uBrush, p * 0.011).a;
           float far = smoothstep(40.0, 220.0, length(vViewPosition));
-          vec3 c = mix(vec3(0.17, 0.42, 0.56), vec3(0.42, 0.68, 0.77), smoothstep(0.3, 0.72, wash));
+          vec3 c = mix(vec3(0.055, 0.1, 0.145), vec3(0.15, 0.22, 0.28), smoothstep(0.3, 0.72, wash));
           c *= 0.92 + 0.16 * texture2D(uBrush, p * 0.06).r;
-          c = mix(c, vec3(0.82, 0.92, 0.97), 0.7 * crack(p * 0.05, 0.022) * (1.0 - 0.6 * far));
-          c = mix(c, vec3(0.75, 0.88, 0.95), 0.45 * crack(p * 0.17 + 5.0, 0.03) * (1.0 - far));
+          c = mix(c, vec3(0.82, 0.92, 0.97), 0.6 * crack(p * 0.05, 0.0035) * (1.0 - 0.6 * far));
+          c = mix(c, vec3(0.75, 0.88, 0.95), 0.38 * crack(p * 0.17 + 5.0, 0.006) * (1.0 - far));
           // Snow blown into tongues, thickest under the banks.
           float blown = vnoise(p * vec2(0.035, 0.09)) * 0.65 + vnoise(p * vec2(0.13, 0.3)) * 0.35;
           float lies = smoothstep(0.62, 0.74, blown + 0.75 * smoothstep(0.55, 1.0, vIce.z));
           diffuseColor.rgb = mix(c, vec3(0.8, 0.85, 0.92), lies * 0.93);
+          // Swept clean it is a mirror, but for the cracks and a breath of frost.
+          float frost = smoothstep(0.35, 0.8, wash) * 0.3;
+          airIce = (1.0 - lies) * (1.0 - frost) * (1.0 - 0.6 * crack(p * 0.05, 0.0035));
         }`,
       );
   };

@@ -23,6 +23,7 @@ export interface Built {
   land: Promise<Yield<'land'>>;
   trees: Promise<Yield<'trees'>>;
   backdrop: Promise<Yield<'backdrop'>[]>;
+  snow: Promise<Yield<'snow'>>;
   /** Once the ground has its colours, and with it the map. */
   painted: Promise<Band[]>;
   /** What stands about the place to start from. */
@@ -119,6 +120,7 @@ export async function buildWorld(
   // Nobody gets to do what can wait while there is something that cannot.
   crew.ahead = 1;
 
+  const snow = crew.ask('snow', null);
   const near: Delivery = {
     ...lived,
     streets: share('streets', 1, true),
@@ -134,5 +136,5 @@ export async function buildWorld(
     country: share('country', 1, false),
   };
   const wait: Built['wait'] = (goal, tell) => crew.help(place, goal, tell);
-  return { world, land, trees, backdrop, painted, near, about: { x, z, r: FIRST }, far, wait };
+  return { world, land, trees, backdrop, snow, painted, near, about: { x, z, r: FIRST }, far, wait };
 }

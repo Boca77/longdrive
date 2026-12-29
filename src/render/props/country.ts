@@ -26,9 +26,9 @@ export function boulderGeometry(shape: number, level: number): BufferGeometry {
   const g = mergeVertices(ico);
   const pos = g.getAttribute('position') as BufferAttribute;
   const col = new Float32Array(pos.count * 3);
-  const pale = rgb(0xd8bda0);
-  const dark = rgb(0x9a8388);
-  const moss = rgb(0x93984f);
+  const pale = rgb(0xaaa294);
+  const dark = rgb(0x736d68);
+  const moss = rgb(0x6f7444);
   const squash = [0.72, 0.95, 0.58][shape]!;
   const stretch = [1.15, 0.9, 1.35][shape]!;
   for (let i = 0; i < pos.count; i++) {

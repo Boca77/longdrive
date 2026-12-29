@@ -5,13 +5,14 @@ import { breathe, Crew } from '../build/crew';
 import { smoothstep } from '../core/math';
 import { createBackdrop } from '../render/backdrop';
 import { Buildings } from '../render/buildingMesh';
-import { parkedCarGeometry } from '../render/carModel';
 import { Suburbs } from '../render/city/homes';
 import { Signals } from '../render/city/signals';
 import { Towers } from '../render/city/towers';
 import { Foliage } from '../render/foliage';
+import { createFountains } from '../render/fountains';
 import { GroundCover } from '../render/groundCover';
 import { createIce } from '../render/ice';
+import { Snow } from '../render/snow';
 import { Lamplight } from '../render/lamplight';
 import type { DetailGroup } from '../render/lod';
 import { createMotorway } from '../render/motorway';
@@ -24,7 +25,9 @@ import { createSeascape } from '../render/props/seascape';
 import { StreetFurniture } from '../render/props/street';
 import { createRoads } from '../render/roadMesh';
 import { createSky } from '../render/sky';
+import { parkedCar } from '../skopje/parked';
 import { createGroundTextures, TerrainMesh } from '../render/terrainMesh';
+import { fountainSprings } from '../render/town/landmarks';
 import { createWater } from '../render/water';
 import { Chart } from '../ui/chart';
 import { CENTRE, SUBURBS } from '../world/city';
@@ -62,6 +65,7 @@ export async function raiseRiviera({ renderer, scene, settings, helpers, progres
 
   const textures = createGroundTextures(world.terrain, world.paint);
   let terrain!: TerrainMesh;
+  let snow!: Snow;
   let roads!: DetailGroup;
   let buildings!: Buildings;
   let towers!: Towers;
@@ -82,10 +86,12 @@ export async function raiseRiviera({ renderer, scene, settings, helpers, progres
     [
       'Hanging out the washing',
       () => {
-        street = new StreetFurniture(world, parkedCarGeometry(0.42), parkedCarGeometry(0.16));
+        const [near, far] = [true, false].map((fine) => parkedCar('hatch', fine));
+        street = new StreetFurniture(world, near!, far!);
         scene.add(street.group);
       },
     ],
+    ['Letting the water in', () => scene.add(...createFountains(fountainSprings()))],
     ['Counting the sheep', () => scene.add((country = new Countryside(world)).group)],
     ['Laying tarmac', () => scene.add((roads = createRoads()).group, createMotorway(world))],
     [
@@ -122,6 +128,7 @@ export async function raiseRiviera({ renderer, scene, settings, helpers, progres
         scene.add(foliage.group);
       },
     ],
+    ['Shovelling snow', async () => scene.add((snow = new Snow(await wait(built.snow))).group)],
     ['Growing wheat', () => scene.add((cover = new GroundCover(textures, world.terrain, world.paint)).group)],
     ['Waking everybody up', () => scene.add((life = new Life(world)).group)],
     ['Chalking the start lines', () => (racing = new Racing(new Router(life.traffic.lanes)))],
@@ -181,6 +188,8 @@ export async function raiseRiviera({ renderer, scene, settings, helpers, progres
     alone: crew.alone,
     shot: (from) => TITLE_SHOTS[from] ?? TITLE_SHOTS.city!,
     cold: coldAt,
+    update: (eye) => snow.update(eye.x, eye.z),
+    plough: (x, z) => snow.plough(x, z),
     ready: (x, z) => !only || Math.hypot(x - only.x, z - only.z) <= only.r / 2,
     settled: () => !only,
     listen(car, around, tunnel, cold) {

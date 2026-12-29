@@ -15,13 +15,18 @@ import {
   Quaternion,
   Vector3,
 } from 'three';
+import { type Shade, shadesOf } from '../render/field';
 import { LIGHT } from '../render/light';
-import type { Batch, ModelKind } from './plant';
+import type { Batch } from './plant';
+
+type Any = Batch['kind'];
 
 export interface CrowdLevel {
   /** Drawn together. Only the first casts a shadow, and only the first is coloured. */
   models: readonly { geometry: BufferGeometry; material: Material; plain?: boolean }[];
   casts: boolean;
+  /** See `Level.shade`. */
+  shade?: Shade;
 }
 
 interface Shown {
@@ -42,13 +47,16 @@ interface Kind {
   batches: Map<number, Batch>;
 }
 
+/** Some copies out of a batch: from which on, how many, and how far off. */
+type Lot = [Batch, number, number, number];
+
 const SPARSE = 260;
 /** How far a shadow reaches from the foot of what casts it, for the tallest trees. */
 const THROW = 20;
 
 export class Crowd {
   readonly group = new Group();
-  private readonly kinds = new Map<ModelKind, Kind>();
+  private readonly kinds = new Map<Any, Kind>();
   private stale = true;
   private readonly eye = new Vector3(Infinity, 0, 0);
   private readonly aim = new Quaternion();
@@ -64,7 +72,14 @@ export class Crowd {
     this.group.updateMatrixWorld = () => undefined;
   }
 
-  define(kind: ModelKind, source: readonly CrowdLevel[], tinted: boolean): void {
+  define(kind: Any, source: readonly CrowdLevel[], tinted: boolean): void {
+    // It may have been waited for.
+    const old = this.kinds.get(kind);
+    for (const l of old?.levels ?? [])
+      for (const m of l.meshes) {
+        this.group.remove(m);
+        m.dispose();
+      }
     this.kinds.set(kind, {
       limits: source.map(() => 0),
       shadow: 0,
@@ -72,11 +87,12 @@ export class Crowd {
       tinted,
       source,
       levels: source.map(({ casts }) => ({ meshes: [], casts, view: 0, all: 0, room: 0 })),
-      batches: new Map(),
+      batches: old?.batches ?? new Map(),
     });
+    this.stale = true;
   }
 
-  setLimits(kind: ModelKind, limits: readonly number[], shadow: number, share = 1): void {
+  setLimits(kind: Any, limits: readonly number[], shadow: number, share = 1): void {
     Object.assign(this.kinds.get(kind)!, { limits, shadow, share });
     this.stale = true;
   }
@@ -86,13 +102,21 @@ export class Crowd {
     this.stale = true;
   }
 
+  /** How far the nearest of a kind is from a place, on the ground. */
+  nearest(kind: Any, x: number, z: number): number {
+    let least = Infinity;
+    for (const { cells: c } of this.kinds.get(kind)?.batches.values() ?? [])
+      for (let o = 0; o < c.length; o += 6) least = Math.min(least, Math.hypot(x - c[o]!, z - c[o + 2]!));
+    return least;
+  }
+
   drop(square: number): void {
     for (const k of this.kinds.values()) k.batches.delete(square);
     this.stale = true;
   }
 
   /** Takes one out of its place, and returns a copy of its own that stands at the origin. */
-  take(square: number, kind: ModelKind, i: number): Group {
+  take(square: number, kind: Any, i: number): Group {
     const out = new Group();
     const k = this.kinds.get(kind);
     const b = k?.batches.get(square);
@@ -158,26 +182,33 @@ export class Crowd {
     places.setUsage(DynamicDrawUsage);
     const tints = k.tinted ? new InstancedBufferAttribute(new Float32Array(room * 3), 3) : null;
     tints?.setUsage(DynamicDrawUsage);
-    l.meshes = k.source[level]!.models.map(({ geometry, material, plain }, i) => {
+    const { models, shade } = k.source[level]!;
+    l.meshes = models.map(({ geometry, material, plain }, i) => {
       const mesh = new InstancedMesh(geometry, material, 0);
       mesh.instanceMatrix = places;
       if (!plain) mesh.instanceColor = tints;
       mesh.frustumCulled = mesh.matrixAutoUpdate = false;
       mesh.receiveShadow = true;
-      mesh.castShadow = l.casts && i === 0;
+      mesh.renderOrder = level * 0.1;
+      mesh.castShadow = l.casts && i === 0 && !shade;
       // What is out of view but throws its shadow into it comes last in the buffer.
       mesh.onBeforeRender = () => (mesh.count = l.view);
       mesh.onBeforeShadow = () => (mesh.count = l.all);
       this.group.add(mesh);
       return mesh;
     });
+    if (l.casts && shade) {
+      const shades = shadesOf(shade, models[0]!.material, places, tints, level, () => l.all);
+      this.group.add(...shades);
+      l.meshes.push(...shades);
+    }
   }
 
   private gather(k: Kind): void {
     const { eye } = this;
     const { limits, levels, shadow, share } = k;
-    const seen: [Batch, number, number][][] = levels.map(() => []);
-    const aside: [Batch, number, number][][] = levels.map(() => []);
+    const seen: Lot[][] = levels.map(() => []);
+    const aside: Lot[][] = levels.map(() => []);
     for (const b of k.batches.values()) {
       const c = b.cells;
       for (let o = 0; o < c.length; o += 6) {
@@ -189,16 +220,18 @@ export class Crowd {
         if (i === levels.length) continue;
         const count = c[o + 5]!;
         if (this.sees(x, y, z, r + 4 + d * 0.06))
-          seen[i]!.push([b, c[o + 4]!, d > SPARSE ? Math.ceil(count * share) : count]);
+          seen[i]!.push([b, c[o + 4]!, d > SPARSE ? Math.ceil(count * share) : count, d]);
         else if (levels[i]!.casts && near < shadow) {
           const { sunDir } = LIGHT;
           if (this.sees(x - sunDir.x * THROW * 0.5, y, z - sunDir.z * THROW * 0.5, r + 4 + THROW * 0.5))
-            aside[i]!.push([b, c[o + 4]!, count]);
+            aside[i]!.push([b, c[o + 4]!, count, d]);
         }
       }
     }
+    // The nearest first, so that whatever they hide need not be painted.
+    for (const list of seen) list.sort((a, b) => a[3] - b[3]);
     levels.forEach((l, i) => {
-      const count = (list: [Batch, number, number][]): number => list.reduce((n, [, , m]) => n + m, 0);
+      const count = (list: Lot[]): number => list.reduce((n, [, , m]) => n + m, 0);
       l.view = count(seen[i]!);
       l.all = l.view + count(aside[i]!);
       if (l.all > l.room) this.enlarge(k, i, l.all);

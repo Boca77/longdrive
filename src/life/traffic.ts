@@ -49,26 +49,26 @@ export interface VehicleSpec {
 
 export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
   hatch: {
-    length: 3.1,
-    width: 1.5,
-    height: 1.4,
+    length: 3.4,
+    width: 1.56,
+    height: 1.43,
     mass: 620,
     pace: 0.94,
     top: 27,
     big: false,
-    axles: [0.95, -0.98],
-    colors: [0xf2e8d5, 0x8fc4b7, 0xe8b84a, 0xd9593f, 0x7f9fc0, 0xe9a7a0, 0xa9b86a],
+    axles: [1.08, -1.1],
+    colors: PARKED_COLORS,
     falls: { cg: 0.5, roof: [-0.95, 0.35, 0.52] },
   },
   coupe: {
-    length: 4.1,
-    width: 1.68,
-    height: 1.3,
+    length: 4.25,
+    width: 1.74,
+    height: 1.42,
     mass: 1000,
     pace: 1.06,
     top: 40,
     big: false,
-    axles: [1.26, -1.26],
+    axles: [1.32, -1.3],
     colors: PARKED_COLORS,
     falls: { cg: 0.5, roof: [-0.92, 0.32, 0.52] },
   },
@@ -81,7 +81,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     top: 27,
     big: false,
     axles: [1.25, -1.2],
-    colors: [0x5f9ea0, 0xe07a4a, 0xf0d9a8, 0x9bb06a, 0xc8574a, 0x6f8fb8],
+    colors: [0xdfe0de, 0xdfe0de, 0xb4b8bb, 0x33383d, 0x24406b, 0x8a1a16],
     falls: { cg: 0.72, roof: [-1.95, 1.1, 0.72] },
   },
   lorry: {
@@ -93,7 +93,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     top: 21,
     big: true,
     axles: [2.5, -2.1],
-    colors: [0xd86a3f, 0x4f8b87, 0xe0b048, 0x5a7aa6, 0xb8483c],
+    colors: [0xd4d6d4, 0x9c2a18, 0x2d5c7c, 0xc28a1e, 0x3a4147],
     falls: { cg: 1.1, roof: [-3.5, 2.9, 1.05] },
   },
   coach: {
@@ -105,7 +105,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     top: 23,
     big: true,
     axles: [2.9, -2.5],
-    colors: [0xd9593f, 0x4f93a0, 0xe8b84a, 0x7ea36a],
+    colors: [0xdcdedd, 0x9e2c1a, 0x2f6072, 0xb9bdc0],
     falls: { cg: 1.05, roof: [-4.4, 4.2, 1.05] },
   },
   scooter: {
@@ -117,7 +117,7 @@ export const VEHICLES: Record<VehicleKind, VehicleSpec> = {
     top: 17,
     big: false,
     axles: [0.6, -0.52],
-    colors: [0x8fc4b7, 0xf2e8d5, 0xd9593f, 0xe8b84a, 0x7f9fc0],
+    colors: [0x6f9c92, 0xdedacf, 0x99261a, 0x2a2c30, 0x4e6c8c],
   },
   tractor: {
     length: 3.2,
@@ -409,8 +409,11 @@ export interface Honk {
 export interface Streets {
   /** All that have been so far. */
   readonly lanes: readonly Lane[];
-  /** The lanes round about a place, or null if they are the same as before. */
-  about(x: number, z: number): readonly Lane[] | null;
+  /**
+   * The lanes round about a place, or null if they are the same as before. With `patient` it may be null
+   * a few times more, until they have been laid out bit by bit.
+   */
+  about(x: number, z: number, patient?: boolean): readonly Lane[] | null;
   /** How often each kind of vehicle turns up there. */
   readonly mix: Partial<Record<LaneKind, Partial<Record<VehicleKind, number>>>>;
 }
@@ -525,8 +528,8 @@ export class Traffic {
     }
   }
 
-  private count(player: Driver): void {
-    const lanes = this.streets?.about(player.x, player.z);
+  private count(player: Driver, patient = false): void {
+    const lanes = this.streets?.about(player.x, player.z, patient);
     if (lanes) {
       this.mark(lanes);
       this.survey();
@@ -632,7 +635,7 @@ export class Traffic {
     if (dt <= 0) return;
     if ((this.census -= dt) <= 0) {
       this.census = 0.2;
-      this.count(player);
+      this.count(player, true);
       if (this.vehicles.length < this.wanted) this.spawn(player, false);
     }
     this.clock += dt;

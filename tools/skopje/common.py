@@ -2,7 +2,7 @@
 import os
 import numpy as np, shapely, pyarrow.parquet as pq
 
-from where import CITY, DATA, FLOOR, LAT0, LON0, OUT, SKOPJE, X0, X1, Z0, Z1, box, kept
+from where import CITY, DATA, ENDED, FIRST, FLOOR, LAT0, LON0, OUT, ROW, SKOPJE, X0, X1, Z0, Z1, box, first, kept
 
 # Metres east and south of the middle, worked out here and not rounded.
 KX, KY = 111320 * np.cos(np.radians(LAT0)), 111132

@@ -93,6 +93,9 @@ class City:
         rows, geo = load('land_cover', ['subtype']); self.cover = [(r['subtype'], g) for r, g in zip(rows, geo)]
         self.cover_tree = STRtree([g for _, g in self.cover])
         self.house_tree = houses.tree = STRtree(houses.geo)
+        # Out in the country there are neither lamps nor pavements where nobody lives along a street.
+        k, _ = self.house_tree.query([e.line for e in edges], predicate='dwithin', distance=40); many = np.bincount(k, minlength=len(edges))
+        for e, n in zip(edges, many): m = e.pts.mean(0); e.town = (FIRST[0] <= m[0] < FIRST[1] and FIRST[2] <= m[1] < FIRST[3]) or n > e.line.length / 45
         self.seen = seen.Seen() if seen.there() else None
         # Where people walk beside a street on a way of its own.
         self.beside = STRtree([e.line for e in edges if e.number in (10, 11, 13)])
@@ -194,7 +197,8 @@ class City:
         walls = whole([g for i, g in built if self.houses.kind[i] != H.CANOPY]); shapely.prepare(walls)
         near_c = np.hypot(x0 + 256, z0 + 256) < 1500
         pave = {2: 3.4, 3: 3.2, 4: 2.6 if near_c else 2, 5: 1.7 if near_c else 1.3, 6: 0.9}
-        walk, lawns = self.sides([e for e in paved if e.number in pave and not e.link], pave, near_c)
+        if not (FIRST[0] <= x0 < FIRST[1] and FIRST[2] <= z0 < FIRST[3]): pave = {2: 2, 3: 1.8, 4: 1.4, 5: 0.9, 6: 0.6}
+        walk, lawns = self.sides([e for e in paved if e.number in pave and not e.link and e.town], pave, near_c)
         if bays: walk = shapely.union(walk, less(whole(bays).buffer(1.7, join_style='mitre'), river))
         major = area([e for e in paved if e.number in (0, 1, 2, 3, 4)])
         between = major.buffer(9.5, quad_segs=2).buffer(-9.6, quad_segs=2)
@@ -410,7 +414,7 @@ class City:
             return m + np.c_[-np.sin(yaw), np.cos(yaw)] * lat, yaw
         for e in near:
             luck = np.random.default_rng(abs(hash_of(e.name or str(e.pts[0].round())))).random(4)
-            if e.number in (2, 3, 4, 5, 6, 0) and not (e.number == 0) and not e.link:
+            if e.number in (2, 3, 4, 5, 6, 0) and not (e.number == 0) and not e.link and e.town:
                 big = e.number < 5; gap = 31 if e.number < 4 else 34 if near_c else 42
                 for side in ((1, -1) if e.number < 4 and not e.oneway else (1,)):
                     p, yaw = row(e, 8 + (side < 0) * gap / 2, gap, side * (e.half + 0.75))

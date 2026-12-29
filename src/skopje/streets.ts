@@ -38,6 +38,8 @@ const DRAW = [3, 3, 2.6, 2.2, 1.4, 0.5, 0.5, 0.2] as const;
 /** Lanes are laid out this far about the player, and again once they have come so far. */
 const REACH = 440;
 const AGAIN = 90;
+/** How many streets are laid out in one go for somebody who can wait. */
+const AT_ONCE = 24;
 /** Lights this close together are one crossing. */
 const TOGETHER = 38;
 
@@ -93,6 +95,8 @@ export class CityStreets implements Streets, Guide {
   /** The crossing with lights that a junction belongs to, and its main direction. */
   private readonly lights = new Map<number, { id: number; yaw: number; offset: number }>();
   private at = { x: Infinity, z: Infinity };
+  /** Streets about a new place, not all of them laid out yet. */
+  private coming: Arc[] | null = null;
 
   constructor(private readonly world: SkopjeWorld) {
     const lie = (this.lie = world.lie);
@@ -482,13 +486,24 @@ export class CityStreets implements Streets, Guide {
     }
   }
 
-  about(x: number, z: number): readonly Lane[] | null {
-    if (Math.hypot(x - this.at.x, z - this.at.z) < AGAIN) return null;
-    this.at = { x, z };
-    const out: Lane[] = [];
-    for (const e of this.world.streetsAbout(x, z, REACH))
-      for (const arc of [e.id * 2, e.id * 2 + 1]) if (this.open[arc]) out.push(...this.lanesOf(arc));
-    return out;
+  about(x: number, z: number, patient = false): readonly Lane[] | null {
+    if (!patient) this.coming = null;
+    if (!this.coming) {
+      if (Math.hypot(x - this.at.x, z - this.at.z) < AGAIN) return null;
+      this.at = { x, z };
+      const arcs = [...this.world.streetsAbout(x, z, REACH)].flatMap((e) => [e.id * 2, e.id * 2 + 1]);
+      this.coming = arcs.filter((arc) => this.open[arc]);
+    }
+    const { coming } = this;
+    // Those that have been driven on before cost nothing.
+    let left = patient ? AT_ONCE : Infinity;
+    for (const arc of coming) {
+      if (this.laid.has(arc)) continue;
+      if (!left--) return null;
+      this.lanesOf(arc);
+    }
+    this.coming = null;
+    return coming.flatMap((arc) => this.lanesOf(arc));
   }
 
   // --- The way there ---------------------------------------------------------------------------

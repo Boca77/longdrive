@@ -42,7 +42,7 @@ function fling(id: CarId, pier: Pier, speed: number, off = 0): ReturnType<typeof
 }
 
 describe('the leap', () => {
-  it.each(['rondine', 'toro', 'saetta'] as const)('carries a %s over from a standing start', (id) => {
+  it.each(['rondine', 'skyline', 'saetta'] as const)('carries a %s over from a standing start', (id) => {
     for (const pier of PIERS) {
       const car = new Car(CARS[id].spec);
       // Landing does no harm either.
@@ -65,7 +65,7 @@ describe('the leap', () => {
     }
     // Slower than that and it ends in the water, or against the wall of the quay and then in the water.
     for (const speed of [25, 32, 38, 44]) {
-      const { wet, left } = fling('rondine', PIERS[0], speed);
+      const { wet, left } = fling('mulo', PIERS[0], speed);
       expect(wet).toBe(true);
       expect(left).toBeLessThan(PIERS[0].needs);
     }

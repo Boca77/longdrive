@@ -19,7 +19,7 @@ import { clamp01, noise2, smoothstep } from '../core/math';
 import { blend, frame, GeoBuilder, type Rgb, rgb } from '../render/geo';
 import { handOver } from '../render/lod';
 import { surfaceMaterial } from '../render/materials';
-import { AREA, type Lie, TILES_X, TILES_Z } from './lie';
+import { AREA, type Lie, TILES_X, TILES_Z, TOWN } from './lie';
 import { cross, CROSS } from './monuments';
 import towers from '../cities/san-francisco.skyline.json';
 import { spans } from './spans';
@@ -28,14 +28,35 @@ import { sutro } from './westside';
 const WIDTH = AREA.x1 - AREA.x0;
 const DEPTH = AREA.z1 - AREA.z0;
 const STEP = 64;
-const ACROSS = 8;
-/** Parts of 2048 metres, or of 1024 where that does not come out even: each has to be whole steps deep. */
-const DOWN = DEPTH % 2048 ? DEPTH / 1024 : DEPTH / 2048;
+/** Parts of 4096 metres, or for a smaller city of what comes out even: each has to be whole steps wide and deep. */
+const ACROSS = WIDTH % 4096 ? 8 : WIDTH / 4096;
+const DOWN = !(DEPTH % 4096) ? DEPTH / 4096 : DEPTH % 2048 ? DEPTH / 1024 : DEPTH / 2048;
 
 /** The mountains are measured this far apart, out to this far off. */
-const COARSE = 256;
-const REACH = 25600;
+const { step: COARSE, reach: REACH } = CITY.horizon;
 const N = (2 * REACH) / COARSE + 1;
+
+type Picture = ImageBitmap | HTMLImageElement;
+/** What it looks like from above: the city at eight metres to a dot, and all of the map at sixteen. */
+export interface Pictures {
+  town: Picture;
+  all: Picture;
+}
+
+function painted(picture: Picture): Texture {
+  const map = new Texture(picture);
+  map.flipY = false;
+  map.colorSpace = SRGBColorSpace;
+  map.anisotropy = 8;
+  map.magFilter = LinearFilter;
+  map.minFilter = LinearMipmapLinearFilter;
+  map.needsUpdate = true;
+  return map;
+}
+
+/** A box of the map as the shaders have it: where it begins, and how large it is. */
+const box = (b: { x0: number; x1: number; z0: number; z1: number }): string =>
+  `vec4(${[b.x0, b.z0, b.x1 - b.x0, b.z1 - b.z0].map((v) => v.toFixed(1)).join(', ')})`;
 
 /** Says which squares are up in full, so that the picture makes way for them. */
 export class Distance {
@@ -43,18 +64,15 @@ export class Distance {
   private readonly mask = new Uint8Array(TILES_X * TILES_Z);
   private readonly sheet = new DataTexture(this.mask, TILES_X, TILES_Z, RedFormat);
 
-  constructor(lie: Lie, picture: ImageBitmap | HTMLImageElement, around: Uint8Array) {
+  constructor(lie: Lie, pictures: Pictures, around: Uint8Array) {
     this.sheet.minFilter = this.sheet.magFilter = NearestFilter;
     this.sheet.unpackAlignment = 1;
     this.sheet.needsUpdate = true;
-    const map = new Texture(picture);
-    map.flipY = false;
-    map.colorSpace = SRGBColorSpace;
-    map.anisotropy = 8;
-    map.magFilter = LinearFilter;
-    map.minFilter = LinearMipmapLinearFilter;
-    map.needsUpdate = true;
-    const material = this.cut(surfaceMaterial({ mottle: 0.06, vertexColors: false, map, grain: 'ground' }));
+    const all = painted(pictures.all);
+    const material = this.cut(
+      surfaceMaterial({ mottle: 0.06, vertexColors: false, map: all, grain: 'ground' }),
+      pictures.town === pictures.all ? all : painted(pictures.town),
+    );
     for (let j = 0; j < DOWN; j++) for (let i = 0; i < ACROSS; i++) this.add(plate(lie, i, j), material);
     this.add(mountains(around, lie), surfaceMaterial({ mottle: 0.12 }));
     if (!SKOPJE) {
@@ -79,17 +97,27 @@ export class Distance {
     this.group.add(mesh);
   }
 
-  private cut<T extends Material>(material: T): T {
+  private cut<T extends Material>(material: T, town: Texture): T {
     const own = material.onBeforeCompile.bind(material);
     const key = material.customProgramCacheKey();
     material.onBeforeCompile = (shader: WebGLProgramParametersWithUniforms, renderer) => {
       own(shader, renderer);
       shader.uniforms['uUp'] = { value: this.sheet };
+      shader.uniforms['uTown'] = { value: town };
       shader.fragmentShader = shader.fragmentShader
-        .replace('void main() {', 'uniform sampler2D uUp;\nvoid main() {')
+        .replace('void main() {', 'uniform sampler2D uUp;\nuniform sampler2D uTown;\nvoid main() {')
+        .replace(
+          '#include <map_fragment>',
+          `vec4 inTown = ${box(TOWN)};
+          vec2 town = (vSurfacePos.xz - inTown.xy) / inTown.zw;
+          vec2 rim = min(town, 1.0 - town) * inTown.zw;
+          diffuseColor.rgb *= mix(texture2D(map, vMapUv).rgb, texture2D(uTown, town).rgb,
+                                  smoothstep(4.0, 60.0, min(rim.x, rim.y)));`,
+        )
         .replace(
           '#include <clipping_planes_fragment>',
-          `if (texture2D(uUp, (vSurfacePos.xz - vec2(${AREA.x0.toFixed(1)}, ${AREA.z0.toFixed(1)})) / vec2(${WIDTH.toFixed(1)}, ${DEPTH.toFixed(1)})).r > 0.5) discard;
+          `vec4 inAll = ${box(AREA)};
+          if (texture2D(uUp, (vSurfacePos.xz - inAll.xy) / inAll.zw).r > 0.5) discard;
           #include <clipping_planes_fragment>`,
         );
     };

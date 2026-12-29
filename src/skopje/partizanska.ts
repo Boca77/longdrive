@@ -443,9 +443,9 @@ const wash: Builder = (y, p) => {
     }
     // Containers by the way in.
     for (const [u, c] of [
-      [-7.6, 0x3f7a4a],
-      [-9.4, 0x3f7a4a],
-      [-11.2, 0x9da3a6],
+      [-8.45, 0x3f7a4a],
+      [-10.25, 0x3f7a4a],
+      [-12.05, 0x9da3a6],
     ] as const) {
       g.box(u - 0.8, 0.1, V + 3.4, u + 0.8, 1.15, V + 4.4, rgb(c), { bottom: true, top: shade(rgb(c), 0.7) });
       stop(y, o, u - 0.8, V + 3.4, u + 0.8, V + 4.4, h - 1, h + 1.2);

@@ -7,6 +7,7 @@
 import {
   type BufferGeometry,
   Color,
+  DoubleSide,
   DynamicDrawUsage,
   Frustum,
   Group,
@@ -14,6 +15,7 @@ import {
   InstancedMesh,
   type Material,
   Matrix4,
+  MeshBasicMaterial,
   type PerspectiveCamera,
   Quaternion,
   Vector3,
@@ -29,6 +31,48 @@ export interface Level {
   /** Drawn together, all in the same places. Only the first casts a shadow. */
   models: readonly { geometry: BufferGeometry; material: Material }[];
   casts: boolean;
+  /** Casts the shadow in place of the first, see {@link shadesOf}. */
+  shade?: Shade;
+}
+
+/** Of the same outline as what throws the shadow, but far simpler: with its leaves close by, and solid further off. */
+export interface Shade {
+  near: BufferGeometry;
+  far: BufferGeometry;
+}
+
+const SOLID = new MeshBasicMaterial({ side: DoubleSide });
+
+/**
+ * Copies that are there for the shadow pass alone, which draws a near stretch and then a far one. `count` says how
+ * many throw a shadow. Those with `level` above nought are too far off for the near stretch.
+ */
+export function shadesOf(
+  { near, far }: Shade,
+  material: Material,
+  places: InstancedBufferAttribute,
+  tints: InstancedBufferAttribute | null,
+  level: number,
+  count: () => number,
+): InstancedMesh[] {
+  const throwing = (geometry: BufferGeometry, by: Material, stretch: number): InstancedMesh => {
+    const mesh = new InstancedMesh(geometry, by, 0);
+    mesh.instanceMatrix = places;
+    mesh.instanceColor = tints;
+    mesh.frustumCulled = mesh.matrixAutoUpdate = false;
+    mesh.castShadow = true;
+    let [frame, pass] = [-1, 0];
+    mesh.onBeforeRender = () => (mesh.count = 0);
+    mesh.onBeforeShadow = (renderer) => {
+      const now = renderer.info.render.frame;
+      pass = now === frame ? pass + 1 : 0;
+      frame = now;
+      mesh.count = pass === stretch ? count() : 0;
+    };
+    return mesh;
+  };
+  const distant = throwing(far, SOLID, 1);
+  return level > 0 ? [distant] : [throwing(near, material, 0), distant];
 }
 
 interface Cell {
@@ -36,6 +80,8 @@ interface Cell {
   y: number;
   z: number;
   r: number;
+  /** From the eye. */
+  away: number;
   start: number;
   count: number;
 }
@@ -131,6 +177,7 @@ export class InstanceField {
         y: (lo[1]! + hi[1]!) / 2,
         z: (lo[2]! + hi[2]!) / 2,
         r: Math.hypot(hi[0]! - lo[0]!, hi[1]! - lo[1]!, hi[2]! - lo[2]!) / 2 + size * big,
+        away: 0,
         start,
         count: list.length,
       });
@@ -139,7 +186,7 @@ export class InstanceField {
       matrices,
       colors,
       cells,
-      levels: levels.map(({ models, casts }) => {
+      levels: levels.map(({ models, casts, shade }, order) => {
         const level: Species['levels'][number] = { meshes: [], casts, view: 0, all: 0 };
         const places = new InstancedBufferAttribute(new Float32Array(n * 16), 16);
         places.setUsage(DynamicDrawUsage);
@@ -151,7 +198,8 @@ export class InstanceField {
           mesh.instanceColor = tints;
           mesh.frustumCulled = mesh.matrixAutoUpdate = false;
           mesh.receiveShadow = true;
-          mesh.castShadow = casts && k === 0;
+          mesh.renderOrder = order * 0.1;
+          mesh.castShadow = casts && k === 0 && !shade;
           mesh.visible = false;
           // What is out of view but throws its shadow into it comes last in the buffer.
           mesh.onBeforeRender = () => (mesh.count = level.view);
@@ -159,6 +207,13 @@ export class InstanceField {
           this.group.add(mesh);
           level.meshes.push(mesh);
         });
+        if (casts && shade) {
+          for (const mesh of shadesOf(shade, models[0]!.material, places, tints, order, () => level.all)) {
+            mesh.visible = false;
+            this.group.add(mesh);
+            level.meshes.push(mesh);
+          }
+        }
         return level;
       }),
     });
@@ -232,15 +287,18 @@ export class InstanceField {
       l.all += count;
     };
     const levelOf = (c: Cell): number => {
-      const d = Math.max(0, Math.hypot(c.x - eye.x, c.z - eye.z) - c.r);
+      const d = Math.max(0, c.away - c.r);
       for (let i = 0; i < levels.length; i++) if (d < limits[i]!) return i;
       return -1;
     };
     const aside: Cell[] = [];
+    // The nearest first, so that whatever they hide need not be painted.
+    for (const c of cells) c.away = Math.hypot(c.x - eye.x, c.z - eye.z);
+    cells.sort((a, b) => a.away - b.away);
     for (const c of cells) {
       const i = levelOf(c);
       if (i < 0) continue;
-      const d = Math.hypot(c.x - eye.x, c.z - eye.z);
+      const d = c.away;
       // A little more than the view, as this has to last until the next time.
       if (this.sees(c.x, c.y, c.z, c.r + 4 + d * 0.06)) {
         put(c, levels[i]!, d > SPARSE ? Math.ceil(c.count * this.share) : c.count);

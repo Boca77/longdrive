@@ -172,8 +172,10 @@ function fit(ring: Ring, pad: number, ok: (x: number, z: number) => boolean, fro
           const p = { x, z, angle: angle + turn };
           let fits = true;
           const [a, b] = [long + pad, wide + pad];
-          for (let u = -a; fits && u <= a + 0.1; u += (a * 2) / 8)
-            for (let v = -b; fits && v <= b + 0.1; v += (b * 2) / 4) {
+          // Close enough together that no lane slips through between.
+          const [du, dv] = [a, b].map((s) => (s * 2) / Math.ceil(s));
+          for (let u = -a; fits && u <= a + 0.1; u += du!)
+            for (let v = -b; fits && v <= b + 0.1; v += dv!) {
               const q = from(p, u, v);
               fits = inside(ring, q[0], q[1]) && ok(q[0], q[1]);
             }

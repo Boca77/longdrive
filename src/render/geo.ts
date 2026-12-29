@@ -62,6 +62,17 @@ function grown<T extends Float32Array | Int8Array | Uint16Array | Uint32Array>(o
   return next;
 }
 
+/** A statue that is asked for by name: where its feet are, which way it looks, how large it is and of what colour. */
+export interface Cast {
+  name: string;
+  x: number;
+  y: number;
+  z: number;
+  turn: number;
+  size: number;
+  c: Rgb;
+}
+
 /** Points a builder has room for at first. */
 const ROOM = 64;
 
@@ -84,6 +95,8 @@ export class GeoBuilder {
   /** Which corners belong to things that can be taken away again: `[from, count]` by name. */
   private readonly pieces = new Map<string, [number, number]>();
   private open: { name: string; from: number } | null = null;
+  /** What stands among all that, but is made elsewhere. */
+  readonly casts: Cast[] = [];
   /** Current transform applied to incoming points. */
   at: Frame = IDENTITY;
   /** How strongly incoming points shine once the lamps are on, 0..1. */
@@ -103,6 +116,7 @@ export class GeoBuilder {
     this.points = this.corners = 0;
     this.open = null;
     this.pieces.clear();
+    this.casts.length = 0;
     this.reset();
   }
 
@@ -289,8 +303,23 @@ export class GeoBuilder {
     this.quad(corner(b, -1, -1), corner(b, 1, -1), corner(b, 1, 1), corner(b, -1, 1), color);
   }
 
+  /** Asks for a statue, see `src/skopje/figures.ts`. */
+  cast(name: string, x: number, y: number, z: number, turn: number, size: number, c: Rgb): void {
+    const { at } = this;
+    this.casts.push({
+      name,
+      x: at.x + x * at.cos - z * at.sin,
+      y: at.y + y,
+      z: at.z + x * at.sin + z * at.cos,
+      turn: turn + Math.atan2(at.sin, at.cos),
+      size,
+      c,
+    });
+  }
+
   /** Copies in everything from another builder, with its colours multiplied by `tint`. */
   append(o: GeoBuilder, tint: Rgb = [1, 1, 1]): void {
+    this.casts.push(...o.casts);
     const base = this.points;
     this.points += o.points;
     while (this.points * 4 > this.nor.length) this.enlarge();

@@ -26,6 +26,9 @@ LINKS = [((-3566, -231.5), 18, 4.5, 9.3), ((-3571.5, -262), 6.2, 4.5, 9.3)]
 # Pools, slides and cages that were taken for houses.
 # The last is the whole market of Shuto Orizari in one outline. Its halls are in `outskirts.ts`.
 NONE = [(-2354, -1571), (-2434, -1565), (-2426, -1574), (-2445, -1528), (-1262, -990), (-1243, -1092), (-764.6, -4777.8)]
+# What `monuments.ts` builds, and the map has as houses as well: Porta Macedonia, the rotunda and two pavilions on the
+# square, a painted corner on Partizanska, the shell for music and the gazebo in the park. The shell is there as a roof.
+SHELL = (-898, -914); NONE += [(-65, 291), (-132, 47), (50, -24), (109, -68), (-1283, -325), (-1124, -1338), SHELL]
 # What is paved there, from the street to where the cars stand.
 PAVED, PLAZA = Polygon([(-796.9, -4814.4), (-762.0, -4829.9), (-757.1, -4825.4), (-729.1, -4736.6), (-766.4, -4722.2), (-775.3, -4720.0), (-792.0, -4748.4), (-796.4, -4755.1), (-797.5, -4765.7), (-773.5, -4779.5), (-778.6, -4800.6), (-796.0, -4802.6)]), 3
 # A block of nine storeys that is newer than the map: middle, half length and width, way. Where it stands is a guess.
@@ -62,7 +65,7 @@ def main():
     (x, z), a, b, way = TOWER; s, tx, tz, t = tile(x, z)
     if not any(near(ring(t, h), x, z) for h in t.houses): t.houses.append((2, 0, 275, 7, 0, '', [np.round((box(a, b, way) + (x - t.x0, z - t.z0)) * UNIT).astype(int)])); s.put(tx, tz, t); count['new'] += 1
     def solid(t, h): return len(h[-1]) == 1 and near(ring(t, h), *TWICE)
-    for (x, z), what, wrong in [(TWICE, 'twice', solid), *((q, 'none', lambda t, h, q=q: h[0] != 13 and near(ring(t, h), *q, 5)) for q in NONE)]:
+    for (x, z), what, wrong in [(TWICE, 'twice', solid), *((q, 'none', lambda t, h, q=q: (h[0] != 13 or q == SHELL) and near(ring(t, h), *q, 5)) for q in NONE)]:
         s, tx, tz, t = tile(x, z); kept = [h for h in t.houses if not wrong(t, h)]
         if len(kept) < len(t.houses): count[what] += len(t.houses) - len(kept); t.houses = kept; s.put(tx, tz, t)
     s, tx, tz, t = tile(-764, -4770); place = lambda q: Polygon(np.asarray(q, float) / UNIT + (t.x0, t.z0)).buffer(0)

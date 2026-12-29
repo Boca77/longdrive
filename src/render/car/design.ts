@@ -8,11 +8,12 @@ import { CARS, type CarId } from '../../vehicle/specs';
 import { curve } from '../curves';
 import { type P3, type Rgb, rgb, shade } from '../geo';
 
-export const BLACK = rgb(0x262330);
-export const CHROME = rgb(0xf1ebe0);
-export const CREAM = rgb(0xfaf0dc);
-export const GOLD = rgb(0xf0dfba);
-const STEEL = rgb(0xc9c6cb);
+export const BLACK = rgb(0x1c1d1f);
+/** Bare metal is told from paint by being a touch blue, see `METAL_GLSL` in materials.ts. */
+export const CHROME = rgb(0xcdd2d8);
+export const CREAM = rgb(0xe6e2d8);
+export const GOLD = rgb(0xa9aeb5);
+const STEEL = rgb(0xb4b9c0);
 const SATIN = shade(BLACK, 1.35);
 
 type Pair = readonly [number, number];
@@ -133,6 +134,8 @@ export interface Design {
   core: Triple;
   /** Where the seats and driver go, and how they are scaled. */
   cockpit: { at: P3; scale: P3 };
+  /** How far the driver has to move where the wheel is elsewhere: only for cars out of a file, see `scan.ts`. */
+  seat: P3;
   wheels: WheelStyle;
   /** Where lamps shine from at night: how far forward, back and up from the road, and out to the side. */
   glow: { front: number; back: number; low: number; high: number; side: number };
@@ -155,7 +158,8 @@ const axles = (id: CarId, gap: number): Pick<Design, 'id' | 'axleF' | 'axleR' | 
   return { id, axleF: front, axleR: -rear, archR: wheelRadius + gap, archY: wheelRadius + 0.003 };
 };
 
-const RONDINE: Design = {
+/** A coupe that nobody drives: the others say only where they are not like it. */
+const BASE: Design = {
   ...axles('rondine', 0.047),
   nose: 2.07,
   tail: -2.05,
@@ -245,6 +249,7 @@ const RONDINE: Design = {
   crestY: 0.735,
   core: [-1.72, 1.74, 0.66],
   cockpit: { at: [0, 0, 0], scale: [1, 1, 1] },
+  seat: [0, 0, 0],
   wheels: { color: GOLD, spokes: 8, thick: 1, wide: 1, cap: 0, knobbly: false },
   glow: { front: 1.78, back: 1.8, low: 0.55, high: 0.6, side: 0.55 },
   eye: [0.42, 1.245, 0],
@@ -252,8 +257,8 @@ const RONDINE: Design = {
 };
 
 /** Small, round and cheerful, with the engine turning the front wheels and no boot to speak of. */
-const CICALA: Design = {
-  ...RONDINE,
+const TOWN: Design = {
+  ...BASE,
   ...axles('cicala', 0.04),
   nose: 1.53,
   tail: -1.52,
@@ -333,9 +338,9 @@ const CICALA: Design = {
 };
 
 /** Long bonnet, fast back and hips. */
-const TORO: Design = {
-  ...RONDINE,
-  ...axles('toro', 0.05),
+const MUSCLE: Design = {
+  ...BASE,
+  ...axles('rondine', 0.05),
   nose: 2.46,
   tail: -2.4,
   front: 1.86,
@@ -424,8 +429,8 @@ const TORO: Design = {
 };
 
 /** Barely taller than a table: cabin far forward, engine behind it, wings crowning the wheels. */
-const SAETTA: Design = {
-  ...RONDINE,
+const WEDGE: Design = {
+  ...BASE,
   ...axles('saetta', 0.036),
   nose: 2.2,
   tail: -1.98,
@@ -512,7 +517,7 @@ const SAETTA: Design = {
 
 /** A box with a wheel at each corner and one to spare. */
 const MULO: Design = {
-  ...RONDINE,
+  ...BASE,
   ...axles('mulo', 0.075),
   nose: 1.86,
   tail: -1.8,
@@ -595,8 +600,8 @@ const MULO: Design = {
 };
 
 /** A pick-up truck set on top of wheels as high as its doors ought to be. */
-const COLOSSO: Design = {
-  ...RONDINE,
+const PICKUP: Design = {
+  ...BASE,
   ...axles('colosso', 0.08),
   nose: 2.4,
   tail: -2.4,
@@ -673,94 +678,205 @@ const COLOSSO: Design = {
   chase: 1.42,
 };
 
-/** One round-shouldered box, cream on top, with room for the surfboards. */
-const NONNA: Design = {
-  ...RONDINE,
-  ...axles('nonna', 0.045),
-  nose: 2.0,
-  tail: -2.08,
-  front: 1.5,
-  rear: -1.72,
-  squareF: 2.9,
-  squareR: 3.4,
+/**
+ * What stands in for the model in `skyline.car` until that has arrived, casts its shadow, and says where its lamps and
+ * its driver are: a square coupe with round lamps behind and a large wing.
+ */
+const SKYLINE: Design = {
+  ...MUSCLE,
+  ...axles('skyline', 0.05),
+  nose: 2.22,
+  tail: -2.24,
+  front: 1.62,
+  rear: -1.75,
+  squareF: 4.4,
+  squareR: 5,
   belt: curve([
-    [-2.08, 1.02],
-    [-1, 1.02],
-    [0, 1.02],
-    [1, 1.02],
-    [2.0, 1.02],
+    [-2.24, 0.9],
+    [-1.8, 0.935],
+    [-1.3, 0.925],
+    [-0.6, 0.875],
+    [0, 0.85],
+    [0.8, 0.83],
+    [1.4, 0.78],
+    [1.9, 0.71],
+    [2.22, 0.63],
   ]),
-  waist: 0.85,
-  waistY: 0.72,
-  under: 0.42,
-  tumble: 0.2,
-  haunch: [0, 0],
+  waist: 0.87,
+  waistY: 0.6,
+  haunch: [0.03, 0.04],
   flare: [0.03, 0.2],
-  sill: [0.27, 0.05, 0.06],
-  shoulderIn: [0.045, 0.045],
-  shoulderUp: [0.04, 0.04],
-  leanF: [0.75, -0.2, -0.45],
-  leanR: [0.75, 0.2, 0.4],
-  crown: 0,
-  crest: 0,
-  bulge: 0,
+  sill: [0.16, 0.04, 0.04],
+  leanF: [0.5, -0.4, -0.5],
+  leanR: [0.66, 0.3, 0.5],
+  bulge: 0.035,
   cabin: {
-    front: [1.93, 1.5],
-    rear: [-2.02, -1.84],
-    z: [0.812, 0.7],
-    y: [1.02, 1.68],
-    cornerF: 0.44,
-    cornerR: 0.34,
-    square: 2.9,
-    bow: [0.03, 0.03, 0.03],
+    front: [0.86, 0.02],
+    rear: [-1.72, -1.0],
+    z: [0.765, 0.58],
+    y: [0.85, 1.225],
+    cornerF: 0.36,
+    cornerR: 0.4,
+    square: 3,
+    bow: [0.035, 0.03, 0.03],
     rake: 0,
-    roof: { y: 1.83, mid: -0.2, half: 1.9, drop: 0.035, side: 0.68 },
+    roof: { y: 1.29, mid: -0.45, half: 0.6, drop: 0.04, side: 0.53 },
     windows: [
-      [-1.62, -1.55, -0.92, -0.91],
-      [-0.8, -0.79, -0.08, -0.08],
-      [0.04, 0.04, 0.72, 0.71],
-      [0.86, 0.85, 1.6, 1.3],
+      [-1.2, -0.86, -0.6, -0.55],
+      [-0.54, -0.5, 0.56, 0.02],
     ],
-    screens: [0.9, 0.8],
+    screens: [0.88, 0.8],
     divided: false,
   },
-  upper: CREAM,
-  door: { front: 1.46, rear: 0.78, low: 0.62, handle: [0.92, 0.9], second: [0.7, -0.4] },
-  repeater: [1.62, 0.92],
-  vents: false,
-  flaps: false,
-  mirror: [1.62, 1.28, 0.97],
-  moulding: 0.36,
-  grille: null,
-  headLamps: [[0.55, 0.7, 0.118]],
-  indicator: { z: [0.5, 0.6], y: 0.9 },
-  ducts: null,
-  bumpers: {
-    front: { y: 0.42, reach: 1.76, size: 1.05, posts: 0.34 },
-    rear: { y: 0.42, reach: -1.84, size: 1.05, posts: 0.34 },
-  },
-  chin: null,
+  bright: shade(BLACK, 1.4),
+  door: { front: 0.6, rear: -0.55, low: 0.25, handle: [-0.42, 0.76], second: null },
+  repeater: [0.8, 0.64],
+  gutter: false,
+  mirror: [0.52, 0.94, 0.9],
+  moulding: null,
+  grille: { half: 0.34, low: 0.5, high: 0.58, bars: 2, upright: false },
+  headLamps: [
+    [0.66, 0.6, 0.066],
+    [0.5, 0.6, 0.06],
+  ],
+  indicator: { z: [0.56, 0.7], y: 0.43 },
+  bumpers: { front: null, rear: null },
+  chin: [0.17, 0.86],
   panel: null,
-  tailLamps: [[0.66, 0.76, 0.066]],
-  reverse: null,
-  pipes: [[0.27, 0.5]],
-  lip: 0,
-  plates: { front: [0.42, 0.105], rear: [0.62, 0.012] },
-  crestY: 0.84,
-  core: [-1.78, 1.68, 0.72],
-  cockpit: { at: [1.0, 0.24, 0], scale: [0.85, 1.04, 1.05] },
-  wheels: { color: CREAM, spokes: 0, thick: 1, wide: 0.95, cap: 0.14, knobbly: false },
-  glow: { front: 1.94, back: 1.98, low: 0.68, high: 0.75, side: 0.58 },
-  eye: [1.72, 1.56, 0],
-  chase: 1.16,
+  tailLamps: [
+    [0.64, 0.8, 0.085],
+    [0.46, 0.79, 0.07],
+  ],
+  tailBlocks: [],
+  pipes: [],
+  lip: 0.4,
+  plates: { front: [0.36, 0.02], rear: [0.47, 0.012] },
+  crestY: 0.62,
+  core: [-1.9, 1.85, 0.62],
+  cockpit: { at: [-0.12, -0.05, 0], scale: [1, 1, 1.04] },
+  seat: [-0.03, -0.07, 0.73],
+  wheels: { color: shade(BLACK, 1.3), spokes: 5, thick: 1.6, wide: 1.25, cap: 0.05, knobbly: false },
+  glow: { front: 2.05, back: 2.15, low: 0.6, high: 0.81, side: 0.64 },
+  eye: [0.38, 1.2, 0],
+  chase: 1.03,
+};
+
+/**
+ * A design with its lengths, heights and widths changed: `x` and `y` each say what a place becomes. The cars below were
+ * drawn before there were models for them; now they stand in until those have arrived, and have to be of their size.
+ */
+function resized(d: Design, x: Pair, y: Pair, wide: number): Design {
+  const X = (v: number): number => v * x[0] + x[1];
+  const Y = (v: number): number => v * y[0] + y[1];
+  const W = (v: number): number => v * wide;
+  const lamp = ([z, h, r]: Triple): Triple => [W(z), Y(h), r];
+  const bumper = (b: Bumper | null): Bumper | null => b && { ...b, y: Y(b.y), reach: X(b.reach) };
+  const { cabin, door, glow, cockpit } = d;
+  return {
+    ...d,
+    nose: X(d.nose),
+    tail: X(d.tail),
+    front: X(d.front),
+    rear: X(d.rear),
+    belt: (v) => Y(d.belt((v - x[1]) / x[0])),
+    waist: W(d.waist),
+    waistY: Y(d.waistY),
+    sill: [Y(d.sill[0]), d.sill[1], d.sill[2]],
+    leanF: [Y(d.leanF[0]), d.leanF[1], d.leanF[2]],
+    leanR: [Y(d.leanR[0]), d.leanR[1], d.leanR[2]],
+    cabin: {
+      ...cabin,
+      front: [X(cabin.front[0]), X(cabin.front[1])],
+      rear: [X(cabin.rear[0]), X(cabin.rear[1])],
+      z: [W(cabin.z[0]), W(cabin.z[1])],
+      y: [Y(cabin.y[0]), Y(cabin.y[1])],
+      roof: {
+        ...cabin.roof,
+        y: Y(cabin.roof.y),
+        mid: X(cabin.roof.mid),
+        half: cabin.roof.half * x[0],
+        side: W(cabin.roof.side),
+      },
+      windows: cabin.windows.map(([a, b, e, f]) => [X(a), X(b), X(e), X(f)] as const),
+    },
+    door: {
+      front: X(door.front),
+      rear: X(door.rear),
+      low: Y(door.low),
+      handle: [X(door.handle[0]), Y(door.handle[1])],
+      second: door.second && [X(door.second[0]), X(door.second[1])],
+    },
+    repeater: d.repeater && [X(d.repeater[0]), Y(d.repeater[1])],
+    mirror: [X(d.mirror[0]), Y(d.mirror[1]), W(d.mirror[2])],
+    moulding: d.moulding === null ? null : Y(d.moulding),
+    grille: d.grille && { ...d.grille, half: W(d.grille.half), low: Y(d.grille.low), high: Y(d.grille.high) },
+    headLamps: d.headLamps.map(lamp),
+    faired: d.faired && { x: [X(d.faired.x[0]), X(d.faired.x[1])], z: [W(d.faired.z[0]), W(d.faired.z[1])] },
+    indicator: { z: [W(d.indicator.z[0]), W(d.indicator.z[1])], y: Y(d.indicator.y) },
+    bumpers: { front: bumper(d.bumpers.front), rear: bumper(d.bumpers.rear) },
+    chin: d.chin && [Y(d.chin[0]), W(d.chin[1])],
+    panel: d.panel && { half: W(d.panel.half), low: Y(d.panel.low), high: Y(d.panel.high) },
+    tailLamps: d.tailLamps.map(lamp),
+    tailBlocks: d.tailBlocks.map((b) => ({ z: [W(b.z[0]), W(b.z[1])], y: [Y(b.y[0]), Y(b.y[1])] })),
+    pipes: d.pipes.map(([h, z]) => [Y(h), W(z)] as const),
+    plates: {
+      front: [Y(d.plates.front[0]), d.plates.front[1]],
+      rear: [Y(d.plates.rear[0]), d.plates.rear[1]],
+    },
+    crestY: Y(d.crestY),
+    core: [X(d.core[0]), X(d.core[1]), Y(d.core[2])],
+    cockpit: {
+      at: [X(cockpit.at[0]), Y(cockpit.at[1]), W(cockpit.at[2])],
+      scale: [cockpit.scale[0], cockpit.scale[1] * y[0], cockpit.scale[2] * wide],
+    },
+    glow: {
+      front: X(glow.front),
+      back: -X(-glow.back),
+      low: Y(glow.low),
+      high: Y(glow.high),
+      side: W(glow.side),
+    },
+  };
+}
+
+/** Of a Mustang's length. */
+const RONDINE: Design = {
+  ...resized(MUSCLE, [0.97, -0.05], [0.968, -0.042], 1),
+  seat: [0.06, -0.09, 0],
+  eye: [0.2, 1.13, 0],
+};
+
+/** Of an Abarth's. */
+const CICALA: Design = {
+  ...resized(TOWN, [1.2, 0.07], [1.05, 0], 1.12),
+  ...axles('cicala', 0.04),
+  seat: [0.05, 0, 0],
+  eye: [0.55, 1.3, 0],
+};
+
+/** Of an Aventador's. */
+const SAETTA: Design = {
+  ...resized(WEDGE, [1.135, -0.12], [1, 0], 1.08),
+  ...axles('saetta', 0.036),
+  seat: [0.08, -0.2, -0.02],
+  eye: [1.0, 1.06, 0],
+};
+
+/** Of a Raptor's: lower than it was, and longer behind. */
+const COLOSSO: Design = {
+  ...resized(PICKUP, [1.14, -0.13], [1.18, -0.805], 1.06),
+  ...axles('colosso', 0.08),
+  wheels: { ...PICKUP.wheels, color: shade(BLACK, 1.3), wide: 1.5, lugs: 0, knobbly: true },
+  seat: [0.45, 0.38, -0.12],
+  eye: [0.75, 1.72, 0],
+  chase: 1.25,
 };
 
 export const DESIGNS: Record<CarId, Design> = {
   rondine: RONDINE,
   cicala: CICALA,
-  toro: TORO,
   saetta: SAETTA,
   mulo: MULO,
   colosso: COLOSSO,
-  nonna: NONNA,
+  skyline: SKYLINE,
 };

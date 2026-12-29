@@ -26,7 +26,9 @@
   },
   "horizon": {
     "tiles": ["N37W123", "N38W123", "N37W122", "N38W122"],
-    "void": 0
+    "void": 0,
+    "step": 256,
+    "reach": 25600
   },
   "utm": 32610,
   "sentinel": {

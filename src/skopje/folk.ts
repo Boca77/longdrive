@@ -1,6 +1,6 @@
 /** Who is out and about in Skopje: they turn up a little before one gets there, and are forgotten behind. */
 import { clamp01, hash2, lerp, TAU } from '../core/math';
-import { dressUp, type Path, People, STRIDE } from '../life/people';
+import { dressUp, type Path, People, type Person, STRIDE } from '../life/people';
 import type { Driver } from '../life/traffic';
 import { type Edge, Lay, Way } from './lie';
 import { Land } from './tile';
@@ -37,10 +37,17 @@ const BUSY = [
   { x: -905, z: -700, r: 380, k: 0.7 },
 ] as const;
 
+/** A cell that is being filled. */
+interface Job {
+  near: boolean;
+  steps: Generator<void, void>;
+}
+
 export class CityFolk extends People {
   /** Ways to walk along, by the cell of their middle. */
   private readonly walks = new Map<number, { edge: Edge; i: number }[]>();
   private readonly here = new Map<number, { x: number; z: number }>();
+  private job: Job | null = null;
 
   constructor(private readonly city: SkopjeWorld) {
     super(city, true);
@@ -72,26 +79,16 @@ export class CityFolk extends People {
   }
 
   override update(dt: number, car: Driver, drift = 0, wrecks: readonly Driver[] = []): void {
-    this.move(car, 1);
+    this.move(car);
     super.update(dt, car, drift, wrecks);
   }
 
-  /** Fills up to so many cells about a place, the nearest first, and empties those left behind. */
-  move(at: { x: number; z: number }, most: number): void {
-    const n = Math.ceil(COME / CELL);
-    let best: { k: number; x: number; z: number; d: number }[] = [];
-    for (let i = -n; i <= n; i++) {
-      for (let j = -n; j <= n; j++) {
-        const x = (Math.floor(at.x / CELL) + i + 0.5) * CELL;
-        const z = (Math.floor(at.z / CELL) + j + 0.5) * CELL;
-        const d = Math.hypot(x - at.x, z - at.z);
-        const k = this.key(x, z);
-        if (d > COME || this.here.has(k) || !this.city.settled(squareAt(x, z))) continue;
-        best.push({ k, x, z, d });
-      }
-    }
-    best = best.sort((a, b) => a.d - b.d).slice(0, most);
-    for (const c of best) this.fill(c.k, c.x, c.z);
+  /** Goes on filling the cells about a place, the nearest first, and empties those left behind. */
+  private move(at: { x: number; z: number }): void {
+    this.job ??= this.next(at);
+    // Those close by have to be there soon. The others come into reach far off, and there is time.
+    for (let i = this.job?.near ? 12 : 2; i > 0 && this.job; i--)
+      if (this.job.steps.next().done) this.job = null;
     for (const [k, c] of this.here) {
       if (Math.hypot(c.x - at.x, c.z - at.z) < GO && this.city.settled(squareAt(c.x, c.z))) continue;
       this.here.delete(k);
@@ -99,12 +96,48 @@ export class CityFolk extends People {
     }
   }
 
-  private fill(k: number, x: number, z: number): void {
+  /** The nearest cell that is empty. */
+  private next(at: { x: number; z: number }): Job | null {
+    const n = Math.ceil(COME / CELL);
+    let best: { k: number; x: number; z: number; d: number } | null = null;
+    for (let i = -n; i <= n; i++) {
+      for (let j = -n; j <= n; j++) {
+        const x = (Math.floor(at.x / CELL) + i + 0.5) * CELL;
+        const z = (Math.floor(at.z / CELL) + j + 0.5) * CELL;
+        const d = Math.hypot(x - at.x, z - at.z);
+        const k = this.key(x, z);
+        if (d > (best?.d ?? COME) || this.here.has(k) || !this.city.settled(squareAt(x, z))) continue;
+        best = { k, x, z, d };
+      }
+    }
+    return best && { near: best.d < 1.5 * CELL, steps: this.fill(best.k, best.x, best.z) };
+  }
+
+  /** Puts people in a cell, a few at a time. */
+  private *fill(k: number, x: number, z: number): Generator<void, void> {
     this.here.set(k, { x, z });
+    const made: Person[] = [];
+    /** Whoever has been added since the last time. */
+    const gather = (): void => {
+      made.push(...this.all);
+      this.all.length = 0;
+    };
     this.all.length = 0;
     const bustle = this.bustle(x, z);
-    for (const w of this.walks.get(k) ?? []) this.walk(w.edge, w.i, bustle);
+    for (const w of this.walks.get(k) ?? []) {
+      const kerb = PAVEMENT[w.edge.way];
+      const { width } = w.edge;
+      for (const lat of kerb === undefined
+        ? [this.rng.range(-0.8, 0.8)]
+        : [width / 2 + kerb, -width / 2 - kerb]) {
+        this.walk(w.edge, w.i, bustle, lat);
+        gather();
+        yield;
+      }
+    }
     this.linger(x, z, bustle);
+    gather();
+    yield;
     const inside = (p: { x: number; z: number }): boolean => this.key(p.x, p.z) === k;
     for (const b of this.city.scatter.benches) {
       if (!b || !inside(b)) continue;
@@ -138,62 +171,59 @@ export class CityFolk extends People {
       }
     }
     // By where they are at home, which is all that is asked when looking who is near.
-    this.cells.set(k, [...this.all]);
+    gather();
+    if (this.here.has(k)) this.cells.set(k, made);
   }
 
-  /** People who walk up and down along a stretch of street. */
-  private walk(e: Edge, from: number, bustle: number): void {
+  /** People who walk up and down along a stretch of street, so far from its middle. */
+  private walk(e: Edge, from: number, bustle: number, lat: number): void {
     const { rng } = this;
     const l = e.line;
-    const kerb = PAVEMENT[e.way];
-    const sides = kerb === undefined ? [rng.range(-0.8, 0.8)] : [e.width / 2 + kerb, -e.width / 2 - kerb];
-    for (const lat of sides) {
-      const runs: Path['points'][] = [[]];
-      let far = 0;
-      let next = 0;
-      for (let i = from; i + 3 < l.length && far < 110; i += 2) {
-        const [ax, az] = [l[i]!, l[i + 1]!];
-        const [dx, dz] = [l[i + 2]! - ax, l[i + 3]! - az];
-        const long = Math.hypot(dx, dz);
-        if (long < 0.01) continue;
-        for (; next <= far + long; next += STRIDE) {
-          const t = (next - far) / long;
-          const x = ax + dx * t - (dz / long) * lat;
-          const z = az + dz * t + (dx / long) * lat;
-          const deck = this.city.streetHeight(e, i / 2, t, x, z);
-          const y = this.city.ground(x, deck + 0.6, z, this.sample).y;
-          const on = this.city.layAt(x, z);
-          const up = !!e.deck && y > this.city.lie.height(x, z) + 0.5;
-          const fit = up || on === Lay.Walk || on === Lay.Plaza || on === Lay.Path || e.way === Way.Living;
-          if (fit && this.free(x, z, y, 0.28)) runs.at(-1)!.push({ x, y, z });
-          else if (runs.at(-1)!.length) runs.push([]);
-        }
-        far += long;
+    const runs: Path['points'][] = [[]];
+    let far = 0;
+    let next = 0;
+    for (let i = from; i + 3 < l.length && far < 110; i += 2) {
+      const [ax, az] = [l[i]!, l[i + 1]!];
+      const [dx, dz] = [l[i + 2]! - ax, l[i + 3]! - az];
+      const long = Math.hypot(dx, dz);
+      if (long < 0.01) continue;
+      for (; next <= far + long; next += STRIDE) {
+        const t = (next - far) / long;
+        const x = ax + dx * t - (dz / long) * lat;
+        const z = az + dz * t + (dx / long) * lat;
+        const deck = this.city.streetHeight(e, i / 2, t, x, z);
+        const y = this.city.ground(x, deck + 0.6, z, this.sample).y;
+        const on = this.city.layAt(x, z);
+        const up = !!e.deck && y > this.city.lie.height(x, z) + 0.5;
+        const fit = up || on === Lay.Walk || on === Lay.Plaza || on === Lay.Path || e.way === Way.Living;
+        if (fit && this.free(x, z, y, 0.28)) runs.at(-1)!.push({ x, y, z });
+        else if (runs.at(-1)!.length) runs.push([]);
       }
-      for (const points of runs) {
-        if (points.length < 9) continue;
-        const wanted = (points.length * STRIDE * bustle) / APART[e.way]!;
-        const count = Math.min(14, Math.floor(wanted) + (rng.chance(wanted % 1) ? 1 : 0));
-        const path: Path = { points, closed: false };
-        for (let i = 0; i < count; i++) {
-          const s = 0.6 + rng.next() * (points.length - 3);
-          const p = points[Math.floor(s)]!;
-          const one = this.add(p.x, p.z, 0, 'stand', dressUp(rng), {
+      far += long;
+    }
+    for (const points of runs) {
+      if (points.length < 9) continue;
+      const wanted = (points.length * STRIDE * bustle) / APART[e.way]!;
+      const count = Math.min(14, Math.floor(wanted) + (rng.chance(wanted % 1) ? 1 : 0));
+      const path: Path = { points, closed: false };
+      for (let i = 0; i < count; i++) {
+        const s = 0.6 + rng.next() * (points.length - 3);
+        const p = points[Math.floor(s)]!;
+        const one = this.add(p.x, p.z, 0, 'stand', dressUp(rng), {
+          y: p.y,
+          path,
+          s,
+          dir: rng.chance(0.5) ? 1 : -1,
+          carry: rng.chance(0.22) ? 'bag' : null,
+        });
+        if (rng.chance(0.22))
+          this.add(p.x, p.z, 0, 'stand', dressUp(rng), {
             y: p.y,
             path,
-            s,
-            dir: rng.chance(0.5) ? 1 : -1,
-            carry: rng.chance(0.22) ? 'bag' : null,
+            s: s + 0.45,
+            dir: one.dir,
+            pace: one.pace,
           });
-          if (rng.chance(0.22))
-            this.add(p.x, p.z, 0, 'stand', dressUp(rng), {
-              y: p.y,
-              path,
-              s: s + 0.45,
-              dir: one.dir,
-              pace: one.pace,
-            });
-        }
       }
     }
   }

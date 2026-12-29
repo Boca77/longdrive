@@ -11,7 +11,7 @@ from common import *
 from ground import dem, bare, survey
 from streets import read, merge, tidy, detach, resample, heights
 from water import Water
-from relief import carve, spline, KX_, KZ_
+from relief import calm, carve, spline, KX_, KZ_
 from houses import Houses
 from tiles import City, TILE
 import whole
@@ -34,10 +34,12 @@ def prepare():
     base = ground(np.c_[KX_.ravel(), KZ_.ravel()]).reshape(KX_.shape)
     grid = carve(base, edges, water)
     # In the steps they are kept in, so that everything is worked out for what the game will see.
-    grid = np.round(grid * 32) / 32
+    busy = np.zeros(grid.shape, bool); at = [houses.xy, *(e.pts for e in edges if e.number < 9 or e.number in (10, 15)), shapely.get_coordinates(shapely.segmentize(big, 8))]
+    i, j = np.round((np.vstack(at) - (X0, Z0)) / GRID).astype(int).T; ok = (i >= 0) & (j >= 0) & (i < grid.shape[1]) & (j < grid.shape[0]); busy[j[ok], i[ok]] = True
+    grid, base = calm(np.round(grid * 32) / 32, busy); say = lambda q: print('land that is lived on', q.mean().round(3)); say(busy)
     water.ground = None
-    pickle.dump((houses, water, edges, nodes, grid), open(keep, 'wb'))
-    return houses, water, edges, nodes, grid
+    pickle.dump((houses, water, edges, nodes, grid, base), open(keep, 'wb'))
+    return houses, water, edges, nodes, grid, base
 
 def one(at):
     try: return at, CITY.tile(*at)
@@ -46,9 +48,10 @@ def one(at):
 
 if __name__ == '__main__':
     t = time.time(); say = lambda *a: print(*a, f'{time.time() - t:.0f}s', flush=True)
-    houses, water, edges, nodes, grid = prepare(); say('land')
+    houses, water, edges, nodes, grid, base = prepare(); say('land')
     whole.name(houses)
     CITY = City(edges, nodes, grid, water, houses)
+    CITY.base = base
     CITY.water_items = [('river', water.big)] + [(k, g) for k, g, _ in water.still]
     CITY.waters = STRtree([g for _, g in CITY.water_items]); say('ready')
     nx, nz = (X1 - X0) // TILE, (Z1 - Z0) // TILE
@@ -56,6 +59,8 @@ if __name__ == '__main__':
     # Four squares share a file, so they are always made together.
     lim = [lim[0] // 2 * 2, lim[1] // 2 * 2, min(nx, (lim[2] + 1) // 2 * 2), min(nz, (lim[3] + 1) // 2 * 2)]
     todo = [(x, z) for x in range(lim[0], lim[2]) for z in range(lim[1], lim[3])]
+    # Round the city as it is, when that is all that is wanted.
+    if os.environ.get('AROUND'): todo = [(x, z) for x, z in todo if not first(X0 + x * TILE, Z0 + z * TILE)]
     os.makedirs(OUT, exist_ok=True)
     # What is known by now is shared by all of them and not copied; a large city needs fewer at once.
     gc.collect(); gc.freeze(); made = {}

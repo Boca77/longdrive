@@ -21,16 +21,20 @@ import {
 export const LIGHT = {
   /** Towards the sun: low in the south-west. */
   sunDir: new Vector3(-0.79, 0.6, 0.31).normalize(),
-  sun: new Color(0xffe0b8),
-  sunIntensity: 5.4,
-  skyFill: new Color(0xb3c4e4),
-  groundFill: new Color(0xb09c84),
-  fillIntensity: 2.1,
+  sun: new Color(0xffe6c8),
+  sunIntensity: 6.5,
+  /** Half of what a street sees above it is houses in the sun, so this is less blue than the sky. */
+  skyFill: new Color(0xc3cad6),
+  groundFill: new Color(0xa3957f),
+  fillIntensity: 1.38,
   zenith: new Color(0x2c62a8),
   upper: new Color(0x5f97d2),
   horizon: new Color(0xc4d6e6),
   glow: new Color(0xfff0d8).multiplyScalar(0.62),
 };
+
+/** How many cars at a time have it dark under them. */
+export const UNDER = 8;
 
 /** The state of the air, as uniforms that every shader shares. */
 export const AIR = {
@@ -54,6 +58,8 @@ export const AIR = {
   uMirror: { value: 0 },
   uWet: { value: 0 },
   uSnow: { value: 0 },
+  /** 1 on the map of a city, where trees and lawns look like winter once it snows; see skopje/snow.ts. */
+  uCity: { value: 0 },
   /** Street lamps, windows and headlights, 0 off to 1 at night. */
   uLamps: { value: 0 },
   /** Lamplight on the ground across the map: strength, and height of the ground it falls on. */
@@ -65,6 +71,10 @@ export const AIR = {
   /** Between the headlights of the car, and the way they point. */
   uBeamAt: { value: new Vector3() },
   uBeamDir: { value: new Vector3(1, 0, 0) },
+  /** What stands on the ground, see `Contact`: where, with the cosine of its heading; half its size, with the sine. */
+  uUnders: { value: 0 },
+  uUnderAt: { value: Array.from({ length: UNDER }, () => new Vector4()) },
+  uUnderBox: { value: Array.from({ length: UNDER }, () => new Vector4()) },
 };
 
 /** Blending for what only adds light. It leaves alone what says how much of a mirror lies behind it, see `Pipeline`. */
@@ -91,6 +101,50 @@ vec3 skyColor(vec3 dir) {
   // Dust in the air is bright towards the sun, most of all right beside it.
   c += uGlow * (0.16 * pow(s, 4.0) + 0.3 * pow(s, 24.0) + 0.9 * pow(s, 320.0)) * (1.0 - 0.3 * h);
   return c;
+}
+`;
+
+/**
+ * GLSL: what a pane of glass has before it: clouds, and the houses over the street with their windows, which move
+ * past as one does. Needs `skyColor`, `uNoise`, and to know the way out of the wall and the way along it.
+ */
+export const MIRRORED_GLSL = /* glsl */ `
+uniform float uCover;
+uniform vec3 uCloudLit;
+uniform vec3 uCloudDim;
+vec3 heavens(vec3 dir) {
+  vec3 c = skyColor(dir);
+  vec2 p = dir.xz / (dir.y + 0.16);
+  float n = texture2D(uNoise, p * 0.021).r * 0.6 + texture2D(uNoise, p * 0.067 + 0.3).r * 0.28 + texture2D(uNoise, p * 0.19 + 0.7).r * 0.12;
+  float cloud = smoothstep(0.5 - 0.42 * uCover, 0.68 - 0.3 * uCover, n);
+  float thick = smoothstep(0.55, 0.85, n);
+  return mix(c, mix(uCloudLit * 0.78, uCloudDim, thick * 0.75 + 0.2 * uCover), cloud * 0.9 * smoothstep(0.0, 0.1, dir.y));
+}
+vec3 across(vec3 at, vec3 dir, vec3 out_, vec3 along, float ground, float other) {
+  float leaves = max(dot(dir, out_), 0.03);
+  float far = 21.0 / leaves;
+  vec3 hit = at + dir * far;
+  // By the points of the compass, or a round house would see the whole city slide past.
+  float u = abs(along.x) > abs(along.z) ? hit.x : hit.z;
+  float plot = floor(u / 17.0 + other);
+  vec2 luck = vec2(hash12(vec2(plot, floor(other * 9.0))), hash12(vec2(plot + 7.0, 3.0)));
+  float up = hit.y - ground;
+  float tall = 7.0 + 17.0 * luck.x;
+  vec3 seen = heavens(normalize(vec3(dir.x, max(dir.y, 0.0) + 0.02, dir.z)));
+  // How much of it one dot of the picture takes in.
+  float blur = min(0.25 + (distance(cameraPosition, at) + far) * 0.0011 / leaves, 14.0);
+  float roof = smoothstep(tall + 0.15 + blur, tall - blur * 0.2, up) * smoothstep(620.0, 260.0, far);
+  vec3 wall = mix(vec3(0.42, 0.39, 0.34), mix(vec3(0.36, 0.2, 0.15), vec3(0.3, 0.32, 0.33), step(0.66, luck.y)), step(0.45, luck.y));
+  vec2 w = abs(fract(vec2(u / 3.1, up / 2.9)) - vec2(0.5, 0.55));
+  float dark = smoothstep(0.27 + blur * 0.16, 0.23 - blur * 0.1, w.x) * smoothstep(0.29 + blur * 0.16, 0.24 - blur * 0.1, w.y);
+  wall *= 1.0 - 0.4 * mix(dark, 0.3, smoothstep(0.6, 2.2, blur));
+  // Trees along the kerb, cars, and the road.
+  float row = u / 9.0 + other * 5.0;
+  float each = hash12(vec2(floor(row), 11.0));
+  vec2 crown = vec2((fract(row) - 0.5) * 9.0 + each - 0.5, (up - 4.0 - each) * 0.85);
+  wall = mix(wall, vec3(0.075, 0.09, 0.045) * (0.7 + 0.12 * up), step(0.35, each) * (1.0 - smoothstep(1.5, 2.6 + blur, length(crown))) * 0.9);
+  wall = mix(vec3(0.17, 0.165, 0.16), wall, smoothstep(-0.3, 0.6, up));
+  return mix(seen, wall * uDay * (0.62 + 0.25 * luck.x), roof);
 }
 `;
 

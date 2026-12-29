@@ -23,6 +23,7 @@ import { GroundPaint, type PaintRows } from '../world/paint';
 import { River } from '../world/river';
 import { type Scatter, settleFarms } from '../world/scatter';
 import { Sites } from '../world/sites';
+import { laySnow, type Snowfield } from '../world/snowfield';
 import { GRID_W, Terrain } from '../world/terrain';
 import { buildWays } from '../world/trails';
 import { type Plans, type Settled, settled, World } from '../world/world';
@@ -47,6 +48,7 @@ interface Work {
   country: [Part, ReturnType<typeof layCountryside>];
   backdrop: [{ far: boolean }, Bare];
   brush: [null, Uint8Array];
+  snow: [null, Snowfield];
 }
 
 export type Task = keyof Work;
@@ -113,6 +115,7 @@ const DO: { [T in Task]: (place: Place, order: Order<T>) => Yield<T> } = {
   country: ({ world }, part) => layCountryside(world!, part),
   backdrop: (_, { far }) => layBackdrop(far),
   brush: () => paintBrush(),
+  snow: ({ world }) => laySnow(world!),
 };
 
 export const perform = <T extends Task>(place: Place, task: T, order: Order<T>): Yield<T> =>

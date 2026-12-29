@@ -32,6 +32,12 @@ const HARD = 12;
 const FATAL = 35;
 /** What any tyre keeps of its grip on any ground. */
 const LEAST_GRIP = 0.28;
+/** Fastest it goes backwards. */
+const BACKWARDS = 13;
+/** A donut: how fast the car goes round its circle, how fast it turns, and how far sideways it points. */
+const WHIRL = { speed: 5.6, turn: 2.35, angle: 0.95 };
+/** How far sideways perma drift holds it at full lock, in radians. */
+const SIDEWAYS = 0.72;
 
 export interface CarInput {
   /** 0..1 */
@@ -111,6 +117,10 @@ export class Car {
   throttle = 0;
   /** Share of the dry grip that the weather leaves. */
   traction = 1;
+  /** Perma drift: the tail is always out, by as much as the driver steers. */
+  drifty = false;
+  /** 0..1 how far it is spinning on the spot with its rear wheels alight. */
+  donut = 0;
   private shiftTimer = 0;
   private handbrakeTime = 0;
   /** 0..1 how far the driver has asked for a slide with the handbrake; fades once it is let go. */
@@ -202,6 +212,7 @@ export class Car {
     this.rpm = IDLE_RPM;
     this.reversing = false;
     this.loose = 0;
+    this.donut = 0;
     this.impact = 0;
     this.hung = 0;
     this.body = null;
@@ -257,9 +268,12 @@ export class Car {
     const contact = contacts / 4;
 
     // --- Pedals ---
-    const wantsReverse = input.brake > 0.05 && input.throttle < 0.05 && vf < 0.6;
+    // Thrown backwards by a spin, the brake first has to stop it, as it does the other way round.
+    const wantsReverse =
+      input.brake > 0.05 && input.throttle < 0.05 && vf < 0.6 && (this.reversing || vf > -2.5);
     if (wantsReverse) this.reversing = true;
-    else if (input.throttle > 0.05 || (input.brake < 0.05 && Math.abs(vf) < 0.3)) {
+    // Gas while it rolls backwards brakes until it all but stands, and only then drives off.
+    else if (input.throttle > 0.05 ? vf > -1 : input.brake < 0.05 && Math.abs(vf) < 0.3) {
       this.reversing = false;
     }
     const throttle = this.reversing ? input.brake : input.throttle;
@@ -268,11 +282,15 @@ export class Car {
     this.braking = brake > 0.05;
     this.handbrakeTime = input.handbrake ? this.handbrakeTime + dt : 0;
     this.loose = input.handbrake ? 1 : damp(this.loose, 0, 3.5, dt);
+    this.whirl(input, speed, vf, contacts, dt);
+    const { donut } = this;
+    /** How much of the slide is held by perma drift. */
+    const drifting = this.drifty && !this.reversing && vf > 0 ? smoothstep(4, 8, speed) * (1 - shaken) : 0;
     /** How firmly the car is held in line. */
-    const hold = this.spec.stability * (1 - 0.8 * this.loose) * (1 - shaken);
+    const hold = this.spec.stability * (1 - 0.8 * this.loose) * (1 - shaken) * (1 - drifting);
 
     // --- Steering: speed-sensitive, with the wheels self-aligning into a slide ---
-    const maxSteer = (0.62 * this.spec.steering) / (1 + Math.pow(speed / 17, 1.35));
+    const maxSteer = (0.66 * this.spec.steering) / (1 + Math.pow(speed / 17, 1.35));
     let target = clamp(input.steer, -1, 1) * maxSteer;
     if (vf > 4) {
       const slide = Math.atan2(vr, vf);
@@ -280,7 +298,7 @@ export class Car {
       target += clamp(slide, -0.75, 0.75) * assist;
     }
     target = clamp(target, -0.72, 0.72);
-    const rate = Math.abs(target) > Math.abs(this.steerAngle) ? 9.5 : 13;
+    const rate = Math.abs(target) > Math.abs(this.steerAngle) ? 12 : 15;
     this.steerAngle = damp(this.steerAngle, target, rate, dt);
 
     // --- Drivetrain ---
@@ -307,7 +325,9 @@ export class Car {
     const brakeTotal = brake * this.spec.brakeForce;
     const rolling = Math.sign(vf) * Math.min(1, Math.abs(vf) * 2);
     const driveFront = drive * this.spec.driveFront;
-    let fxFront = driveFront - rolling * Math.min(brakeTotal * 0.62, maxFront * 0.94);
+    // Braking into a corner leaves the front tyres something to steer with.
+    const keen = 0.94 - 0.16 * smoothstep(0.2, 0.7, Math.abs(input.steer)) * smoothstep(3, 8, speed);
+    let fxFront = driveFront - rolling * Math.min(brakeTotal * 0.62, maxFront * keen);
     let fxRear =
       clamp(drive - driveFront, -spare, spare) - rolling * Math.min(brakeTotal * 0.38, spare * 0.86);
     let handbrakeSlip = 0;
@@ -355,18 +375,40 @@ export class Car {
       const free = lerp(0.07, 0.36, this.loose);
       const over = Math.max(0, Math.abs(slide) - free) * Math.sign(slide);
       const help =
-        lerp(this.spec.stability, 1, this.loose) * smoothstep(4, 10, speed) * contact * (1 - 0.85 * shaken);
+        lerp(this.spec.stability, 1, this.loose) *
+        smoothstep(4, 10, speed) *
+        contact *
+        (1 - 0.85 * shaken) *
+        (1 - drifting);
       yawAccel += clamp(over * 32, -9, 9) * help;
       if (over * this.yawRate < 0) yawAccel -= this.yawRate * 3 * help * smoothstep(0, 0.15, Math.abs(over));
     }
 
+    if (drifting > 0 && contacts) {
+      const held = drifting * contact;
+      // The further the wheel is turned, the further the tail hangs out, and more so on the gas.
+      const wanted = -clamp(input.steer, -1, 1) * SIDEWAYS * (0.62 + 0.38 * throttle);
+      const path = ay / Math.max(vf, 5);
+      const turn = clamp(path + (slide - wanted) * 3.4, -2.6, 2.6);
+      yawAccel = lerp(yawAccel, (turn - this.yawRate) * 9, held);
+      // Tyres that are sideways brake the car. The engine makes up for most of it, along the way it is going.
+      const out = smoothstep(0.1, 0.5, Math.abs(slide));
+      const push = throttle * out * held * 5.5 * this.traction * (1 - smoothstep(17, 27, speed));
+      ax += (push * vf) / Math.max(speed, 1);
+      ay += (push * vr) / Math.max(speed, 1);
+    }
+
     // --- Low speed: blend to a kinematic car, where slip angles are ill-conditioned ---
-    const dyn = smoothstep(1.2, 5, speed);
+    // Backwards the front wheels trail, and would swap ends by themselves. Only the handbrake lets them.
+    const steady = this.reversing && vf < 0 ? 0.85 * (1 - this.loose) * (1 - shaken) : 0;
+    const dyn = smoothstep(1.2, 5, speed) * (1 - steady);
     let nvf = vf + ax * dt;
     let nvr = vr + ay * dt;
     let nyaw = this.yawRate + yawAccel * dt;
     if (contacts > 1 && dyn < 1) {
-      const kinematicYaw = (vf * Math.tan(this.steerAngle)) / base;
+      // No tighter than the tyres can follow.
+      const tightest = (0.8 * muFront * G) / Math.max(Math.abs(vf), 1);
+      const kinematicYaw = clamp((vf * Math.tan(this.steerAngle)) / base, -tightest, tightest);
       const settle = 1 - Math.exp(-14 * dt);
       const kvr = lerp(vr, kinematicYaw * this.spec.rear, settle);
       const kyaw = lerp(this.yawRate, kinematicYaw, settle);
@@ -377,6 +419,15 @@ export class Car {
       if (idle || (brake > 0.1 && Math.abs(nvf) < 0.25) || (input.handbrake && Math.abs(nvf) < 0.3)) {
         nvf *= Math.exp(-20 * dt);
       }
+    }
+    if (donut > 0.01 && contacts > 1) {
+      // The rear wheels only spin, and push the tail round the front ones.
+      const to = Math.sign(input.steer || this.yawRate);
+      const k = 1 - Math.exp(-14 * donut * dt);
+      const pace = WHIRL.speed * (0.7 + 0.3 * throttle) * Math.sqrt(this.traction);
+      nvf = lerp(nvf, pace * Math.cos(WHIRL.angle), k);
+      nvr = lerp(nvr, -to * pace * Math.sin(WHIRL.angle), k);
+      nyaw = lerp(nyaw, to * WHIRL.turn * (0.75 + 0.25 * throttle), k);
     }
     if (!contacts) nyaw = this.yawRate * Math.exp(-0.3 * dt);
 
@@ -404,16 +455,32 @@ export class Car {
     const slipRear = Math.max(
       smoothstep(0.12, 0.34, Math.abs(alphaRear)) * moving,
       spinning * (throttle > 0.4 ? 0.85 : 0) * (1 - smoothstep(10, 20, speed)),
-      handbrakeSlip * 0.95,
+      handbrakeSlip * 0.95 * (1 - donut),
+      donut,
     );
     const lock = brake > 0.85 ? smoothstep(6, 14, speed) * 0.45 : 0;
     this.wheels.forEach((w, i) => {
       const slip = w.grounded ? Math.max(i < 2 ? slipFront : slipRear, lock) : 0;
       w.slip = damp(w.slip, slip, 16, dt);
-      const locked = i >= 2 ? handbrakeSlip : 0;
-      const wheelspin = i >= 2 ? spinning * throttle * 14 * (1 - smoothstep(8, 18, speed)) : 0;
+      const locked = i >= 2 ? handbrakeSlip * (1 - donut) : 0;
+      const wheelspin =
+        i >= 2 ? Math.max(spinning * throttle * 14 * (1 - smoothstep(8, 18, speed)), donut * 38) : 0;
       w.spin += ((vf * (1 - locked)) / this.spec.wheelRadius + wheelspin) * dt;
     });
+  }
+
+  /**
+   * Whether it spins on the spot. All of the gas and all of the steering start it at walking pace, with a pull at the
+   * handbrake, or without one in perma drift. It goes on for as long as both are held.
+   */
+  private whirl(input: CarInput, speed: number, vf: number, contacts: number, dt: number): void {
+    const asked = input.throttle > 0.6 && Math.abs(input.steer) > 0.6 && input.brake < 0.1;
+    const going = this.donut > 0.25;
+    const begun = going ? speed < 11 : (input.handbrake || this.drifty) && speed < 7.5 && vf > -2;
+    // Steering the other way ends it before another begins.
+    const against = going && input.steer * this.yawRate < -0.2;
+    const on = asked && begun && !against && !this.reversing && contacts > 2 && this.shaken < 0.1;
+    this.donut = clamp01(this.donut + (on ? 2.6 : -4) * dt);
   }
 
   private powertrain(throttle: number, vf: number, dt: number): number {
@@ -436,13 +503,17 @@ export class Car {
     }
     const wheelRpm = rpmAt(this.gear);
     // Clutch slip off the line.
-    const free = IDLE_RPM + throttle * 3300 * (1 - smoothstep(0, 9, v));
+    const free = Math.max(IDLE_RPM + throttle * 3300 * (1 - smoothstep(0, 9, v)), this.donut * 5600);
     const targetRpm = clamp(Math.max(wheelRpm, free), IDLE_RPM, REDLINE);
     this.rpm = damp(this.rpm, targetRpm, this.shiftTimer > 0 ? 11 : 20, dt);
 
     const cut = this.shiftTimer > 0.12 ? 0.35 : 1;
     if (this.reversing) {
-      return v > 9 ? 0 : -throttle * Math.min(4300, this.spec.mass * 4.1);
+      const most = Math.min(BACKWARDS, this.spec.topSpeed * 0.4);
+      const pull =
+        Math.min(this.spec.maxDriveForce, this.spec.mass * 4.6) * (1 - smoothstep(most * 0.7, most, v));
+      // Off the pedal the engine holds it back, as it does forwards.
+      return throttle > 0.05 ? -throttle * pull : vf < 0 ? Math.min(this.spec.mass / 2, v * 90) : 0;
     }
     const worn = 1 - 0.5 * this.wear;
     const force = worn * Math.min(this.spec.maxDriveForce, this.spec.power / Math.max(v, 4));

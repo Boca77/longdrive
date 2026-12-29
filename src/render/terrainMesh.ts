@@ -97,8 +97,11 @@ const GROUND_GLSL = /* glsl */ `#include <map_fragment>
     float cleft = vnoise(vGround.xz * vec2(0.42, 0.42) + vGround.y * 0.03);
     vec3 warm = mix(vec3(0.74, 0.62, 0.66), vec3(1.16, 1.06, 0.95), smoothstep(0.25, 0.75, bed));
     diffuseColor.rgb *= mix(vec3(1.0), warm * (0.86 + 0.28 * cleft), steep);
+    if (steep > 0.45) grainLayer = 5.0;
   }
   diffuseColor.rgb *= vCloud;
+  // Neither soil nor stones show through deep snow.
+  if (uBasin > 0.5) grainAt = 1.0 - winter(vGround) * smoothstep(0.55, 0.75, normalize(vSlope).y);
 }`;
 
 interface Chunk {
@@ -142,7 +145,7 @@ export class TerrainMesh {
         .replace('#include <map_fragment>', GROUND_GLSL)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>\n${GRAIN}`);
     };
-    openAir(material);
+    openAir(material, { drifts: true });
 
     const fineIndex = new BufferAttribute(fineCells(), 1);
     const coarseIndex = new BufferAttribute(new Uint16Array(coarseCells()), 1);

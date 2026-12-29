@@ -5,10 +5,16 @@
 import sanFrancisco from '../cities/san-francisco.json';
 import skopje from '../cities/skopje.json';
 
+export type Box = Readonly<Record<'x0' | 'x1' | 'z0' | 'z1', number>>;
+
 interface Known {
   id: string;
   name: string;
-  area: Readonly<Record<'x0' | 'x1' | 'z0' | 'z1', number>>;
+  area: Box;
+  /** The part of it that has a finer picture from afar, `far.webp`; the rest is in `wide.webp`. */
+  town?: Box;
+  /** How far apart the mountains round it are measured, and how far off. */
+  horizon: { step: number; reach: number };
   /** Metres over the sea from which heights are counted. */
   floor: number;
   /** How high the sea stands, where there is one. */

@@ -18,7 +18,8 @@ describe('The file of each city', () => {
   });
 
   it('leaves Skopje where it always was', () => {
-    expect(skopje.area).toEqual({ x0: -9216, x1: 9216, z0: -6656, z1: 7680 });
+    expect(skopje.area).toEqual({ x0: -23552, x1: 13312, z0: -18944, z1: 9728 });
+    expect(skopje.town).toEqual({ x0: -9216, x1: 9216, z0: -6656, z1: 7680 });
     expect(skopje.floor).toBe(200);
   });
 });

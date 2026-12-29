@@ -55,7 +55,7 @@ const PARTS = {
     ellipsoid(g, [0.132, 0.15, 0], [0.024, 0.022, 0.018], shade(WHITE, 0.94), 6, 5);
     for (const z of [-1, 1]) {
       ellipsoid(g, [0.012, 0.16, z * 0.11], [0.02, 0.03, 0.014], shade(WHITE, 0.9), 6, 4);
-      ellipsoid(g, [0.117, 0.185, z * 0.042], [0.01, 0.017, 0.012], [0.05, 0.035, 0.035], 6, 4);
+      ellipsoid(g, [0.117, 0.185, z * 0.042], [0.0085, 0.0085, 0.013], [0.05, 0.035, 0.035], 6, 4);
     }
   },
   /** Short back and sides. */
@@ -448,6 +448,8 @@ export function strike(p: Person, time: number, s: Stance): Stance {
 
 const UP = new Vector3(0, 1, 0);
 const AHEAD = new Vector3(1, 0, 0);
+/** Eight heads to a grown body, near enough. */
+const HEAD_SIZE = new Vector3(0.88, 0.9, 0.88);
 const ACROSS = new Vector3(0, 0, 1);
 const LIMIT = 150;
 
@@ -546,7 +548,7 @@ export class FolkModels {
     }
     this.r.setFromAxisAngle(UP, -s.look);
     this.r.multiply(this.q.setFromAxisAngle(ACROSS, s.nod + s.lean * 0.7));
-    this.joint.compose(this.p.set(0.005, NECK, 0), this.r, this.one).premultiply(this.trunk);
+    this.joint.compose(this.p.set(0.005, NECK, 0), this.r, HEAD_SIZE).premultiply(this.trunk);
     this.put('head', this.joint, look.skin);
     this.put(`hair${look.style}` as FolkPart, this.joint, look.hair);
     for (const i of [0, 1] as const) {

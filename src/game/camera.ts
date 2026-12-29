@@ -22,6 +22,8 @@ export interface Target {
   rough: number;
   /** Off its wheels: watched from outside, whatever the view. */
   loose: boolean;
+  /** 0..1 how far it is spinning on the spot. */
+  donut: number;
 }
 
 export class CameraRig {
@@ -171,7 +173,8 @@ export class CameraRig {
       const travel = Math.atan2(t.vz, t.vx);
       aim = t.yaw + clamp(angleDelta(t.yaw, travel), -0.8, 0.8) * 0.62 * smoothstep(3, 9, t.speed);
     }
-    const eager = lerp(3.4, 6.2, smoothstep(0, 22, t.speed));
+    // While the car goes round and round, whoever watches stands still, or would get giddy.
+    const eager = lerp(3.4, 6.2, smoothstep(0, 22, t.speed)) * (1 - 0.94 * t.donut);
     this.yaw += angleDelta(this.yaw, aim) * (1 - Math.exp(-eager * dt));
     this.height = damp(this.height, t.y, 9, dt);
     this.lookBehind = damp(this.lookBehind, reverseLook ? 1 : 0, 16, dt);

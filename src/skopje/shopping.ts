@@ -1,7 +1,7 @@
 /** Two houses to go shopping in, side by side with photographs of them: City Mall and Vero. */
 import { BLANK, SHOPS } from '../render/city/facade';
-import { frame, type GeoBuilder, type Rgb, rgb, shade } from '../render/geo';
-import { type Builder, onWalls } from './masonry';
+import { frame, type GeoBuilder, type P3, type Rgb, rgb, shade } from '../render/geo';
+import { type Builder, from, onWalls, type Spot, stop } from './masonry';
 import { type Plot, walls, type Yard } from './raise';
 import { signOn } from './signs';
 
@@ -14,6 +14,11 @@ const GLASS = rgb(0x4d7590);
 const OLIVE = rgb(0xa9bda0);
 const LIME = rgb(0x59b53c);
 const ROOF = rgb(0xc4c3be);
+const STEEL = rgb(0x8c9296);
+const LETTERS = rgb(0x7f8a92);
+const STONE = rgb(0xb5b1a6);
+
+type P2 = readonly [number, number];
 
 /** One wall of a plot, with its frame: x along it, z out from it. */
 export interface Side {
@@ -132,6 +137,7 @@ export const cityMall: Builder = (y, p) => {
   sides(y, p, 2, (s) => {
     const { g, long, x, z } = s;
     const e = long / 2;
+    const by = (mx: number, mz: number): boolean => Math.hypot(x - mx, z - mz) < 2.5;
     if (x < -3495 && z > -790 && z < -765) {
       // The front towards the square: a frame of metal, and slots in it that are red below and dark above.
       slab(g, -e, e, top - 2.2, top + 1.6, 0, 1.6, PANEL);
@@ -156,28 +162,10 @@ export const cityMall: Builder = (y, p) => {
         slab(g, u, u + 1.05, lo, hi, 0, 1.6, PANEL);
       }
       g.box(-e, top + 1.6, -5, e, top + 1.75, 1.6, WHITE);
-      // On the roof, the name and three leaves.
-      write(s, e * 0.2, top + 2.2, 'SKOPJE CITY MALL', long * 0.72, 2.5, WHITE, 0.4);
-      ([0x2f5fa8, 0xd9822b, 0xc22c3a, 0x5aa83c] as const).forEach((c, i) => {
-        const u = -e + 1.4 + i * 1.25;
-        g.quad(
-          [u, top + 1.7, 0.6],
-          [u + 1, top + 1.7, 0.6],
-          [u + 0.95, top + 4.2 - (i % 2) * 0.4, 0.6],
-          [u + 0.25, top + 4.9 - (i % 2) * 0.5, 0.6],
-          rgb(c),
-        );
-        g.quad(
-          [u + 1, top + 1.7, 0.55],
-          [u, top + 1.7, 0.55],
-          [u + 0.25, top + 4.9 - (i % 2) * 0.5, 0.55],
-          [u + 0.95, top + 4.2 - (i % 2) * 0.4, 0.55],
-          rgb(c),
-        );
-      });
+      crown(s, 0, long, top + 1.7);
     } else if (long > 60 && z > -800 && x < -3420) {
-      // Along the street: a belly of green metal, louvres of glass above it, and red at either end.
-      const [a, b] = [-e + 11, e - 7];
+      // Along the street: a belly of green metal, louvres of glass above it, and red at the end by Ljubljanska.
+      const [a, b] = [-e + 11, e - 0.4];
       const prof: readonly (readonly [number, number, Rgb])[] = [
         [4.6, 0.7, OLIVE],
         [5.6, 1.9, OLIVE],
@@ -245,27 +233,31 @@ export const cityMall: Builder = (y, p) => {
         );
       }
       for (const u of [a, b]) g.box(u - 0.2, foot + 4.6, 0, u + 0.2, top + 1.4, 2.9, PANEL);
-      // By the corner: red, with the names of the shops on it.
-      const corner = -e;
-      const [l, r] = corner > 0 ? [b + 0.2, corner] : [corner, a - 0.2];
+      // By the corner: red, with the names of the shops on it, and an open floor under the roof.
+      const [l, r] = [-e, a - 0.2];
       slab(g, l, r, foot, top - 4.8, 0, 1, RED);
       slab(g, l, r, top - 1.4, top + 1.6, 0, 1.6, PANEL);
-      const m = corner > 0 ? corner - 0.6 : corner + 0.6;
-      slab(g, Math.min(m, corner), Math.max(m, corner), foot, top + 1.6, 0, 1.6, PANEL);
+      slab(g, l, l + 0.6, foot, top + 1.6, 0, 1.6, PANEL);
       curtain(g, l + 0.8, r - 0.8, top - 4.8, top - 1.4, 0.3);
+      slab(g, l + 0.6, r, top - 3.7, top - 3.6, 0.3, 1.1, STEEL);
       names(s, (l + r) / 2, top - 5.6, 1.12, Math.min(4.6, r - l - 1.4), [
         ['NIKE', WHITE, DARK],
-        ['KIGILI', DARK, WHITE],
+        ['H&M', RED, WHITE],
         ['KFC', RED, WHITE],
       ]);
-      const [l2, r2] = corner > 0 ? [-e, a - 0.2] : [b + 0.2, e];
-      slab(g, l2, r2, foot, top - 1.4, 0, 1, RED);
-      names(s, (l2 + r2) / 2, top - 3, 1.12, Math.min(6, r2 - l2 - 1.4), [
-        ['RAMSTORE', WHITE, RED],
-        ['PANDORA', DARK, WHITE],
-        ['SPORT REALITY', WHITE, DARK],
-      ]);
-      write(s, 0, top + 1.9, 'RAMSTORE', 22, 2.6, rgb(0xd8322c), 0.4);
+      // Under the belly, one tall poster beside the other.
+      const many = Math.round((b - a) / 6.4);
+      for (let i = 0; i < many; i++) {
+        const u = a + ((i + 0.5) * (b - a)) / many;
+        const out = 0.3 + bow(u) * 0.9;
+        const w = (b - a) / many / 2 - 0.35;
+        slab(g, u - w - 0.2, u + w + 0.2, foot + 0.1, foot + 4.5, 0, out, DARK);
+        poster(s, u, foot + 0.4, w, 3.9, out + 0.03, i);
+      }
+      const [ru, rz] = [-e * 0.3, 2.3 + bow(-e * 0.3)];
+      write(s, ru, top + 1.5, 'RAMSTORE', 15, 2.6, rgb(0xd8322c), rz);
+      for (let u = ru - 7; u < ru + 7.5; u += 2)
+        g.beam([u, top + 1.4, rz - 0.2], [u, top + 3.8, rz - 0.2], 0.05, STEEL);
     } else if (x < -3493 && z > -822 && z < -790) curtain(g, -e, e, foot + 4.4, top - 1.2, 0.35);
     else if (x < -3480 && z > -848 && z < -838 && long > 15) {
       // Open floors one over the other, lime green inside.
@@ -299,9 +291,48 @@ export const cityMall: Builder = (y, p) => {
       slab(g, -e * 0.62, e * 0.35, top + 0.4, top + 6, -9, -1.5, shade(PANEL, 0.75));
       write(s, -e * 0.13, top + 1.8, 'CINEPLEXX', 26, 3.4, rgb(0xd8322c), -1.4);
       write(s, -e * 0.13, top + 5.2, 'SKOPJE CITY MALL', 14, 0.7, WHITE, -1.4);
+    } else if (by(-3409.4, -756.6)) redCorner(s, foot, top);
+    else if (by(-3389.9, -761.5)) entrance(y, s, foot, top);
+    else if (by(-3377.3, -771) || by(-3376.4, -777.5)) {
+      curtain(g, -e, e, foot, top - 2.6, 0.2);
+      slab(g, -e, e, foot + 4.6, foot + 5.2, 0, 2.2, PANEL);
+      slab(g, -e, e, top - 2.6, top + 1.4, 0, 0.6, PANEL);
+    } else if (by(-3371.2, -781.2)) {
+      // The cinema: green metal, with everybody's name on it.
+      metal(s, foot, top);
+      slab(g, -e + 0.6, e - 0.6, top - 5.1, top - 1, 0, 0.5, rgb(0x7d1420));
+      write(s, 0, top - 3.7, 'CINEPLEXX', long - 1.6, 2.6, rgb(0xff4a3c), 0.56);
+      write(s, 0, top - 4.9, 'КИНО САЛИ', long * 0.5, 1.1, WHITE, 0.56);
+      board(s, 0, top - 8.6, long * 0.62, 2.7, 'JYSK', rgb(0x1f3f8a), WHITE);
+      write(s, 0, foot + 7, 'PANDORA', long * 0.7, 1.8, DARK, 0.3);
+      board(s, 0, foot + 4.9, long * 0.72, 1.6, 'SPORT REALITY', rgb(0x1f6fc4), WHITE);
+    } else if (by(-3361.8, -803.1)) {
+      metal(s, foot, top);
+      const shops = ['NEPTUN', 'TIMBERLAND', 'LC WAIKIKI', 'H&M', 'KOTON', 'MANGO'];
+      shops.forEach((text, i) =>
+        board(
+          s,
+          -e + 5 + (i % 3) * 6.6,
+          top - 4.4 - Math.floor(i / 3) * 3,
+          5.6,
+          1.8,
+          text,
+          i % 2 ? DARK : WHITE,
+          i % 2 ? WHITE : DARK,
+        ),
+      );
+      curtain(g, e - 15, e - 3, foot + 6, top - 3, 0.3);
+    } else if (by(-3408.2, -901.8)) {
+      sheets(g, -e, e, foot + 4.4, top + 1, 0, PANEL);
+      garage(y, s, p);
+    } else if (by(-3512.4, -863.5)) {
+      // The house over the cafes: stone, with one great window of blue glass.
+      sheets(g, -e, e, foot + 4.4, top + 1, 0, STONE);
+      slab(g, -e * 0.42, e * 0.18, foot + 6.6, top - 1.8, 0, 0.18, shade(STONE, 0.8));
+      curtain(g, -e * 0.4, e * 0.16, foot + 6.9, top - 2.1, 0.22);
+      slab(g, -e, e, foot + 4.2, foot + 4.8, 0, 2.6, DARK);
     } else if (long > 10) {
       sheets(g, -e, e, foot + 4.4, top + 1, 0, PANEL);
-      if (x < -3500) curtain(g, -e * 0.45, e * 0.05, foot + 8, top - 2, 0.12);
       if (long > 26 && x > -3420)
         names(s, 0, top - 2, 0.2, 7, [
           ['JYSK', rgb(0x2b4f8f), WHITE],
@@ -331,55 +362,310 @@ export const cityMall: Builder = (y, p) => {
   g.cylinder(tx, foot + 5.2 + bands * 4.3, tz, 9.4, foot + 6.8 + bands * 4.3, 9, 20, shade(OLIVE, 1.05), {
     capColor: ROOF,
   });
-  pylon(y, -3513, -763);
+  pylon(y, -3380, -750);
+  climbing(y, -3527, -790);
 };
+
+/** The colours of the four leaves. */
+const LEAVES = [0x2f5fa8, 0xd9822b, 0xc22c3a, 0x5aa83c].map(rgb);
+
+/** The leaves, seen from both sides, `size` high. */
+function leaves(g: GeoBuilder, u: number, y: number, z: number, size: number, thick = 0.05): void {
+  LEAVES.forEach((c, i) => {
+    const [l, h] = [u + i * size * 0.4, size * (i % 2 ? 0.86 : 1)];
+    const at = (a: number, b: number, d: number): P3 => [l + a * size, y + b * h, z + d];
+    for (const d of [thick, -thick]) {
+      const s = [
+        at(0.06, 0, d),
+        at(0.3, 0, d),
+        at(0.36, 0.45, d),
+        at(0.08, 1, d),
+        at(-0.02, 0.4, d),
+      ] as const;
+      if (d > 0) {
+        g.quad(s[0], s[1], s[2], s[4], shade(c, 0.85), c);
+        g.tri(s[4], s[2], s[3], c);
+      } else {
+        g.quad(s[1], s[0], s[4], s[2], shade(c, 0.85), c);
+        g.tri(s[2], s[4], s[3], c);
+      }
+    }
+  });
+}
+
+/** The name on the roof, on a rail, with the leaves before it. */
+function crown(s: Side, u: number, long: number, y0: number): void {
+  const wide = Math.min(long - 2, 21);
+  const left = u - wide / 2;
+  leaves(s.g, left, y0 + 0.3, 0.8, 3.4);
+  write(s, left + 5.6 + (wide - 5.6) / 2, y0 + 0.2, 'SKOPJE CITY MALL', wide - 5.6, 2.6, LETTERS, 0.8);
+  s.g.box(left, y0 + 0.1, 0.55, left + wide, y0 + 0.25, 0.7, STEEL, { bottom: true });
+  for (let q = left + 0.4; q < left + wide; q += 2.4) s.g.beam([q, y0, 0.6], [q, y0 + 1.8, 0.6], 0.05, STEEL);
+}
+
+function board(
+  s: Side,
+  u: number,
+  h: number,
+  wide: number,
+  high: number,
+  text: string,
+  c: Rgb,
+  ink: Rgb,
+  out = 0.26,
+): void {
+  slab(s.g, u - wide / 2, u + wide / 2, h, h + high, 0, out, c);
+  write(s, u, h + high * 0.08, text, wide * 0.86, high * 0.84, ink, out + 0.04);
+}
+
+/** Green sheets, a brim of light metal over them, and glass at the foot. */
+function metal(s: Side, foot: number, top: number): void {
+  const e = s.long / 2;
+  slab(s.g, -e, e, foot + 4.6, top + 0.4, 0, 0.15, OLIVE);
+  sheets(s.g, -e, e, foot + 4.6, top + 0.4, 0.15, OLIVE);
+  slab(s.g, -e, e, top + 0.4, top + 1.6, 0, 0.7, PANEL);
+}
+
+/** Somebody holding a bottle of something, as large as the window. */
+function poster(s: Side, u: number, h: number, w: number, high: number, out: number, k: number): void {
+  const { g } = s;
+  const flat = (u0: number, u1: number, y0: number, y1: number, c: Rgb, d = 0): void =>
+    g.quad([u0, y0, out + d], [u1, y0, out + d], [u1, y1, out + d], [u0, y1, out + d], c);
+  const [red, black] = [rgb(0x7a1016), rgb(0x17120f)];
+  g.quad([u - w, h, out], [u + w, h, out], [u + w, h + high, out], [u - w, h + high, out], black, red);
+  if (k % 3 === 2) {
+    flat(u - w * 0.5, u + w * 0.5, h + high * 0.2, h + high * 0.8, rgb(0x2a1210), 0.02);
+    write(s, u, h + high * 0.4, 'GIVENCHY', w * 0.9, 0.8, rgb(0xc9a25e), out + 0.05);
+    return;
+  }
+  const q = k % 2 ? 1 : -1;
+  const m = u - q * w * 0.45;
+  // Hair, face and shoulder, then the bottle and the name on the other half.
+  flat(m - 0.62, m + 0.62, h + high * 0.42, h + high * 0.94, rgb(0x2b1a14), 0.02);
+  flat(m - 0.36, m + 0.36, h + high * 0.5, h + high * 0.86, rgb(0xd9a98a), 0.03);
+  flat(m - 0.95, m + 0.95, h, h + high * 0.38, rgb(0xcf9c7e), 0.03);
+  flat(m - 0.16, m + 0.16, h + high * 0.36, h + high * 0.52, rgb(0xc08f72), 0.03);
+  const v = u + q * w * 0.45;
+  flat(v - 0.3, v + 0.3, h + high * 0.12, h + high * 0.4, rgb(0xe3c3b4), 0.02);
+  flat(v - 0.14, v + 0.14, h + high * 0.4, h + high * 0.5, black, 0.03);
+  write(s, v, h + high * 0.68, 'GIVENCHY', w * 0.9, 0.7, WHITE, out + 0.04);
+}
+
+/** The red wall where the street ends at the crossing, full of names. */
+function redCorner(s: Side, foot: number, top: number): void {
+  const { g, long } = s;
+  const e = long / 2;
+  slab(g, -e, e, foot, top - 2.4, 0, 0.5, RED);
+  sheets(g, -e, e, foot + 4.6, top - 2.4, 0.5, RED);
+  slab(g, -e, e, top - 2.4, top + 1.6, 0, 1.8, PANEL);
+  sheets(g, -e, e, top - 2.4, top + 1.6, 1.8, PANEL);
+  const put = (u: number, h: number, wide: number, high: number, text: string): void =>
+    write(s, u, h, text, wide, high, WHITE, 0.58);
+  put(-e * 0.42, top - 5, 7, 1.3, 'MASSIMO DUTTI');
+  put(e * 0.62, top - 5, 4, 2, 'ZARA');
+  put(-e * 0.42, top - 7.4, 7.4, 2.1, 'PULL&BEAR');
+  put(e * 0.55, top - 7.6, 6, 1.9, 'BERSHKA');
+  put(-e * 0.42, top - 9, 7, 1.3, 'STRADIVARIUS');
+  put(e * 0.55, top - 9.8, 3, 1.9, 'H&M');
+  board(s, -e * 0.45, foot + 5.2, 6.8, 2.2, 'NEW YORKER', rgb(0xe01f2b), WHITE, 0.7);
+  board(s, e * 0.52, foot + 5.6, 6.6, 1.5, 'SPORT VISION', WHITE, DARK, 0.7);
+  slab(g, -e * 0.86, e * 0.9, foot + 0.3, foot + 4.4, 0, 0.62, DARK);
+  board(s, e * 0.42, foot + 3.5, 6.6, 0.8, 'TOM TAILOR', rgb(0x1d2c4d), WHITE, 0.7);
+  for (let i = 0; i < 5; i++) {
+    const u = -e * 0.7 + i * e * 0.36;
+    slab(g, u - 1.3, u + 1.3, foot + 0.5, foot + 3.3, 0, 0.68, i % 2 ? rgb(0x9fb4c4) : rgb(0x6f8ba3));
+    slab(g, u - 0.3, u + 0.3, foot + 0.5, foot + 2.3, 0, 0.71, i % 2 ? rgb(0x2c3a52) : rgb(0xd8cbb8));
+  }
+}
+
+/** The way in from the crossing: a screen, slots with red behind them, the name on the roof and a cafe at the foot. */
+function entrance(y: Yard, s: Side, foot: number, top: number): void {
+  const { g, long } = s;
+  const e = long / 2;
+  slab(g, -e, e, top - 2.4, top + 1.6, 0, 1.8, PANEL);
+  sheets(g, -e, e, top - 2.4, top + 1.6, 1.8, PANEL);
+  slab(g, -e, e, foot + 4.6, foot + 6.2, 0, 1.4, PANEL);
+  const [lo, hi] = [foot + 6.2, top - 2.4];
+  g.box(-e, lo, 0, e, hi, 0.4, RED, { base: shade(RED, 0.85) });
+  slab(g, -0.9, 0.3, lo, hi, 0, 1.4, PANEL);
+  slab(g, e - 1.6, e, foot, hi, 0, 1.4, PANEL);
+  for (let i = 0; i < 4; i++) {
+    const u = 2 + (i * (e - 4)) / 4;
+    slab(g, u, u + 1, lo, hi, 0, 1.4, PANEL);
+  }
+  // The screen shines day and night.
+  const [l, r, b, t] = [-e + 1.2, -1.7, lo + 0.9, hi - 0.6];
+  slab(g, l - 0.3, r + 0.3, b - 0.3, t + 0.3, 0, 0.8, DARK);
+  g.glow = 0.7;
+  g.quad([l, b, 0.84], [r, b, 0.84], [r, t, 0.84], [l, t, 0.84], rgb(0xb01238), rgb(0xe23a66));
+  g.glow = 0;
+  write(s, (l + r) / 2, (b + t) / 2, 'LACALUT', (r - l) * 0.66, 2.1, WHITE, 0.9);
+  write(s, (l + r) / 2, b + 0.8, '100 ГОДИНИ', (r - l) * 0.4, 1.4, WHITE, 0.9);
+  crown(s, 0, long, top + 1.7);
+  // The cafe: a dark roof on thin posts, glass under it.
+  const [c0, c1, deep] = [-e + 3, e - 7, 5];
+  slab(g, c0 - 0.4, c1 + 0.4, foot + 3.5, foot + 3.9, 0, deep + 0.5, DARK);
+  g.box(c0, foot - 0.4, 0, c1, foot + 0.35, deep, shade(PANEL, 0.7));
+  g.box(c0 + 0.1, foot + 0.35, 0, c1 - 0.1, foot + 3.5, deep - 0.1, shade(GLASS, 0.75));
+  const n = Math.round((c1 - c0) / 1.8);
+  for (let i = 0; i <= n; i++) {
+    const u = c0 + ((c1 - c0) * i) / n;
+    g.box(u - 0.06, foot, deep - 0.1, u + 0.06, foot + 3.5, deep + 0.04, DARK);
+  }
+  g.box(c0, foot + 1.2, deep - 0.1, c1, foot + 1.28, deep + 0.03, DARK);
+  stop(y, s, c0, 0, c1, deep, foot - 2, foot + 3.9);
+}
+
+/** Behind: the way down to the cars, two mouths side by side with bars before them, and a hut for whoever minds them. */
+function garage(y: Yard, s: Side, p: Plot): void {
+  const { g } = s;
+  const spot: Spot = s;
+  const [cos, sin] = [Math.cos(s.angle), Math.sin(s.angle)];
+  for (const [i, [x, z]] of (
+    [
+      [-3411.5, -883.5],
+      [-3412.8, -876],
+    ] as const
+  ).entries()) {
+    const u = (x - s.x) * cos + (z - s.z) * sin;
+    const [wx, wz] = from(spot, u, 2);
+    const low = y.lie.height(wx, wz);
+    slab(g, u - 3.4, u + 3.4, low - 0.5, low + 4.4, 0, 0.3, shade(PANEL, 0.7));
+    slab(g, u - 2.9, u + 2.9, low - 0.5, low + 3.7, 0, 0.34, rgb(0x0f1113));
+    slab(g, u - 3, u + 3, low + 3.1, low + 3.75, 0, 0.42, rgb(0xd9a520));
+    write(s, u, low + 3.12, i ? 'ИЗЛЕЗ' : 'ВЛЕЗ П', 4, 0.6, DARK, 0.46);
+    // A bar, striped, that is up where one may go.
+    const v = 7;
+    g.box(u + 2.9, low - 0.3, v - 0.2, u + 3.3, low + 1.1, v + 0.2, rgb(0xd9762b));
+    for (let k = 0; k < 6; k++) {
+      const at = (q: number): P3 =>
+        i ? [u + 3 - q * 0.9, low + 1, v] : [u + 3 - q * 0.25, low + 1 + q * 0.86, v];
+      g.beam(at(k), at(k + 1), 0.05, k % 2 ? WHITE : RED);
+    }
+    for (const d of [2, 3.6, 5.2])
+      g.cylinder(u + 3.5, low - 0.2, d, 0.07, low + 0.85, 0.06, 6, rgb(0xe4662a), {});
+  }
+  const u = (-3412.2 - s.x) * cos + (-879.8 - s.z) * sin;
+  const [hx, hz] = from(spot, u, 9);
+  const low = y.lie.height(hx, hz);
+  g.box(u - 0.9, low - 0.3, 8, u + 0.9, low + 0.95, 10, PANEL);
+  g.box(u - 0.85, low + 0.95, 8.05, u + 0.85, low + 2.2, 9.95, shade(GLASS, 0.9));
+  slab(g, u - 1.15, u + 1.15, low + 2.2, low + 2.4, 7.7, 10.3, PANEL);
+  stop(y, s, u - 0.9, 8, u + 0.9, 10, low - 1, low + 2.4);
+  // Machines for the air, on the roof over it.
+  for (const q of [-9, 0, 8]) g.box(u + q, p.top + 0.4, -6, u + q + 4, p.top + 2.6, -3, shade(PANEL, 0.85));
+}
+
+/** Where children climb: a tower of yellow pipes with nets in it, and a slide of steel. */
+function climbing(y: Yard, x: number, z: number): void {
+  const g = y.solid;
+  const low = y.lie.height(x, z);
+  const YELLOW = rgb(0xe0b52a);
+  g.at = frame(x, low, z, 0.3);
+  const rings = [0, 2.3, 4.6, 6.9, 9];
+  const at = (k: number, i: number): P3 => {
+    const a = ((i + (k % 2) * 0.5) / 6) * Math.PI * 2;
+    const r = [2, 1.75, 1.5, 1.75, 2.1][k]!;
+    return [Math.cos(a) * r, rings[k]!, Math.sin(a) * r];
+  };
+  for (let k = 0; k < rings.length; k++)
+    for (let i = 0; i < 6; i++) {
+      if (k) g.beam(at(k, i), at(k, i + 1), 0.07, YELLOW);
+      if (k + 1 === rings.length) continue;
+      g.beam(at(k, i), at(k + 1, i), 0.08, YELLOW);
+      g.beam(at(k, i), at(k + 1, k % 2 ? i + 1 : i + 5), 0.08, YELLOW);
+      const [p, q] = [at(k, i), at(k, i + 3)];
+      if (k && i < 3) g.beam(p, q, 0.025, DARK);
+    }
+  // The slide goes round a bend.
+  const way = Array.from({ length: 9 }, (_, i): P3 => {
+    const t = i / 8;
+    return [1.4 + 6.4 * t, 6.4 - 5.7 * t ** 0.8, 2.6 * Math.sin(t * Math.PI * 0.9)];
+  });
+  for (let i = 0; i < 8; i++) g.beam(way[i]!, way[i + 1]!, 0.42, rgb(0xb9bfc4));
+  for (const i of [3, 6]) g.beam(way[i]!, [way[i]![0], 0, way[i]![2]], 0.07, YELLOW);
+  // Low arches with ropes, and bushes round it all.
+  for (const [u, v] of [
+    [-5, 3],
+    [-6, -2],
+    [-2, 6],
+  ] as const) {
+    let last: P3 = [u - 1.6, 0, v];
+    for (let i = 1; i <= 8; i++) {
+      const a = Math.PI * (1 - i / 8);
+      const next: P3 = [u + Math.cos(a) * 1.6, Math.sin(a) * 2, v + i * 0.12];
+      g.beam(last, next, 0.06, YELLOW);
+      last = next;
+    }
+  }
+  g.reset();
+  y.block(x, z, 1.9, 1.9, 0.3, low - 1, low + 9);
+}
 
 /** The sign by the crossing: two leaning blades, with the leaves and the shops on them. */
 function pylon(y: Yard, x: number, z: number): void {
   const g = y.solid;
   const low = y.lie.height(x, z);
-  const angle = -2.2;
+  const angle = -1.3;
   g.at = frame(x, low, z, angle);
-  const blade = (u0: number, u1: number, lean: number, high: number, z0: number, c: Rgb): void => {
-    const [a, b] = [u0 + lean, u1 + lean * 0.7];
-    for (const q of [-1, 1]) {
-      const w = z0 + q * 0.22;
-      const f = (l: number, h: number, m: number): [number, number, number] => [
-        l + (m - l) * (h / high),
-        h,
-        w,
-      ];
-      const pts = [f(u0, -0.5, a), f(u1, -0.5, b), f(u1, high - 1.2, b), f(u0, high, a)] as const;
-      if (q > 0) g.quad(pts[0], pts[1], pts[2], pts[3], shade(c, 0.9), c);
-      else g.quad(pts[1], pts[0], pts[3], pts[2], shade(c, 0.9), c);
+  /** Four corners, from the lower left one round to the upper left one, and how thick it is. */
+  const blade = (c: readonly (readonly [number, number])[], z0: number, half: number, k: Rgb): void => {
+    const at = (i: number, d: number): P3 => [c[i % 4]![0], c[i % 4]![1], z0 + d];
+    g.quad(at(0, half), at(1, half), at(2, half), at(3, half), shade(k, 0.9), k);
+    g.quad(at(1, -half), at(0, -half), at(3, -half), at(2, -half), shade(k, 0.9), k);
+    for (let i = 0; i < 4; i++)
+      g.quad(at(i, -half), at(i + 1, -half), at(i + 1, half), at(i, half), shade(k, 0.8));
+    // Lines between the sheets.
+    const [a, b, d, e] = c as readonly [P2, P2, P2, P2];
+    for (let i = 1; i < 9; i++) {
+      const t = i / 9;
+      const l = [a[0] + (e[0] - a[0]) * t, a[1] + (e[1] - a[1]) * t] as const;
+      const r = [b[0] + (d[0] - b[0]) * t, b[1] + (d[1] - b[1]) * t] as const;
+      for (const q of [half, -half])
+        g.beam([l[0], l[1], z0 + q], [r[0], r[1], z0 + q], 0.015, shade(k, 0.75));
     }
-    g.beam([u0, -0.5, z0], [a, high, z0], 0.2, shade(c, 0.8));
-    g.beam([u1, -0.5, z0], [b, high - 1.2, z0], 0.2, shade(c, 0.8));
-    g.beam([a, high, z0], [b, high - 1.2, z0], 0.2, shade(c, 0.8));
   };
-  blade(-1.9, 1.5, -0.7, 14, 0, DARK);
-  blade(0.9, 2.6, 0.9, 11.5, -0.6, PANEL);
-  ([0x2f5fa8, 0xd9822b, 0xc22c3a, 0x5aa83c] as const).forEach((c, i) => {
-    for (const q of [-1, 1]) {
-      const u = -2 + i * 0.75;
-      const w = q * 0.26;
-      const s = [
-        [u, 11.2, w],
-        [u + 0.6, 11.2, w],
-        [u + 0.5, 12.4, w],
-        [u + 0.1, 12.7, w],
-      ] as [number, number, number][];
-      if (q > 0) g.quad(s[0]!, s[1]!, s[2]!, s[3]!, rgb(c));
-      else g.quad(s[1]!, s[0]!, s[3]!, s[2]!, rgb(c));
-    }
-  });
+  blade(
+    [
+      [-0.1, -0.5],
+      [1.8, -0.5],
+      [3.5, 13.8],
+      [-0.7, 18],
+    ],
+    -0.35,
+    0.3,
+    PANEL,
+  );
+  blade(
+    [
+      [-2.1, -0.5],
+      [0.3, -0.5],
+      [0.8, 10.8],
+      [-2.6, 13.6],
+    ],
+    0.35,
+    0.28,
+    rgb(0x4a5058),
+  );
+  leaves(g, 0.2, 12.6, -0.35, 2.2, 0.36);
   g.reset();
-  const list = ['NIKE', 'KIGILI', 'KFC', 'CINEPLEXX', 'JYSK', 'PANDORA', 'SWAROVSKI'];
-  for (const q of [0, Math.PI])
-    list.forEach((text, i) =>
-      signOn(g, { x, y: low + 9.6 - i * 1.15, z, angle: angle + q, out: 0.27 }, text, 2.5, 0.75, WHITE),
-    );
-  y.block(x, z, 2, 0.4, angle, low - 1, low + 12);
+  const put = (u: number, d: number, h: number, wide: number, high: number, text: string, c: Rgb): void => {
+    for (const q of [1, -1]) {
+      const [px, pz] = from({ x, z, angle }, u, d);
+      const face = { x: px, y: low + h, z: pz, angle: q > 0 ? angle : angle + Math.PI, out: 0.33 };
+      signOn(g, face, text, wide, high, c);
+    }
+  };
+  put(1.35, -0.35, 11.6, 3, 0.8, 'SKOPJE', DARK);
+  put(1.35, -0.35, 10.9, 3, 0.8, 'CITY MALL', DARK);
+  const INKS = [0xc22c3a, 0xc22c3a, 0x26282b, 0x1f3f8a, 0xe06a9a, 0x26282b, 0x26282b].map(rgb);
+  ['RAMSTORE', 'CINEPLEXX', 'NEW YORKER', 'DM', 'OKAIDI', 'KOTON', 'BOSS'].forEach((text, i) =>
+    put(1.45 - i * 0.07, -0.35, 9.7 - i * 0.95, 1.7, 0.7, text, INKS[i]!),
+  );
+  ['JYSK', 'KFC', 'MANGO', 'NEPTUN', 'LC WAIKIKI', 'TIMBERLAND', 'SPRINGFIELD', 'ISTYLE'].forEach((text, i) =>
+    put(-0.95, 0.35, 9.8 - i * 1.05, 2, 0.75, text, WHITE),
+  );
+  y.block(x, z, 2.2, 0.7, angle, low - 1, low + 12);
 }
 
 /** Vero Center: white sheets below, dark glass above, and its name on a board that sticks out. */
