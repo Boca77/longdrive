@@ -12,6 +12,8 @@ export interface House {
   roof: number;
   /** From the ground to the eaves. */
   top: number;
+  /** Whether that was measured from the air, and is not to be guessed again; see `measured` in `looks.ts`. */
+  sure?: boolean;
   seed: number;
   /** The number of the landmark it is, or 0. */
   mark: number;

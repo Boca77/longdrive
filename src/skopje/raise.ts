@@ -188,10 +188,11 @@ export function measure(lie: Lie, house: House): Plot {
     const [x, z] = [u * c - v * s, u * s + v * c];
     house.wall = lie.tones?.at(x, z, house.seed) ?? null;
     if (house.wall) house.wall = fresh(house.wall, house.seed);
-    // Whatever it says on the map, houses in the lanes of the bazaar have one storey, or two.
-    if (OLDEST.has(house.kind) && !house.look && !house.mark && best.size < 800 && inBazaar(x, z)) {
+    // Whatever it says on the map, houses in the lanes of the bazaar have one storey, or two, but for a few high ones.
+    const old = OLDEST.has(house.kind) && !house.look && !house.mark && best.size < 800 && inBazaar(x, z);
+    if (old && !(house.sure && house.top > 8)) {
       house.kind = Kind.Bazaar;
-      house.top = Math.min(house.top, hash2(house.seed, Math.round(x), 17) < 0.62 ? 3.9 : 6);
+      if (!house.sure) house.top = Math.min(house.top, hash2(house.seed, Math.round(x), 17) < 0.62 ? 3.9 : 6);
       if (house.roof === Roof.Flat) house.roof = Roof.Hip;
     }
   }

@@ -9,7 +9,7 @@ import { WALL, WIDE } from '../src/skopje/bank';
 import { Decks, isHung, layDecks } from '../src/skopje/deck';
 import { enclose } from '../src/skopje/garden';
 import { HOMES } from '../src/skopje/homes';
-import { LOOKS } from '../src/skopje/looks';
+import { LOOKS, measured } from '../src/skopje/looks';
 import { NOTABLE } from '../src/skopje/notable';
 import { Lay, Lie, TILES_X, TILES_Z, Way } from '../src/skopje/lie';
 import { over as raiseOver } from '../src/skopje/levels';
@@ -366,6 +366,74 @@ describe('Skopje', () => {
     }
   });
 
+  it('has what the map has got since: a bridge, tracks up Vodno, halls and roofs over the toll', () => {
+    const { runs } = new Decks(lie);
+    const deck = runs.some((r) =>
+      Array.from(r.x).some(
+        (u, i) => i < r.n && Math.hypot(u - 5691, r.z[i]! - 2288) < 6 && r.y[i]! > lie.height(5691, 2288) + 4,
+      ),
+    );
+    expect(deck).toBe(true);
+    const by = (x: number, z: number): number => {
+      let least = Infinity;
+      for (const { way, line } of lie.edges) {
+        if (way > Way.Track) continue;
+        for (let i = 2; i < line.length; i += 2) {
+          const [ax, az] = [line[i - 2]!, line[i - 1]!];
+          const [dx, dz] = [line[i]! - ax, line[i + 1]! - az];
+          const t = Math.max(0, Math.min(1, ((x - ax) * dx + (z - az) * dz) / (dx * dx + dz * dz || 1)));
+          least = Math.min(least, Math.hypot(ax + dx * t - x, az + dz * t - z));
+        }
+      }
+      return least;
+    };
+    for (const [x, z] of [
+      [-2262, 1135],
+      [-2093, 1616],
+      [-5222, -7127],
+      [814, 9423],
+    ] as const)
+      expect(by(x, z), `${x}, ${z}`).toBeLessThan(5);
+    const at = (x: number, z: number): House[] =>
+      around(x, z).houses.filter((h) => {
+        const p = measure(lie, h);
+        return Math.hypot(p.x - x, p.z - z) < 12;
+      });
+    expect(at(8982, 133).filter((h) => h.kind === Kind.Works)).toHaveLength(1);
+    expect(at(8838, 190).filter((h) => h.kind === Kind.Works)).toHaveLength(1);
+    expect(at(-11627, 957).filter((h) => h.kind === Kind.Canopy)).toHaveLength(1);
+  });
+
+  it('has houses in the centre as high as the laser of the land registry says', () => {
+    for (const [x, z, top] of [
+      [-105, 410, 10.3],
+      [431, 26, 6.6],
+      [-526, 33, 43.5],
+      [116, 201, 36.5],
+      [-39, 114, 35.9],
+      [102, 30, 31.2],
+    ] as const) {
+      const near = around(x, z).houses.map((h) => ({ h, p: measure(lie, h) }));
+      const { p } = near.reduce((a, b) =>
+        Math.hypot(a.p.x - x, a.p.z - z) < Math.hypot(b.p.x - x, b.p.z - z) ? a : b,
+      );
+      expect(p.top - (p.low + p.high) / 2, `${x}, ${z}`).toBeGreaterThan(top - 1);
+      expect(p.top - (p.low + p.high) / 2, `${x}, ${z}`).toBeLessThan(top + 1);
+    }
+    // Fronts that somebody looked at have as many floors as there is room for, and nobody else is told that they were measured.
+    const houses = tiles.flatMap((t) => t.houses);
+    const sure = houses.filter((h) => h.sure);
+    expect(sure.length).toBeGreaterThan(900);
+    expect(sure.length).toBeLessThan(1200);
+    const fronts = sure.filter((h) => h.look && h.look.floors > 1);
+    expect(fronts.length).toBeGreaterThan(150);
+    for (const { look, top } of fronts) {
+      const step = (top - look!.high) / look!.floors;
+      expect(step).toBeGreaterThan(1.9);
+      expect(step).toBeLessThan(5);
+    }
+  });
+
   it('has no plain house where a monument stands, and no hedge between the pumps', () => {
     const plain = tiles.flatMap((t) => t.houses).filter((h) => !h.mark);
     for (const [x, z] of [
@@ -544,10 +612,12 @@ describe('Skopje', () => {
       else small.set(h.top, [middle(h)]);
     }
     for (const [x, z, storeys] of HOMES)
-      expect(
-        small.get(storeys * 2.9 + 0.5)?.some(([mx, mz]) => Math.hypot(mx - x, mz - z) < 25),
-        `the small house at ${x}, ${z}`,
-      ).toBe(true);
+      // In the middle of the city they were measured since.
+      if (!measured(x, z))
+        expect(
+          small.get(storeys * 2.9 + 0.5)?.some(([mx, mz]) => Math.hypot(mx - x, mz - z) < 25),
+          `the small house at ${x}, ${z}`,
+        ).toBe(true);
     // Schools have a front of their own, also those that nobody has written down.
     expect(houses.filter((h) => h.look?.order === 'school').length).toBeGreaterThan(150);
     // The City Wall goes on all the way round, also where nobody has been.

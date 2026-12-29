@@ -9,6 +9,8 @@ The Riviera is made up as the game starts. Skopje is not: its streets, houses, r
 - **Colours of roofs, what is green, and how long the shadows are in winter:** Copernicus Sentinel-2, contains modified Copernicus Sentinel data 2023–2025.
 - **Trees and how high they are:** [High Resolution Canopy Height Maps](https://registry.opendata.aws/dataforgood-fb-forests/) by Meta and World Resources Institute, under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 - **Heights:** [Terrain Tiles](https://registry.opendata.aws/terrain-tiles/) by Mapzen on AWS, tiles `N41E020` to `N42E021`: SRTM, courtesy of the U.S. Geological Survey.
+- **How high the houses in the centre are:** the [laser survey](https://aknlidarappprod.katastar.gov.mk/areclidarportal/index_en.html) of the Agency for Real Estate Cadastre (АКН), the points of `Skopje_Centar`, downloaded on 29 December 2026: 1.8 square km between Rekord and the Old Bazaar. The portal names no licence; the owner of the game says that the agency allows its use. The measured heights are in `heights.json`. Everywhere else in Skopje, and for some 250 houses in there that were built since, stand under trees or lie at the edge, heights are as they were: partly estimates.
+- **What was mapped since:** OpenStreetMap as of 29 December 2026, under the ODbL, in `newer.json`. The heights of those houses are guesses.
 - **Streets that were missing:** OpenStreetMap as of December 2026, and [RoadDetections](https://github.com/microsoft/RoadDetections) by Microsoft, both under the ODbL.
 - **Lanes, turn arrows, bus lanes and bicycle lines of the main roads:** OpenStreetMap as of December 2026, under the ODbL, in `lanes.json`.
 - **Names on shops, banks, schools and offices, courts, petrol stations and the main station:** OpenStreetMap as of December 2026, under the ODbL.
@@ -157,7 +159,10 @@ python tools/skopje/notable.py              # the National Bank, MRT, five hotel
 python tools/skopje/bridges.py              # bridges that the quay cost, the bridge of the civilizations, Vlajko
 python tools/skopje/forecourts.py           # no garden hedges between the pumps of petrol stations
 python tools/skopje/gerov.py                # Luka Gerov street in Gjorče Petrov, after photographs
-python tools/skopje/free.py                 # last of all: frees the lanes that roads.mjs found something in
+python tools/skopje/free.py                 # frees the lanes that roads.mjs found something in
+python tools/skopje/newer.py                # what OpenStreetMap has got since, from newer.json
+python tools/skopje/laser.py $SKOPJE_DATA/laser   # only to measure the houses again, into heights.json
+python tools/skopje/heights.py              # last of all: houses in the centre as high as measured
 python tools/skopje/sites.py                 # only to fetch the building sites again, from OpenStreetMap
 node tools/skopje/roads.mjs
 ```
@@ -214,6 +219,10 @@ node tools/skopje/roads.mjs
 | `forecourts.py` | Takes hedges, walls and gates out of the forecourts of petrol stations                     |
 | `gerov.py`      | Fences, poles, trees, houses and paint along Luka Gerov street                             |
 | `free.py`       | Ends of bridges, seams in the paving, cars and lamps in lanes, alleys that ended in walls  |
+| `newer.py`      | Tracks, a bridge, halls, houses and roofs over the toll and the borders, mapped since      |
+| `laser.py`      | Measures the houses in the centre in the laser survey of AKN, for `heights.json`           |
+| `shown.mjs`     | What the game shows in the centre, for `laser.py` to compare                               |
+| `heights.py`    | Gives the houses in the centre those heights                                               |
 | `parks.py`      | Yards and houses of the zoo, alleys of planes, and how high the lakes stand                |
 | `roads.mjs`     | Drives every lane of the finished city and lists what stands in the way                    |
 

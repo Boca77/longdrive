@@ -43,6 +43,6 @@ def box(what):
 def kept(name): return os.path.join(KEPT, name)
 
 # What was measured or written down by hand for Skopje would only spoil another city.
-BY_HAND = ('quay', 'station', 'square', 'vlae', 'marks', 'boulevards', 'corners', 'parks', 'cyril', 'mend', 'level', 'homes', 'halls', 'edges', 'sites', 'wide', 'gaps', 'clear', 'free', 'stadiums', 'notable')
+BY_HAND = ('quay', 'station', 'square', 'vlae', 'marks', 'boulevards', 'corners', 'parks', 'cyril', 'mend', 'level', 'homes', 'halls', 'edges', 'sites', 'wide', 'gaps', 'clear', 'free', 'stadiums', 'notable', 'newer', 'heights', 'laser')
 _run = os.path.splitext(os.path.basename(sys.argv[0] or ''))[0]
 if not SKOPJE and _run in BY_HAND: sys.exit(f'{_run}.py is about Skopje and has nothing to do in {CITY["name"]}')

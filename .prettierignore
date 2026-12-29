@@ -6,6 +6,8 @@ test-results
 tools/skopje/colours.json
 tools/skopje/lanes.json
 tools/skopje/missing.json
+tools/skopje/newer.json
+tools/skopje/heights.json
 tools/skopje/places.json
 src/skopje/sites.json
 src/cities/picked

@@ -1704,12 +1704,25 @@ export function openFronts(tile: Tile): void {
 /** What has no front that anybody could have looked at. */
 const PLAIN: ReadonlySet<number> = new Set([15, 16, 17, 18, 13, 11]);
 
+/**
+ * The middle of the city, which the land registry has measured from the air with a laser. What the map says there is how
+ * high a house is, see `heights.py`; anywhere else the number of floors that somebody counted is better.
+ */
+export const measured = (x: number, z: number): boolean => x > -630 && x < 500 && z > -745 && z < 920;
+
+/** As many floors as there is room for below a roof whose height is known. No two houses share a look. */
+function refit(look: Look, top: number): void {
+  look.high = Math.min(look.high, Math.max(2.4, top - look.storey * 0.8));
+  look.floors = Math.max(1, Math.round((top - look.high) / look.storey));
+}
+
 /** Writes on a house what is known of it. */
 export function asSeen(h: House): void {
   if (!SKOPJE) return;
   const [ring] = h.rings;
   if (!ring || h.mark || PLAIN.has(h.kind)) return;
   const [x, z] = middle(ring);
+  h.sure = measured(x, z);
   const known = seen(x, z);
   const small = home(x, z);
   if (known) h.look = known.look;
@@ -1725,10 +1738,11 @@ export function asSeen(h: House): void {
       second: rgb(PIER),
       style: 2,
     };
-  else if (small) [h.top, h.wall] = [small.top, small.wall];
+  else if (small) [h.top, h.wall] = [h.sure ? h.top : small.top, small.wall];
   else if (h.kind === Kind.School && h.top > 5.5) h.look = schoolOf(h, x, z);
   if (!h.look) return;
-  h.top = h.look.high + h.look.floors * h.look.storey;
+  if (h.sure) refit(h.look, h.top);
+  else h.top = h.look.high + h.look.floors * h.look.storey;
   h.roof = Roof.Flat;
   if (h.kind === Kind.House) h.kind = Kind.Flats;
 }
