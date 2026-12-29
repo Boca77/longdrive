@@ -51,6 +51,8 @@
       "Geary Boulevard",
       "Dwight D. Eisenhower Highway"
     ],
+    "level": ["1st Street", "Fremont Street"],
+    "joins": [[828, 1735]],
     "over": 0.6
   },
   "houses": {
@@ -109,6 +111,11 @@
       "road": [
         [130, 55],
         [440, 50.5]
+      ],
+      "upper": [
+        [130, 7],
+        [235, 6.5],
+        [400, 0]
       ]
     }
   },

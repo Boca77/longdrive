@@ -1063,7 +1063,7 @@ export function layDecks(
         }
       }
       if (pier && open && !stone && !fine && !hung && !borne(r, i) && high > 3.2)
-        pillars(g, lie, r, i, free, hard, dark);
+        pillars(g, lie, decks, r, i, free, hard, dark);
     }
     // Round where it meets others, so that no wedge stays open between them.
     for (const [end, node] of [
@@ -1453,6 +1453,7 @@ function edge(
 function pillars(
   g: GeoBuilder,
   lie: Lie,
+  decks: Decks,
   r: Run,
   i: number,
   free: (x: number, z: number) => boolean,
@@ -1461,16 +1462,32 @@ function pillars(
 ): void {
   const angle = Math.atan2(r.az[i]!, r.ax[i]!);
   const lats = r.half + Math.max(...r.walk) > 6 ? [-r.half * 0.55, r.half * 0.55] : [0];
-  const spots = lats.map((l) => [r.x[i]! + r.ax[i]! * l, r.z[i]! + r.az[i]! * l] as const);
-  if (!spots.every(([x, z]) => free(x, z))) return;
   const w = Math.min(0.7, r.half * 0.35);
+  const spot = (l: number): readonly [number, number] => [r.x[i]! + r.ax[i]! * l, r.z[i]! + r.az[i]! * l];
+  /** Whether it would stand in the lanes of another deck further down. */
+  const pierces = (l: number): boolean => {
+    const [x, z] = spot(l);
+    const o = decks.over(x, r.y[i]! - THICK - REACH - 0.6, z, w + 0.3, r);
+    return !!o && o.run.edge.way <= Way.Service && o.y > lie.height(x, z) + 0.5;
+  };
+  // Where one deck runs above another, it stands on two legs beside that.
+  if (lats.some(pierces))
+    for (const [k, side] of [-1, 1].entries()) {
+      let l = r.half * 0.55;
+      while (l < r.half + 9 && pierces(side * l)) l += 0.5;
+      if (l >= r.half + 9) return;
+      lats[k] = side * l;
+    }
+  const spots = lats.map(spot);
+  if (!spots.every(([x, z]) => free(x, z))) return;
   for (const [x, z] of spots) {
     const low = lie.height(x, z);
     g.cylinder(x, low - 1, z, w, r.y[i]! - THICK - 0.6, w, 12, c, { cap: false });
     hard.push(x, z, w, w, 0, low - 2, r.y[i]! - THICK, 0);
   }
   g.at = frame(r.x[i]!, r.y[i]! - THICK - 0.7, r.z[i]!, angle);
-  g.box(-r.half * 0.9, 0, -w, r.half * 0.9, 0.72, w, c, { bottom: true });
+  const out = Math.max(r.half * 0.9, ...lats.map((l) => Math.abs(l) + w));
+  g.box(-out, 0, -w, out, 0.72, w, c, { bottom: true });
   g.reset();
 }
 

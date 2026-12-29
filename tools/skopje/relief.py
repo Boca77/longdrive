@@ -91,14 +91,20 @@ def opened(out, edges):
     """Where a street runs through a hill with no tunnel to go through: room for its lanes, and slopes on both sides."""
     from streets import split
     nodes = np.c_[KX_.ravel(), KZ_.ravel()]; flat = out.ravel()
-    # In an underpass nothing covers its lanes: what runs on right beside or above them is carried.
-    for e in edges if 'spans' in CITY else ():
-        if e.number > 7 or not (e.level < 0).any() or split(e)[0].any(): continue
-        s = np.arange(0, e.s[-1], 2.); s = s[np.interp(s, e.s, (e.level < 0).astype(float)) > .5]
-        if not len(s): continue
-        q, y = np.c_[np.interp(s, e.s, e.pts[:, 0]), np.interp(s, e.s, e.pts[:, 1])], np.interp(s, e.s, e.y); lo, hi = q.min(0) - 20, q.max(0) + 20
-        box = np.flatnonzero((nodes[:, 0] > lo[0]) & (nodes[:, 0] < hi[0]) & (nodes[:, 1] > lo[1]) & (nodes[:, 1] < hi[1])); d, k = cKDTree(q).query(nodes[box]); on = d < e.half + 7
-        flat[box[on]] = np.minimum(flat[box[on]], y[k[on]] - .05)
+    # Under a bridge the bank it comes down on begins only beyond the lanes, and a motorway has more of them than are drawn.
+    if 'spans' in CITY:
+        q, y, h = [], [], []
+        for e, m in beneath(edges):
+            s = np.arange(max(0, e.s[m] - 26), min(e.s[-1], e.s[m] + 26), 2.); q.append(np.c_[np.interp(s, e.s, e.pts[:, 0]), np.interp(s, e.s, e.pts[:, 1])]); y.append(np.interp(s, e.s, e.y))
+            h.append(np.full(len(s), e.half + (11 if e.number == 0 and not e.link else 5)))
+        lower(flat, nodes, q, y, h)
+        # In an underpass nothing covers its lanes, and nothing is dug below them: what runs on right beside or above them is carried.
+        q, y, h = [], [], []
+        for e in edges:
+            if e.number > 7 or not (e.level < 0).any() or split(e)[0].any(): continue
+            s = np.arange(0, e.s[-1], 2.); s = s[np.interp(s, e.s, (e.level < 0).astype(float)) > .5]
+            if len(s): q.append(np.c_[np.interp(s, e.s, e.pts[:, 0]), np.interp(s, e.s, e.pts[:, 1])]); y.append(np.interp(s, e.s, e.y)); h.append(np.full(len(s), e.half + 7))
+        lower(flat, nodes, q, y, h, 4)
     at, low = [], []
     for e in edges:
         inside, upper = split(e)
@@ -110,3 +116,18 @@ def opened(out, edges):
     d, _ = cKDTree(np.vstack(at)).query(nodes, distance_upper_bound=90); near = np.flatnonzero(np.isfinite(d)); _, k = cKDTree(q).query(nodes[near])
     flat[near] = np.minimum(flat[near], y[k] - .05 + np.maximum(0, d[near] - 22) * 1.1)
     f, k = cKDTree(q).query(nodes[near]); f = f < 12; flat[near[f]] = y[k[f]] - .05
+
+def beneath(edges):
+    """The streets on the ground that something passes over, and at which of their points."""
+    from streets import crossings, split
+    for i, k, j, m in crossings(edges):
+        e = edges[j]
+        if e.number < 8 and edges[i].y[k] > e.y[m] + 3 and not e.bridge[m] and e.level[m] >= 0 and not split(e)[0].any(): yield e, m
+
+def lower(flat, nodes, q, y, h, level=None):
+    """Takes off what lies higher than these points, as far as `h` to the side; nearer than `level` of that rim the land is just as high."""
+    if not q: return
+    q, y, h = np.vstack(q), np.concatenate(y), np.concatenate(h)
+    d, k = cKDTree(q).query(nodes, distance_upper_bound=h.max()); near = np.flatnonzero(np.isfinite(d)); near = near[d[near] < h[k[near]]]; k, d = k[near], d[near]
+    flat[near] = np.minimum(flat[near], y[k] - .05)
+    if level is not None: on = d < h[k] - level; flat[near[on]] = y[k[on]] - .05

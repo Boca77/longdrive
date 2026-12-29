@@ -55,7 +55,7 @@ class City:
         for i, e in enumerate(edges):
             low = spline(grid, e.pts); up = e.y - low
             deck = (up > 0.3) | (e.bridge & (up > 0.12))
-            if e.number in (11, 12, 13, 14): deck &= e.bridge | (up > 1.2)
+            if e.number in (11, 12, 13, 14): deck &= e.bridge | ((up > 1.2) & ((e.level > 0) | ('spans' not in CITY)))
             deck &= ~e.barred
             # Too low to be a bridge is only a bump, unless it goes on from one.
             e.deck = np.zeros(len(deck), bool); cut = np.flatnonzero(np.diff(np.r_[0, deck.astype(int), 0]))

@@ -5,7 +5,9 @@ from pack import Writer
 from where import OUT, X0, X1, Z0, Z1, first
 
 TILE, UNIT = 512, 16
-NX, NZ = (X1 - X0) // 8 + 1, (Z1 - Z0) // 8 + 1
+GRID, WET, FINE = 8, 64, 32
+NX, NZ = (X1 - X0) // GRID + 1, (Z1 - Z0) // GRID + 1
+WX, WZ = (X1 - X0) // WET + 1, (Z1 - Z0) // WET + 1
 
 # Heights are kept as what is left once a smooth surface over every eighth of them has been taken off. Where nobody
 # lives that surface is all there is, so hills and mountains take up next to nothing.
@@ -140,6 +142,26 @@ class City:
             for v in e['deck'] or (): w.vu(v)
         w.b += self.tail
         return bytes(w.b)
+
+class Land:
+    """Heights every eight metres and how high water stands every 64, as `lie.ts` reads them."""
+    def __init__(self, city):
+        r = Reader(city.head); h, self.base = take_heights(r); self.h = h / FINE
+        self.w = np.cumsum([r.vs() for _ in range(WX * WZ)]).reshape(WZ, WX) / FINE
+        self.nodes = np.stack(np.meshgrid(np.arange(X0, X1 + 1, GRID), np.arange(Z0, Z1 + 1, GRID)), -1).reshape(-1, 2).astype(float); self.still = []
+    def head(self):
+        w = Writer(); put_heights(w, np.round(self.h * FINE).astype(np.int64), self.base)
+        q = np.round(self.w * FINE).astype(int).ravel(); [w.vs(v) for v in np.diff(q, prepend=0)]
+        return bytes(w.b)
+    def height(self, p):
+        p = np.asarray(p, float).reshape(-1, 2); u, v = (p[:, 0] - X0) / GRID, (p[:, 1] - Z0) / GRID; i, j = np.floor(u + .5).astype(int), np.floor(v + .5).astype(int); s, t = u - i, v - j; out = 0
+        a, b = ([.5 * (.5 - q) ** 2, .75 - q * q, .5 * (.5 + q) ** 2] for q in (s, t))
+        for m in range(3):
+            for n in range(3): out = out + a[m] * b[n] * self.h[np.clip(j + n - 1, 0, NZ - 1), np.clip(i + m - 1, 0, NX - 1)]
+        return out
+    def river(self, p):
+        p = np.asarray(p, float).reshape(-1, 2); u, v = np.clip((p[:, 0] - X0) / WET, 0, WX - 1.001), np.clip((p[:, 1] - Z0) / WET, 0, WZ - 1.001); i, j = u.astype(int), v.astype(int); s, t = u - i, v - j; w = self.w
+        return (w[j, i] * (1 - s) + w[j, i + 1] * s) * (1 - t) + (w[j + 1, i] * (1 - s) + w[j + 1, i + 1] * s) * t
 
 def save(name, b):
     with open(os.path.join(OUT, name), 'wb') as f: f.write(gzip.compress(b, 9, mtime=0))
