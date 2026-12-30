@@ -40,6 +40,8 @@ export interface Overlay {
   gates: readonly (Vec2 & { last: boolean })[];
   spots: readonly Spot[];
   rivals: readonly Vec2[];
+  /** Other people driving on this map. */
+  drivers?: readonly (Vec2 & { name: string })[];
   /** Places, on the big map. */
   pins?: readonly Pin[];
   garages?: readonly (Vec2 & { on: boolean })[];

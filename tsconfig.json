@@ -15,5 +15,5 @@
     "noEmit": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["src", "tests", "tools", "e2e", "*.ts"]
+  "include": ["src", "server", "tests", "tools", "e2e", "*.ts"]
 }

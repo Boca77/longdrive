@@ -59,6 +59,10 @@ export class Minimap {
       const p = at(r, false);
       if (p) drawRival(c, ...p, 1.7);
     }
+    for (const d of over.drivers ?? []) {
+      const p = at(d, Math.hypot(d.x - x, d.z - z) < 2000);
+      if (p) drawRival(c, ...p, 1.7);
+    }
     const flag = over.flag && at(over.flag, true);
     if (flag) drawWaypoint(c, ...flag, 1.5);
     drawCar(c, 0, 0, 1, yaw);

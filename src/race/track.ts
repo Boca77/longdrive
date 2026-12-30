@@ -169,9 +169,9 @@ export class Track {
     return { x: p.x - Math.sin(p.yaw) * lat, y: p.y + 1, z: p.z + Math.cos(p.yaw) * lat, yaw: p.yaw };
   }
 
-  /** A place in the line-up: 0 is the front. */
-  slot(i: number): { s: number; lat: number } {
-    const s = LINE - 6 - i * 7;
+  /** A place in the line-up: 0 is the front. The more there are, the closer they stand. */
+  slot(i: number, of = 4): { s: number; lat: number } {
+    const s = LINE - 6 - i * Math.min(7, 28 / Math.max(1, of - 1));
     const { left, right } = this.at(s);
     return { s, lat: i % 2 ? Math.min(right, 1.2) : -Math.min(left, 1.9) };
   }

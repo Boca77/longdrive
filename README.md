@@ -16,7 +16,7 @@ Halfway up the mountain pass a tunnel leads off through the rock and comes out i
 
 ## Skopje
 
-There is a second map, picked at the top of the title screen: the capital of North Macedonia, all ten municipalities of it, some 37 by 29 kilometres from the villages below Skopska Crna Gora to Mount Vodno with the Millennium Cross, and from Raduša and Rogle in the west to Ilinden in the east. Its streets, house by house, come from open map data; Macedonia Square with the Warrior on a Horse, the Stone Bridge, the Old Bazaar, the Kale fortress, the museums along the Vardar with their columns, the Lotos fountain on its square at the entrance to the City Park, St Clement, the burnt-out old railway station and many more are built by hand after photographs. The Vardar runs between its quays, with a walk by the water below a wall and a promenade above, and the ships moored there. Lamps, poles, traffic signs, posters and shops stand where they have been seen along the real streets, and houses have the colours of their neighbourhood. Crossings have the lanes, arrows, stop lines and lights to match, and boards say which street comes next, in Cyrillic.
+There is a second map, picked at the top of the title screen: the capital of North Macedonia, all ten municipalities of it, some 41 by 29 kilometres from the villages below Skopska Crna Gora to Mount Vodno with the Millennium Cross, and from Raduša and Rogle in the west to Petrovec in the east, where the motorway leads to the airport with its runway, terminal and aircraft. Its streets, house by house, come from open map data; Macedonia Square with the Warrior on a Horse, the Stone Bridge, the Old Bazaar, the Kale fortress, the museums along the Vardar with their columns, the Lotos fountain on its square at the entrance to the City Park, St Clement, the burnt-out old railway station and many more are built by hand after photographs. The Vardar runs between its quays, with a walk by the water below a wall and a promenade above, and the ships moored there. Lamps, poles, traffic signs, posters and shops stand where they have been seen along the real streets, and houses have the colours of their neighbourhood. Crossings have the lanes, arrows, stop lines and lights to match, and boards say which street comes next, in Cyrillic.
 
 It has starts, places, garages and races of its own. Points, cars and tuning are the same on both maps.
 
@@ -102,6 +102,16 @@ At a start, press **Enter** (X on a controller, or the button on a phone). The r
 
 Races run from 1.6 km up the mountain pass to a tour of 8.4 km.
 
+## Other drivers
+
+Where the game has its relay beside it, as at <https://cruisetta.nibiru-x.com>, everybody on the same map meets on the road: their cars in their own paint and stickers, with their names over them, their lamps and their horns. The cars can bump into each other. The small box at the top of the title screen is for a name, and the **Drivers** tab beside the map lists who is there, shows them on it and puts you on the road behind any of them.
+
+**Racing each other:** pick a race on the map and press **Race other drivers**, or drive to its start. Everybody on the map is asked, and whoever asked starts it once somebody has joined. Up to eight cars line up and go at the same moment, with no bots and no traffic. The names are listed with the times as they come in. It is dry underfoot for all, made-up numbers from the workshop do not count, and the clock goes on for whoever opens a menu.
+
+Everything else is each driver's own: traffic, people, time of day, weather, ramps, and races against bots or the clock. During those the others can be seen but not hit, and whoever is in a menu is only a car that stands there. **Meet other drivers** in the pause menu switches it all off. A copy without a relay has none of this and asks for nothing.
+
+The relay (`server`) passes on names, cars and places, and keeps none of it. `src/net` is the game's side: `protocol.ts` is what the two say to each other, `link.ts` the line, and `remote.ts` pieces a car together from ten notes a second; `src/game/company.ts` puts them on screen. `server/meets.ts` gets races together, and `src/race/versus.ts` keeps their order. To try it here, run `npm run relay`, then `VITE_ONLINE=1 npm run dev` in another terminal, and open the game in two windows. How it gets onto a server is in [`deploy`](deploy/README.md).
+
 ## Damage
 
 Nothing breaks unless you want it to. Two switches in the pause menu, both off to begin with, change that:
@@ -116,7 +126,7 @@ Nothing breaks unless you want it to. Two switches in the pause menu, both off t
 
 | Car     | What it is                           | Top speed | 0–100 km/h | Power  | Weight  |
 | ------- | ------------------------------------ | --------- | ---------- | ------ | ------- |
-| Rondine | 1969 Mustang, loud and a little wild | 248 km/h  | 4.3 s      | 408 hp | 1450 kg |
+| Rondine | 1969 Mustang, loud and a little wild | 248 km/h  | 4.1 s      | 408 hp | 1450 kg |
 | Cicala  | Abarth 695, small and nimble         | 221 km/h  | 5.9 s      | 201 hp | 1060 kg |
 | Saetta  | Aventador, fastest on tarmac         | 316 km/h  | 2.7 s      | 700 hp | 1625 kg |
 | Mulo    | Four-wheel drive, goes anywhere      | 156 km/h  | 8.5 s      | 133 hp | 1680 kg |
@@ -180,6 +190,7 @@ On phones and tablets the game always plays in landscape. Where the browser can'
 | `npm run build` | Type-check and build to `dist`                   |
 | `npm run check` | Formatting, lint, unit tests and build           |
 | `npm run e2e`   | Browser tests against `dist` (run `build` first) |
+| `npm run relay` | The relay for other drivers, on port 8787        |
 
 `dist` uses relative paths, so it can be hosted in any folder on any static host.
 
@@ -195,6 +206,7 @@ On phones and tablets the game always plays in landscape. Where the browser can'
 - `src/render` turns the world into meshes and holds the shaders. `pipeline.ts` does haze, lens blur, bloom and colour grading. All light and sky colours come from `light.ts`; `atmosphere.ts` sets them for each hour and weather and blends between them. `openAir.ts` gives every lit material its wet, snowy and lamplit looks, `lamplight.ts` places the lamps' glow and `precipitation.ts` the rain and snow. What things are made of comes from `grain.ts` (tarmac, plaster, turf, soil, gravel, concrete, rock and bark, with their bumps), `brush.ts` (stains and wear) and `leaves.ts` (the sprays of leaves that trees are made of). `skins.ts` fetches the photographs for them, smaller ones for phones. `clouds.ts` works out clouds with real depth, lit by the sun. `contact.ts` keeps the light from under the cars nearby, and `fountains.ts` has the water of `springs.ts` leap and fall. Water and wet roads mirror what is on the screen: they write how much into the alpha of the picture, below nought, and `pipeline.ts` does the rest. Anything that glows must therefore use the `GLOWING` blending of `light.ts`, which leaves alpha alone. `drift.ts` has what floats in the air: leaves, pollen, butterflies and, at night, fireflies. `backdrop.ts` carries the mountains on beyond the edge of the map. Every model is built in code: `curves.ts` has the rounded building blocks (turned, swept and bent shapes), used by `car/`, `town/`, `city/` and `props/`. `city/plan.ts` rounds the corners of the towers, `city/crowns.ts` gives them their tops, and `city/neon.ts` their signs. The windows of the towers are painted by a shader, `city/facade.ts`. `lod.ts` swaps in simpler versions with distance, which `simplify.ts` makes from the full ones, and `field.ts` draws every tree or parked car of a kind in one go.
 - `src/build` puts the world together while the game loads. `main.ts` starts a few helper threads (`hire.ts`) before anything else, and `crew.ts` shares the jobs in `jobs.ts` out among them and the main thread. `build.ts` sets the order: the land first, then what stands within 700 m of the start, which is enough for the title, and the rest while the title shows. A `lay…` function works something out as bare arrays on any thread, so it can't use the page; the class of the same name puts it on screen. Where there are no helpers, the main thread builds the same world by itself, only slower.
 - `src/game` ties it together: the frame loop, cameras, input, sound (`audio.ts`, with the recordings in `samples.ts`), knockable props, wreckage, settings and quality control. `src/world/things.ts` says how much each thing stands up to. `tyres.ts` says what each wheel throws up on every surface, dry, wet or snowy; `src/render/bits.ts` and `effects.ts` draw it.
+- `src/net` and `server` are for other drivers, see above.
 - `src/ui` is the HTML interface and the maps: `chart.ts` paints the world once, `minimap.ts` and `atlas.ts` show it small and full-screen.
 
 On the Automatic graphics setting, the game lowers resolution first and detail second until it runs smoothly. Phones stay on Low, which draws the world in 200 to 400 calls; the costs of each level are set in `src/game/quality.ts`.

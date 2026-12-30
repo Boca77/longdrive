@@ -16,7 +16,7 @@ export function sanitiseRecords(raw: unknown): Records {
     if (typeof r !== 'object' || r === null) continue;
     const { time, place } = r as Record<string, unknown>;
     if (typeof time !== 'number' || !(time > 0 && time < 36_000)) continue;
-    if (typeof place !== 'number' || ![1, 2, 3, 4].includes(place)) continue;
+    if (typeof place !== 'number' || ![1, 2, 3, 4, 5, 6, 7, 8].includes(place)) continue;
     out[id] = { time, place };
   }
   return out;

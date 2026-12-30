@@ -306,6 +306,25 @@ body.pad :is(button, select, input):focus {
   font-size: 19px;
 }
 
+#pick-name {
+  width: 8.5em;
+  min-height: 48px;
+  padding-inline: 14px;
+  border: 0;
+  border-radius: var(--round);
+  background: var(--glass);
+  font-size: 19px;
+  color: inherit;
+  font-family: inherit;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+#pick-name::placeholder {
+  color: inherit;
+  opacity: 0.85;
+}
+
 .paints {
   grid-column: 2;
   grid-row: 3;
@@ -527,6 +546,51 @@ body.pad .paints input:focus + span {
   font-size: 30px;
 }
 
+/* Races between people: everybody by name, below the driver's own place. */
+#standings {
+  position: absolute;
+  left: var(--safe-l);
+  top: calc(var(--safe-t) + 122px);
+  display: grid;
+  grid-template-columns: auto fit-content(13ch) auto;
+  gap: 4px 12px;
+  margin: 0;
+  padding: 8px 14px 10px;
+  border-radius: var(--round);
+  background: rgb(42 31 51 / 0.72);
+  text-shadow: none;
+  list-style: none;
+  font-size: 20px;
+  line-height: 1.15;
+  font-variant-numeric: tabular-nums;
+}
+
+#standings[hidden] {
+  display: none;
+}
+
+#standings li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+}
+
+#standings li span:nth-child(2) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+#standings .you {
+  font-weight: 600;
+}
+
+/* The race itself is over by then, so there is room at the top. */
+#standings.done {
+  top: var(--safe-t);
+  font-size: 24px;
+}
+
 #count {
   position: absolute;
   inset-inline: 0;
@@ -651,6 +715,12 @@ body.pad .paints input:focus + span {
 .tabs button[aria-pressed='true'] {
   background: var(--paper);
   color: var(--ink);
+}
+
+/* A row of three has no room for another. */
+#tabs.four {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
 }
 
 #race-list {
@@ -1053,6 +1123,28 @@ body.touch.tilting #cruise {
   opacity: 1;
 }
 
+/* Other drivers, over their cars. */
+#names {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+#names span {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 1px 9px 3px;
+  border-radius: 7px;
+  background: rgb(42 31 51 / 0.72);
+  font-size: 18px;
+  font-weight: 600;
+  white-space: nowrap;
+  text-shadow: none;
+  will-change: transform;
+}
+
 #stunt {
   position: absolute;
   inset-inline: 0;
@@ -1322,6 +1414,17 @@ body.touch #race-place {
 
 body.touch #race-time {
   font-size: 22px;
+}
+
+/* Phones only have room for it once the race is over. */
+body.touch #standings {
+  display: none;
+}
+
+body.touch #standings.done:not([hidden]) {
+  left: calc(var(--safe-l) + 120px);
+  display: grid;
+  font-size: 18px;
 }
 
 /* Between the thumbs. */
@@ -2359,6 +2462,14 @@ kbd {
 
   #races h2 {
     display: none;
+  }
+
+  #races:has(.four) {
+    width: calc(296px + var(--safe-l));
+  }
+
+  #tabs.four {
+    display: flex;
   }
 
   #tabs,

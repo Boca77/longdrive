@@ -40,6 +40,8 @@ export interface TierSpec {
   kick: number;
   /** Cars to race against. */
   rivals: number;
+  /** Cars of other drivers to draw, the nearest first. */
+  others: number;
   /** Without either, the picture needs only a single pass. */
   bloom: boolean;
   lens: boolean;
@@ -74,6 +76,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     drift: 0.35,
     kick: 0.45,
     rivals: 3,
+    others: 4,
     bloom: false,
     lens: false,
     shade: false,
@@ -103,6 +106,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     drift: 0.75,
     kick: 0.8,
     rivals: 3,
+    others: 6,
     bloom: true,
     lens: true,
     shade: true,
@@ -132,6 +136,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     drift: 1,
     kick: 1,
     rivals: 3,
+    others: 8,
     bloom: true,
     lens: true,
     shade: true,
@@ -162,6 +167,7 @@ export const TIERS: Record<Tier, TierSpec> = {
     drift: 1,
     kick: 1,
     rivals: 3,
+    others: 10,
     bloom: true,
     lens: true,
     shade: true,

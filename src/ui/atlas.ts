@@ -8,6 +8,7 @@ import {
   drawGate,
   drawLines,
   drawPin,
+  drawRival,
   drawSpot,
   drawWaypoint,
   drawWorks,
@@ -333,6 +334,16 @@ export class Atlas {
     for (const spot of spots) {
       const p = this.onScreen(spot);
       drawSpot(c, p.x, p.y, 1.05, spot);
+    }
+    c.font = "600 19px 'Barlow Condensed', 'Arial Narrow', sans-serif";
+    for (const d of over.drivers ?? []) {
+      const p = this.onScreen(d);
+      drawRival(c, p.x, p.y, 1);
+      c.strokeStyle = INK;
+      c.lineWidth = 5;
+      c.strokeText(d.name, p.x, p.y + 17);
+      c.fillStyle = PAPER;
+      c.fillText(d.name, p.x, p.y + 17);
     }
     const at = this.onScreen(car);
     drawCar(c, at.x, at.y, 0.8, car.yaw);

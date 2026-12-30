@@ -147,7 +147,7 @@ export class Input {
 
     const s = this.state;
     // Digital steering ramps in and snaps back, like a quick pair of hands.
-    const rate = analog ? 22 : Math.sign(steer) !== Math.sign(s.steer) || steer === 0 ? 13 : 5.5;
+    const rate = analog ? 22 : Math.sign(steer) !== Math.sign(s.steer) || steer === 0 ? 16 : 8;
     s.steer = clamp(damp(s.steer, steer, rate, dt), -1, 1);
     if (Math.abs(s.steer) < 1e-3) s.steer = 0;
     s.throttle = damp(s.throttle, throttle, throttle > s.throttle ? 12 : 24, dt);

@@ -1,3 +1,4 @@
+import { cleanName } from '../net/protocol';
 import { type StationId, STATIONS } from '../radio/score';
 import { LIVE_IDS, type LiveId } from '../radio/stations';
 import { HORNS, type HornId, type PaintId, PAINTS, type StickerId, STICKERS } from './garage';
@@ -64,6 +65,9 @@ export interface Settings {
   spawn: (typeof SPAWNS)[number];
   time: TimeOfDay;
   weather: Weather;
+  /** Whether others on the same map are met, where there is a relay, and what they are told to call one. */
+  online: boolean;
+  name: string;
 }
 
 // The game's first name. It stays, or everybody would lose what they have saved.
@@ -103,6 +107,8 @@ export const defaults = (reducedMotion = false): Settings => ({
   spawn: 'city',
   time: 'afternoon',
   weather: 'clear',
+  online: true,
+  name: '',
 });
 
 /** Accepts anything and keeps only valid fields, so old or damaged saves can never break a start. */
@@ -141,6 +147,8 @@ export function sanitise(raw: unknown, base: Settings): Settings {
   out.drift = bool(r['drift'], base.drift);
   out.carDamage = bool(r['carDamage'], base.carDamage);
   out.sceneryDamage = bool(r['sceneryDamage'], base.sceneryDamage);
+  out.online = bool(r['online'], base.online);
+  out.name = cleanName(r['name']) || base.name;
   const within = (v: unknown, low: number, high: number, fallback: number): number =>
     typeof v === 'number' && Number.isFinite(v) ? Math.min(high, Math.max(low, v)) : fallback;
   out.volume = within(r['volume'], 0, 1, base.volume);

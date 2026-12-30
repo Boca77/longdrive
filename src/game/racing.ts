@@ -3,7 +3,7 @@ import { type Guide, trace } from '../life/routes';
 import { type Advice, advise, type Corner, cornersOf, toGo } from '../life/turns';
 import type { Beacon } from '../render/raceMarks';
 import { type Course, COURSES, type CourseId } from '../race/courses';
-import { Race, type Result } from '../race/race';
+import { type Against, Race, type Result } from '../race/race';
 import { type Ghost, Haunt, loadGhost, Recorder, saveGhost, type Stance } from '../race/ghost';
 import { improve, loadRecords, type Records, saveRecords } from '../race/records';
 import { LINE, Track } from '../race/track';
@@ -152,13 +152,20 @@ export class Racing {
     this.wait = 1.5;
   }
 
-  begin(i: number, car: Car, id: CarId, world: DrivingWorld, rivals: number): Race {
+  begin(
+    i: number,
+    car: Car,
+    id: CarId,
+    world: DrivingWorld,
+    rivals: number,
+    against: Against | null = null,
+  ): Race {
     this.guide(null, car);
     this.here = null;
     this.recorder = new Recorder();
-    const ghost = rivals ? null : this.ghostOf(i);
+    const ghost = rivals || against ? null : this.ghostOf(i);
     this.haunt = ghost && new Haunt(ghost);
-    return (this.race = new Race(this.tracks[i]!, car, id, world, rivals));
+    return (this.race = new Race(this.tracks[i]!, car, id, world, rivals, against));
   }
 
   ghostOf(i: number): Ghost | null {

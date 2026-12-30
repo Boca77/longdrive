@@ -1,5 +1,7 @@
 node_modules/
 dist/
+dist-relay/
+dist-online/
 test-results/
 playwright-report/
 *.local

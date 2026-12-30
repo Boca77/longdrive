@@ -133,14 +133,14 @@ export const CARS: Record<CarId, CarEntry> = {
       dragArea: 0.48,
       topSpeed: 71,
       gripFront: 1.2,
-      gripRear: 1.13,
+      gripRear: 1.17,
       steering: 0.96,
-      stability: 0.65,
+      stability: 0.68,
       collisionRadius: 0.88,
       collisionOffsets: [1.44, 0, -1.48],
       top: [-0.95, 0.2, 0.55, 1.27],
     },
-    figures: { top: 248, sprint: 4.3, corner: 1.09, stop: 36, field: 0.33 },
+    figures: { top: 248, sprint: 4.1, corner: 1.12, stop: 36, field: 0.33 },
     voice: { pitch: 0.62, mix: [0.5, 0.3, 0.28, 0.05, 0.42], bright: 0.85 },
   },
   cicala: {
@@ -172,7 +172,7 @@ export const CARS: Record<CarId, CarEntry> = {
       collisionOffsets: [1.12, 0, -0.95],
       top: [-1.3, 0.25, 0.55, 1.47],
     },
-    figures: { top: 221, sprint: 5.9, corner: 1.21, stop: 33, field: 0.35 },
+    figures: { top: 221, sprint: 5.9, corner: 1.24, stop: 33, field: 0.35 },
     voice: { pitch: 1.12, mix: [0.34, 0.34, 0.26, 0.14, 0.12], bright: 1.15 },
   },
   saetta: {
@@ -207,7 +207,7 @@ export const CARS: Record<CarId, CarEntry> = {
       collisionOffsets: [1.4, 0, -1.4],
       top: [-0.5, 0.35, 0.55, 1.12],
     },
-    figures: { top: 316, sprint: 2.7, corner: 1.41, stop: 27, field: 0.31 },
+    figures: { top: 316, sprint: 2.7, corner: 1.44, stop: 27, field: 0.31 },
     voice: { pitch: 1.42, mix: [0.26, 0.32, 0.3, 0.12, 0.12], bright: 1.5 },
   },
   mulo: {
@@ -242,7 +242,7 @@ export const CARS: Record<CarId, CarEntry> = {
       collisionOffsets: [1.12, 0, -1.02],
       top: [-1.7, 0.5, 0.68, 1.735],
     },
-    figures: { top: 156, sprint: 8.5, corner: 0.99, stop: 40, field: 0.9 },
+    figures: { top: 156, sprint: 8.5, corner: 1.01, stop: 40, field: 0.9 },
     voice: { pitch: 0.72, mix: [0.46, 0.28, 0.22, 0.1, 0.3], bright: 0.7 },
   },
   colosso: {
@@ -278,7 +278,7 @@ export const CARS: Record<CarId, CarEntry> = {
       collisionOffsets: [1.64, 0, -1.85],
       top: [-0.85, 0.45, 0.66, 1.95],
     },
-    figures: { top: 167, sprint: 5.3, corner: 0.93, stop: 39, field: 0.95 },
+    figures: { top: 167, sprint: 5.3, corner: 0.95, stop: 39, field: 0.95 },
     voice: { pitch: 0.5, mix: [0.58, 0.3, 0.3, 0.06, 0.5], bright: 0.72 },
   },
   skyline: {
@@ -314,7 +314,7 @@ export const CARS: Record<CarId, CarEntry> = {
       collisionOffsets: [1.34, 0, -1.4],
       top: [-0.95, 0.05, 0.54, 1.29],
     },
-    figures: { top: 258, sprint: 3.4, corner: 1.29, stop: 31, field: 0.42 },
+    figures: { top: 258, sprint: 3.4, corner: 1.32, stop: 31, field: 0.42 },
     voice: { pitch: 0.95, mix: [0.34, 0.38, 0.34, 0.1, 0.3], bright: 1.2 },
   },
 };

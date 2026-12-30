@@ -17,6 +17,8 @@ import {
   TUNING,
 } from '../game/garage';
 import type { Settings, TimeOfDay, Weather } from '../game/settings';
+import { ONLINE } from '../net/link';
+import { cleanName } from '../net/protocol';
 import type { LiveState } from '../radio/live';
 import { STATION_NAMES, STATIONS } from '../radio/score';
 import { LIVE, type LiveId, type LiveStation, type Region, REGIONS } from '../radio/stations';
@@ -26,6 +28,7 @@ import { CAR_IDS, type CarId, CARS, type Figures, type Rating, RATINGS, ratings 
 import { KNOB_IDS, KNOBS, type Part, readKnobs } from '../vehicle/tuning';
 import { clamp } from '../core/math';
 import { clockText, ORDINALS } from '../race/race';
+import type { Standing } from '../race/versus';
 import { MAP_NAMES, type MapId, mapOf, MAPS, SPAWN_NAMES, SPAWNS } from '../world/which';
 import { bindInstall } from './install';
 import type { Advice, Bearing } from '../life/turns';
@@ -37,13 +40,22 @@ export type Mode =
   'loading' | 'title' | 'drive' | 'pause' | 'map' | 'photo' | 'garage' | 'flight' | 'studio' | 'failure';
 
 /** What is listed beside the map. */
-export type Tab = 'races' | 'places' | 'garages';
+export type Tab = 'races' | 'places' | 'garages' | 'drivers';
 
 /** A workshop as the map lists it, `away` metres from the car. */
 export interface GarageEntry {
   name: string;
   about: string;
   away: number;
+}
+
+/** Somebody else on the road as the map lists them, `away` metres from the car. */
+export interface DriverEntry {
+  name: string;
+  car: string;
+  away: number;
+  /** In a menu just now. */
+  paused: boolean;
 }
 
 /** A race as the map lists it. */
@@ -72,7 +84,8 @@ type Shelf = 'paint' | 'sticker' | 'horn' | Part;
 export interface Offer {
   title: string;
   text: string;
-  action: string;
+  /** None if there is nothing to do but wait. */
+  action: string | null;
   /** What else there is to say yes to. */
   other: string | null;
 }
@@ -172,12 +185,16 @@ export interface UiEvents {
   guide(race: number): void;
   /** Puts the car at the start of a race. */
   travel(race: number): void;
+  /** Asks everybody else on the map to race. */
+  challenge(race: number): void;
   tab(tab: Tab): void;
   pickPlace(place: number | null): void;
   guidePlace(place: number): void;
   pickGarage(garage: number | null): void;
   guideGarage(garage: number): void;
   travelGarage(garage: number): void;
+  pickDriver(driver: number | null): void;
+  travelDriver(driver: number): void;
   waypoint: {
     drive(): void;
     /** Puts the car there at once. */
@@ -235,6 +252,8 @@ export class Ui {
   private noticeTimer = 0;
   readonly map = el<HTMLCanvasElement>('map');
   readonly atlas = el<HTMLCanvasElement>('atlas-map');
+  /** Where the names of other drivers are put up. */
+  readonly names = el('names');
   private hintTimer = 0;
   private lastSpeed = -1;
   private lastGear = '';
@@ -341,6 +360,9 @@ export class Ui {
     el('tab-races').addEventListener('click', () => events.tab('races'));
     el('tab-places').addEventListener('click', () => events.tab('places'));
     el('tab-garages').addEventListener('click', () => events.tab('garages'));
+    el('tab-drivers').addEventListener('click', () => events.tab('drivers'));
+    el('tab-drivers').hidden = !ONLINE;
+    el('tabs').classList.toggle('four', ONLINE);
     el('atlas-in').addEventListener('click', () => events.zoom(1.6));
     el('atlas-out').addEventListener('click', () => events.zoom(1 / 1.6));
     el('leave-race').addEventListener('click', () => events.leaveRace());
@@ -437,7 +459,12 @@ export class Ui {
   }
 
   /** Lists the races beside the map, with the picked one opened up. */
-  listRaces(races: readonly RaceEntry[], picked: number | null, guided: number | null): void {
+  listRaces(
+    races: readonly RaceEntry[],
+    picked: number | null,
+    guided: number | null,
+    company: boolean,
+  ): void {
     const { events } = this;
     this.list(
       races.map((r, i) => ({
@@ -448,7 +475,12 @@ export class Ui {
       })),
       'race',
       picked,
-      { pick: events.pick, guide: events.guide, travel: events.travel },
+      {
+        pick: events.pick,
+        guide: events.guide,
+        travel: events.travel,
+        ...(company && { challenge: events.challenge }),
+      },
     );
   }
 
@@ -484,10 +516,31 @@ export class Ui {
     );
   }
 
+  /** `note` says why there is nobody, should that be so. */
+  listDrivers(drivers: readonly DriverEntry[], picked: number | null, note: string): void {
+    const { events } = this;
+    this.list(
+      drivers.map((d) => ({
+        title: d.name,
+        side: this.far(d.away),
+        more: [d.paused ? `${d.car}, pulled over` : d.car],
+        way: false,
+      })),
+      'driver',
+      picked,
+      { pick: events.pickDriver, travel: events.travelDriver },
+    );
+    if (drivers.length) return;
+    const row = document.createElement('li');
+    row.append(Object.assign(document.createElement('p'), { textContent: note }));
+    el('race-list').append(row);
+  }
+
   /** What the tabs beside the map say, and which of them is open. */
-  setTabs(tab: Tab, found: number, of: number): void {
-    for (const t of ['races', 'places', 'garages'])
+  setTabs(tab: Tab, found: number, of: number, drivers: number): void {
+    for (const t of ['races', 'places', 'garages', 'drivers'])
       el(`tab-${t}`).setAttribute('aria-pressed', String(t === tab));
+    el('tab-drivers').textContent = `Drivers ${drivers}`;
     el('tab-places').textContent = `Places ${found}/${of}`;
     // In a race the title is its name.
     if (!el('tabs').hidden) el('atlas-title').textContent = tab[0]!.toUpperCase() + tab.slice(1);
@@ -495,9 +548,14 @@ export class Ui {
 
   private list(
     rows: readonly { title: string; side: string; more: string[]; way: boolean; dim?: boolean }[],
-    kind: 'race' | 'place' | 'garage',
+    kind: 'race' | 'place' | 'garage' | 'driver',
     picked: number | null,
-    on: { pick(i: number | null): void; guide(i: number): void; travel?(i: number): void },
+    on: {
+      pick(i: number | null): void;
+      guide?(i: number): void;
+      travel?(i: number): void;
+      challenge?(i: number): void;
+    },
   ): void {
     const make = <K extends keyof HTMLElementTagNameMap>(
       tag: K,
@@ -523,12 +581,15 @@ export class Ui {
         const row = make('li', { className: `${open ? 'open' : ''} ${r.dim ? 'dim' : ''}`.trim() }, head);
         if (!open) return row;
         const text = r.way ? 'Hide the way' : 'Show the way';
-        const buttons = make(
-          'div',
-          {},
-          button(`way-${i}`, 'primary', text, () => on.guide(i)),
-        );
-        if (on.travel) buttons.append(button(`go-${i}`, '', 'Go straight there', () => on.travel!(i)));
+        const buttons = make('div', {});
+        if (on.challenge)
+          buttons.append(button(`meet-${i}`, 'primary', 'Race other drivers', () => on.challenge!(i)));
+        if (on.guide)
+          buttons.append(button(`way-${i}`, on.challenge ? '' : 'primary', text, () => on.guide!(i)));
+        if (on.travel)
+          buttons.append(
+            button(`go-${i}`, on.guide ? '' : 'primary', 'Go straight there', () => on.travel!(i)),
+          );
         row.append(...r.more.map((textContent) => make('p', { textContent })), buttons);
         return row;
       }),
@@ -546,7 +607,10 @@ export class Ui {
     this.racing = name !== null;
     this.refreshSecrets();
     el('atlas-title').textContent = name ?? 'Races';
-    if (name === null) this.showRace(null);
+    if (name === null) {
+      this.showRace(null);
+      this.showStandings(null);
+    }
   }
 
   get mapInset(): { left: number; bottom: number } {
@@ -600,6 +664,29 @@ export class Ui {
       this.shown[key] = next[key];
       el(`race-${key}`).textContent = next[key];
     }
+  }
+
+  private stood = '';
+
+  /** Who is where in a race against other people. `done` once the driver is through. */
+  showStandings(all: readonly Standing[] | null, done = false): void {
+    const key = all ? JSON.stringify([all, done]) : '';
+    if (key === this.stood) return;
+    this.stood = key;
+    const box = el('standings');
+    box.hidden = !all;
+    box.classList.toggle('done', done);
+    if (!all) return;
+    box.replaceChildren(
+      ...all.map((r) => {
+        const row = document.createElement('li');
+        if (r.you) row.className = 'you';
+        const time = r.out ? 'left' : r.time === null ? '' : clockText(r.time);
+        for (const textContent of [String(r.place), r.you ? 'You' : r.name, time])
+          row.append(Object.assign(document.createElement('span'), { textContent }));
+        return row;
+      }),
+    );
   }
 
   private arrivalTimer = 0;
@@ -787,8 +874,9 @@ export class Ui {
       label.append(input, chip);
       paints.append(label);
     }
+    el('pick-name').hidden = el('row-online').hidden = !ONLINE;
     const form = el<HTMLFormElement>('start');
-    form.addEventListener('change', () => {
+    const changed = (): void => {
       const data = new FormData(form);
       this.settings.car = data.get('car') as Settings['car'];
       // None of those here, if it is one from the garage.
@@ -796,9 +884,13 @@ export class Ui {
       this.settings.spawn = data.get('spawn') as Settings['spawn'];
       this.settings.time = data.get('time') as TimeOfDay;
       this.settings.weather = data.get('weather') as Weather;
+      this.settings.name = cleanName(data.get('name'));
       this.events.settings();
       this.showCar();
-    });
+    };
+    form.addEventListener('change', changed);
+    // It stands apart from the rest of the form.
+    el('pick-name').addEventListener('change', changed);
     // A plain click, because sandboxed embeds may block form submission. Submit still covers Enter.
     el('drive').addEventListener('click', () => this.events.start());
     form.addEventListener('submit', (e) => {
@@ -886,6 +978,7 @@ export class Ui {
       s.drift = el<HTMLInputElement>('set-drift').checked;
       s.carDamage = el<HTMLInputElement>('set-car-damage').checked;
       s.sceneryDamage = el<HTMLInputElement>('set-scenery-damage').checked;
+      s.online = el<HTMLInputElement>('set-online').checked;
       s.blur = el<HTMLInputElement>('set-blur').checked;
       s.vibration = el<HTMLInputElement>('set-vibration').checked;
       s.calm = el<HTMLInputElement>('set-calm').checked;
@@ -1224,6 +1317,8 @@ export class Ui {
     el<HTMLInputElement>('set-drift').checked = s.drift;
     el<HTMLInputElement>('set-car-damage').checked = s.carDamage;
     el<HTMLInputElement>('set-scenery-damage').checked = s.sceneryDamage;
+    el<HTMLInputElement>('set-online').checked = s.online;
+    el<HTMLInputElement>('pick-name').value = s.name;
     el<HTMLInputElement>('set-blur').checked = s.blur;
     el<HTMLInputElement>('set-calm').checked = s.calm;
     el<HTMLInputElement>('set-vibration').checked = s.vibration;

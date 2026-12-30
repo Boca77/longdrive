@@ -23,6 +23,20 @@ const TEMPERS: readonly Temper[] = [
   { skill: 0.985, side: 0.1 },
 ];
 
+/** Somebody whose driving is worked out elsewhere. */
+export interface Foe {
+  s: number;
+  time: number | null;
+  out: boolean;
+}
+
+/** A race between people: the others, and where of how many the player lines up. */
+export interface Against {
+  foes: readonly Foe[];
+  slot: number;
+  of: number;
+}
+
 /** Cars for the others: those most like the player's, but never the same one. */
 export function fieldFor(player: CarId, size: number): CarId[] {
   const punch = (id: CarId): number => Math.log(CARS[id].spec.power / CARS[id].spec.mass);
@@ -44,6 +58,8 @@ export class Race implements Runner {
   result: Result | null = null;
   s: number;
   lat: number;
+  /** Everybody still has to get to the line. */
+  held = false;
   /** Where in the line-up the player waits. */
   readonly slot: number;
   private readonly own: CarMover;
@@ -58,8 +74,10 @@ export class Race implements Runner {
     playing: CarId,
     world: DrivingWorld,
     rivals = 3,
+    private readonly against: Against | null = null,
   ) {
-    this.slot = rivals;
+    this.slot = against?.slot ?? rivals;
+    this.held = against !== null;
     const tempers = TEMPERS.slice(-rivals);
     this.rivals = fieldFor(playing, rivals).map((id, i) => new Rival(id, track, tempers[i]!, car.spec));
     this.rivals.forEach((r, i) => r.line(rivals - 1 - i, world));
@@ -71,7 +89,7 @@ export class Race implements Runner {
       colliders: world.colliders,
       movers: all.filter((m) => m !== r.mover),
     }));
-    ({ s: this.s, lat: this.lat } = track.slot(this.slot));
+    ({ s: this.s, lat: this.lat } = track.slot(this.slot, against?.of));
   }
 
   get grid(): Pose {
@@ -88,11 +106,23 @@ export class Race implements Runner {
 
   /** Nobody else about: only the clock counts. */
   get trial(): boolean {
-    return !this.rivals.length;
+    return !this.rivals.length && !this.against;
+  }
+
+  /** How many started. */
+  get size(): number {
+    return 1 + this.rivals.length + (this.against?.foes.length ?? 0);
   }
 
   /** The player's place, 1 for the lead. */
   get place(): number {
+    if (this.against) {
+      const { result } = this;
+      // Whose time was better may only be heard of a moment after the finish.
+      const ahead = (f: Foe): boolean =>
+        f.time !== null ? !result || f.time < result.time : !result && !f.out && f.s > this.s;
+      return 1 + this.against.foes.filter(ahead).length;
+    }
     if (this.result) return this.result.place;
     return 1 + this.rivals.filter((r) => r.time !== null || r.s > this.s).length;
   }
@@ -131,6 +161,7 @@ export class Race implements Runner {
 
   /** Once a frame, after the steps. */
   update(dt: number): void {
+    if (this.held) return;
     if (this.phase === 'count') {
       const was = Math.ceil(this.clock);
       this.clock -= dt;
@@ -138,14 +169,15 @@ export class Race implements Runner {
         if (Math.ceil(this.clock) < was) this.events.push('count');
         return;
       }
-      this.clock = 0;
+      // Among people nobody is given a moment that the others do not have.
+      this.clock = this.against ? -this.clock : 0;
       this.phase = 'run';
       this.events.push('go');
       return;
     }
     this.clock += dt;
     if (this.phase === 'over') return;
-    this.follow(dt);
+    this.follow(Math.min(dt, 0.1));
   }
 
   private follow(dt: number): void {
@@ -170,6 +202,7 @@ export class Race implements Runner {
       this.events.push('gate');
       if (this.next === track.gates.length) {
         this.result = { time: this.clock, place: this.place };
+        if (this.against) this.result.place = this.place;
         this.phase = 'over';
         this.events.push('finish');
       }
@@ -194,4 +227,4 @@ export function clockText(seconds: number): string {
   return `${m}:${String(Math.floor(tenths / 10) % 60).padStart(2, '0')}.${tenths % 10}`;
 }
 
-export const ORDINALS = ['1st', '2nd', '3rd', '4th'] as const;
+export const ORDINALS = ['1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th'] as const;

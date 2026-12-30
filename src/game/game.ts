@@ -20,8 +20,12 @@ import { Probe } from '../render/probe';
 import { type Pier, pierAt, runUp } from '../world/docks';
 import { HEADING } from '../world/plain';
 import { RaceMarks } from '../render/raceMarks';
+import type { Remote } from '../net/remote';
 import type { Rival } from '../race/rival';
 import { clockText, ORDINALS } from '../race/race';
+import { Versus } from '../race/versus';
+import { ONLINE, type RaceNews, relayAddress } from '../net/link';
+import { type Look, MOST_RACING } from '../net/protocol';
 import { Atlas } from '../ui/atlas';
 import type { Plan } from '../ui/chart';
 import { Minimap } from '../ui/minimap';
@@ -30,7 +34,7 @@ import { Blinkers } from '../vehicle/blinkers';
 import { BURNING, Car, FIXED_DT } from '../vehicle/car';
 import { Cruise } from '../vehicle/cruise';
 import { type CarId, CARS } from '../vehicle/specs';
-import { lift, STOCK } from '../vehicle/tuning';
+import { lift, STOCK, tuned } from '../vehicle/tuning';
 import type { Collider } from '../world/colliders';
 import { mapOf, SPAWNS_OF } from '../world/which';
 import type { Around, Region, Scenery } from './region';
@@ -49,6 +53,7 @@ import { isTouch, stage } from '../ui/stage';
 import { type Driver, WRECKED } from '../life/traffic';
 import { Tilt, tiltToSteer } from './tilt';
 import { CameraRig, type Target, VIEWS } from './camera';
+import { Company } from './company';
 import { LABELS, type PadButton } from './gamepad';
 import { type Action, Input } from './input';
 import { breathe } from '../build/crew';
@@ -161,8 +166,16 @@ export class Game {
   /** The cars of the others, while there is a race. */
   private field: { rival: Rival; model: CarModel; owed: Partial<Record<Stuff, number>>[] }[] = [];
   /** How a race went, shown until the winner has had enough of it. */
-  private outcome: { offer: Offer; race: number; trial: boolean; left: number } | null = null;
+  private outcome: {
+    offer: Offer;
+    race: number;
+    trial: boolean;
+    left: number;
+    yes?: () => void;
+  } | null = null;
   private readonly flight: Flight;
+  /** The others on the road, where there is a relay to tell of them. */
+  private readonly company: Company | null = null;
   private readonly studio: Studio;
   private readonly built: WorksView;
   /** The best run against the clock, driving along. */
@@ -301,6 +314,10 @@ export class Game {
           // Whatever was on offer where the car stood is not any more, and no key would answer to it.
           this.ui.showOffer(null);
         },
+        challenge: (i) => {
+          this.setMode('drive');
+          this.askToRace(i);
+        },
         tab: (tab) => {
           this.tab = tab;
           this.listRaces();
@@ -320,6 +337,8 @@ export class Game {
           this.teleport = { pose: this.garagePose(i) };
           this.ui.showOffer(null);
         },
+        pickDriver: (i) => this.pickDriver(i),
+        travelDriver: (i) => this.joinDriver(i),
         waypoint: {
           drive: () => {
             if (!this.settings.map) {
@@ -408,6 +427,7 @@ export class Game {
     );
     this.flight.bind(this.canvas, (dx, dy) => stage.local(dx, dy));
     this.bindStudio();
+    if (ONLINE) this.company = this.bindCompany();
     window.addEventListener('keydown', (e) => {
       if (this.mode === 'garage' && !e.repeat && this.password.press(e)) this.letBorisIn();
     });
@@ -510,6 +530,10 @@ export class Game {
     if (from === 'flight') this.flight.end();
     if (from === 'studio') this.studio.end();
     this.sound.hush(mode !== 'drive');
+    if (mode === 'title') this.company?.leave();
+    else if (mode === 'drive') this.meet();
+    // No more frames may come after this one, if the page is being hidden.
+    else this.company?.tell(this.car, true, true);
     if (mode === 'pause') this.showJourney();
     if (from === 'drive') {
       this.journey.save();
@@ -731,6 +755,7 @@ export class Game {
     this.lastHonk = this.time;
     const { life, birds, flocks } = this.scenery;
     this.soundHorn();
+    this.company?.link.horn();
     life.hail(this.car);
     birds.scare();
     flocks.scare();
@@ -1186,6 +1211,116 @@ export class Game {
     }
   }
 
+  // --- Other drivers ---------------------------------------------------------------------------
+
+  private pickedDriver: Remote | null = null;
+
+  private bindCompany(): Company {
+    const company = new Company(relayAddress(), this.scene, this.ui.names);
+    const { link } = company;
+    link.onCompany = (name, here) => {
+      if (this.mode === 'drive') this.ui.notice(here ? `${name} has joined` : `${name} has left`);
+      if (this.mode === 'map' && this.tab === 'drivers') this.listRaces();
+    };
+    link.onHorn = (who) => {
+      if (this.mode !== 'drive') return;
+      const { car } = this;
+      const [dx, dz] = [who.x - car.x, who.z - car.z];
+      const away = Math.hypot(dx, dz);
+      const volume = clamp01(1 - away / 160) ** 2;
+      const pan = clamp((-dx * Math.sin(car.yaw) + dz * Math.cos(car.yaw)) / (away + 4), -1, 1);
+      if (volume > 0.01) this.sound.call({ kind: 'horn', volume, pan, size: 0.4 });
+    };
+    link.onRace = (what) => this.hearOfRace(what);
+    link.onState = (state) => {
+      if (state === 'full') this.ui.notice('The road is full. You’re driving alone for now.');
+      if (state === 'outdated') this.ui.notice('There’s a newer version. Reload to meet other drivers.');
+    };
+    return company;
+  }
+
+  private look(): Look {
+    const { name, car, paint, sticker } = this.settings;
+    return { name: name || 'Driver', car, paint, sticker };
+  }
+
+  private meet(): void {
+    if (this.settings.online) this.company?.join(mapOf(this.settings.spawn), this.look());
+  }
+
+  private pickDriver(i: number | null): void {
+    const who = i === null ? null : this.company!.all[i];
+    this.pickedDriver = who ?? null;
+    this.listRaces();
+    if (who) this.atlas.frame([who, this.car]);
+    else this.atlas.overview();
+  }
+
+  /** Puts the car on the road just behind somebody. */
+  private joinDriver(i: number): void {
+    const who = this.company!.all[i];
+    if (!who || this.racing.race) return;
+    this.racing.guide(null, this.car);
+    this.setMode('drive');
+    const { world } = this;
+    const { yaw } = who;
+    const [x, z] = [who.x - who.cos * 9, who.z - who.sin * 9];
+    // Where they have just come from there is mostly room, road or not. Otherwise the nearest road will do.
+    const { y } = world.ground(x, who.y + 1, z, this.sample);
+    const room = Math.abs(y - who.y) < 2 && world.dry(x, z, y) && !world.colliders.blocks(x, y + 0.6, z, 2.2);
+    this.teleport = { pose: room ? { x, y: y + 1, z, yaw } : world.recover(x, z, yaw, who.y) };
+    this.ui.showOffer(null);
+  }
+
+  private listDrivers(): void {
+    const { company, car } = this;
+    const all = company!.all;
+    const { state } = company!;
+    const picked = this.pickedDriver ? all.indexOf(this.pickedDriver) : -1;
+    const note = !this.settings.online
+      ? 'Meet other drivers is switched off in the pause menu.'
+      : state === 'on'
+        ? 'Nobody else is on this map just now. Send a friend the link.'
+        : state === 'full'
+          ? 'The road is full just now.'
+          : state === 'outdated'
+            ? 'Reload the page to meet other drivers.'
+            : 'Looking for other drivers…';
+    this.ui.listDrivers(
+      all.map((w) => ({
+        name: w.look.name,
+        car: CARS[w.car].name,
+        away: Math.hypot(w.x - car.x, w.z - car.z),
+        paused: w.away,
+      })),
+      picked < 0 ? null : picked,
+      note,
+    );
+  }
+
+  /** The others as the maps show them. */
+  private drivers(): { x: number; z: number; name: string }[] {
+    return (this.company?.all ?? []).map((w) => ({ x: w.x, z: w.z, name: w.look.name }));
+  }
+
+  /** Once a frame, whatever is on the screen: says where the car is, and moves the others along. */
+  private keepCompany(dt: number): void {
+    const { company, car, world, racing } = this;
+    if (!company || this.mode === 'title') return;
+    company.tell(car, this.mode !== 'drive' || !!this.blown);
+    company.update(dt, car);
+    const { life } = this.scenery;
+    const { versus } = this;
+    // Against bots or the clock the others can be seen, but not run into. Against each other they can.
+    if (racing.race) {
+      if (versus) world.movers = company.bumpers(car).filter((w) => w.racing);
+      return;
+    }
+    const near = company.bumpers(car);
+    world.movers = near.length ? [...life.traffic.vehicles, ...near] : life.traffic.vehicles;
+    life.racers = near;
+  }
+
   // --- The map and races ---------------------------------------------------------------------
 
   private openMap(): void {
@@ -1233,7 +1368,13 @@ export class Game {
     this.showWaypoint();
     const { racing, journey } = this;
     const { sights, log } = journey;
-    this.ui.setTabs(this.tab, log.found.length, sights.length);
+    this.ui.setTabs(this.tab, log.found.length, sights.length, this.company?.all.length ?? 0);
+    if (this.tab === 'drivers' && !racing.race) {
+      this.listDrivers();
+      this.atlas.over = { ...racing.everything(), track: [], gates: [], spots: [], drivers: this.drivers() };
+      this.atlas.touch();
+      return;
+    }
     if (this.tab === 'garages' && !racing.race) {
       const { garages } = racing;
       const { car, pickedGarage } = this;
@@ -1282,14 +1423,25 @@ export class Game {
       racing.tracks.map((_, i) => this.entry(i)),
       racing.picked,
       racing.guided,
+      this.accompanied,
     );
     this.atlas.over = racing.everything();
     this.atlas.touch();
   }
 
   /** What there is to say yes to just now, and whether the first answer is a race against the clock. */
-  private offer(): { offer: Offer; race: number; trial: boolean; garage?: number } | null {
+  private offer(): {
+    offer: Offer;
+    race: number;
+    trial: boolean;
+    garage?: number;
+    /** What the two answers do, if it is about racing other people. */
+    yes?: () => void;
+    no?: () => void;
+  } | null {
     if (this.teleport) return null;
+    const meet = this.meetOffer();
+    if (meet) return meet;
     if (this.outcome) return this.outcome;
     const { here, garages, race } = this.racing;
     const { car } = this;
@@ -1301,6 +1453,16 @@ export class Game {
     }
     if (here === null) return null;
     const e = this.entry(here);
+    if (this.accompanied) {
+      const offer = { title: e.name, text: this.ui.raceOffer(e), action: 'Race drivers', other: 'Race bots' };
+      return {
+        offer,
+        race: here,
+        trial: false,
+        yes: () => this.askToRace(here),
+        no: () => this.lineUp(here),
+      };
+    }
     const other = e.ghost ? 'Beat your ghost' : 'Race the clock';
     const offer = { title: e.name, text: this.ui.raceOffer(e), action: 'Race', other };
     return { offer, race: here, trial: false };
@@ -1309,23 +1471,204 @@ export class Game {
   private acceptOffer(second: boolean): void {
     const o = this.offer();
     if (!o) return;
+    if (o.yes) {
+      if (second ? o.offer.other : o.offer.action) this.outcome = null;
+      if (second) o.no?.();
+      else if (o.offer.action) o.yes();
+      return;
+    }
     this.outcome = null;
     if (o.garage !== undefined) {
       if (!second) this.goInto(o.garage);
       return;
     }
-    const trial = o.trial !== second;
-    this.teleport = { pose: this.racing.startPose(o.race), then: () => this.startRace(o.race, trial) };
+    this.lineUp(o.race, o.trial !== second);
+  }
+
+  /** To the start of a race against the cars that belong to the game, or against the clock. */
+  private lineUp(i: number, trial = false): void {
+    this.teleport = { pose: this.racing.startPose(i), then: () => this.startRace(i, trial) };
+  }
+
+  // --- Races between people --------------------------------------------------------------------
+
+  /** The race against other people that is on, from the line-up until the car has left the finish. */
+  private versus: Versus | null = null;
+  /** Invitations that have been turned down. */
+  private readonly declined = new Set<string>();
+  /** When the race clock was last moved on. It goes on in menus, as it does for everybody else. */
+  private clocked = 0;
+
+  /** Whether there is anybody to race. */
+  private get accompanied(): boolean {
+    return this.company?.state === 'on' && this.company.all.length > 0;
+  }
+
+  private nameOf(id: number): string {
+    return this.company?.link.others.get(id)?.look.name ?? 'Driver';
+  }
+
+  private askToRace(i: number): void {
+    this.outcome = null;
+    this.company?.link.race({ t: 'meet', race: this.racing.tracks[i]!.course.id });
+  }
+
+  /** The card about a race that is being got together. */
+  private meetOffer(): ReturnType<Game['offer']> {
+    const link = this.company?.link;
+    if (!link || link.state !== 'on' || (this.racing.race && this.racing.race.phase !== 'over')) return null;
+    const numberOf = (race: string): number => this.racing.tracks.findIndex((t) => t.course.id === race);
+    const quit = (): void => link.race({ t: 'quit' });
+    const mine = link.meets.find((m) => m.ids.includes(link.id));
+    if (mine) {
+      const race = numberOf(mine.race);
+      const { name } = this.entry(race);
+      const names = mine.ids.filter((id) => id !== link.id).map((id) => this.nameOf(id));
+      const host = mine.ids[0] === link.id;
+      const text = !names.length
+        ? 'Everybody on this map has been asked. Waiting for somebody to join.'
+        : host
+          ? `${names.join(', ')} ${names.length > 1 ? 'are' : 'is'} in`
+          : `${mine.ids.length} drivers in. ${names[0]} starts it.`;
+      return {
+        offer: {
+          title: name,
+          text,
+          action: host && names.length ? 'Start' : null,
+          other: host ? 'Call it off' : 'Leave',
+        },
+        race,
+        trial: false,
+        yes: () => link.race({ t: 'start' }),
+        no: quit,
+      };
+    }
+    // Goes before the result of the last race: that is in the list of names too.
+    const asked = link.meets.find(
+      (m) => m.ids.length < MOST_RACING && !this.declined.has(`${m.race} ${m.ids[0]}`),
+    );
+    if (!asked) return null;
+    const race = numberOf(asked.race);
+    const e = this.entry(race);
+    return {
+      offer: {
+        title: `${this.nameOf(asked.ids[0]!)} wants to race`,
+        text: `${e.name}, ${this.ui.raceOffer(e)}`,
+        action: 'Join',
+        other: 'Not now',
+      },
+      race,
+      trial: false,
+      yes: () => this.askToRace(race),
+      no: () => this.declined.add(`${asked.race} ${asked.ids[0]}`),
+    };
+  }
+
+  /** Something has been said about a race. */
+  private hearOfRace(what: RaceNews): void {
+    const { versus } = this;
+    if (what.t === 'meets') {
+      // Whoever asks again means it.
+      const open = new Set(what.meets.map((m) => `${m.race} ${m.ids[0]}`));
+      for (const key of this.declined) if (!open.has(key)) this.declined.delete(key);
+      const last = what.meets.at(-1);
+      const news = last?.ids.length === 1 && last.ids[0] !== this.company!.link.id;
+      if (news && this.mode === 'drive' && !this.racing.race) this.sound.chime([3, 10]);
+    } else if (what.t === 'grid') this.toGrid(what.race, what.ids);
+    else if (!versus) return;
+    else if (what.t === 'go') {
+      versus.since = performance.now();
+      this.driveOff();
+    } else {
+      const foe = versus.foe(what.id);
+      if (!foe) return;
+      if (what.t === 'gate') foe.next = what.n;
+      else if (what.t === 'done') foe.time = what.time;
+      else {
+        foe.out = true;
+        if (this.mode === 'drive') this.ui.notice(`${foe.name} left the race`);
+      }
+      if (this.outcome && this.racing.race?.result) this.outcome.offer = this.verdict();
+    }
+  }
+
+  private toGrid(id: string, ids: readonly number[]): void {
+    const { racing, company } = this;
+    const i = racing.tracks.findIndex((t) => t.course.id === id);
+    const free = ['drive', 'pause', 'map', 'photo'].includes(this.mode);
+    if (i < 0 || !free) return company!.link.race({ t: 'quit' });
+    this.endRace();
+    racing.guide(null, this.car);
+    const versus = new Versus(id, ids, company!.link.id, (n) => this.nameOf(n));
+    this.versus = versus;
+    if (this.mode !== 'drive') this.setMode('drive');
+    this.ui.showOffer(null);
+    const { s, lat } = racing.tracks[i]!.slot(versus.slot, ids.length);
+    this.teleport = {
+      pose: racing.tracks[i]!.pose(s, lat),
+      then: () => {
+        if (this.versus !== versus) return;
+        this.startRace(i, false);
+        company!.link.race({ t: 'ready' });
+        // Those who took their time find the others gone already.
+        if (versus.since !== null) this.driveOff();
+        else this.ui.hint('Waiting for the others to line up', 3);
+      },
+    };
+  }
+
+  /** Everybody is there. */
+  private driveOff(): void {
+    const { race } = this.racing;
+    if (!race?.held || !this.versus) return;
+    race.held = false;
+    this.clocked = this.versus.since!;
+    this.ui.hint('', 0);
+    this.ui.showCount('3');
+    this.sound.beep(false);
+  }
+
+  /** Once a frame: how far everybody has got. */
+  private keepUp(): void {
+    const { versus, company } = this;
+    const { race } = this.racing;
+    if (!versus || !race) return;
+    company!.enter(versus.ids);
+    for (const foe of versus.foes) {
+      const who = company!.link.others.get(foe.id);
+      if (!who) foe.out = true;
+      else if (who.placed && !race.held) foe.follow(race.track, who.x, who.z);
+    }
+    this.ui.showStandings(versus.standings(race, this.look().name), race.phase === 'over');
+  }
+
+  /** What is said at the finish of a race against other people. */
+  private verdict(): Offer {
+    const race = this.racing.race!;
+    const time = race.result!.time;
+    const { place } = race;
+    const still = this.versus!.foes.filter((f) => f.time === null && !f.out).length;
+    return {
+      title: place === 1 ? 'You won' : `${ORDINALS[place - 1]!} of ${race.size}`,
+      text: `${race.track.course.name}: ${clockText(time)}${still ? `, ${still} still driving` : ''}`,
+      action: 'Race again',
+      other: null,
+    };
   }
 
   private startRace(i: number, trial: boolean): void {
-    this.endRace();
+    const { versus } = this;
+    this.endRace(!!versus);
     const { racing, car, world, settings, scenery } = this;
     scenery.life.closeRoads(true);
     // Everybody races over the same ground.
     world.works.store(true);
     this.built.sync();
-    const race = racing.begin(i, car, settings.car, world, trial ? 0 : TIERS[this.governor.tier].rivals);
+    const against = versus && { foes: versus.foes, slot: versus.slot, of: versus.ids.length };
+    // Made-up numbers are left in the workshop when others race too.
+    if (versus) this.fit();
+    const rivals = trial || versus ? 0 : TIERS[this.governor.tier].rivals;
+    const race = racing.begin(i, car, settings.car, world, rivals, against);
     world.movers = race.movers;
     this.placeCar(race.grid);
     this.effects.skids.lift();
@@ -1342,6 +1685,7 @@ export class Game {
     if (racing.haunt) this.summon(racing.haunt.ghost.car);
     scenery.life.racers = race.rivals.map((r) => r.car);
     this.ui.setRacing(race.track.course.name);
+    if (race.held) return;
     this.ui.showCount('3');
     this.sound.beep(false);
   }
@@ -1379,9 +1723,15 @@ export class Game {
   private rolled = 0;
   private readonly shadeAt = { x: 0, z: 0 };
 
-  /** Sends everybody home and gives the roads back. */
-  private endRace(): void {
+  /** Sends everybody home and gives the roads back. `on` if a race against other people is about to begin. */
+  private endRace(on = false): void {
     this.outcome = null;
+    if (this.versus && !on) {
+      if (this.racing.race?.phase !== 'over') this.company?.link.race({ t: 'quit' });
+      this.versus = null;
+      this.company?.enter([]);
+      this.fit();
+    }
     if (!this.racing.race) return;
     this.racing.end();
     if (this.ghost) this.scene.remove(this.ghost.root);
@@ -1410,8 +1760,12 @@ export class Game {
     ui.showAdvice(this.teleport ? null : racing.advice(this.car));
     if (this.outcome && (this.outcome.left -= dt) <= 0) this.outcome = null;
     const { race } = racing;
-    if (race && !this.teleport) {
-      race.update(dt);
+    // The clock of a race against others does not wait for anybody.
+    if (race && (!this.teleport || this.versus)) {
+      const now = performance.now();
+      race.update(this.versus ? (now - this.clocked) / 1000 : dt);
+      this.clocked = now;
+      this.keepUp();
       this.haunt();
       for (const e of race.take()) {
         if (e === 'count') {
@@ -1437,7 +1791,7 @@ export class Game {
         ? {
             title: on.trial ? (this.gap ?? 'Time trial') : null,
             place: on.place,
-            of: on.rivals.length + 1,
+            of: on.size,
             time: on.phase === 'count' ? 0 : on.clock,
             gate: on.next,
             gates: on.track.gates.length,
@@ -1450,6 +1804,7 @@ export class Game {
   }
 
   private passGate(): void {
+    if (this.versus) this.company?.link.race({ t: 'gate', n: this.racing.race!.next });
     const behind = this.racing.split();
     if (behind === null) return this.sound.chime([3, 10]);
     // Up if the ghost is behind, down if it is ahead.
@@ -1470,12 +1825,25 @@ export class Game {
     const { time, place } = race.result!;
     this.cruise.off();
     // Made-up numbers make for made-up records.
-    const fair = !madeUp(this.settings, this.settings.car);
+    const fair = !!this.versus || !madeUp(this.settings, this.settings.car);
     const { beaten, before } = fair ? racing.keep(this.settings.car) : { beaten: false, before: null };
     if (race.trial) return this.finishTrial(time, beaten, before, fair);
     const { best, time: record } = fair ? racing.record(race.result!) : { best: false, time };
     this.sound.chime(place === 1 ? [3, 7, 10, 15] : place === 2 ? [3, 7, 10] : [3, 5]);
     this.ui.showCount(ORDINALS[place - 1]!);
+    if (this.versus) {
+      this.company?.link.race({ t: 'done', time });
+      const again = racing.tracks.indexOf(race.track);
+      this.outcome = {
+        offer: this.verdict(),
+        race: again,
+        trial: false,
+        left: 40,
+        yes: () => this.askToRace(again),
+      };
+      if (place === 1) this.cheer();
+      return;
+    }
     const title = place === 1 ? 'You won' : `${ORDINALS[place - 1]!} of ${race.rivals.length + 1}`;
     const note = !fair ? 'on made-up numbers' : best ? 'your best time yet' : `best ${clockText(record)}`;
     this.outcome = {
@@ -1592,6 +1960,8 @@ export class Game {
     this.sound.setLevel(s.muted ? 0 : s.volume);
     this.sound.tuneLive(s.onAir ? liveStation(s.live).url : null, s.music);
     this.scenery.life.setTraffic(s.traffic, this.car);
+    if (!s.online) this.company?.leave();
+    else if (this.company && this.company.state !== 'off') this.company.link.dress(this.look());
     this.applySteering();
     this.ui.refresh();
     saveSettings(s);
@@ -1616,7 +1986,7 @@ export class Game {
   /** Puts the parts on that have been chosen for the car. */
   private fit(): void {
     const { car: id, tuning } = this.settings;
-    this.car.spec = specOf(this.settings, id);
+    this.car.spec = this.versus ? tuned(id, tuning[id]) : specOf(this.settings, id);
     this.cruise.most = this.car.spec.topSpeed;
     this.model.setLift(lift(id, tuning[id]));
   }
@@ -1854,6 +2224,7 @@ export class Game {
   private placeCar(pose: Pose): void {
     const afar = Math.hypot(pose.x - this.before.x, pose.z - this.before.z) > 120;
     this.car.place(pose, this.world);
+    this.company?.part();
     this.stunts.reset();
     this.mend();
     this.remember();
@@ -2050,7 +2421,8 @@ export class Game {
     // Nobody is driving a burnt-out car.
     if (this.blown) Object.assign(pedals, { throttle: 0, brake: 0, steer: 0, handbrake: true });
     if (this.cruise.drive(pedals, car.forward, dt)) this.ui.hint('Cruise off', 1.2);
-    car.traction = this.enclosed > 1 ? 1 : this.atmosphere.now.grip;
+    // Everybody has weather of their own, so among people it is always dry underfoot.
+    car.traction = this.enclosed > 1 || this.versus ? 1 : this.atmosphere.now.grip;
     this.accumulator = Math.min(this.accumulator + dt, 0.1);
     while (this.accumulator >= FIXED_DT) {
       this.remember();
@@ -2335,6 +2707,8 @@ export class Game {
       contact.add({ x, y: y - spec.ride, z, yaw, length: wheelbase + 1.5, width: half * 2 }, away);
     };
     if (model.root.visible) own(model.id, t.x, t.y, t.z, t.yaw, 0);
+    for (const w of this.company?.near ?? [])
+      own(w.car, w.x, w.y, w.z, w.yaw, Math.hypot(w.x - eye.x, w.z - eye.z));
     for (const { rival, model: other } of this.field) {
       if (!other.root.visible) continue;
       const { x, y, z } = other.root.position;
@@ -2416,8 +2790,13 @@ export class Game {
     this.input.poll(ms);
     const { mode, rig } = this;
     this.updateRadio(dt);
+    this.keepCompany(dt);
 
     if (mode === 'map') {
+      if (this.company && this.frame % 12 === 0) {
+        this.atlas.over = { ...this.atlas.over, drivers: this.drivers() };
+        this.atlas.touch();
+      }
       // Nothing of the world shows, so nothing of it is drawn.
       const pad = this.input.pad.now;
       this.atlas.update(dt, pad?.right, (pad?.throttle ?? 0) - (pad?.brake ?? 0));
@@ -2521,6 +2900,11 @@ export class Game {
     for (const s of [foliage, street, country]) s.update(camera);
 
     this.scenery.life.draw(this.rig.camera, this.time);
+    if (this.company) {
+      this.company.draw(camera.position, TIERS[this.governor.tier].others, AIR.uLamps.value);
+      if (this.mode === 'drive')
+        this.company.label(camera, this.canvas.clientWidth, this.canvas.clientHeight);
+    }
     this.marks.update(
       this.mode === 'title' ? [] : this.racing.beacons(x, z),
       this.time,
@@ -2574,15 +2958,26 @@ export class Game {
       scenery.life.traffic.vehicles,
       camera.position,
       TIERS[this.governor.tier].reach * 2 + 80,
-      this.field.map(({ rival: { car: c, id } }) => ({
-        x: c.x,
-        y: c.y,
-        z: c.z,
-        yaw: c.yaw,
-        pitch: c.pitch,
-        braking: c.braking && c.speed > 0.2,
-        glow: glowOf(id),
-      })),
+      [
+        ...this.field.map(({ rival: { car: c, id } }) => ({
+          x: c.x,
+          y: c.y,
+          z: c.z,
+          yaw: c.yaw,
+          pitch: c.pitch,
+          braking: c.braking && c.speed > 0.2,
+          glow: glowOf(id),
+        })),
+        ...(this.company?.near ?? []).map((w) => ({
+          x: w.x,
+          y: w.y,
+          z: w.z,
+          yaw: w.yaw,
+          pitch: w.pitch,
+          braking: w.braking,
+          glow: glowOf(w.car),
+        })),
+      ],
       this.blown > 0,
     );
 
@@ -2640,6 +3035,7 @@ export class Game {
     if (this.settings.map && this.frame % 2 === 0) {
       this.minimap.draw(this.target.x, this.target.z, this.target.yaw, car.speed, {
         ...this.racing.nearby(),
+        drivers: this.drivers(),
         works: this.world.works.pieces,
       });
     }

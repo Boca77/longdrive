@@ -1,0 +1,32 @@
+[Unit]
+Description=Cruisetta relay, which tells the drivers where the others are
+After=network.target
+
+[Service]
+ExecStart=/usr/bin/node --max-old-space-size=48 --max-semi-space-size=1 /opt/cruisetta/relay.mjs
+Environment=NODE_ENV=production PORT=8787 ORIGINS=https://cruisetta.nibiru-x.com
+Restart=always
+RestartSec=3
+DynamicUser=yes
+
+# The box belongs to its scripts first. The game gives way to them, and goes first if memory runs out.
+MemoryHigh=80M
+MemoryMax=110M
+MemorySwapMax=64M
+CPUWeight=20
+Nice=10
+OOMScoreAdjust=800
+TasksMax=32
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectControlGroups=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+CapabilityBoundingSet=
+
+[Install]
+WantedBy=multi-user.target

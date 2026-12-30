@@ -3,16 +3,17 @@ import { defineConfig } from 'vitest/config';
 import { picker } from './tools/picker/serve.ts';
 
 /**
- * Link previews need the picture's full address. Netlify says what the site's main one is while
- * building, so this follows a change of domain by itself.
+ * Link previews need the picture's full address: `SITE`, if it is given. Netlify says what the site's main one is
+ * while building, so there it follows a change of domain by itself.
  */
 const site: Plugin = {
   name: 'site-address',
   transformIndexHtml: {
     order: 'pre',
     handler: (html) => {
-      const { NETLIFY, URL: address } = process.env;
-      return html.replaceAll('%SITE%', NETLIFY && address ? `${address.replace(/\/$/, '')}/` : './');
+      const { NETLIFY, URL: main, SITE } = process.env;
+      const address = SITE ?? (NETLIFY && main);
+      return html.replaceAll('%SITE%', address ? `${address.replace(/\/$/, '')}/` : './');
     },
   },
 };
@@ -43,6 +44,8 @@ export default defineConfig({
   // Relative URLs let the build run from any folder or static host.
   base: './',
   plugins: [site, early, picker],
+  // With `VITE_ONLINE=1`, a relay on this machine (`npm run relay`) brings other drivers in.
+  server: { proxy: { '/ws': { target: 'ws://127.0.0.1:8787', ws: true } } },
   worker: { format: 'es' },
   build: {
     target: 'es2022',

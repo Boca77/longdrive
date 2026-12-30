@@ -74,6 +74,9 @@ const makeWheel = (): WheelState => ({
 /** Wear at which it catches fire. */
 export const BURNING = 0.8;
 
+/** How many times firmer the tyres are front and rear when it goes fast. */
+const FIRM = [3, 3.3] as const;
+
 /** Saturating tyre curve: linear at small slip, peaks, then falls off gently so slides hold. */
 const tyre = (slip: number, stiffness: number, shape: number): number =>
   Math.sin(shape * Math.atan(stiffness * slip));
@@ -290,22 +293,27 @@ export class Car {
     const hold = this.spec.stability * (1 - 0.8 * this.loose) * (1 - shaken) * (1 - drifting);
 
     // --- Steering: speed-sensitive, with the wheels self-aligning into a slide ---
-    const maxSteer = (0.66 * this.spec.steering) / (1 + Math.pow(speed / 17, 1.35));
+    const base = this.spec.front + this.spec.rear;
+    /** Tyres take a firmer hold the faster it goes, or the nose would dart in and the tail wag after it. */
+    const firmness = smoothstep(6, 26, speed);
+    // All the way over is as tight as the front tyres can follow, and little more: beyond that they only scrub.
+    const tightest = (base * Math.max(muFront, 0.3) * G) / Math.max(vf * vf, 1) + 0.05;
+    const maxSteer = this.spec.steering * Math.min(0.66 / (1 + Math.pow(speed / 17, 1.35)), tightest);
     let target = clamp(input.steer, -1, 1) * maxSteer;
     if (vf > 4) {
       const slide = Math.atan2(vr, vf);
-      const assist = smoothstep(4, 11, vf) * 0.72 * (1 - shaken);
+      const caught = lerp(0.5, 0.72, smoothstep(0.08, 0.25, Math.abs(slide)));
+      const assist = smoothstep(4, 11, vf) * caught * (1 - shaken);
       target += clamp(slide, -0.75, 0.75) * assist;
     }
     target = clamp(target, -0.72, 0.72);
-    const rate = Math.abs(target) > Math.abs(this.steerAngle) ? 12 : 15;
+    const rate = Math.abs(target) > Math.abs(this.steerAngle) ? lerp(22, 16, firmness) : 22;
     this.steerAngle = damp(this.steerAngle, target, rate, dt);
 
     // --- Drivetrain ---
     const drive = this.powertrain(throttle, vf, dt);
 
     // --- Axle loads with longitudinal transfer ---
-    const base = this.spec.front + this.spec.rear;
     const transfer = clamp((this.spec.mass * this.accelForward * this.spec.cgHeight) / base, -3200, 3200);
     const weight = this.spec.mass * G;
     const loadFront = Math.max(600, (weight * this.spec.rear) / base - transfer);
@@ -344,10 +352,10 @@ export class Car {
     // Friction circle, softened so power oversteer is a slide and never a spin.
     const roomFront = Math.sqrt(Math.max(0.12, 1 - 0.8 * (fxFront / (maxFront + 1)) ** 2));
     const roomRear = Math.sqrt(Math.max(0.3, 1 - 0.72 * (fxRear / (maxRear + 1)) ** 2));
-    const fyFront = -maxFront * roomFront * tyre(alphaFront, 9.5, 1.42);
+    const fyFront = -maxFront * roomFront * tyre(alphaFront, 9.5 * lerp(1, FIRM[0], firmness), 1.42);
     // The further the tail steps out, the harder it is pulled back.
     const dig = 1 + 0.45 * hold * smoothstep(0.08, 0.3, Math.abs(alphaRear));
-    const fyRear = -maxRear * roomRear * dig * tyre(alphaRear, 11.5, 1.36);
+    const fyRear = -maxRear * roomRear * dig * tyre(alphaRear, 11.5 * lerp(1, FIRM[1], firmness), 1.36);
 
     // --- Accelerations in the car frame ---
     const cs = Math.cos(this.steerAngle);
@@ -362,14 +370,16 @@ export class Car {
       ay -= G * Math.sin(this.roll) * contact * 0.6;
     }
     const torque = this.spec.front * (fyFront * cs + fxFront * ss) - this.spec.rear * fyRear;
-    let yawAccel = torque / this.spec.yawInertia;
+    // Quicker on its feet in town, where the wheels have a long way to turn.
+    const nimble = 0.4 * (1 - donut) * (1 - this.loose) * (1 - smoothstep(6, 18, speed));
+    let yawAccel = (torque / this.spec.yawInertia) * (1 + nimble);
     // A little yaw damping makes catching a slide feel natural on a keyboard.
     const slide = Math.atan2(vr, absVf);
     yawAccel -= this.yawRate * (0.55 + 0.9 * smoothstep(0.35, 1.0, Math.abs(slide)));
     if (contacts && vf > 0) {
       // At speed the nose follows the path of the car, which keeps the tail from wagging.
       const path = ay / Math.max(vf, 5);
-      yawAccel -= (this.yawRate - path) * 3.5 * hold * smoothstep(8, 28, vf) * contact;
+      yawAccel -= (this.yawRate - path) * 6.5 * hold * smoothstep(8, 28, vf) * contact;
       // Turns the nose back towards where the car is going, before a slide can become a spin. On the
       // handbrake it steps in later.
       const free = lerp(0.07, 0.36, this.loose);
@@ -407,9 +417,9 @@ export class Car {
     let nyaw = this.yawRate + yawAccel * dt;
     if (contacts > 1 && dyn < 1) {
       // No tighter than the tyres can follow.
-      const tightest = (0.8 * muFront * G) / Math.max(Math.abs(vf), 1);
-      const kinematicYaw = clamp((vf * Math.tan(this.steerAngle)) / base, -tightest, tightest);
-      const settle = 1 - Math.exp(-14 * dt);
+      const most = (0.8 * muFront * G) / Math.max(Math.abs(vf), 1);
+      const kinematicYaw = clamp((vf * Math.tan(this.steerAngle)) / base, -most, most);
+      const settle = 1 - Math.exp(-20 * dt);
       const kvr = lerp(vr, kinematicYaw * this.spec.rear, settle);
       const kyaw = lerp(this.yawRate, kinematicYaw, settle);
       nvr = lerp(kvr, nvr, dyn);
@@ -451,9 +461,11 @@ export class Car {
     vf = this.forward = this.vx * c2 + this.vz * s2;
     this.lateral = -this.vx * s2 + this.vz * c2;
     const moving = smoothstep(2.5, 7, speed);
-    const slipFront = smoothstep(0.13, 0.36, Math.abs(alphaFront)) * moving;
+    // Firmer tyres give way at a smaller angle.
+    const [scrubFront, scrubRear] = FIRM.map((k) => lerp(1, k * 0.7, firmness)) as [number, number];
+    const slipFront = smoothstep(0.13, 0.36, Math.abs(alphaFront) * scrubFront) * moving;
     const slipRear = Math.max(
-      smoothstep(0.12, 0.34, Math.abs(alphaRear)) * moving,
+      smoothstep(0.12, 0.34, Math.abs(alphaRear) * scrubRear) * moving,
       spinning * (throttle > 0.4 ? 0.85 : 0) * (1 - smoothstep(10, 20, speed)),
       handbrakeSlip * 0.95 * (1 - donut),
       donut,
