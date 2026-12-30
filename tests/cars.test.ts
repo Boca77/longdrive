@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { Box3, type BufferGeometry, Vector3 } from 'three';
@@ -173,7 +173,7 @@ describe.each(CAR_IDS)('the %s', (id) => {
   });
 });
 
-describe.each(CAR_IDS.filter((id) => id !== 'mulo'))('the model of the %s', (id) => {
+describe.each(CAR_IDS.filter((id) => existsSync(`src/render/car/${id}.car`)))('the model of the %s', (id) => {
   const scan = carve(new Uint8Array(gunzipSync(readFileSync(`src/render/car/${id}.car`))));
   const parts = [
     ...PARTS.map((k) => [k, scan[k]] as const),

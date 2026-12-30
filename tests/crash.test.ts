@@ -133,7 +133,8 @@ describe('a crash', () => {
       }
     }
     expect(over).toBeGreaterThan(5);
-    expect(over).toBeLessThan(18);
+    // Not every time, though.
+    expect(over).toBeLessThan(CAR_IDS.length * 3);
   });
 
   it('is worse the faster it was', () => {

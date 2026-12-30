@@ -4,7 +4,7 @@ import { Router } from '../src/life/routes';
 import { COURSES } from '../src/race/courses';
 import { Track } from '../src/race/track';
 import { Car, FIXED_DT } from '../src/vehicle/car';
-import { CAR_IDS, CARS } from '../src/vehicle/specs';
+import { CAR_IDS, type CarId, CARS } from '../src/vehicle/specs';
 import { GARAGE, toWorld, workshopPose } from '../src/world/landmarks';
 import { World } from '../src/world/world';
 
@@ -12,6 +12,9 @@ const world = World.create();
 const { workshops } = world.sites;
 const router = new Router(buildLanes(world));
 const starts = COURSES.map((c) => new Track(c, router).at(12));
+
+/** Seconds of gentle gas to the workbench, for those that take their time. */
+const LONGER: Partial<Record<CarId, number>> = { cicala: 3.4, pulce: 3.6, lumaca: 3.8 };
 
 describe('the workshops', () => {
   it('stand in every part of the map', () => {
@@ -61,7 +64,7 @@ describe('the workshops', () => {
       // Into the bay, nose first, as far as the workbench.
       const door = toWorld(place, (GARAGE.door.x0 + GARAGE.door.x1) / 2, 5.5);
       car.place({ ...door, yaw: place.angle - Math.PI / 2 }, world);
-      drive(id === 'cicala' ? 3.4 : 2.2, 0.35);
+      drive(LONGER[id] ?? 2.2, 0.35);
       drive(1.5, 0);
       const c = Math.cos(place.angle);
       const s = Math.sin(place.angle);

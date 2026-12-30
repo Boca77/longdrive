@@ -167,6 +167,14 @@ body.pad :is(button, select, input):focus {
   opacity: 0;
 }
 
+/* Drives along as the world is put together. */
+#loading-car {
+  width: clamp(110px, 15cqw, 190px);
+  margin-bottom: calc(clamp(20px, 3.4cqw, 40px) * -1 - 1px);
+  transform: translateX(calc((100cqw - var(--safe-l) - var(--safe-r) - 100%) * var(--share, 0)));
+  transition: transform 0.4s ease-out;
+}
+
 .road {
   height: 30px;
   background: var(--ink);
@@ -196,7 +204,9 @@ body.pad :is(button, select, input):focus {
   display: flex;
   flex-direction: column;
   padding: var(--safe-t) 0 0;
-  background: linear-gradient(to bottom, rgb(42 31 51 / 0.5), transparent 46%);
+  background:
+    linear-gradient(to bottom, rgb(42 31 51 / 0.55), transparent 44%),
+    linear-gradient(to right, rgb(42 31 51 / 0.45), transparent 52%);
 }
 
 #title > :is(.wordmark, .lede) {
@@ -258,16 +268,8 @@ body.pad :is(button, select, input):focus {
   align-items: end;
   gap: clamp(10px, 2.2cqh, 20px) clamp(14px, 1.8cqw, 28px);
   margin-top: auto;
-  padding: clamp(22px, 4cqh, 36px) var(--safe-r) var(--safe-b) var(--safe-l);
-  background: var(--panel);
-}
-
-#start::before {
-  content: '';
-  position: absolute;
-  inset: 8px 0 auto;
-  height: 4px;
-  background: repeating-linear-gradient(90deg, var(--sun) 0 34px, transparent 34px 62px);
+  padding: clamp(14px, 2.6cqh, 24px) var(--safe-r) var(--safe-b) var(--safe-l);
+  background: linear-gradient(to top, rgb(42 31 51 / 0.96) 55%, rgb(42 31 51 / 0.86));
 }
 
 /* What the choices are is plain to see; these are for those who cannot. */
@@ -280,16 +282,26 @@ body.pad :is(button, select, input):focus {
   clip-path: inset(50%);
 }
 
+/* All of them on one road, from edge to edge of the page. */
 .cars {
+  --road: 58px;
   grid-column: 1 / -1;
+  position: relative;
   display: flex;
-  overflow: hidden;
-  border-radius: var(--round);
-  background: rgb(255 243 223 / 0.12);
+  gap: 4px;
+  margin-inline: calc(var(--safe-l) * -1) calc(var(--safe-r) * -1);
+  padding-inline: var(--safe-l) var(--safe-r);
+  overflow: auto hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+  background: repeating-linear-gradient(90deg, var(--sun) 0 34px, transparent 34px 62px) 0 var(--road) / 100%
+    3px no-repeat;
 }
 
 .cars label {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
+  min-width: 98px;
 }
 
 .picks {
@@ -352,23 +364,70 @@ body.pad :is(button, select, input):focus {
 
 .cars span {
   display: grid;
-  place-items: center;
-  height: 48px;
-  padding-inline: 10px;
-  font-size: 21px;
+  justify-items: center;
+  align-content: end;
+  gap: 7px;
+  height: 92px;
+  padding: 6px 6px 5px;
+  font-size: 19px;
+  line-height: 1.1;
   white-space: nowrap;
   border-radius: var(--round);
   transition: background-color 0.15s;
 }
 
+/* The road runs under the wheels. */
+.cars svg {
+  position: absolute;
+  bottom: calc(92px - var(--road) - 1px);
+  width: 96px;
+  fill: rgb(255 243 223 / 0.72);
+  transition:
+    fill 0.15s,
+    transform 0.25s cubic-bezier(0.2, 0.8, 0.3, 1);
+}
+
+:is(.cars, #loading-car) circle {
+  fill: var(--rim, #6d6170);
+  stroke: var(--tyre, #17101d);
+}
+
+#loading-car svg {
+  display: block;
+  fill: var(--poppy);
+  --rim: var(--paper);
+  --tyre: var(--ink);
+}
+
 .cars label:hover span {
-  background: rgb(255 243 223 / 0.12);
+  background: rgb(255 243 223 / 0.1);
+}
+
+.cars label:hover svg {
+  fill: var(--paper);
 }
 
 .cars input:checked + span {
   background: var(--paper);
   color: var(--ink);
   font-weight: 600;
+}
+
+.cars input:checked + span svg {
+  --rim: #cfc6b8;
+  fill: var(--paint);
+  transform: scale(1.08);
+  transform-origin: 50% 100%;
+}
+
+/* The road goes on in front of the one that is chosen. */
+.cars input:checked + span::after {
+  content: '';
+  position: absolute;
+  inset: var(--road) 10px auto;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--ink);
 }
 
 .paints span {
@@ -389,7 +448,7 @@ body.pad :is(button, select, input):focus {
 .cars input:focus-visible + span,
 body.pad .cars input:focus + span {
   outline: 3px solid var(--sun);
-  outline-offset: -3px;
+  outline-offset: -4px;
 }
 
 .paints input:focus-visible + span,
@@ -459,6 +518,7 @@ body.pad .paints input:focus + span {
   display: flex;
   flex-wrap: wrap;
   gap: 0 18px;
+  line-height: 1.2;
   font-variant-numeric: tabular-nums;
 }
 
@@ -476,19 +536,130 @@ body.pad .paints input:focus + span {
   grid-column: 3;
   grid-row: 3;
   min-height: 56px;
-  min-width: 170px;
+  min-width: 190px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
   font-size: 32px;
   font-weight: 600;
   font-style: italic;
   line-height: 1;
 }
 
+#drive svg {
+  width: 0.95em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 3;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: transform 0.2s;
+}
+
+#drive:hover svg {
+  transform: translateX(4px);
+}
+
+/* With room to spare, what there is to say about the car stands beside it, and the rest is one row. */
+@container stage (min-width: 1000px) and (min-height: 600px) {
+  .wordmark {
+    font-size: clamp(64px, min(11cqw, 17cqh), 170px);
+  }
+
+  #start {
+    grid-template-columns: auto 1fr auto auto;
+  }
+
+  .picks {
+    grid-column: 1;
+  }
+
+  .paints {
+    grid-column: 3;
+    grid-row: 2;
+  }
+
+  #drive {
+    grid-column: 4;
+    grid-row: 2;
+  }
+
+  #card {
+    position: absolute;
+    grid-area: auto;
+    left: var(--safe-l);
+    bottom: calc(100% + clamp(12px, 2.4cqh, 24px));
+    gap: 0;
+    width: 330px;
+    padding: 14px 18px 14px;
+    border-radius: 16px;
+    background: rgb(42 31 51 / 0.72);
+    backdrop-filter: blur(10px);
+    grid-template-columns: 1fr;
+  }
+
+  #card h2 {
+    font-size: 40px;
+  }
+
+  #card-kind {
+    margin-top: 2px;
+    line-height: 1.2;
+  }
+
+  /* One line for each, its name before the bar. */
+  #card-bars {
+    grid-template-columns: auto 1fr;
+    align-items: center;
+    gap: 5px 14px;
+    margin-block: 12px;
+    font-size: 17px;
+  }
+
+  #card-bars :is(dt, dd) {
+    grid-row: auto;
+  }
+
+  #card-bars dd {
+    height: 7px;
+  }
+
+  #card-facts {
+    justify-content: space-between;
+    gap: 0 10px;
+    padding-top: 9px;
+    border-top: 1px solid var(--line);
+    font-size: 17px;
+  }
+
+  #card-credit {
+    margin-top: 6px;
+    line-height: 1.25;
+  }
+}
+
 /* --- Driving ------------------------------------------------------------- */
 
 #hud {
   /* The map on the left and the dial on the right are the same size. */
-  --dial: clamp(120px, 15cqw, 176px);
+  --dial: clamp(128px, 16cqw, 204px);
   text-shadow: 0 1px 10px rgb(42 31 51 / 0.55);
+}
+
+/* Lets the dials stand out from a bright road. */
+#hud::before {
+  content: '';
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(var(--dial) * 1.5);
+  background:
+    radial-gradient(closest-side at 0 100%, rgb(42 31 51 / 0.42), transparent) left / 40% 100% no-repeat,
+    radial-gradient(closest-side at 100% 100%, rgb(42 31 51 / 0.42), transparent) right / 40% 100% no-repeat;
+}
+
+body.touch #hud::before {
+  display: none;
 }
 
 #open-map {
@@ -498,7 +669,9 @@ body.pad .paints input:focus + span {
   width: var(--dial);
   padding: 0;
   border-radius: 50%;
-  box-shadow: 0 0 0 4px rgb(255 243 223 / 0.92);
+  box-shadow:
+    0 0 0 3px var(--paper),
+    0 0 0 9px rgb(42 31 51 / 0.62);
   pointer-events: auto;
 }
 
@@ -507,6 +680,23 @@ body.pad .paints input:focus + span {
   width: 100%;
   height: auto;
   border-radius: 50%;
+}
+
+/* It never turns, so that is always there. */
+#north {
+  position: absolute;
+  top: -13px;
+  left: calc(50% - 12px);
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--ink);
+  color: var(--sun);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 24px;
+  text-align: center;
+  text-shadow: none;
 }
 
 /* Says that there is more of it. */
@@ -529,10 +719,35 @@ body.pad .paints input:focus + span {
   left: var(--safe-l);
   top: var(--safe-t);
   display: grid;
-  gap: 2px;
-  font-size: 22px;
+  gap: 3px;
+  min-width: 168px;
+  padding: 11px 18px 14px 16px;
+  border-radius: var(--round);
+  background: rgb(42 31 51 / 0.72);
+  text-shadow: none;
+  font-size: 19px;
   line-height: 1.05;
   font-variant-numeric: tabular-nums;
+}
+
+/* How much of it is done. */
+#race-done {
+  position: relative;
+  height: 5px;
+  margin-top: 7px;
+  overflow: hidden;
+  border-radius: 3px;
+  background: rgb(255 243 223 / 0.18);
+}
+
+#race-done::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: 3px;
+  background: var(--sun);
+  transform: translateX(calc((var(--fill, 0) - 1) * 100%));
+  transition: transform 0.35s;
 }
 
 #race-place {
@@ -544,13 +759,14 @@ body.pad .paints input:focus + span {
 
 #race-time {
   font-size: 30px;
+  color: var(--sun);
 }
 
 /* Races between people: everybody by name, below the driver's own place. */
 #standings {
   position: absolute;
   left: var(--safe-l);
-  top: calc(var(--safe-t) + 122px);
+  top: calc(var(--safe-t) + 146px);
   display: grid;
   grid-template-columns: auto fit-content(13ch) auto;
   gap: 4px 12px;
@@ -892,28 +1108,40 @@ body.pad .paints input:focus + span {
   width: var(--dial);
   height: var(--dial);
   border-radius: 50%;
-  background: rgb(42 31 51 / 0.62);
+  background: radial-gradient(circle, rgb(42 31 51 / 0.86) 52%, rgb(42 31 51 / 0.62));
   text-align: center;
   text-shadow: none;
   font-variant-numeric: tabular-nums;
 }
 
-#speedo svg {
+#speedo > svg:not(.lamp) {
   position: absolute;
   inset: 0;
   fill: none;
-  stroke-width: 11;
+  stroke-width: 10;
+  stroke-linecap: round;
 }
 
 #speedo .track {
   stroke: rgb(255 243 223 / 0.16);
 }
 
-#speedo .ticks {
-  stroke: rgb(255 243 223 / 0.5);
-  stroke-width: 8;
-  /* Eleven marks, the first and the last at the ends. */
-  stroke-dasharray: 0.8 9.12;
+#scale path {
+  stroke: rgb(255 243 223 / 0.4);
+  stroke-width: 2;
+}
+
+#scale .whole {
+  stroke: var(--paper);
+  stroke-width: 3;
+}
+
+#scale text {
+  fill: rgb(255 243 223 / 0.72);
+  stroke: none;
+  font-size: 13px;
+  text-anchor: middle;
+  dominant-baseline: central;
 }
 
 #speedo .red {
@@ -924,12 +1152,17 @@ body.pad .paints input:focus + span {
 
 #revs {
   stroke: var(--sun);
-  stroke-dasharray: 100;
+  stroke-dasharray: 100 200;
   stroke-dashoffset: 100;
 }
 
-#revs.hot {
+/* Time to change up. */
+#speedo.hot #revs {
   stroke: #ff7a52;
+}
+
+#speedo.hot #gear {
+  background: #ff7a52;
 }
 
 #speedo span {
@@ -939,8 +1172,8 @@ body.pad .paints input:focus + span {
 }
 
 #speed {
-  top: 31%;
-  font-size: calc(var(--dial) * 0.33);
+  top: 34%;
+  font-size: calc(var(--dial) * 0.31);
   font-weight: 600;
   font-style: italic;
   letter-spacing: -0.02em;
@@ -949,15 +1182,44 @@ body.pad .paints input:focus + span {
 }
 
 #unit {
-  top: 62%;
-  font-size: calc(var(--dial) * 0.11);
+  top: 63%;
+  font-size: calc(var(--dial) * 0.092);
+  opacity: 0.8;
 }
 
-#gear {
-  bottom: 5%;
-  font-size: calc(var(--dial) * 0.17);
+#speedo #gear {
+  inset: auto 39% 5%;
+  padding-block: 0.08em 0.12em;
+  border-radius: 7px;
+  background: var(--sun);
+  color: var(--ink);
+  font-size: calc(var(--dial) * 0.14);
   font-weight: 600;
-  color: var(--sun);
+}
+
+/* Lights for what is on, either side of the gear. */
+.lamp {
+  position: absolute;
+  bottom: 11%;
+  left: 24%;
+  width: 13%;
+  fill: none;
+  stroke: rgb(255 243 223 / 0.2);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#lamp-drift {
+  left: 63%;
+}
+
+#lamp-hand.on {
+  stroke: #ff7a52;
+}
+
+#lamp-drift.on {
+  stroke: var(--sun);
 }
 
 /* --- Arriving, and the radio ---------------------------------------------- */
@@ -1004,7 +1266,7 @@ body.pad .paints input:focus + span {
 
 #tune {
   position: absolute;
-  top: calc(var(--safe-t) + 58px);
+  top: calc(var(--safe-t) + 66px);
   right: var(--safe-r);
   display: grid;
   max-width: 40cqw;
@@ -1071,7 +1333,9 @@ body.pad .paints input:focus + span {
   right: var(--safe-r);
   bottom: calc(var(--safe-b) + var(--dial) + 14px);
   display: flex;
-  gap: 6px;
+  justify-content: center;
+  gap: 2px;
+  min-width: var(--dial);
   pointer-events: auto;
 }
 
@@ -1197,6 +1461,37 @@ body.touch.tilting #cruise {
   display: flex;
   gap: 10px;
   pointer-events: auto;
+}
+
+/* On the road they are one bar, with the key for each of them below. */
+#hud .corner {
+  gap: 2px;
+  padding: 4px;
+  border-radius: 28px;
+  background: var(--glass);
+  text-shadow: none;
+}
+
+#hud .corner button {
+  position: relative;
+  background: none;
+}
+
+#hud .corner button:hover {
+  background: rgb(255 243 223 / 0.18);
+}
+
+body:not(.touch, .pad) #hud .corner button::after {
+  content: attr(data-key);
+  position: absolute;
+  inset: auto 0 1px;
+  font-size: 12px;
+  line-height: 1;
+  opacity: 0.75;
+}
+
+body:not(.touch, .pad) #hud .corner .round {
+  padding: 8px 12px 16px;
 }
 
 .round {
@@ -1333,6 +1628,10 @@ body.touch #hud {
   --dial: 104px;
 }
 
+body.touch :is(#scale text, #scale path:not(.whole), #north) {
+  display: none;
+}
+
 body.touch #open-map {
   bottom: auto;
   top: var(--safe-t);
@@ -1405,6 +1704,8 @@ body.touch #point button {
 
 body.touch #race {
   left: calc(var(--safe-l) + 120px);
+  min-width: 0;
+  padding: 6px 12px 9px;
   font-size: 17px;
 }
 
@@ -2354,16 +2655,46 @@ kbd {
   }
 }
 
+/* A big one has room for bigger cars. */
+@container stage (min-width: 1500px) and (min-height: 760px) {
+  .cars {
+    --road: 74px;
+  }
+
+  .cars span {
+    height: 112px;
+    font-size: 21px;
+  }
+
+  .cars svg {
+    bottom: calc(112px - var(--road) - 1px);
+    width: 132px;
+  }
+}
+
 /* A small window or a phone: the numbers give way first, then the bars. */
 @container stage (max-width: 900px) or (max-height: 480px) {
   .wordmark {
     font-size: clamp(52px, 19cqh, 100px);
   }
 
+  .cars {
+    --road: 35px;
+  }
+
   .cars span {
-    height: 44px;
-    padding-inline: 8px;
-    font-size: 19px;
+    height: 58px;
+    padding: 3px 4px 2px;
+    font-size: 16px;
+  }
+
+  .cars label {
+    min-width: 74px;
+  }
+
+  .cars svg {
+    bottom: calc(58px - var(--road) - 1px);
+    width: 76px;
   }
 
   .picks select {
@@ -2401,8 +2732,9 @@ kbd {
   }
 
   #drive {
-    min-width: 116px;
+    min-width: 124px;
     min-height: 48px;
+    gap: 8px;
     padding-inline: 18px;
     font-size: 27px;
   }
@@ -2550,15 +2882,6 @@ kbd {
   #start > * {
     grid-column: 1;
     grid-row: auto;
-  }
-
-  .cars {
-    flex-wrap: wrap;
-  }
-
-  /* Two rows of three. */
-  .cars label {
-    flex-basis: 30%;
   }
 
   #card-kind {

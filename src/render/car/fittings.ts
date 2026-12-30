@@ -18,7 +18,7 @@ import {
 import { type GeoBuilder, type P3, rgb, shade } from '../geo';
 import { type CarParts, type Count, gridded, pane, SIDES, stripe } from './body';
 import { BLACK, CHROME, CREAM } from './design';
-import { across, cabin, cabinAcross, D, deck, flank, roof } from './shape';
+import { across, cabin, cabinAcross, D, deck, flank, roof, skin } from './shape';
 
 const LEATHER = rgb(0x9a5a3c);
 
@@ -435,6 +435,227 @@ function skyline(c: CarParts, n: Count): void {
   );
 }
 
+/** The great flat tail of a turbo, with a rubber edge and a grille in it. */
+function falco({ paint, trim }: CarParts, n: Count): void {
+  const dark = shade(BLACK, 1.1);
+  const [front, back, half] = [-1.32, -2.06, 0.66];
+  const cols = n(20, 8);
+  /** The top of it: narrower where it leaves the body, and turned up all round the edge. */
+  const at = (i: number, j: number, under: number): P3 => {
+    const t = i / 6;
+    const q = lerp(-1, 1, j / cols);
+    const x = lerp(front, back + 0.1 * q * q, t);
+    const y = lerp(0.925, 0.945, t) + 0.05 * Math.max(0, t - 0.55) ** 2 * 5 + 0.03 * q ** 6;
+    return [x, y - under * Math.min(1, t * 3), q * lerp(half * 0.86, half, t)];
+  };
+  gridded(paint, 7, cols + 1, (i, j) => at(i, j, 0), [1, 1, 1]);
+  gridded(paint, 7, cols + 1, (i, j) => at(6 - i, j, 0.035), [1, 1, 1]);
+  bar(
+    trim,
+    [
+      ...steps(0, 6, 5).map((i) => at(i, 0, 0.016)),
+      ...steps(1, cols - 1, cols - 2).map((j) => at(6, j, 0.016)),
+      ...steps(6, 0, 5).map((i) => at(i, cols, 0.016)),
+    ],
+    0.026,
+    dark,
+    n(8, 5),
+  );
+  // It stands on a pedestal over the engine.
+  roundBox(paint, -1.86, 0.72, -0.44, -1.36, 0.92, 0.44, 0.05, [1, 1, 1], 2);
+  roundBox(trim, -1.78, 0.928, -0.4, -1.42, 0.944, 0.4, 0.006, shade(BLACK, 0.8), 1);
+  for (const x of steps(-1.75, -1.45, 7))
+    roundBox(trim, x - 0.008, 0.94, -0.39, x + 0.008, 0.952, 0.39, 0.003, dark, 1);
+  for (const s of SIDES) {
+    // Its name in a band along the sills, and stone guards ahead of the hips.
+    ribbon(
+      trim,
+      steps(D.axleR + D.archR + 0.1, D.axleF - D.archR - 0.1, n(16, 6)).map((x) => flank(x, 0.3, s)),
+      0.05,
+      dark,
+      0.004,
+    );
+    pane(
+      trim,
+      (x, y) => flank(x, y, s, 0.004),
+      () => [D.axleR + D.archR + 0.015, D.axleR + D.archR + 0.1],
+      0.38,
+      0.62,
+      0.03,
+      dark,
+      n(4, 2),
+      n(5, 3),
+    );
+  }
+}
+
+/** Lamps for the night stage, a wing over the back window, and air for the turbo. */
+function lupo(c: CarParts, n: Count): void {
+  const { paint, trim } = c;
+  const dark = shade(BLACK, 1.1);
+  // Four lamps on a bar before the grille.
+  const x = D.nose + 0.1;
+  bar(
+    trim,
+    steps(-0.56, 0.56, 8).map((z) => [x - 0.05 - 0.05 * z * z, 0.525, z]),
+    0.014,
+    dark,
+    6,
+  );
+  for (const z of [-0.45, -0.16, 0.16, 0.45]) spot(c, [x + 0.02 - 0.05 * z * z, 0.615, z], 0.088, n);
+  // Louvres either side of the bulge in the bonnet.
+  for (const s of SIDES)
+    for (const at of steps(1.15, 1.5, 6))
+      ribbon(
+        trim,
+        steps(0.3, 0.5, 4).map((z) => deck(at, s * z)),
+        0.026,
+        shade(BLACK, 0.7),
+        0.003,
+      );
+  // A wing over the back window, standing up a little.
+  const cols = n(16, 6);
+  const wing = (i: number, j: number): P3 => {
+    const q = lerp(-1, 1, j / cols);
+    const [a, b] = (
+      [
+        [-1.3, 0.004],
+        [-1.45, 0.012],
+        [-1.6, 0.03],
+        [-1.6, 0.005],
+        [-1.44, -0.03],
+      ] as const
+    )[i]!;
+    return [a + 0.05 * q * q, roof(-1.3, q * 0.5).p[1] + b, q * 0.53];
+  };
+  gridded(paint, 5, cols + 1, wing, [1, 1, 1]);
+  // Three bands along the sides, as on every one that won something.
+  for (const s of SIDES)
+    for (const [k, color] of [rgb(0x1f3f86), rgb(0x4aa3d8), rgb(0xc8362b)].entries())
+      sheet(
+        trim,
+        2,
+        n(30, 8) + 1,
+        (i, j) =>
+          flank(
+            lerp(D.axleR + D.archR + 0.1, D.axleF - D.archR - 0.1, j / n(30, 8)),
+            0.42 + k * 0.05 + i * 0.045,
+            s,
+            0.004,
+          ),
+        color,
+      );
+}
+
+/** Bright whiskers and a little shield at the front, slots for the engine behind, and a holiday on the roof. */
+function pulce({ trim }: CarParts): void {
+  for (const s of SIDES)
+    bar(
+      trim,
+      steps(0.04, 0.3, 6).map((z) => across(s * z, 0.56 + 0.02 * z, true, 0.006).p),
+      (t) => 0.009 - 0.005 * t,
+      CHROME,
+      6,
+    );
+  // A spear of chrome down the middle of the bonnet.
+  bar(
+    trim,
+    steps(D.cabin.front[0] + 0.12, D.nose - 0.24, 8).map((x) => deck(x, 0, 0.004).p),
+    0.007,
+    CHROME,
+    5,
+  );
+  for (const s of SIDES)
+    for (let i = 0; i < 6; i++)
+      ribbon(
+        trim,
+        steps(0.08, 0.34, 5).map((z) => across(s * z, 0.7 - i * 0.021, false)),
+        0.009,
+        shade(BLACK, 0.8),
+        0.003,
+      );
+  const top = rack(trim, -0.76, 0.02, 0.34, 0.07, 5);
+  suitcase(trim, -0.4, top(-0.4) + 0.012, 0, 0.56, 0.16, 0.42);
+  suitcase(trim, -0.42, top(-0.4) + 0.18, 0.03, 0.42, 0.11, 0.3, rgb(0x3f6f8c));
+}
+
+/** A bright line round the waist, a big badge, a roof rack, and boards for a coast that is a long way off. */
+function lumaca({ trim }: CarParts, n: Count): void {
+  // The badge between the lamps.
+  const badge = across(0, 0.9, true, 0.004);
+  torus(trim, badge.p, badge.n, 0.145, 0.013, CREAM, n(28, 12), 6);
+  for (const s of SIDES)
+    bar(
+      trim,
+      [
+        [0.02, -0.1],
+        [0.055, 0.0],
+        [0.1, 0.09],
+      ].map(([z, y]) => across(s * z!, 0.9 + y!, true, 0.008).p),
+      0.011,
+      CREAM,
+      6,
+    );
+  // Where the two colours meet.
+  for (const s of SIDES)
+    bar(
+      trim,
+      steps(0, 1.9, n(40, 14)).map((u) => skin(u, -0.02, s, 0.004).p),
+      0.011,
+      CHROME,
+      n(6, 4),
+    );
+  // The split in the windscreen.
+  bar(
+    trim,
+    steps(0.06, 0.93, 5).map((t) => cabin(2, t, 1, 0.006).p),
+    0.017,
+    CREAM,
+    6,
+  );
+  // Air for the engine, high up behind.
+  for (const s of SIDES)
+    for (const x of steps(-1.85, -1.55, 6))
+      ribbon(
+        trim,
+        steps(0.88, 1.03, 3).map((y) => flank(x, y, s)),
+        0.018,
+        shade(BLACK, 0.9),
+        0.003,
+      );
+  const top = rack(trim, -1.5, 0.5, 0.5, 0.1, 8);
+  // Two boards, pointed at both ends.
+  const board = (z: number, long: number, color: ReturnType<typeof rgb>, up: number): void => {
+    for (const under of [0, 1])
+      gridded(
+        trim,
+        9,
+        n(24, 10) + 1,
+        (i, j) => {
+          const t = lerp(-1, 1, j / n(24, 10));
+          const q = lerp(-1, 1, (under ? 8 - i : i) / 8);
+          const w = 0.235 * Math.max(0, 1 - Math.abs(t) ** 2.6) ** 0.6;
+          const y = top(-0.5) + 0.03 + up + 0.09 * Math.max(0, t) ** 4 + (under ? 0 : 0.045 * (1 - q * q));
+          return [-0.5 + t * long, y, z + q * w];
+        },
+        color,
+      );
+    bar(
+      trim,
+      steps(-0.94, 0.94, n(14, 6)).map((t) => [
+        -0.5 + t * long,
+        top(-0.5) + 0.077 + up + 0.09 * Math.max(0, t) ** 4,
+        z,
+      ]),
+      0.006,
+      CREAM,
+      5,
+    );
+  };
+  board(-0.24, 1.15, rgb(0x2f8f93), 0);
+  board(0.25, 1.02, rgb(0xe0843a), 0);
+}
+
 const FITTINGS: Record<CarId, ((c: CarParts, n: Count) => void) | null> = {
   rondine,
   cicala,
@@ -442,6 +663,10 @@ const FITTINGS: Record<CarId, ((c: CarParts, n: Count) => void) | null> = {
   mulo,
   colosso: null,
   skyline,
+  falco,
+  lupo,
+  pulce,
+  lumaca,
 };
 
 export function fit(c: CarParts, n: Count): void {

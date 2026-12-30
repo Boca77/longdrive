@@ -5,7 +5,7 @@
     <title>Cruisetta</title>
     <meta
       name="claude:search"
-      content="A relaxed browser driving game. Pick one of six cars, from a small Abarth to a big pick-up, and cruise a big city with towers and suburbs, a ring motorway with cloverleafs and tunnels, a coast road, an old town, fields, a mountain pass, a village in the snow by a frozen lake, and a forest valley with dirt trails to the mountain tops, and a long empty straight to an airfield with big aircraft and a runway for driving flat out, off the end of which a fast car can leap from a pier to an island. Traffic, strollers, cafés and animals keep it lively. Choose the time of day and the weather. On phones it plays in landscape and steers by tilting. No goals or timers unless you want them: a full-screen map leads to ten street races against rival cars and to 28 places to discover. A car radio with four stations of generated music, a horn that people wave back to, flocks of birds and starlings at dusk. Colourful, softly rounded toy-like look in late afternoon light. Also known as: Longdrive, free-roam driving game, chill driving simulator, city cruising."
+      content="A relaxed browser driving game. Pick one of ten cars, from a tiny Zastava to a big pick-up, and cruise a big city with towers and suburbs, a ring motorway with cloverleafs and tunnels, a coast road, an old town, fields, a mountain pass, a village in the snow by a frozen lake, and a forest valley with dirt trails to the mountain tops, and a long empty straight to an airfield with big aircraft and a runway for driving flat out, off the end of which a fast car can leap from a pier to an island. Traffic, strollers, cafés and animals keep it lively. Choose the time of day and the weather. On phones it plays in landscape and steers by tilting. No goals or timers unless you want them: a full-screen map leads to ten street races against rival cars and to 28 places to discover. A car radio with four stations of generated music, a horn that people wave back to, flocks of birds and starlings at dusk. Colourful, softly rounded toy-like look in late afternoon light. Also known as: Longdrive, free-roam driving game, chill driving simulator, city cruising."
     />
     <meta
       name="viewport"
@@ -45,6 +45,7 @@
     <main id="ui" data-mode="loading">
       <section id="loading" aria-live="polite">
         <p class="wordmark">Cruisetta</p>
+        <div id="loading-car" aria-hidden="true"></div>
         <div
           class="road"
           role="progressbar"
@@ -100,19 +101,24 @@
           <fieldset class="paints" id="paints">
             <legend>Paint</legend>
           </fieldset>
-          <button type="button" class="primary" id="drive">Drive</button>
+          <button type="button" class="primary" id="drive">
+            <span>Drive</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h13M12 5l7 7-7 7" /></svg>
+          </button>
         </form>
       </section>
 
       <section id="hud" aria-label="Dashboard" hidden>
         <button type="button" id="open-map" aria-label="Open the map">
           <canvas id="map" width="320" height="320"></canvas>
+          <b id="north" aria-hidden="true">N</b>
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4h7v3H7v4H4zM20 20h-7v-3h4v-4h3z" /></svg>
         </button>
         <div id="race" role="group" aria-label="Race" hidden>
           <p id="race-place"></p>
           <p id="race-time"></p>
           <p id="race-gate"></p>
+          <i id="race-done" aria-hidden="true"></i>
         </div>
         <ol id="standings" aria-label="Who is where" hidden></ol>
         <div id="way" role="group" aria-label="The way" hidden>
@@ -139,7 +145,7 @@
         </div>
         <div id="speedo">
           <svg viewBox="0 0 200 200" aria-hidden="true">
-            <path class="ticks" pathLength="100" d="M52.3 147.7a67.5 67.5 0 1 1 95.4 0" />
+            <g id="scale"></g>
             <path class="track" pathLength="100" d="M37.8 162.2a88 88 0 1 1 124.4 0" />
             <path class="red" pathLength="100" d="M37.8 162.2a88 88 0 1 1 124.4 0" />
             <path id="revs" pathLength="100" d="M37.8 162.2a88 88 0 1 1 124.4 0" />
@@ -147,6 +153,17 @@
           <span id="speed" data-testid="speed">0</span>
           <span id="unit">km/h</span>
           <span id="gear" aria-label="Gear">1</span>
+          <svg id="lamp-hand" class="lamp" viewBox="0 0 24 24" role="img" aria-label="Handbrake is on">
+            <circle cx="12" cy="12" r="7.5" />
+            <path
+              d="M10.2 15.8V8.2h2.4a2.2 2.2 0 0 1 0 4.4h-2.4M3.6 5.4a10.6 10.6 0 0 0 0 13.2M20.4 5.4a10.6 10.6 0 0 1 0 13.2"
+            />
+          </svg>
+          <svg id="lamp-drift" class="lamp" viewBox="0 0 24 24" role="img" aria-label="Perma drift is on">
+            <path
+              d="M7 3.5h10l1.6 5H5.4zM5.4 8.5v3.5h13.2V8.5M7 15c3 1.6-1 3.4 1.5 5.5M15.5 15c3 1.6-1 3.4 1.5 5.5"
+            />
+          </svg>
         </div>
         <div id="cruise" role="group" aria-label="Cruise control">
           <button type="button" id="cruise-less" aria-label="Slower">−</button>
@@ -162,22 +179,29 @@
               <path d="M3 9h5l8-5v16l-8-5H3zM18 8.2a5 5 0 0 1 0 7.6z" />
             </svg>
           </button>
-          <button type="button" class="round" id="btn-live" aria-label="Live radio" aria-pressed="false">
+          <button
+            type="button"
+            class="round"
+            id="btn-live"
+            data-key="L"
+            aria-label="Live radio"
+            aria-pressed="false"
+          >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
                 d="M12 9.4a2.6 2.6 0 0 1 1.2 4.9L14.4 22H9.6l1.2-7.7A2.6 2.6 0 0 1 12 9.4zM7.6 7.6l1.6 1.6a4 4 0 0 0 0 5.6l-1.6 1.6a6.2 6.2 0 0 1 0-8.8zM16.4 7.6a6.2 6.2 0 0 1 0 8.8l-1.6-1.6a4 4 0 0 0 0-5.6zM4.6 4.6l1.6 1.6a8.2 8.2 0 0 0 0 11.6l-1.6 1.6a10.4 10.4 0 0 1 0-14.8zM19.4 4.6a10.4 10.4 0 0 1 0 14.8l-1.6-1.6a8.2 8.2 0 0 0 0-11.6z"
               />
             </svg>
           </button>
-          <button type="button" class="round" id="btn-radio" aria-label="Next radio station">
+          <button type="button" class="round" id="btn-radio" data-key="T" aria-label="Next radio station">
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path d="M9 4.5 20 2v14.2a3.4 3.4 0 1 1-2.4-3.2V7.4l-6.2 1.4v9.9A3.4 3.4 0 1 1 9 15.5z" />
             </svg>
           </button>
-          <button type="button" class="round" id="btn-camera" aria-label="Change camera">
+          <button type="button" class="round" id="btn-camera" data-key="C" aria-label="Change camera">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7h11v10H3zM14 11l7-4v10l-7-4z" /></svg>
           </button>
-          <button type="button" class="round" id="btn-pause" aria-label="Pause">
+          <button type="button" class="round" id="btn-pause" data-key="Esc" aria-label="Pause">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 5h4v14H7zM14 5h4v14h-4z" /></svg>
           </button>
         </div>

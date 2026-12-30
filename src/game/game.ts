@@ -623,7 +623,10 @@ export class Game {
     orbit.panX = wide ? 0.3 : 0;
     orbit.panY = dock + 0.02;
     orbit.distance =
-      this.region.shot(this.settings.spawn).distance * this.rig.size * (1 + 0.9 * Math.max(0, dock - 0.3));
+      this.region.shot(this.settings.spawn).distance *
+      this.rig.size *
+      (wide ? 0.86 : 1) *
+      (1 + 0.9 * Math.max(0, dock - 0.3));
   }
 
   /** A button on the controller. */
@@ -3029,7 +3032,8 @@ export class Game {
   private updateDash(): void {
     const { car } = this;
     const gear = car.reversing && car.forward < 0.5 ? 'R' : String(car.gear);
-    this.ui.dash(Math.abs(car.forward), gear, (car.rpm - 800) / 6000);
+    this.ui.dash(Math.abs(car.forward), gear, car.rpm);
+    this.ui.showLamps(this.input.state.handbrake, this.settings.drift);
     this.ui.showCruise(this.cruise.target);
     if (this.tilting) this.ui.showSteer(this.input.state.steer);
     if (this.settings.map && this.frame % 2 === 0) {

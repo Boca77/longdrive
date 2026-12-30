@@ -998,10 +998,11 @@ function tail(c: CarParts, n: Count): void {
   }
   // Tailpipes, rolled at the tips.
   if (n(100) > 25) {
+    const end = D.tail + (D.tuck ?? 0);
     for (const [y, z] of D.pipes) {
       lathe(
         trim,
-        [D.tail + 0.14, y, z],
+        [end + 0.14, y, z],
         [-1, 0.03, 0],
         [
           [0.03, 0],
@@ -1014,7 +1015,7 @@ function tail(c: CarParts, n: Count): void {
         n(16, 8),
         CHROME,
       );
-      lens(trim, [D.tail, y + 0.003, z], [-1, 0, 0], 0.03, 0.001, shade(BLACK, 0.4), 10, 1);
+      lens(trim, [end, y + 0.003, z], [-1, 0, 0], 0.03, 0.001, shade(BLACK, 0.4), 10, 1);
     }
   }
   if (D.bumpers.rear) bumper(trim, D.bumpers.rear, n);
@@ -1236,9 +1237,12 @@ export function buildInterior(g: GeoBuilder): void {
   buildDriver(g);
 }
 
+/** Cars that nobody wears a helmet in. */
+const UNHURRIED: ReadonlySet<string> = new Set(['mulo', 'pulce', 'lumaca']);
+
 /** Driver: a round helmet or a hat, shoulders, arms on the wheel. */
 export function buildDriver(g: GeoBuilder): void {
-  const racing = D.id !== 'mulo';
+  const racing = !UNHURRIED.has(D.id);
   const suit = rgb(
     {
       rondine: 0xe9e0cf,
@@ -1247,6 +1251,10 @@ export function buildDriver(g: GeoBuilder): void {
       mulo: 0x7f8f5a,
       colosso: 0x4b5a78,
       skyline: 0x3f5f9a,
+      falco: 0xe9e0cf,
+      lupo: 0xc8362b,
+      pulce: 0x5f7f9f,
+      lumaca: 0xd98a4a,
     }[D.id],
   );
   ellipsoid(g, [-0.34, 0.86, -0.35], [0.12, 0.2, 0.19], suit, 14, 9);
@@ -1265,7 +1273,7 @@ export function buildDriver(g: GeoBuilder): void {
     ellipsoid(g, [-0.35, 1.115, -0.35], [0.092, 0.1, 0.09], shade(BLACK, 1.5), 14, 5, 0, Math.PI * 0.55);
     // A straw hat for the slow lane, sunglasses for everyone.
     ellipsoid(g, [-0.255, 1.115, -0.35], [0.016, 0.018, 0.07], shade(BLACK, 0.8), 10, 5);
-    if (D.id === 'mulo') {
+    if (D.id !== 'pulce') {
       const straw = rgb(0xe6c98a);
       ellipsoid(g, [-0.34, 1.16, -0.35], [0.17, 0.014, 0.16], straw, 18, 4);
       ellipsoid(g, [-0.34, 1.165, -0.35], [0.095, 0.07, 0.09], straw, 14, 6);

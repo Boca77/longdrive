@@ -31,6 +31,7 @@ import { clockText, ORDINALS } from '../race/race';
 import type { Standing } from '../race/versus';
 import { MAP_NAMES, type MapId, mapOf, MAPS, SPAWN_NAMES, SPAWNS } from '../world/which';
 import { bindInstall } from './install';
+import { drawSilhouette } from './silhouette';
 import type { Advice, Bearing } from '../life/turns';
 import { isTouch, stage } from './stage';
 import { type StudioEvents, StudioPanel } from './studioPanel';
@@ -217,6 +218,9 @@ export interface UiEvents {
   leaveRace(): void;
 }
 
+/** How far round the dial that is: it begins where the engine idles. */
+const revsAt = (rpm: number): number => (rpm - 800) / 6000;
+
 const LIVE_STATES: Record<LiveState, string> = {
   off: 'off',
   connecting: 'connecting…',
@@ -276,6 +280,7 @@ export class Ui {
     this.buildPhoto();
     this.buildGarage();
     this.buildCruise(input);
+    this.buildScale();
     this.buildMap();
     if (isTouch) this.bindTouch(input);
     el('btn-pause').addEventListener('click', () => events.pause());
@@ -309,7 +314,10 @@ export class Ui {
     const bar = document.querySelector<HTMLElement>('.road');
     if (!bar) return;
     const pct = Math.round(clamp(fraction, 0, 1) * 100);
+    const car = el('loading-car');
+    if (!car.firstChild) car.append(drawSilhouette('pulce'));
     bar.style.setProperty('--done', `${pct}%`);
+    car.style.setProperty('--share', String(pct / 100));
     bar.setAttribute('aria-valuenow', String(pct));
     const label = el('loading-text');
     if (label.textContent !== text) label.textContent = text;
@@ -659,6 +667,7 @@ export class Ui {
     if (!r) return;
     const gate = `${r.laps > 1 ? `Lap ${r.lap} of ${r.laps}, ` : ''}${r.gates - r.gate} to go`;
     const next = { place: r.title ?? `${ORDINALS[r.place - 1]!} of ${r.of}`, time: clockText(r.time), gate };
+    el('race-done').style.setProperty('--fill', String(r.gate / Math.max(1, r.gates)));
     for (const key of ['place', 'time', 'gate'] as const) {
       if (next[key] === this.shown[key]) continue;
       this.shown[key] = next[key];
@@ -845,7 +854,7 @@ export class Ui {
       input.value = id;
       input.id = `car-${id}`;
       const name = document.createElement('span');
-      name.textContent = CARS[id].name;
+      name.append(drawSilhouette(id), CARS[id].name);
       label.append(input, name);
       el('cars').append(label);
     }
@@ -893,6 +902,22 @@ export class Ui {
     el('pick-name').addEventListener('change', changed);
     // A plain click, because sandboxed embeds may block form submission. Submit still covers Enter.
     el('drive').addEventListener('click', () => this.events.start());
+    // From there the arrows go through the cars, so that nobody has to look for them first.
+    el('drive').addEventListener('keydown', (e) => {
+      const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+      if (!by) return;
+      e.preventDefault();
+      const next = (CAR_IDS.indexOf(this.settings.car) + by + CAR_IDS.length) % CAR_IDS.length;
+      el(`car-${CAR_IDS[next]!}`).click();
+    });
+    // A wheel that only turns one way walks along the row too, should it be longer than the page is wide.
+    el('cars').addEventListener(
+      'wheel',
+      (e) => {
+        if (Math.abs(e.deltaY) > Math.abs(e.deltaX)) el('cars').scrollLeft += e.deltaY;
+      },
+      { passive: true },
+    );
     form.addEventListener('submit', (e) => {
       e.preventDefault();
       this.events.start();
@@ -930,9 +955,20 @@ export class Ui {
       : `0–${metric ? 100 : 62} in ${s.toFixed(1)} s`;
     const weight = metric ? `${spec.mass} kg` : `${Math.round(spec.mass * 2.20462)} lb`;
     const facts = [top, sprint, `${Math.round(spec.power / 735.5)} hp`, weight];
+    this.showChosen();
     el('card-facts').replaceChildren(
       ...facts.map((text) => Object.assign(document.createElement('span'), { textContent: text })),
     );
+  }
+
+  /** Has the chosen car in view, and in its colour. */
+  private showChosen(): void {
+    const { hex } = PAINTS.find((p) => p.id === this.settings.paint) ?? PLAIN[0]!;
+    const row = el('cars');
+    row.style.setProperty('--paint', `#${hex.toString(16).padStart(6, '0')}`);
+    const card = el(`car-${this.settings.car}`).parentElement!;
+    const left = card.offsetLeft - row.offsetLeft - (row.clientWidth - card.offsetWidth) / 2;
+    row.scrollTo({ left, behavior: 'smooth' });
   }
 
   private buildPause(): void {
@@ -1347,8 +1383,10 @@ export class Ui {
     // Focus lands on the main button for keyboard users, without drawing a ring at everyone else.
     const quiet = { preventScroll: true, focusVisible: false } as FocusOptions;
     if (mode !== 'drive') this.waiting = null;
-    if (mode === 'title') el('drive').focus(quiet);
-    else if (mode === 'pause') {
+    if (mode === 'title') {
+      el('drive').focus(quiet);
+      this.showChosen();
+    } else if (mode === 'pause') {
       s.pause.scrollTop = 0;
       el('resume').focus(quiet);
     } else if (mode === 'garage') el('garage-done').focus(quiet);
@@ -1360,7 +1398,42 @@ export class Ui {
     } else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
   }
 
-  dash(speed: number, gear: string, revs: number): void {
+  /** Marks and numbers round the dial, a thousand revs apart. */
+  private buildScale(): void {
+    const ns = 'http://www.w3.org/2000/svg';
+    const add = (tag: string, props: Record<string, string | number>, text = ''): void => {
+      const n = document.createElementNS(ns, tag);
+      for (const [k, v] of Object.entries(props)) n.setAttribute(k, String(v));
+      n.textContent = text;
+      el('scale').append(n);
+    };
+    for (let k = 1; k <= 6.51; k += 0.5) {
+      const a = (135 + 270 * revsAt(k * 1000)) * (Math.PI / 180);
+      const at = (r: number): [string, string] => [
+        (100 + r * Math.cos(a)).toFixed(1),
+        (100 + r * Math.sin(a)).toFixed(1),
+      ];
+      const whole = Number.isInteger(k);
+      const [[x1, y1], [x2, y2], [x, y]] = [at(79), at(whole ? 71 : 75), at(60)];
+      add('path', { d: `M${x1} ${y1}L${x2} ${y2}`, class: whole ? 'whole' : '' });
+      if (whole) add('text', { x, y }, String(k));
+    }
+  }
+
+  private lamps = '';
+
+  /** The little lights in the dial. */
+  showLamps(handbrake: boolean, drift: boolean): void {
+    const key = `${handbrake}|${drift}`;
+    if (key === this.lamps) return;
+    this.lamps = key;
+    el('lamp-hand').classList.toggle('on', handbrake);
+    el('lamp-drift').classList.toggle('on', drift);
+  }
+
+  /** `rpm` is what the engine turns at. */
+  dash(speed: number, gear: string, rpm: number): void {
+    const revs = revsAt(rpm);
     const v = Math.round(speed * this.perUnit);
     if (v !== this.lastSpeed) {
       this.lastSpeed = v;
@@ -1371,7 +1444,7 @@ export class Ui {
       this.gear.textContent = gear;
     }
     this.revs.style.strokeDashoffset = (100 - 100 * clamp(revs, 0, 1)).toFixed(1);
-    this.revs.classList.toggle('hot', revs > 0.9);
+    el('speedo').classList.toggle('hot', revs > 0.9);
   }
 
   showStudio(state: StudioState): void {
