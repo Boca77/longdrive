@@ -209,11 +209,19 @@ export class Crowd {
     const { limits, levels, shadow, share } = k;
     const seen: Lot[][] = levels.map(() => []);
     const aside: Lot[][] = levels.map(() => []);
+    const far = Math.max(0, ...limits.slice(0, levels.length));
     for (const b of k.batches.values()) {
       const c = b.cells;
       for (let o = 0; o < c.length; o += 6) {
-        const [x, y, z, r] = [c[o]!, c[o + 1]!, c[o + 2]!, c[o + 3]!];
-        const d = Math.hypot(x - eye.x, z - eye.z);
+        const x = c[o]!;
+        const z = c[o + 2]!;
+        const r = c[o + 3]!;
+        const dx = x - eye.x;
+        const dz = z - eye.z;
+        // Most are too far away to be measured exactly.
+        if (dx * dx + dz * dz >= (far + r) * (far + r)) continue;
+        const y = c[o + 1]!;
+        const d = Math.sqrt(dx * dx + dz * dz);
         const near = Math.max(0, d - r);
         let i = 0;
         while (i < levels.length && near >= limits[i]!) i++;
@@ -260,7 +268,9 @@ export class Crowd {
   }
 
   private sees(x: number, y: number, z: number, r: number): boolean {
-    for (const { normal, constant } of this.frustum.planes) {
+    const { planes } = this.frustum;
+    for (let i = 0; i < planes.length; i++) {
+      const { normal, constant } = planes[i]!;
       if (normal.x * x + normal.y * y + normal.z * z + constant < -r) return false;
     }
     return true;

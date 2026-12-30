@@ -1,6 +1,7 @@
 /** What the helpers do for Skopje: from a square as it is written down to all there is to draw of it. */
 import { SAN_FRANCISCO, SKOPJE } from './where';
 import type { Bare } from '../render/bake';
+import { ballOf, type Lot, parcel, type Parcels } from '../render/parcel';
 import type { Water } from '../render/springs';
 import { layTrees, type Trees } from '../render/foliage';
 import { Decks, layDecks } from './deck';
@@ -38,8 +39,12 @@ export interface Body {
   panes: Bare | null;
   /** See `Shell.cuts`. */
   cuts: Uint32Array;
+  /** The same for each of the small squares: first what is always there, then what comes and goes. */
+  lots: Lot[];
   solid: Bare | null;
   decks: Bare | null;
+  /** How `solid` and `decks` are sorted, by small squares. */
+  sorted: { solid: Parcels | null; decks: Parcels | null };
   water: Bare | null;
   plants: Batch[];
   /** See `Yard.hard`. */
@@ -59,6 +64,8 @@ export interface Skin {
   paved: Bare;
   painted: Bare | null;
   marks: Bare | null;
+  /** How those three are sorted, by small squares. */
+  sorted: { paved: Lot[]; painted: Lot[]; marks: Lot[] };
   /** In {@link CELLS} times as many small squares, row by row. */
   trim: (Bare | null)[];
   /** Walls with holes in them, that take the place of those between two of `Body.cuts`. Sorted like `trim`. */
@@ -148,13 +155,28 @@ export class Shop {
     fillRiver(lie, tile, old);
     const decks = layDecks(lie, this.decks, x0, z0, spy(laid, x0, z0));
     const wet = tile.surfaces.some((s) => s.lay === Lay.Water) ? pool(lie, tile) : null;
+    const { panes, cuts, solid } = shell;
+    const cell = (x: number, z: number): number => cellOf(x - x0, z - z0);
+    const deck = joined([decks.mesh, old.solid.empty ? null : strip(old.solid.build())]);
+    const n = CELLS * CELLS;
+    const lots: Lot[] = [];
+    if (panes) {
+      lots.push(...parcel(panes, n, cell, { upto: cuts[0]!, sift: false }).lots.slice(0, n));
+      const pos = panes.attributes.find((a) => a.name === 'position')!.array;
+      for (let i = 0; i < n; i++) {
+        const [from, count] = [cuts[i]!, cuts[i + 1]! - cuts[i]!];
+        lots.push({ from, count, ball: ballOf(pos, panes.index!, from, count) });
+      }
+    }
     return {
       ground: layGround(lie, x0, z0, 16, 9),
       paint: picture(tile, laid, COARSE),
-      panes: shell.panes,
-      cuts: shell.cuts,
-      solid: shell.solid,
-      decks: joined([decks.mesh, old.solid.empty ? null : strip(old.solid.build())]),
+      panes,
+      cuts,
+      lots,
+      sorted: { solid: solid && parcel(solid, n, cell), decks: deck && parcel(deck, n, cell) },
+      solid,
+      decks: deck,
       water: wet,
       plants: plant(lie, tile, laid),
       hard: new Float32Array([...shell.hard, ...old.hard, ...decks.hard]),
@@ -182,12 +204,15 @@ export class Shop {
     putBoards(lie, tile, (x, z) => near(x, z).solid);
     trimCourts(lie, tile, near);
     const decks = layDecks(lie, this.decks, x0, z0, spy(laid, x0, z0), (x, z) => near(x, z).solid);
+    const sort = (bare: Bare | null): Lot[] =>
+      bare?.index ? parcel(bare, CELLS * CELLS, (x, z) => cellOf(x - x0, z - z0), { sift: false }).lots : [];
     return {
       ground: layGround(lie, x0, z0, stepFor(lie, x0, z0)),
       paint: picture(tile, laid, FINE),
       paved: streets.paved,
       painted: streets.painted,
       marks: decks.paint,
+      sorted: { paved: sort(streets.paved), painted: sort(streets.painted), marks: sort(decks.paint) },
       trim: cells.map((c) => (c.solid.empty ? null : strip(c.solid.build()))),
       walls: cells.map((c) => (c.panes.empty ? null : strip(c.panes.build()))),
       laid: laid.slice(),

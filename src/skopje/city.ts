@@ -22,6 +22,7 @@ import { leafMaterial, treeLevels, type Trees } from '../render/foliage';
 import { createFountains } from '../render/fountains';
 import { handOver } from '../render/lod';
 import { surfaceMaterial } from '../render/materials';
+import { type Lot, lotOf } from '../render/parcel';
 import { TREE_KINDS, type TreeKind } from '../world/scatter';
 import { Foundry } from './casts';
 import type { Crew } from './crew';
@@ -66,11 +67,23 @@ interface Part {
   up: boolean;
   ground: Mesh;
   paint: DataTexture;
-  casts: Mesh[];
   /** What only shows from close by, in small squares: each with its number, its middle, and whether it is walls. */
   cells: { mesh: Mesh; i: number; x: number; z: number; walls: boolean }[];
-  /** The walls of a body, and which of them come and go, see `Shell.cuts`. */
-  shell?: { mesh: Mesh; cuts: Uint32Array };
+  /** Large meshes that are drawn in small squares from close by. */
+  masses: Mass[];
+}
+
+/**
+ * A mesh as large as the square: whole from afar, for then it is all in view or none of it, and from close by as one
+ * for each small square, so that nothing is drawn of what is behind one's back. All of them share their numbers.
+ */
+interface Mass {
+  whole: Mesh;
+  /** All corners, and how many there are without what is too small to be seen from afar. */
+  all: number;
+  large: number;
+  /** Each with the number of its small square, and whether walls with real windows take its place. */
+  lots: { mesh: Mesh; i: number; x: number; z: number; walls: boolean }[];
 }
 
 /** From colours as they are on a screen to amounts of light. */
@@ -97,6 +110,12 @@ const NOWHERE = new Sphere();
 const away = (s: { x: number; z: number }, x: number, z: number): number =>
   Math.hypot(Math.max(0, Math.abs(s.x - x) - TILE / 2), Math.max(0, Math.abs(s.z - z) - TILE / 2));
 
+/** The middle of a small square. */
+const middle = (s: Square, i: number): { x: number; z: number } => {
+  const at = (n: number): number => ((n + 0.5) / CELLS - 0.5) * TILE;
+  return { x: s.x + at(i % CELLS), z: s.z + at(Math.floor(i / CELLS)) };
+};
+
 export class City {
   readonly group = new Group();
   readonly squares = new Map<number, Square>();
@@ -108,6 +127,10 @@ export class City {
   private near = 220;
   private far = 1100;
   private shade = 190;
+  /** From how far on what is smaller than a dot is left out. */
+  private plain = 300;
+  /** And from how far on squares are drawn whole. */
+  private whole = 260;
   /** From how far balconies, garden walls and wires are drawn. */
   private fine = 180;
   private readonly sheets = new Map<string, Promise<Uint8Array[]>>();
@@ -193,6 +216,8 @@ export class City {
     this.near = t.reach < 100 ? 110 : t.reach < 250 ? 200 : 330;
     this.far = t.horizon * 0.72;
     this.shade = t.shadowDistance;
+    this.whole = Math.max(260, this.near);
+    this.plain = Math.max(180, t.simple * 0.75);
     this.fine = this.near * 0.85;
     const { crowd } = this;
     this.foundry.setTier(t);
@@ -348,9 +373,11 @@ export class City {
   }
 
   private pack(part: Part): void {
-    for (const o of part.group.children)
-      for (const goods of Object.values((o as Mesh).geometry.attributes))
-        this.freight.push({ part, goods: goods as BufferAttribute });
+    // Some of them share theirs.
+    const all = new Set(
+      part.group.children.flatMap((o) => Object.values((o as Mesh).geometry.attributes) as BufferAttribute[]),
+    );
+    for (const goods of all) this.freight.push({ part, goods });
   }
 
   /** Has a part sent to the graphics card and then shown. */
@@ -396,12 +423,22 @@ export class City {
 
   /** Lets only what is close by cast a shadow. */
   private dim(s: Square): void {
-    const on = away(s, this.eye.x, this.eye.z) < this.shade;
-    for (const part of [s.body, s.skin]) for (const m of part?.casts ?? []) m.castShadow = on;
     const { x, z } = this.eye;
+    const far = away(s, x, z);
     const half = TILE / CELLS / 2;
+    const off = (c: { x: number; z: number }): number =>
+      Math.hypot(Math.max(0, Math.abs(c.x - x) - half), Math.max(0, Math.abs(c.z - z) - half));
+    for (const part of [s.body, s.skin])
+      for (const m of part?.masses ?? []) {
+        // What lies flat on the ground throws no shadow.
+        const casts = part === s.body;
+        m.whole.visible = far >= this.whole;
+        m.whole.castShadow = casts && far < this.shade;
+        m.whole.geometry.setDrawRange(0, far > this.plain ? m.large : m.all);
+        for (const c of m.lots) c.mesh.castShadow = casts && off(c) < this.shade;
+      }
     for (const c of s.skin?.cells ?? []) {
-      const d = Math.hypot(Math.max(0, Math.abs(c.x - x) - half), Math.max(0, Math.abs(c.z - z) - half));
+      const d = off(c);
       c.mesh.visible = d < this.fine;
       // Walls take the place of others that would.
       c.mesh.castShadow = d < (c.walls ? this.shade : Math.min(this.shade, this.fine * 0.5));
@@ -411,23 +448,11 @@ export class City {
 
   /** Takes away the plain walls of houses wherever those with real windows are to be seen. */
   private swap(s: Square): void {
-    if (!s.body?.shell) return;
-    const { mesh, cuts } = s.body.shell;
-    const { geometry } = mesh;
     const near = new Set(
       (s.skin?.up ? s.skin.cells : []).filter((c) => c.walls && c.mesh.visible).map((c) => c.i),
     );
-    const { panes } = this.paints;
-    geometry.clearGroups();
-    mesh.material = panes;
-    if (!near.size) return;
-    let from = 0;
-    for (let i = 0; i <= CELLS * CELLS; i++) {
-      if (i < CELLS * CELLS && !near.has(i)) continue;
-      if (cuts[i]! > from) geometry.addGroup(from, cuts[i]! - from, 0);
-      from = cuts[i + 1] ?? 0;
-    }
-    mesh.material = [panes];
+    for (const { whole, lots } of [s.body, s.skin].flatMap((part) => part?.masses ?? []))
+      for (const c of lots) c.mesh.visible = !whole.visible && !(c.walls && near.has(c.i));
   }
 
   private async begin(s: Square, task: 'body' | 'skin'): Promise<void> {
@@ -485,6 +510,38 @@ export class City {
     return mesh;
   }
 
+  /** `lots` has one for each small square, and then another for each; with `walls` those are the ones that go. */
+  private mass(
+    s: Square,
+    part: Group,
+    bare: Bare | null,
+    material: Material,
+    lots: readonly Lot[] = [],
+    large = Infinity,
+    walls = false,
+    order = 0,
+  ): Mass | null {
+    const whole = this.mesh(part, bare, material, order);
+    if (!whole) return null;
+    const all = whole.geometry.index!.count;
+    return {
+      whole,
+      all,
+      large: Math.min(all, large),
+      lots: lots.flatMap((lot, n) => {
+        if (!lot.count) return [];
+        const geometry = lotOf(whole.geometry, lot);
+        const mesh = new Mesh(geometry, material);
+        mesh.receiveShadow = true;
+        mesh.matrixAutoUpdate = false;
+        mesh.renderOrder = order;
+        part.add(mesh);
+        const i = n % (CELLS * CELLS);
+        return [{ mesh, i, ...middle(s, i), walls: walls && n >= CELLS * CELLS }];
+      }),
+    };
+  }
+
   private ground(
     part: Group,
     bare: Bare,
@@ -508,17 +565,16 @@ export class City {
   private raise(s: Square, b: Body): void {
     const group = still(new Group());
     const { ground, paint } = this.ground(group, b.ground, b.paint, COARSE);
-    const shell = this.mesh(group, b.panes, this.paints.panes);
-    const casts = [
-      shell,
-      this.mesh(group, b.solid, this.paints.solid),
-      this.mesh(group, b.decks, this.paints.decks),
+    const { panes, solid, decks } = this.paints;
+    const masses = [
+      this.mass(s, group, b.panes, panes, b.lots, Infinity, true),
+      this.mass(s, group, b.solid, solid, b.sorted.solid?.lots, b.sorted.solid?.small),
+      this.mass(s, group, b.decks, decks, b.sorted.decks?.lots, b.sorted.decks?.small),
     ].filter((m) => m !== null);
     this.mesh(group, b.water, this.paints.water);
     for (const w of b.springs) for (const m of createFountains(w)) group.add(m);
     ground.visible = !s.skin?.up;
-    s.body = { group, up: false, ground, paint, casts, cells: [] };
-    if (shell) s.body.shell = { mesh: shell, cuts: b.cuts };
+    s.body = { group, up: false, ground, paint, masses, cells: [] };
     s.plants = b.plants;
     s.plan = b.plan;
     this.group.add(group);
@@ -532,18 +588,19 @@ export class City {
   private pave(s: Square, k: Skin): void {
     const group = still(new Group());
     const { ground, paint } = this.ground(group, k.ground, k.paint, FINE);
-    this.mesh(group, k.paved, this.paints.paved, 1);
-    this.mesh(group, k.painted, this.paints.painted, 2);
-    this.mesh(group, k.marks, this.paints.painted, 2);
+    const { paved, painted } = this.paints;
+    const masses = [
+      this.mass(s, group, k.paved, paved, k.sorted.paved, Infinity, false, 1),
+      this.mass(s, group, k.painted, painted, k.sorted.painted, Infinity, false, 2),
+      this.mass(s, group, k.marks, painted, k.sorted.marks, Infinity, false, 2),
+    ].filter((m) => m !== null);
     const cells = [k.trim, k.walls].flatMap((parts, walls) =>
       parts.flatMap((bare, i) => {
         const mesh = this.mesh(group, bare, walls ? this.paints.panes : this.paints.solid);
-        const at = (n: number): number => ((n + 0.5) / CELLS - 0.5) * TILE;
-        const [x, z] = [s.x + at(i % CELLS), s.z + at(Math.floor(i / CELLS))];
-        return mesh ? [{ mesh, i, x, z, walls: walls > 0 }] : [];
+        return mesh ? [{ mesh, i, ...middle(s, i), walls: walls > 0 }] : [];
       }),
     );
-    s.skin = { group, up: false, ground, paint, casts: [], cells };
+    s.skin = { group, up: false, ground, paint, masses, cells };
     this.foundry.expect(k.casts);
     this.crowd.put(s.id + SKINS, k.casts);
     this.group.add(group);

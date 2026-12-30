@@ -273,6 +273,9 @@ export class InstanceField {
     for (const s of this.species) this.gather(s);
   }
 
+  /** Used over and over, so that no memory has to be found for it. */
+  private readonly close: Cell[] = [];
+
   private gather(s: Species): void {
     const { limits, eye, shadowReach } = this;
     const { levels, matrices, colors, cells } = s;
@@ -292,10 +295,22 @@ export class InstanceField {
       return -1;
     };
     const aside: Cell[] = [];
+    // Most are too far away, and need neither be measured exactly nor sorted.
+    const far = Math.max(0, ...limits.slice(0, levels.length));
+    const { close } = this;
+    close.length = 0;
+    for (let i = 0; i < cells.length; i++) {
+      const c = cells[i]!;
+      const dx = c.x - eye.x;
+      const dz = c.z - eye.z;
+      const square = dx * dx + dz * dz;
+      if (square >= (far + c.r) * (far + c.r)) continue;
+      c.away = Math.sqrt(square);
+      close.push(c);
+    }
     // The nearest first, so that whatever they hide need not be painted.
-    for (const c of cells) c.away = Math.hypot(c.x - eye.x, c.z - eye.z);
-    cells.sort((a, b) => a.away - b.away);
-    for (const c of cells) {
+    close.sort((a, b) => a.away - b.away);
+    for (const c of close) {
       const i = levelOf(c);
       if (i < 0) continue;
       const d = c.away;
@@ -332,7 +347,9 @@ export class InstanceField {
   }
 
   private sees(x: number, y: number, z: number, r: number): boolean {
-    for (const { normal, constant } of this.frustum.planes) {
+    const { planes } = this.frustum;
+    for (let i = 0; i < planes.length; i++) {
+      const { normal, constant } = planes[i]!;
       if (normal.x * x + normal.y * y + normal.z * z + constant < -r) return false;
     }
     return true;

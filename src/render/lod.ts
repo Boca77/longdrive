@@ -7,6 +7,7 @@ import {
   MeshBasicMaterial,
   type Object3D,
 } from 'three';
+import { Stored } from './attic';
 import { around, bake, type Baked, dress, type Layer, type Look } from './bake';
 import { surfaceMaterial } from './materials';
 
@@ -23,7 +24,7 @@ interface Block {
   /** The square that is simplified as one, this one or a larger one around it. */
   outer: { x: number; z: number; half: number };
   group: Group;
-  parts: { object: Object3D; range: Range }[];
+  parts: { object: Object3D; range: Range; stored?: Stored }[];
 }
 
 /** Where in an index the corners of something with a name are. */
@@ -88,7 +89,7 @@ export class DetailGroup {
     this.last.x = Infinity;
   }
 
-  private put(x: number, z: number, size: number, outer: number, object: Object3D, range: Range): void {
+  private put(x: number, z: number, size: number, outer: number, object: Mesh, range: Range): void {
     const key = `${x},${z},${size},${outer}`;
     let block = this.blocks.get(key);
     if (!block) {
@@ -100,7 +101,12 @@ export class DetailGroup {
       this.blocks.set(key, block);
       this.group.add(group);
     }
-    block.parts.push({ object, range });
+    // What shows only from close by is put away until then.
+    const stored =
+      range === 'near' || range === 'mid'
+        ? new Stored(object.geometry, () => (this.last.x = Infinity))
+        : undefined;
+    block.parts.push({ object, range, stored });
     block.group.add(object);
   }
 
@@ -184,19 +190,25 @@ export class DetailGroup {
     this.last = { x, z };
     for (const b of this.blocks.values()) {
       const d = away(b, x, z);
-      const near = d < this.distance;
+      let near = d < this.distance;
+      for (const { range, stored } of b.parts) {
+        if (!stored) continue;
+        stored.keep(d - (range === 'near' ? this.distance : this.reach));
+        // Until all of it is there, what stands in for it stays.
+        if (range === 'near' && !stored.usable) near = false;
+      }
       const outer = away(b.outer, x, z);
       const simple = outer >= this.simpleFrom;
       const beyond = outer > HORIZON.value * this.far;
       const casting = d < this.shadowReach;
       let any = false;
-      for (const { object, range } of b.parts) {
+      for (const { object, range, stored } of b.parts) {
         object.castShadow = casting && object.userData.casts === true;
         object.visible =
           range === 'near'
             ? near
             : range === 'mid'
-              ? d < this.reach
+              ? d < this.reach && stored!.usable
               : range === 'simple'
                 ? simple && !beyond
                 : range === 'full'

@@ -18,6 +18,7 @@ import {
 import { clamp01, noise2, smoothstep } from '../core/math';
 import { blend, frame, GeoBuilder, type Rgb, rgb } from '../render/geo';
 import { handOver } from '../render/lod';
+import { cutUp } from '../render/parcel';
 import { surfaceMaterial } from '../render/materials';
 import { AREA, type Lie, TILES_X, TILES_Z, TOWN } from './lie';
 import { cross, CROSS } from './monuments';
@@ -35,6 +36,9 @@ const DOWN = !(DEPTH % 4096) ? DEPTH / 4096 : DEPTH % 2048 ? DEPTH / 1024 : DEPT
 /** The mountains are measured this far apart, out to this far off. */
 const { step: COARSE, reach: REACH } = CITY.horizon;
 const N = (2 * REACH) / COARSE + 1;
+
+/** How many parts the mountains all round are drawn in. */
+const QUARTERS = 12;
 
 type Picture = ImageBitmap | HTMLImageElement;
 /** What it looks like from above: the city at eight metres to a dot, and all of the map at sixteen. */
@@ -74,13 +78,21 @@ export class Distance {
       pictures.town === pictures.all ? all : painted(pictures.town),
     );
     for (let j = 0; j < DOWN; j++) for (let i = 0; i < ACROSS; i++) this.add(plate(lie, i, j), material);
-    this.add(mountains(around, lie), surfaceMaterial({ mottle: 0.12 }));
+    const far = surfaceMaterial({ mottle: 0.12 });
+    // By the quarter that they stand in, as no more than a few of those are ever in view.
+    const sector = (x: number, z: number): number =>
+      Math.min(QUARTERS - 1, Math.floor((Math.atan2(z, x) / (2 * Math.PI) + 0.5) * QUARTERS));
+    for (const g of cutUp(mountains(around, lie), QUARTERS, sector)) this.add(g, far);
     if (!SKOPJE) {
       const g = new GeoBuilder();
       spans(g);
       if (CITY.spans) sutro(g, lie);
       if (CITY.spans) skyline(g, lie);
-      if (CITY.spans) this.add(g.build(), surfaceMaterial({ mottle: 0 }));
+      if (CITY.spans) {
+        const paint = surfaceMaterial({ mottle: 0 });
+        const block = (v: number): number => Math.min(15, Math.max(0, Math.floor(v / 1024) + 8));
+        for (const part of cutUp(g.build(), 256, (x, z) => block(z) * 16 + block(x))) this.add(part, paint);
+      }
       return;
     }
     // The cross is seen from everywhere.
