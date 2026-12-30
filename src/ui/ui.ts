@@ -902,14 +902,19 @@ export class Ui {
     el('pick-name').addEventListener('change', changed);
     // A plain click, because sandboxed embeds may block form submission. Submit still covers Enter.
     el('drive').addEventListener('click', () => this.events.start());
+    const turn = (by: number): void => {
+      const next = (CAR_IDS.indexOf(this.settings.car) + by + CAR_IDS.length) % CAR_IDS.length;
+      el(`car-${CAR_IDS[next]!}`).click();
+    };
     // From there the arrows go through the cars, so that nobody has to look for them first.
     el('drive').addEventListener('keydown', (e) => {
       const by = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
       if (!by) return;
       e.preventDefault();
-      const next = (CAR_IDS.indexOf(this.settings.car) + by + CAR_IDS.length) % CAR_IDS.length;
-      el(`car-${CAR_IDS[next]!}`).click();
+      turn(by);
     });
+    el('car-before').addEventListener('click', () => turn(-1));
+    el('car-after').addEventListener('click', () => turn(1));
     // A wheel that only turns one way walks along the row too, should it be longer than the page is wide.
     el('cars').addEventListener(
       'wheel',
@@ -930,6 +935,14 @@ export class Ui {
     const spec = specOf(this.settings, this.settings.car);
     const figures = this.figures(this.settings.car);
     const metric = this.settings.units === 'kmh';
+    const two = (n: number): string => String(n).padStart(2, '0');
+    el('card-count').textContent = `${two(CAR_IDS.indexOf(this.settings.car) + 1)} / ${CAR_IDS.length}`;
+    if (el('card-name').textContent !== name) {
+      // Restarts the animation.
+      el('card').classList.remove('new');
+      void el('card').offsetWidth;
+      el('card').classList.add('new');
+    }
     el('card-name').textContent = name;
     el('card-kind').textContent = kind;
     // Whoever modelled it wants to be named.
@@ -965,7 +978,7 @@ export class Ui {
   private showChosen(): void {
     const { hex } = PAINTS.find((p) => p.id === this.settings.paint) ?? PLAIN[0]!;
     const row = el('cars');
-    row.style.setProperty('--paint', `#${hex.toString(16).padStart(6, '0')}`);
+    this.sections.title.style.setProperty('--paint', `#${hex.toString(16).padStart(6, '0')}`);
     const card = el(`car-${this.settings.car}`).parentElement!;
     const left = card.offsetLeft - row.offsetLeft - (row.clientWidth - card.offsetWidth) / 2;
     row.scrollTo({ left, behavior: 'smooth' });
@@ -1505,7 +1518,7 @@ export class Ui {
     const menu = [title, atlas, garage, flight].find((s) => !s.hidden) ?? pause;
     if (menu.hidden) return;
     const all = [...menu.querySelectorAll<HTMLElement>('button, select, input')].filter(
-      (n) => n.offsetParent !== null,
+      (n) => n.offsetParent !== null && n.tabIndex >= 0,
     );
     const at = document.activeElement as HTMLElement | null;
     const focus = (n: HTMLElement): void => {
@@ -1638,6 +1651,11 @@ export class Ui {
   get shelves(): number {
     const { garage } = this.sections;
     return (garage.firstElementChild as HTMLElement).offsetWidth / Math.max(1, garage.offsetWidth);
+  }
+
+  /** Share of the width that the plate with the car's name takes up on the title screen. */
+  get plate(): number {
+    return this.sections.title.offsetWidth >= 800 ? 0.36 : 0;
   }
 
   /** How much of the height the controls on the title screen take up. */

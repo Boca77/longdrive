@@ -87,11 +87,20 @@
             <p id="card-kind"></p>
             <dl id="card-bars"></dl>
             <p id="card-facts"></p>
-            <p id="card-credit" hidden>
-              Model, simplified: <a id="credit-model" target="_blank" rel="noopener"></a> by
-              <span id="credit-by"></span>, <a id="credit-terms" target="_blank" rel="noopener"></a>
-            </p>
           </div>
+          <div id="card-turn">
+            <button type="button" id="car-before" tabindex="-1" aria-label="Previous car">
+              <svg viewBox="0 0 14 24" aria-hidden="true"><path d="M12 2 3 12l9 10" /></svg>
+            </button>
+            <span id="card-count"></span>
+            <button type="button" id="car-after" tabindex="-1" aria-label="Next car">
+              <svg viewBox="0 0 14 24" aria-hidden="true"><path d="m2 2 9 10-9 10" /></svg>
+            </button>
+          </div>
+          <p id="card-credit" hidden>
+            Model, simplified: <a id="credit-model" target="_blank" rel="noopener"></a> by
+            <span id="credit-by"></span>, <a id="credit-terms" target="_blank" rel="noopener"></a>
+          </p>
           <fieldset class="picks">
             <legend>Start from, time and weather</legend>
             <select id="pick-spawn" name="spawn" aria-label="Start from"></select>

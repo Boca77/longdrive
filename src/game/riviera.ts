@@ -45,7 +45,7 @@ import type { Region, Shot, Site } from './region';
 
 /** Title camera per starting place: yaw relative to the car, pitch, distance. */
 const TITLE_SHOTS: Partial<Record<SpawnId, Shot>> = {
-  city: { yaw: 2.55, pitch: 0.06, distance: 8.4, fov: 50 },
+  city: { yaw: 0.62, pitch: 0.05, distance: 8.4, fov: 50 },
   town: { yaw: 0.62, pitch: 0.1, distance: 7.4, fov: 38 },
   coast: { yaw: -0.75, pitch: 0.11, distance: 8.2, fov: 38 },
   fields: { yaw: 0.7, pitch: 0.07, distance: 7.6, fov: 36 },

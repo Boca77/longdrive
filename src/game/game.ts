@@ -607,6 +607,7 @@ export class Game {
   private frameTitle(): void {
     const shot = this.region.shot(this.settings.spawn);
     const o = this.rig.orbit;
+    this.swing = 0;
     o.yaw = this.car.yaw + shot.yaw;
     o.pitch = shot.pitch;
     o.fov = shot.fov;
@@ -614,18 +615,21 @@ export class Game {
     this.composeTitle();
   }
 
+  /** How far the camera has yet to come round after another car was chosen. */
+  private swing = 0;
+
   /** Finds the car a place among the controls: above them, and beside the title if there is room. */
   private composeTitle(): void {
     const { orbit, camera } = this.rig;
     const wide = camera.aspect > 1.15;
     // In the middle of what the controls leave free.
     const dock = this.ui.dock || 0.4;
-    orbit.panX = wide ? 0.3 : 0;
+    orbit.panX = this.ui.plate || (wide ? 0.3 : 0);
     orbit.panY = dock + 0.02;
     orbit.distance =
       this.region.shot(this.settings.spawn).distance *
       this.rig.size *
-      (wide ? 0.86 : 1) *
+      (wide ? 0.72 : 1) *
       (1 + 0.9 * Math.max(0, dock - 0.3));
   }
 
@@ -1937,7 +1941,10 @@ export class Game {
       this.model = this.take(s.car);
       const { x, y, z, yaw } = this.car;
       this.placeCar({ x, y: y + 1, z, yaw });
-      if (this.mode === 'title') this.frameTitle();
+      if (this.mode === 'title') {
+        this.frameTitle();
+        if (!s.calm) this.rig.orbit.yaw += this.swing = 1.1;
+      }
     }
     this.fit();
     const { hex, metal } = PAINTS.find((p) => p.id === s.paint)!;
@@ -2815,6 +2822,9 @@ export class Game {
       this.updateDash();
     } else if (mode === 'title') {
       this.updateTarget(1);
+      const left = this.swing * Math.exp(-3.2 * dt);
+      rig.orbit.yaw += left - this.swing;
+      this.swing = left;
       rig.orbitAround(this.target, dt, this.settings.calm ? 0 : 0.028);
     } else if (mode === 'garage') {
       this.updateTarget(1);
