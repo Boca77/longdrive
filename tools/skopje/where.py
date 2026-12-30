@@ -21,6 +21,8 @@ LON0, LAT0 = CITY['middle']['lon'], CITY['middle']['lat']
 # Metres in a degree. For Skopje some scripts have a rounded number of their own, and the finished files were made with it.
 KX, KY = CITY['middle']['kx'] or 111320 * math.cos(math.radians(LAT0)), 111132
 X0, X1, Z0, Z1 = (CITY['area'][k] for k in ('x0', 'x1', 'z0', 'z1'))
+# Only a strip in the east of it, while `east.py` makes that.
+X0 = int(os.environ.get('CITY_X0') or X0)
 if (X1 - X0) % 1024 or (Z1 - Z0) % 1024 or X0 % 512 or Z0 % 512: sys.exit(f'{ID}: the map has to be whole multiples of 1024 m, its edges of 512 m')
 # What of it was made first, and has a finer picture from afar. In Skopje all that is worked on by hand lies in there, and
 # `wide.py` puts the rest round it. Another city is made all at once.
@@ -43,6 +45,6 @@ def box(what):
 def kept(name): return os.path.join(KEPT, name)
 
 # What was measured or written down by hand for Skopje would only spoil another city.
-BY_HAND = ('quay', 'station', 'square', 'vlae', 'marks', 'boulevards', 'corners', 'parks', 'cyril', 'mend', 'level', 'homes', 'halls', 'edges', 'sites', 'wide', 'gaps', 'clear', 'free', 'stadiums', 'notable', 'newer', 'heights', 'laser')
+BY_HAND = ('quay', 'station', 'square', 'vlae', 'marks', 'boulevards', 'corners', 'parks', 'cyril', 'mend', 'level', 'homes', 'halls', 'edges', 'sites', 'wide', 'gaps', 'clear', 'free', 'stadiums', 'notable', 'newer', 'heights', 'laser', 'east', 'airport')
 _run = os.path.splitext(os.path.basename(sys.argv[0] or ''))[0]
 if not SKOPJE and _run in BY_HAND: sys.exit(f'{_run}.py is about Skopje and has nothing to do in {CITY["name"]}')

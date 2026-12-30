@@ -106,7 +106,7 @@ python tools/skopje/around.py                # the mountains on the horizon
 node tools/skopje/far.mjs $SKOPJE_DATA/far.rgb && python tools/skopje/far.py $SKOPJE_DATA/far.rgb
 ```
 
-The map is 36.9 by 28.7 km, with every settlement of the ten municipalities of the city in it. It was made in two parts: first the city proper, 18.4 by 14.3 km (`FIRST` in `common.py`), and all that is worked on by hand below lies in there. The rest came later, and goes round that without changing it:
+Without its last four kilometres in the east the map is 36.9 by 28.7 km, with every settlement of the ten municipalities of the city in it. It was made in two parts: first the city proper, 18.4 by 14.3 km (`FIRST` in `common.py`), and all that is worked on by hand below lies in there. The rest came later, and goes round that without changing it:
 
 ```sh
 export AROUND=1 SKOPJE_OUT=/some/other/folder    # only the squares outside the first part, and not into public/skopje
@@ -116,6 +116,22 @@ python tools/skopje/wide.py $made                # puts them round the city, and
 ```
 
 The last row of squares of the first part, in Dračevo, is made again with the rest: what had been downloaded ended in the middle of it.
+
+Last came four kilometres more in the east, from Kadino and Petrovec to the airport, 41 by 28.7 km in all. They need no large downloads, only what [Overpass](https://overpass-api.de) answers about OpenStreetMap, and change none of the squares that were there. `area.x1` in `src/cities/skopje.json` says how far the map goes:
+
+```sh
+export CITY_DATA=/some/folder CITY_X0=11264 SKOPJE_OUT=/some/empty/folder
+python tools/skopje/osm.py ways.json houses.json land.json things.json     # the answers; see osm.py for what to ask
+python tools/skopje/east.py land
+for k in 0 1 2 3; do python tools/skopje/east.py squares $k 4 & done; wait
+python tools/skopje/east.py file
+made=$SKOPJE_OUT; unset CITY_X0 SKOPJE_OUT
+python tools/skopje/east.py join $made             # needs public/skopje/city.sk as it was before
+python tools/skopje/airport.py                     # runway, taxiways, aprons, terminal and tower
+node tools/skopje/roads.mjs roads.json; python tools/skopje/east.py clear roads.json
+```
+
+Out there the streets, the outlines of the terminal, the runway and the aprons are out of OpenStreetMap. **Made up** are how the terminal and the tower look and how high they are, the aircraft, the widths of the taxiways, some 3,000 houses along village lanes where nobody has drawn any, and the trees. The hills in the north are rough, for their heights are 320 m apart.
 
 Then what is seen along the streets out there, with the same scripts as for the city, which leave the first part as it is:
 
@@ -206,6 +222,9 @@ node tools/skopje/roads.mjs
 | `edges.py`      | Tells greenhouses from houses, and cuts joined outlines into the houses in them            |
 | `gaps.py`       | Puts back garages, halls and stands, and the floors of houses above lanes                  |
 | `wide.py`       | Puts the villages and towns round the city, and ties their streets to its own              |
+| `osm.py`        | Turns answers of Overpass into the tables that the other scripts read                      |
+| `east.py`       | Makes the four kilometres in the east, and joins them to the map                           |
+| `airport.py`    | Lays out the airport: runway, taxiways, aprons and what is painted on them                 |
 | `clear.py`      | Takes sheds off main roads, and steps from the ends of bridges                             |
 | `look.mjs`      | Takes pictures of the finished city from any place, to compare with photographs            |
 | `../bench/`     | Two plain buildings alone, to work on their looks: `/tools/bench/` in `npm run dev`        |

@@ -83,7 +83,7 @@ def settle(c, more):
     index = {w: np.flatnonzero(way == w) for w in trees}
     for e in list(c.edges):
         q = e['line'] / UNIT; out = ((q < (DX, DZ)) | (q > (DX + A1 - A0, DZ + B1 - B0))).any(1)
-        if e['way'] not in (2, 3, 4) or not out.any(): continue
+        if e['way'] not in (2, 3, 4) or e['way'] not in trees or not out.any(): continue
         t, _ = trees[e['way']]; mine = [wide[index[e['way']][j]] if f < 9 else (e['width'], e['lanes']) for f, j in zip(*t.query(q))]
         ends = np.flatnonzero(np.diff(out)); cuts = [0, *(int(i) + (1 if out[i + 1] else 0) for i in ends), len(q) - 1]; cuts = sorted(set(cuts)); whole = {**e}; was = e
         for n, (i, j) in enumerate(zip(cuts, cuts[1:])):

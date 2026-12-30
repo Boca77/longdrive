@@ -41,6 +41,7 @@ import { HALLS } from './park';
 import { PORTA } from './porta';
 import { BRIGADE } from './aerodrom';
 import { AFAR } from './afar';
+import { AIRPORT } from './airport';
 import { NOTABLE } from './notable';
 import { CAMPUS } from './campus';
 import { OUTINGS } from './outings';
@@ -931,6 +932,7 @@ const MARKS: Partial<Record<number, Builder>> = {
   ...HALLS,
   ...STADIUMS,
   ...NOTABLE,
+  ...AIRPORT,
 };
 
 /** Each city counts its own from one. */

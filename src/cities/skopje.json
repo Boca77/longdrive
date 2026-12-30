@@ -2,7 +2,7 @@
   "id": "skopje",
   "name": "Skopje",
   "middle": { "what": "the middle of the Stone Bridge", "lat": 41.99707, "lon": 21.43322, "kx": 82736 },
-  "area": { "x0": -23552, "x1": 13312, "z0": -18944, "z1": 9728 },
+  "area": { "x0": -23552, "x1": 17408, "z0": -18944, "z1": 9728 },
   "town": { "x0": -9216, "x1": 9216, "z0": -6656, "z1": 7680 },
   "floor": 200,
   "boxes": {

@@ -29,6 +29,8 @@ export const FROM: Record<SkopjeSpawnId, From> = {
   butel: { x: 1150, z: -3780, yaw: 0 },
   suto: { x: -710, z: -4830, yaw: 0 },
   saraj: { x: -8000, z: -120, yaw: 0 },
+  // The lanes before a terminal are only for getting there, and a start is not moved onto one of those.
+  airport: { x: 16057.5, z: 3858, yaw: 1.32, free: true },
 };
 
 /** Places worth finding. As with those of the other map, ids stay as they are. */
@@ -251,6 +253,15 @@ export const SIGHTS: readonly Sight[] = (
       -2943,
       3506,
       60,
+    ],
+    [
+      'sk-airport',
+      'Skopje Airport',
+      'Six bridges, one runway, and somebody waiting with flowers',
+      'East on the motorway, then off by Petrovec',
+      16085,
+      4000,
+      150,
     ],
   ] as const
 ).map(([id, name, line, clue, x, z, r]) => ({ id, name, line, clue, x, z, r }));

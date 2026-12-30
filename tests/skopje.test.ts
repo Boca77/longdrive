@@ -93,6 +93,39 @@ describe('Skopje', () => {
     expect(out.flatMap((t) => t.courts).length).toBeGreaterThan(20);
   });
 
+  it('has the airport, with a level runway, a terminal and somewhere for the aircraft to stand', () => {
+    const [a, b] = [
+      [15267, 2760],
+      [16008, 5621],
+    ] as const;
+    const at = (t: number, off = 0): [number, number] => [
+      a[0] + (b[0] - a[0]) * t - 0.968 * off,
+      a[1] + (b[1] - a[1]) * t + 0.251 * off,
+    ];
+    let last = lie.height(...at(0));
+    for (let i = 0; i <= 60; i++) {
+      const [x, z] = at(i / 60);
+      const h = lie.height(x, z);
+      // Fifty metres on it is hardly higher or lower, and the same from side to side.
+      expect(Math.abs(h - last)).toBeLessThan(0.5);
+      expect(Math.abs(lie.height(...at(i / 60, 20)) - h)).toBeLessThan(0.1);
+      last = h;
+      const t = around(x, z);
+      expect(lay(t)[Math.floor((z - t.z0) * 2) * LAID + Math.floor((x - t.x0) * 2)]).toBe(Lay.Road);
+      for (const q of [...t.trees, ...t.cars, ...t.lamps])
+        expect(Math.hypot(q.x - x, q.z - z)).toBeGreaterThan(25);
+    }
+    expect(tiles.flatMap((t) => t.stripes).filter((s) => s.kind === Stripe.Runway).length).toBeGreaterThan(
+      150,
+    );
+    for (const m of [141, 142]) {
+      const home = tiles.filter((t) => t.houses.some((h) => h.mark === m));
+      expect(home).toHaveLength(1);
+      expect(isMark(m)).toBe(true);
+      expect(sound(raise(lie, home[0]!).solid)).toBe(true);
+    }
+  });
+
   it('reaches out to the last villages of all ten municipalities, with streets that lead there', () => {
     const near = (x: number, z: number): number =>
       tiles
@@ -133,6 +166,8 @@ describe('Skopje', () => {
       ['Saraj: Bojane', -19920, -326, 300],
       ['Saraj: Raduša', -18409, -9628, 250],
       ['Saraj: Rogle', -22100, 3198, 150],
+      ['Petrovec', 15127, 6495, 250],
+      ['Skopje Airport', 16085, 4000, 5],
     ] as const) {
       expect(near(x, z), name).toBeGreaterThan(least);
       expect(seen.has(at(x, z)), `the way to ${name}`).toBe(true);

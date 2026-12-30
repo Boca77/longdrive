@@ -646,7 +646,8 @@ export function layStreets(
       point(paint, line, kind - Stripe.Arrow, over);
       continue;
     }
-    if (kind === Stripe.Stop) paint.stripe(line, 0.45, over, LINE);
+    if (kind === Stripe.Runway) paint.stripe(line, 0.9, over, LINE);
+    else if (kind === Stripe.Stop) paint.stripe(line, 0.45, over, LINE);
     else if (kind === Stripe.Yield) paint.stripe(line, 0.42, over, LINE, 0.55, 0.4);
     else if (kind === Stripe.Yellow) paint.stripe(line, 0.14, over, YELLOW);
     else if (kind === Stripe.Track) paint.stripe(line, 0.12, LIFT[Lay.Walk]! + 0.014, LINE);

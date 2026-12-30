@@ -120,6 +120,7 @@ export const Stripe = {
   /** On the pavement, between those on foot and those on bicycles. */ Track: 11,
   /** Where buses stop, from end to end of what is painted there in yellow. */ Bay: 12,
   /** Red across the road, for bicycles, beside where one crosses on foot. */ Bikes: 13,
+  /** On a runway: broad and white. What is broader still is several of them side by side. */ Runway: 14,
   /** And more for each way that is allowed: 1 left, 2 ahead, 4 right. */ Arrow: 16,
 } as const;
 export const Land = {

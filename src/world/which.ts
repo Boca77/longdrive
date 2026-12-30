@@ -39,6 +39,7 @@ export const SKOPJE_SPAWNS = [
   'butel',
   'suto',
   'saraj',
+  'airport',
 ] as const;
 export const SAN_FRANCISCO_SPAWNS = [
   'union',
@@ -106,6 +107,7 @@ export const SPAWN_NAMES: Record<SpawnId, string> = {
   butel: 'Butel',
   suto: 'Šuto Orizari',
   saraj: 'Saraj',
+  airport: 'The airport',
   union: 'Union Square',
   lombard: 'Lombard Street',
   telegraph: 'Telegraph Hill',

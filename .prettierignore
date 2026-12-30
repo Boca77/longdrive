@@ -1,8 +1,11 @@
 dist
+dist-relay
+dist-online
 node_modules
 package-lock.json
 playwright-report
 test-results
+tools/skopje/airport.json
 tools/skopje/colours.json
 tools/skopje/lanes.json
 tools/skopje/missing.json

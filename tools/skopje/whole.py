@@ -74,7 +74,7 @@ def save(city, made, say):
     names = sorted({e.name for e in es if e.name}); num = {n: i + 1 for i, n in enumerate(names)}
     w.vu(len(names)); [w.text(n) for n in names]
     used = sorted({n for e in es for n in (e.a, e.b)}, key=lambda n: (int((city.at[n][0] - X0) // 256), city.at[n][1])); new = {n: i for i, n in enumerate(used)}
-    lights = np.array([[g.centroid.x, g.centroid.y] for c, _, g in city.things if c == 'traffic_signals']); tree = cKDTree(lights)
+    lights = np.array([[g.centroid.x, g.centroid.y] for c, _, g in city.things if c == 'traffic_signals'] or [[1e7, 0]]); tree = cKDTree(lights)
     w.vu(len(used)); at = (0, 0)
     for n in used:
         c = np.round((city.at[n] - (X0, Z0)) * 16).astype(int); w.vs(c[0] - at[0]); w.vs(c[1] - at[1]); at = c

@@ -16,7 +16,7 @@ const RUST = rgb(0xa9684a);
 const PALE = rgb(0xffefc4);
 
 /** What an aircraft is painted in. */
-interface Livery {
+export interface Livery {
   top: Rgb;
   /** The line along the windows. */
   line: Rgb;
@@ -415,9 +415,7 @@ function lights(g: GeoBuilder, plane: Airframe): void {
 }
 
 /** A long jet with swept wings; the door by its stairs stands open. */
-export function jet(g: GeoBuilder, f: GeoBuilder): void {
-  const plane = JET;
-  const l = LIVERIES.liner;
+export function jet(g: GeoBuilder, f: GeoBuilder, plane = JET, l: Livery = LIVERIES.liner): void {
   const hull = new Hull(plane);
   const { nose, tail } = plane;
   hull.skin(g, tail, nose, 0.42, Math.PI - 0.42, 16, l.top);

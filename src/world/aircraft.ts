@@ -83,6 +83,9 @@ export const JET: Airframe = {
   gear: { x: -1.6, z: 3.1, pairs: 2, nose: 16.2, wheel: 0.6 },
 };
 
+/** The same with one large engine under each wing, as most of those have that fly today. */
+export const TWIN: Airframe = { ...JET, engines: [{ x: 4.6, y: 1.8, z: 7 }] };
+
 /** High wings, a deep belly and a ramp at the back that a car can be driven up. */
 export const FREIGHTER: Airframe = {
   nose: 15.5,
